@@ -3,6 +3,7 @@
 #include <cmath>
 #include <fontconfig/fontconfig.h>
 #include <hb-ft.h>
+#include <limits>
 #include <map>
 #include <stdexcept>
 #include <vector>
@@ -88,10 +89,18 @@ std::vector<Glyph> shape(const std::string &text, Face &primary, Face &fallback,
     }
     hb_buffer_clear_contents(b);
   };
-  const char *p = text.c_str();
+  if (text.size() > std::numeric_limits<int>::max())
+    throw std::length_error("Skin text exceeds HarfBuzz input length");
+  auto decoded = own<hb_buffer_destroy>(hb_buffer_create());
+  int bytes = static_cast<int>(text.size());
+  hb_buffer_add_utf8(decoded.get(), text.data(), bytes, 0, bytes);
+  if (!hb_buffer_allocation_successful(decoded.get()))
+    throw std::bad_alloc();
+  unsigned length = 0;
+  auto *scalars = hb_buffer_get_glyph_infos(decoded.get(), &length);
   unsigned cluster = 0;
-  while (*p) {
-    auto cp = SDL_StepUTF8(&p, nullptr);
+  for (unsigned i = 0; i < length; ++i) {
+    auto cp = scalars[i].codepoint;
     // Keep selectors and invisible formatting controls with their base.
     // HarfBuzz can apply variants even without a standalone cmap entry.
     if (hb_unicode_general_category(hb_unicode_funcs_get_default(), cp) ==
