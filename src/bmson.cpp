@@ -59,6 +59,14 @@ uint32_t integer(const Json &obj, const char *name) {
     invalid(std::string("invalid integer: ") + name);
   return v.get<uint32_t>();
 }
+int signedField(const Json &obj, const char *name) {
+  const auto &v = obj.at(name);
+  if (!v.is_number_integer() || v.get<double>() < -2147483648. ||
+      v.get<double>() > 2147483647.)
+    invalid(std::string("expected signed 32-bit integer: ") + name);
+  return v.get<int>();
+}
+
 bool flag(const Json &obj, const char *name) {
   if (!obj.contains(name))
     return false;
@@ -168,6 +176,8 @@ struct Trigger {
 std::vector<Trigger> triggers(const Json &root, Chart &chart) {
   std::vector<Trigger> result;
   auto &p = *chart.pulses;
+  const auto &info = root.at("info");
+  const int mode = info.contains("ln_type") ? signedField(info, "ln_type") : 0;
   int channel = 0;
   for (auto &sc : array(root, "sound_channels", true)) {
     chart.wav.emplace(++channel, asset(sc));
@@ -175,6 +185,12 @@ std::vector<Trigger> triggers(const Json &root, Chart &chart) {
       auto y = integer(note, "y");
       auto x = note.at("x").is_null() ? 0 : integer(note, "x");
       auto length = note.contains("l") ? integer(note, "l") : 0;
+      if (length) {
+        const int type = note.contains("t") ? signedField(note, "t") : 0;
+        const int effective = type >= 1 && type <= 3 ? type : mode;
+        if (effective == 2 || effective == 3)
+          invalid("unsupported CN/HCN at pulse " + std::to_string(y));
+      }
       auto tail = uint64_t{y} + length;
       bool up = flag(note, "up");
       if (x > 8 || tail > maxPulse || (up && length) || (!x && (up || length)))
@@ -270,6 +286,15 @@ Chart parseBmson(std::string_view text) {
     auto input = triggers(root, chart);
     stamp(p);
     assemble(input, chart);
+    chart.rules.kind = RankKind::Bmson;
+    if (info.contains("judge_rank"))
+      chart.rules.rawRank = signedField(info, "judge_rank");
+    if (info.contains("total")) {
+      if (!info.at("total").is_number())
+        invalid("expected numeric info.total");
+      chart.rules.rawTotal = info.at("total").get<double>();
+    }
+    chart.rules.resolve(chart.notes.size());
     return chart;
   } catch (const Json::exception &e) {
     invalid(e.what());

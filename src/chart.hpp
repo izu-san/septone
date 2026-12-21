@@ -1,4 +1,5 @@
 #pragma once
+#include "chart_rules.hpp"
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -65,6 +66,7 @@ struct Picture {
   bool operator==(const Picture &) const = default;
 };
 struct Chart {
+  ChartRules rules;
   std::vector<std::pair<int64_t, std::optional<int64_t>>> times;
   std::map<uint32_t, std::string> images;
   std::vector<Picture> visuals;

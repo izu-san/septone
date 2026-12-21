@@ -121,3 +121,35 @@ TEST(Bmson, AllKeysAndScratch) {
   for (int i = 0; i < 8; ++i)
     EXPECT_EQ(c.notes.at(i).lane, i);
 }
+
+TEST(Bmson, ChartRules) {
+  auto rules = [](std::string fields, std::string type = "") {
+    return parseBmson(
+               R"({"version":"1.0.0","info":{"init_bpm":120)" + fields +
+               R"(},"sound_channels":[{"name":"s.wav","notes":[{"x":8,"y":0,"l":240)" +
+               type + R"(}]}]})")
+        .rules;
+  };
+  EXPECT_EQ(rules("").rank, 100);
+  EXPECT_EQ(rules("").total, 260);
+  auto r = rules(R"(,"judge_rank":0,"total":50)");
+  EXPECT_EQ(r.kind, RankKind::Bmson);
+  EXPECT_EQ(r.rawRank, 0);
+  EXPECT_EQ(r.rank, 25);
+  EXPECT_EQ(r.rawTotal, 50);
+  EXPECT_EQ(r.total, 130);
+  EXPECT_EQ(rules(R"(,"judge_rank":-1)").rank, 75);
+  EXPECT_EQ(rules(R"(,"judge_rank":4)").rank, 125);
+  EXPECT_EQ(rules(R"(,"judge_rank":5)").rank, 5);
+  EXPECT_FALSE(rules(R"(,"judge_rank":170)").supported());
+  EXPECT_EQ(rules(R"(,"total":-1)").total, 260);
+  EXPECT_EQ(rules(R"(,"ln_type":2)", R"(,"t":1)").total, 260);
+  EXPECT_THROW(rules("", R"(,"t":3)"), std::runtime_error);
+  for (auto bad :
+       {R"(,"ln_type":2)", R"(,"judge_rank":100.0)", R"(,"judge_rank":1e2)",
+        R"(,"judge_rank":null)", R"(,"judge_rank":2147483648)",
+        R"(,"judge_rank":-2147483649)", R"(,"total":null)", R"(,"total":"10")",
+        R"(,"total":1e400)", R"(,"total":1e308)", R"(,"total":5e-324)",
+        R"(,"total":1,"total":2)"})
+    EXPECT_THROW(rules(bad), std::runtime_error) << bad;
+}

@@ -224,3 +224,65 @@ TEST(Chart, InvalidPlayableDigits) {
     }
   }
 }
+
+TEST(Chart, RankAndTotal) {
+  auto rules = [](std::string headers) {
+    return parse(headers + "\n#00118:01", 0).rules;
+  };
+  auto defaults = rules("");
+  EXPECT_FALSE(defaults.rawRank);
+  EXPECT_FALSE(defaults.rawTotal);
+  EXPECT_EQ(defaults.rank, 75);
+  EXPECT_EQ(defaults.total, 260);
+  for (int i = 0; i <= 4; ++i)
+    EXPECT_EQ(rules("#RANK " + std::to_string(i)).rank, (i + 1) * 25);
+  auto r = rules("\xef\xbb\xbf#rank\t+03 \n#DEFEXRANK 101\n#TOTAL +3.25e2\n"
+                 "#RANK 5\n#DEFEXRANK 0\n#TOTAL nan\n#TOTAL -1");
+  EXPECT_EQ(r.rawRank, 101);
+  EXPECT_EQ(r.kind, RankKind::DefExRank);
+  EXPECT_EQ(r.rank, 75);
+  EXPECT_EQ(r.rawTotal, 325);
+  EXPECT_EQ(r.total, 325);
+  EXPECT_EQ(rules("#DEFEXRANK 80\n#RANK 3").rank, 100);
+  EXPECT_EQ(rules("#RANK -0").rank, 25);
+  EXPECT_EQ(rules("#DEFEXRANK 80").rank, 60);
+  EXPECT_EQ(rules("#DEFEXRANK 1").rank, 0);
+  EXPECT_FALSE(rules("#DEFEXRANK 1").supported());
+  EXPECT_TRUE(rules("#DEFEXRANK 167\n#TOTAL 1000000").supported());
+  EXPECT_FALSE(rules("#DEFEXRANK 168").supported());
+  EXPECT_FALSE(rules("#TOTAL 1000001").supported());
+  EXPECT_THROW(rules("#RANK 3\n#DEFEXRANK 28633116"), std::runtime_error);
+  EXPECT_EQ(rules("#DEFEXRANK 28633116\n#RANK 0").rank, 25);
+  for (auto bad : {"", "1x", "+-2", "３", "2147483648", "0x3", "1.0f"})
+    EXPECT_FALSE(rules(std::string("#RANK ") + bad).rawRank);
+  for (auto bad : {"0", "1e400", "Inf", "2f", "0x1p4", "3.4x", "1e-500"})
+    EXPECT_FALSE(rules(std::string("#TOTAL ") + bad).rawTotal);
+}
+
+TEST(Chart, BranchRulesAndPlacement) {
+  Source s{"#BPM 120\n#RANK 3\n#RANDOM 2\n#IF 1\n#TOTAL 345\n"
+           "#ELSE\n#DEFEXRANK 80\n#ENDIF\n#ENDRANDOM\n#00118:01",
+           false};
+  auto c = s.decode(5489, false);
+  EXPECT_EQ(c.rules.rank, 100);
+  EXPECT_EQ(c.rules.total, 345);
+  EXPECT_EQ(c.rules, s.decode(5489, true).rules);
+  auto other = s.decode(1, true);
+  EXPECT_EQ(other.rules.rank, 60);
+  EXPECT_EQ(other.rules.total, 260);
+  auto saved = c.rules;
+  for (auto mode : {Mode::Mirror, Mode::Random}) {
+    EXPECT_EQ(place(c, layout(mode, 42)).size(), c.notes.size());
+    EXPECT_EQ(c.rules, saved);
+  }
+}
+
+TEST(Chart, OrdinaryHeadCount) {
+  std::string text =
+      "#00118:" + std::string(998, '1') + "\n#00256:0101\n#00101:01\n#001D1:01";
+  auto chart = parse("#LNMODE 1\n" + text, 0);
+  ASSERT_EQ(chart.notes.size(), 500u);
+  EXPECT_EQ(chart.rules.total, 330.6521739130435);
+  EXPECT_EQ(parse("#LNMODE 3\n#LNMODE 0\n" + text, 0).rules, chart.rules);
+  EXPECT_THROW(parse("#LNMODE 2\n" + text, 0), std::runtime_error);
+}
