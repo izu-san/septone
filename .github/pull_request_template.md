@@ -9,3 +9,7 @@
 ## Verification
 
 <!-- List the checks performed, their results and anything still unverified. -->
+
+## Review
+
+<!-- Record the review scope, reviewer, revision, findings and dispositions, or explain why self-review suffices. -->

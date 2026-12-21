@@ -7,3 +7,5 @@
 ## Development workflow
 
 Follow [CONTRIBUTING.md](CONTRIBUTING.md) for every change, including documentation and configuration. Always use a topic branch and a pull request. Link the relevant issue and report verification results in the pull request.
+
+Use the [development workflow](docs/development/workflow.md) before implementation. Apply the [C++ standards](docs/development/coding-standards.md), [testing policy](docs/development/testing.md) and [review procedure](docs/development/review.md). Leave the PR open for explicit owner approval.
