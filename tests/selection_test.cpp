@@ -385,6 +385,7 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
   skin.open();
   EXPECT_FALSE(skin.confirmed());
   EXPECT_EQ(skin.title(), "[Missing] Absent");
+  EXPECT_FALSE(skin.highlighted());
   skin.move(1);
   skin.open();
   ASSERT_TRUE(skin.confirmed());
@@ -400,6 +401,8 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
   std::ofstream(file) << track << missing << first;
   Selection restored(entry(), file);
   EXPECT_EQ(restored.title(), "Example");
+  ASSERT_TRUE(restored.highlighted());
+  EXPECT_EQ(restored.highlighted()->digest, hash);
   EXPECT_FALSE(restored.confirmed());
   std::ofstream(chart) << "#TITLE Edited\n";
   restored.open();

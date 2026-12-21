@@ -31,12 +31,30 @@ int run_window(Selection *skin, const char *root) {
   std::optional<PreviewRenderer> preview;
   if (skin)
     preview.emplace(window.get());
+  bool historyVisible = false;
+  bool stale = false;
   auto refresh = [&] {
     if (!skin)
       return present(window.get());
+    history::Lines lines{};
+    if (stale)
+      lines = {"Chart unavailable or changed. Rescan tables."};
+    else if (historyVisible) {
+      lines = {"History unavailable. Select a local chart."};
+      if (auto &row = skin->highlighted(); row) {
+        try {
+          auto id =
+              history::identity(bms::source(row->path).bytes, row->digest);
+          lines = history::read(history::database(), id).lines();
+        } catch (const std::exception &e) {
+          std::fprintf(stderr, "History: %s\n", e.what());
+          lines = {"History unavailable. Check chart and database."};
+        }
+      }
+    }
     return SDL_SetWindowTitle(window.get(),
                               ("Septone - " + skin->title()).c_str()) &&
-           preview->present(*skin);
+           preview->present(*skin, lines);
   };
   if (!refresh())
     return fail("Present initial window surface");
@@ -52,15 +70,23 @@ int run_window(Selection *skin, const char *root) {
     case SDL_EVENT_KEY_DOWN:
       if (!skin)
         break;
-      if (event.key.key == SDLK_UP || event.key.key == SDLK_DOWN)
+      stale = false;
+      if (!event.key.repeat && event.key.key == SDLK_H)
+        historyVisible = !historyVisible;
+      else if (event.key.key == SDLK_UP || event.key.key == SDLK_DOWN)
         skin->move(event.key.key == SDLK_DOWN ? 1 : -1);
       else if (!event.key.repeat && (event.key.key == SDLK_RETURN ||
                                      event.key.key == SDLK_KP_ENTER)) {
         skin->open();
         if (root && skin->confirmed()) {
-          SDL_HideWindow(window.get());
+          stale = true;
           try {
-            play::run(skin->confirmed()->path, root);
+            auto &row = *skin->confirmed();
+            auto source = bms::source(row.path);
+            auto id = history::identity(source.bytes, row.digest);
+            stale = false;
+            SDL_HideWindow(window.get());
+            play::run(row.path, root, source, id);
           } catch (const std::exception &ex) {
             std::fprintf(stderr, "Play: %s\n", ex.what());
           }

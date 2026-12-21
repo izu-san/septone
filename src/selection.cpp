@@ -204,7 +204,7 @@ void Selection::update(int step, const char *action) {
   lua_pushvalue(L, 1);
   lua_pushinteger(L, step);
   lua_pushstring(L, action);
-  script->check(lua_pcall(L, 2, 6, 0));
+  script->check(lua_pcall(L, 2, 8, 0));
   double width = lua_tonumber(L, 2), height = lua_tonumber(L, 3);
   if (!(width >= 1 && width <= 65536 && height >= 1 && height <= 65536))
     throw std::runtime_error("invalid skin dimensions");
@@ -212,6 +212,9 @@ void Selection::update(int step, const char *action) {
   h = height;
   current = lua_tostring(L, 4);
   cursor = lua_isnil(L, 5) ? "" : lua_tostring(L, 5);
+  row.reset();
+  if (lua_isstring(L, 8))
+    row.emplace(lua_tostring(L, 8), lua_tostring(L, 9));
   selectedChart.reset();
   if (!lua_isnil(L, 6))
     selectedChart.emplace(lua_tostring(L, 6), lua_tostring(L, 7));

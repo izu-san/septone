@@ -32,6 +32,7 @@ public:
   void open();
   void back();
   void save() const;
+  const auto &highlighted() const { return row; }
   const auto &confirmed() const { return selectedChart; }
   bool visible(const std::string &id) const;
   const auto &items() const { return elements; }
@@ -46,6 +47,6 @@ private:
   std::vector<Element> elements;
   std::string current, cursor;
   std::filesystem::path cursorFile;
-  std::optional<ConfirmedChart> selectedChart;
+  std::optional<ConfirmedChart> selectedChart, row;
   float w, h;
 };

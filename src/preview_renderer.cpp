@@ -46,7 +46,8 @@ SDL_Texture *PreviewRenderer::texture(const std::string &path) {
   return it->second.get();
 }
 
-bool PreviewRenderer::present(const Selection &skin) {
+bool PreviewRenderer::present(const Selection &skin,
+                              const history::Lines &lines) {
   auto *r = renderer.get();
   int width, height;
   if (!SDL_GetRenderOutputSize(r, &width, &height) ||
@@ -74,6 +75,20 @@ bool PreviewRenderer::present(const Selection &skin) {
     } catch (const std::runtime_error &error) {
       return SDL_SetError("%s", error.what());
     }
+  }
+  if (!lines.front().empty()) {
+    SDL_FRect panel{0, 0, float(width), 92};
+    if (!SDL_SetRenderDrawColor(r, 10, 17, 34, 255) ||
+        !SDL_RenderFillRect(r, &panel) ||
+        !SDL_SetRenderDrawColor(r, 238, 244, 255, 255))
+      return false;
+    if (!SDL_RenderDebugText(
+            r, 16, 10,
+            "H  SCORE HISTORY    /    NORMAL GAUGE   RANK 100   TOTAL 300"))
+      return false;
+    for (size_t i = 0; i < lines.size(); i++)
+      if (!SDL_RenderDebugText(r, 16, 29 + i * 16, lines[i].c_str()))
+        return false;
   }
   return SDL_RenderPresent(r);
 }

@@ -414,6 +414,9 @@ return function(step, action)
         if folder(n) then style = folderLabel end
         if item and visible(item) then paint(item, n == current and display or songs[n], i == center, style) end
     end
+    local row = modern and not folder(current) and songs.charts[current] or nil
+    local path = row and row.path
     return skin.w, skin.h, display, position(),
-           selected and selected.path, selected and selected.digest
+           selected and selected.path, selected and selected.digest,
+           path and regular(path) and path, row and row.digest
 end

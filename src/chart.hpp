@@ -82,6 +82,12 @@ enum class Mode { Normal, Mirror, Random };
 using Mapping = std::array<int, 8>;
 Chart parse(std::string_view text, uint32_t branchSeed, bool playback = false);
 Chart parseBmson(std::string_view text);
+struct Source {
+  std::string bytes;
+  bool bmson;
+  Chart decode(uint32_t branchSeed, bool playback) const;
+};
+Source source(const std::filesystem::path &);
 Chart load(const std::filesystem::path &path, uint32_t branchSeed,
            bool playback = false);
 Mapping layout(Mode mode, uint32_t laneSeed);

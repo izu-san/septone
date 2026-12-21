@@ -1,5 +1,6 @@
 #pragma once
 #include "audio.hpp"
+#include "history.hpp"
 #include "play.hpp"
 #include <SDL3/SDL_scancode.h>
 #include <atomic>
@@ -16,8 +17,14 @@ struct Snapshot {
   bool hidden = false, loss = false;
   std::optional<scoring::Outcome> last;
   std::optional<int64_t> miss;
+  history::Lines records{};
+  int64_t bp = 0;
+  bool unsaved = false;
   scoring::Lamp lamp = scoring::Lamp::Failed;
 };
+// Main thread only. Keep the frozen record until a successful save.
+void persist(Snapshot &, std::optional<history::Record> &,
+             const std::filesystem::path &path = {});
 // True requests a fresh stream and renderer for the next attempt.
 bool control(Snapshot &, bms::Mapping &, std::mt19937 &, SDL_Scancode);
 // Main thread owns each attempt. Song and timeline outlive it.
@@ -33,6 +40,7 @@ public:
   audio::Engine engine;
   Attempt(const Timeline &, const audio::Song &, bms::Mapping);
   void input(int lane, bool down, int64_t captureUs, bool focus = false);
+  const auto &result() const { return judge.result(); }
   void tick(int64_t nowUs);
 };
 using Sink = std::function<void(std::span<const uint32_t>)>;

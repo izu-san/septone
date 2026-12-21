@@ -257,7 +257,16 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
               "Z S X D C F V    +    A scratch     /     Rank 100   TOTAL 300");
           canvas.label(425, 685, 30, number(warnings) + " audio warnings");
         } else {
-          canvas.label(425, 465, 80, lamps[int(s.lamp)]);
+          canvas.label(425, 465, 65,
+                       std::string(lamps[int(s.lamp)]) + "     BP " +
+                           std::to_string(s.bp));
+          canvas.box(170, 750, 1580, 275, 0x080d1e, .95);
+          canvas.label(
+              210, 798, 32,
+              s.unsaved ? "UNSAVED   S retry save   /   Leaving discards result"
+                        : "Saved   /   Before this play");
+          for (size_t i = 0; i < s.records.size(); i++)
+            canvas.label(210, 850 + i * 48, 26, s.records[i]);
           canvas.label(425, 550, 45,
                        "EX " + number(ex) + " / " + number(t.notes.size() * 2) +
                            "      Gauge " + number(gauge) + "%     " + layout);

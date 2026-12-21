@@ -97,9 +97,27 @@ TEST(Stage, LocalPlayback) {
       EXPECT_NE(im->data, next->data);
     }
   }
+  history::Lines records{};
+  if (auto digest = std::getenv("SEPTONE_PLAY_DIGEST")) {
+    auto id = history::identity(bms::source(path).bytes, digest);
+    auto attempt = history::finish(id, 0, 2, mapping, false, live.result());
+    char name[] = "/tmp/septone-XXXXXX";
+    ASSERT_TRUE(mkdtemp(name));
+    auto db = fs::path(name) / "history";
+    EXPECT_FALSE(history::save(db, attempt).previous);
+    EXPECT_FALSE(history::save(db, attempt).previous);
+    auto summary = history::read(db, id);
+    ASSERT_TRUE(summary.previous);
+    EXPECT_EQ(*summary.previous, attempt);
+    EXPECT_EQ(summary.previous->bp, t.notes.size());
+    records = summary.lines();
+    fs::remove_all(name);
+  }
   for (auto screen : {Screen::Decide, Screen::Game, Screen::Result}) {
     Stage stage;
     stage.state.screen = screen;
+    stage.state.records = records;
+    stage.state.bp = t.notes.size();
     stage.state.now =
         t.tracks[0].empty() ? 0 : t.tracks[0].front().time + 100000;
     stage.state.miss = stage.state.now;
