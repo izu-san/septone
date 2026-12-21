@@ -192,8 +192,8 @@ end
 local rows = {}
 for i, row in ipairs(list.listoff) do
     local d = i == center and list.liston[i] or row
-    local set = sets[d.id] or {}
     local ok, pair = pcall(function()
+        local set = sets[d.id] or {}
         return {layout(d, set[1] or d.id or "row"), layout(d, set[2] or d.id or "row")}
     end)
     if ok then rows[i] = pair
