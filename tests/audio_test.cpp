@@ -17,7 +17,7 @@ TEST(Audio, TextTiming) {
                  "#00003:ffx"})
     EXPECT_THROW(bms::parse(std::string("#BPM 120\n#00019:01\n") + s, 0, true),
                  std::runtime_error);
-  EXPECT_THROW(prepare(c, "."), std::runtime_error);
+  EXPECT_NO_THROW(prepare(c, "."));
 }
 TEST(Audio, Clock) {
   EXPECT_EQ(origin(1000000, 441, 1, 44100, 480, 960), 1000000);
@@ -69,9 +69,9 @@ TEST(Audio, OverloadAndConcurrentRetry) {
   float out[2];
   engine.mix(out, 0);
   EXPECT_TRUE(engine.overloaded);
-  EXPECT_NEAR(out[0], .128, .00001);
+  EXPECT_NEAR(out[0], .256, .00001);
   engine.mix(out, 21);
-  EXPECT_NEAR(out[0], .128, .00001);
+  EXPECT_NEAR(out[0], .256, .00001);
   std::jthread callback([&](std::stop_token stop) {
     float buffer[64];
     while (!stop.stop_requested())
@@ -130,6 +130,58 @@ TEST(Audio, ResampleAndSlice) {
     EXPECT_FLOAT_EQ(clip[2], rate == 44100 ? .459375f : 1.f);
     EXPECT_EQ(clip.back(), 1);
   }
+  auto layered = bms::parseBmson(R"({"version":"1.0.0","info":{"init_bpm":120},
+     "sound_channels":[{"name":"missing.wav","notes":[{"x":7,"y":0}]},
+                       {"name":"key.wav","notes":[{"x":7,"y":0}]}]})");
+  auto layers = prepare(layered, temp.dir);
+  ASSERT_EQ(layers.warnings.size(), 1);
+  ASSERT_EQ(layers.keys[6].at(0).size(), 1);
+  EXPECT_EQ(layers.keys[6].at(0)[0].back(), 1);
+  auto mixed =
+      bms::parse("#BPM 120\n#WAV01 Samples/KEY.ogg\n#00019:0102", 0, true);
+  auto samples = temp.dir / "samples";
+  std::filesystem::create_directory(samples);
+  std::filesystem::copy_file(temp.dir / "key.wav", samples / "Key.WAV");
+  auto song = prepare(mixed, temp.dir);
+  ASSERT_EQ(song.keys[6].at(0).size(), 1);
+  EXPECT_TRUE(song.keys[6].at(1000000).empty());
+  std::filesystem::copy_file(temp.dir / "key.wav", samples / "key.wav");
+  EXPECT_THROW(prepare(mixed, temp.dir), std::runtime_error);
+  mixed.wav[1] = "samples/key.wav";
+  EXPECT_NO_THROW(prepare(mixed, temp.dir));
   c.timed.front().offsetUs = 1000000;
   EXPECT_THROW(prepare(c, temp.dir), std::runtime_error);
+}
+
+TEST(Audio, SilentPositionsAndWarnings) {
+  auto chart = bms::parse("#BPM 120\n#00019:0101\n#00001:0202", 0, true);
+  auto song = prepare(chart, ".");
+  EXPECT_EQ(song.warnings.size(), 2);
+  EXPECT_TRUE(song.bgm.empty());
+  ASSERT_EQ(song.keys[6].size(), 2);
+  float sample[] = {.25, .25};
+  song.keys[6][0] = {sample};
+  Engine engine(song);
+  float out[2];
+  engine.mix(out, 0);
+  engine.edge(6, false, 1000000, -50000);
+  for (int i = 1; i <= 45600; i++)
+    engine.mix(out, i * 1000000LL / 48000);
+  EXPECT_EQ(out[0], 0);
+}
+
+TEST(Audio, PreallocatedVoices) {
+  Song s;
+  float sample[] = {.001, .001, .001, .001, .001, .001};
+  for (int i = 0; i < 513; i++)
+    s.bgm.emplace_back(i / 256, sample);
+  Engine engine(s);
+  float out[2];
+  engine.mix(out, 0);
+  EXPECT_FALSE(engine.overloaded);
+  engine.mix(out, 21);
+  EXPECT_FALSE(engine.overloaded);
+  EXPECT_NEAR(out[0], .512, .00001);
+  engine.mix(out, 42);
+  EXPECT_TRUE(engine.overloaded);
 }

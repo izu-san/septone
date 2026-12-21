@@ -7,38 +7,88 @@ namespace audio {
 namespace fs = std::filesystem;
 namespace {
 int64_t frame(int64_t us) { return std::llround(us * .048); }
-fs::path resolve(const fs::path &root, std::string name) {
-  std::replace(name.begin(), name.end(), '\\', '/');
-  fs::path path(name);
-  if (path.is_absolute() || std::ranges::find(path, "..") != path.end())
-    throw std::runtime_error("unsafe path");
-  for (auto ext : {"", ".wav", ".ogg", ".flac"}) {
-    auto p = root / path;
-    if (*ext)
-      p.replace_extension(ext);
-    if (!fs::exists(p))
-      continue;
-    auto target = fs::canonical(p);
-    auto rel = target.lexically_relative(root);
-    if (rel.empty() || *rel.begin() == ".." || !fs::is_regular_file(target))
-      throw std::runtime_error("unsafe asset");
-    return target;
-  }
-  throw std::runtime_error("missing file");
+std::string fold(std::string name) {
+  for (auto &c : name)
+    if (c >= 'A' && c <= 'Z')
+      c += 'a' - 'A';
+  return name;
 }
+
+// Index only directories needing fallback. An empty mapped name marks a
+// collision, never a choice based on directory iteration order.
+struct Resolver {
+  fs::path root;
+  using Index = std::map<std::string, fs::path>;
+  std::map<fs::path, Index> cache;
+
+  fs::path lookup(const fs::path &dir, const fs::path &part, bool fallback) {
+    auto exact = dir / part;
+    if (fs::exists(fs::symlink_status(exact)))
+      return exact;
+    if (!fallback)
+      return {};
+    auto [it, fresh] = cache.try_emplace(dir);
+    auto &index = it->second;
+    if (fresh) {
+      for (const auto &entry : fs::directory_iterator(dir)) {
+        auto path = entry.path();
+        auto [slot, unique] =
+            index.emplace(fold(path.filename().string()), path);
+        if (!unique)
+          slot->second.clear();
+      }
+    }
+    auto found = index.find(fold(part.string()));
+    if (found == index.end())
+      return {};
+    if (found->second.empty())
+      throw std::runtime_error("ambiguous asset");
+    return found->second;
+  }
+
+  fs::path resolve(std::string name) {
+    std::replace(name.begin(), name.end(), '\\', '/');
+    fs::path path(name);
+    if (path.is_absolute() || std::ranges::find(path, "..") != path.end() ||
+        path.filename().empty() || path.filename() == ".")
+      throw std::runtime_error("unsafe path");
+    for (bool fallback : {false, true}) {
+      for (auto ext : {"", ".wav", ".ogg", ".flac"}) {
+        auto candidate = path;
+        if (*ext)
+          candidate.replace_extension(ext);
+        auto target = root;
+        for (auto &part : candidate) {
+          if (part == ".")
+            continue;
+          target = lookup(target, part, fallback);
+          if (target.empty())
+            break;
+          target = fs::canonical(target);
+          auto rel = target.lexically_relative(root);
+          if (rel.empty() || *rel.begin() == "..")
+            throw std::runtime_error("unsafe asset");
+        }
+        if (target.empty())
+          continue;
+        if (!fs::is_regular_file(target))
+          throw std::runtime_error("unsafe asset");
+        return target;
+      }
+    }
+    return {};
+  }
+};
 std::vector<float> decode(const fs::path &path, size_t &budget) {
+  if (fs::file_size(path) == 0)
+    return {};
   SF_INFO info{};
   std::unique_ptr<SNDFILE, decltype(&sf_close)> file(
       sf_open(path.c_str(), SFM_READ, &info), sf_close);
-  if (!file || info.frames <= 0 || info.frames > 1000000000 ||
+  if (!file || info.frames < 0 || info.frames > 1000000000 ||
       info.channels < 1 || info.channels > 2 || info.samplerate < 8000 ||
       info.samplerate > 192000)
-    throw std::runtime_error("unsupported or empty audio");
-  size_t frames = (info.frames * 48000 + info.samplerate - 1) / info.samplerate;
-  if (frames > budget / 2)
-    throw std::runtime_error("PCM budget exceeded");
-  budget -= frames * 2;
-  std::vector<float> pcm(frames * 2);
+    throw std::runtime_error("unsupported audio");
   // Stream source blocks through linear interpolation during preparation.
   std::array<float, 8192> block;
   size_t index = 0, count = 0;
@@ -56,7 +106,15 @@ std::vector<float> decode(const fs::path &path, size_t &budget) {
   };
   auto a = read();
   if (!a)
-    throw std::runtime_error("empty audio");
+    return {};
+  if (!info.frames)
+    throw std::runtime_error("invalid audio frame count");
+  size_t frames = (info.frames * 48000 + info.samplerate - 1) / info.samplerate;
+  if (frames > budget / 2)
+    throw std::runtime_error("PCM budget exceeded");
+  budget -= frames * 2;
+  std::vector<float> pcm(frames * 2);
+
   auto b = read();
   int64_t pos = 0;
   for (size_t i = 0; i < frames; i++) {
@@ -84,27 +142,44 @@ std::vector<float> decode(const fs::path &path, size_t &budget) {
 }
 } // namespace
 Song prepare(const bms::Chart &chart, const fs::path &dir) {
-  auto root = fs::canonical(dir.empty() ? "." : dir);
+  Resolver resolver{fs::canonical(dir.empty() ? "." : dir), {}};
   Song s;
   size_t budget = (1ull << 30) / sizeof(float);
   std::map<int, Clip> loaded;
   for (auto &e : chart.pulses ? chart.pulses->sounds : chart.timed) {
     auto it = chart.wav.find(e.channel);
     auto label = "channel " + std::to_string(e.channel);
-    if (it == chart.wav.end())
-      throw std::runtime_error(label + " undefined");
+    if (it != chart.wav.end())
+      label += " " + it->second;
     try {
       if (e.offsetUs < 0 || e.offsetUs > 86400000000LL ||
           (e.durationUs &&
            (*e.durationUs < 0 || *e.durationUs > 86400000000LL)))
         throw std::runtime_error("invalid slice");
-      if (!loaded.contains(e.channel)) {
-        auto path = resolve(root, it->second);
-        if (!s.pcm.contains(path))
-          s.pcm.emplace(path, decode(path, budget));
-        loaded[e.channel] = s.pcm.at(path);
+      auto [entry, first] = loaded.try_emplace(e.channel);
+      if (first) {
+        if (it == chart.wav.end())
+          s.warnings.push_back(label + " undefined");
+        else if (auto path = resolver.resolve(it->second); !path.empty()) {
+          if (!s.pcm.contains(path))
+            s.pcm.emplace(path, decode(path, budget));
+          entry->second = s.pcm.at(path);
+          if (entry->second.empty())
+            s.warnings.push_back(label + ": empty audio");
+        } else
+          s.warnings.push_back(label + ": missing file");
       }
-      Clip clip = loaded.at(e.channel);
+      Group *group = nullptr;
+      if (e.note) {
+        auto lane = chart.notes.at(*e.note).lane;
+        if (lane < 0 || lane >= 8)
+          throw std::runtime_error("invalid lane");
+        // Preserve silent positions for nearest-edge lookup.
+        group = &s.keys.at(lane + 8 * e.release)[e.timeUs];
+      }
+      Clip clip = entry->second;
+      if (clip.empty())
+        continue;
       auto offset = frame(e.offsetUs);
       if (offset < 0 || size_t(offset) >= clip.size() / 2)
         throw std::runtime_error("slice outside audio");
@@ -112,19 +187,15 @@ Song prepare(const bms::Chart &chart, const fs::path &dir) {
       if (e.durationUs)
         clip =
             clip.first(std::min(clip.size(), size_t(frame(*e.durationUs)) * 2));
-      if (!e.note)
+      if (!group)
         s.bgm.emplace_back(frame(e.timeUs), clip);
       else {
-        auto lane = chart.notes.at(*e.note).lane;
-        if (lane < 0 || lane >= 8)
-          throw std::runtime_error("invalid lane");
-        auto &group = s.keys.at(lane + 8 * e.release)[e.timeUs];
-        if (group.size() == 64)
+        if (group->size() == 64)
           throw std::runtime_error("too many layers");
-        group.push_back(clip);
+        group->push_back(clip);
       }
     } catch (const std::exception &ex) {
-      throw std::runtime_error(label + " " + it->second + ": " + ex.what());
+      throw std::runtime_error(label + ": " + ex.what());
     }
   }
   return s;
@@ -163,7 +234,7 @@ std::optional<int64_t> Engine::edge(int lane, bool up, int64_t captureUs,
     if (it != groups.begin() &&
         (it == groups.end() || us - std::prev(it)->first <= it->first - us))
       --it;
-    if (!commands.push({frame(us), &it->second}))
+    if (!it->second.empty() && !commands.push({frame(us), &it->second}))
       lost = true;
   }
   return us;

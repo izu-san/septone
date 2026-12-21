@@ -7,6 +7,7 @@ namespace audio {
 using Clip = std::span<const float>;
 using Group = std::vector<Clip>;
 struct Song {
+  std::vector<std::string> warnings;
   std::map<std::filesystem::path, std::vector<float>> pcm;
   std::vector<std::pair<int64_t, Clip>> bgm;
   std::array<std::map<int64_t, Group>, 16> keys;
@@ -56,7 +57,7 @@ class Engine {
   // Callback only
   int64_t submitted = 0;
   size_t background = 0;
-  std::array<Clip, 128> voices{};
+  std::array<Clip, 512> voices{};
   size_t live = 0;
   void start(Clip);
 

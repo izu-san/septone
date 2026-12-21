@@ -295,6 +295,8 @@ int probe(int argc, char **argv) {
     }
     std::filesystem::path path(argv[2]);
     auto song = prepare(bms::load(path, 0, true), path.parent_path());
+    for (const auto &warning : song.warnings)
+      std::fprintf(stderr, "Warning: %s\n", warning.c_str());
     run(song, keys, offset);
     return 0;
   } catch (const std::exception &ex) {

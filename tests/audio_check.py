@@ -1,6 +1,7 @@
 """Check preflight failures or run the optional live PipeWire probe."""
 
 import math
+import os
 from pathlib import Path
 import re
 import struct
@@ -45,7 +46,6 @@ with tempfile.TemporaryDirectory() as tmp:
         (root / "bad.wav").write_bytes(b"broken")
         (root / "escape").symlink_to(Path(__file__).resolve())
         for name, channel, error in [
-                ("missing.wav", "#00059:0103", "missing file"),
                 ("bad.wav", "#00019:03", "unsupported"),
                 ("../outside", "#00019:01\n#00001:03", "unsafe"),
                 ("escape", "#00019:03", "unsafe")]:
@@ -53,11 +53,27 @@ with tempfile.TemporaryDirectory() as tmp:
             run = subprocess.run([sys.argv[1], "--audio", file], capture_output=True,
                                  text=True, timeout=5)
             assert run.returncode == 1 and f"channel 3 {name}: {error}" in run.stderr, run
+        # Prevent device startup after warnings. A missing asset must not
+        # terminate preflight or hide the next unresolved channel.
+        env = dict(os.environ, DISPLAY="")
+        file.write_text(header + "#WAV03 missing.wav\n#00059:0103\n#00001:0404\n")
+        run = subprocess.run([sys.argv[1], "--audio", file], capture_output=True,
+                             text=True, timeout=5, env=env)
+        assert "Warning: channel 3 missing.wav: missing file" in run.stderr, run
+        assert run.stderr.count("Warning: channel 4 undefined") == 1, run
+        (root / "empty.wav").touch()
+        with wave.open(str(root / "zero.wav"), "wb") as empty:
+            empty.setparams((1, 2, 44100, 0, "NONE", ""))
+        file.write_text(header + "#WAV03 empty.wav\n#WAV04 zero.wav\n#00059:0304\n")
+        run = subprocess.run([sys.argv[1], "--audio", file], capture_output=True,
+                             text=True, timeout=5, env=env)
+        assert "Warning: channel 3 empty.wav: empty audio" in run.stderr, run
+        assert "Warning: channel 4 zero.wav: empty audio" in run.stderr, run
         bmson = root / "missing.bmson"
         bmson.write_text("""{"version":"1.0.0","info":{"init_bpm":120},
             "sound_channels":[
               {"name":"key.wav","notes":[{"x":7,"y":0}]},
               {"name":"layer.wav","notes":[{"x":7,"y":0}]}]}""")
         run = subprocess.run([sys.argv[1], "--audio", bmson], capture_output=True,
-                             text=True, timeout=5)
-        assert run.returncode == 1 and "channel 2 layer.wav: missing file" in run.stderr, run
+                             text=True, timeout=5, env=env)
+        assert "Warning: channel 2 layer.wav: missing file" in run.stderr, run
