@@ -2,7 +2,7 @@
 
 Septone is a personal BMS client for Linux written in C++23. It focuses on 1P seven-key play, with quick song selection from difficulty tables, retries, score history, and matches against local bot rivals.
 
-The project is in the design phase. There is no playable implementation or release yet.
+The development client opens a blank SDL3 window. Song selection and gameplay are still planned.
 
 ## Confirmed requirements
 
@@ -15,6 +15,23 @@ Required features include difficulty tables, randomization, gauges, judgments, b
 ## Development environment
 
 The initial environment runs CachyOS x86_64 with Wayland and PipeWire on a Core i9-13900K and GeForce RTX 4090.
+
+### Build and launch on Linux
+
+Use Clang with a C++23 standard library, CMake 3.25 or newer, Ninja, SDL 3.2 or newer and GoogleTest. The CachyOS build was tested with Clang 23.1.7, CMake 4.5.2, Ninja 1.13.2, SDL 3.4.22 and GoogleTest 1.18.0.
+
+On CachyOS, install the development packages with `sudo pacman -S --needed gcc clang cmake ninja sdl3 gtest`. The [Linux workflow](.github/workflows/linux.yml) lists the equivalent Ubuntu 26.04 packages.
+
+From the root of a clean checkout, run
+
+```sh
+cmake --preset linux
+cmake --build --preset linux
+ctest --preset linux
+./build/linux/septone
+```
+
+CTest checks quit and close events with SDL's dummy video driver and verifies the startup error for an unavailable driver. To check native Wayland separately, run `SDL_VIDEO_DRIVER=wayland ./build/linux/septone` in a desktop session. Confirm a dark window titled Septone appears, close it with the title bar and check that `echo $?` prints `0`.
 
 ## Proposed first checks
 
