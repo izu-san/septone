@@ -29,3 +29,9 @@ There are no plans to benchmark clients against each other. Investigate Septone 
 - [Feature inventory and client design](docs/client-design.md)
 - [C++23 rationale and runtime architecture](docs/native-architecture.md)
 - [Comparison of existing BMS clients](docs/bms-client-comparison.md)
+
+## License
+
+Septone's source code and documentation are licensed under the [GNU General Public License, version 3 only](LICENSE) (`GPL-3.0-only`).
+
+Third-party libraries, skins, charts, music, and videos remain subject to their respective licenses.
