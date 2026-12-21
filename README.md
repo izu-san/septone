@@ -35,3 +35,16 @@ There are no plans to benchmark clients against each other. Investigate Septone 
 Septone's source code and documentation are licensed under the [GNU General Public License, version 3 only](LICENSE) (`GPL-3.0-only`).
 
 Third-party libraries, skins, charts, music, and videos remain subject to their respective licenses.
+
+## Development roadmap
+
+The first goal is a complete local practice session on Linux. A player should be able to select a chart with an unchanged beatoraja skin, play it, compare results with a bot, retry, and attempt a grade course without losing or mixing records.
+
+| Milestone | Completion check |
+|---|---|
+| [M1 · Song selection](https://github.com/izu-san/septone/milestone/1) | Select a local chart from a difficulty table through an unmodified skin. |
+| [M2 · Play, save and retry](https://github.com/izu-san/septone/milestone/2) | Finish a seven-key song with BGA, recover scores after restart and retry with the same or a new layout. |
+| [M3 · Personal bot rivals](https://github.com/izu-san/septone/milestone/3) | Keep targets stable across retries and preserve past match outcomes after skill updates. |
+| [M4 · Grade courses](https://github.com/izu-san/septone/milestone/4) | Enforce course rules and keep course results separate from regular play. |
+
+See the [development workflow](CONTRIBUTING.md) for how issues and pull requests track progress.
