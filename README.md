@@ -2,7 +2,7 @@
 
 Septone is a personal BMS client for Linux written in C++23. It focuses on 1P seven-key play, with quick song selection from difficulty tables, retries, score history, and matches against local bot rivals.
 
-The development client can preview a local Lua song selection skin with sample entries. Gameplay is still planned.
+The development client can preview a local Lua song selection skin with sample entries. Use the opt-in single-song loop for gameplay.
 
 ## Confirmed requirements
 
@@ -18,9 +18,9 @@ The initial environment runs CachyOS x86_64 with Wayland and PipeWire on a Core 
 
 ### Build and launch on Linux
 
-Use Python 3.11+, Clang with a C++23 standard library, CMake 3.25 or newer, Ninja, nlohmann_json 3.11+, SDL 3.2 or newer, Lua 5.4 or 5.5, libpng, PipeWire, libsndfile, XCB, pkg-config, FreeType, HarfBuzz, Fontconfig, Noto CJK and GoogleTest. The CachyOS build was tested with Clang 23.1.7, CMake 4.5.2, Ninja 1.13.2, SDL 3.4.22 and GoogleTest 1.18.0.
+Use Python 3.11+, Clang with a C++23 standard library, CMake 3.25 or newer, Ninja, nlohmann_json 3.11+, SDL 3.2 or newer, Lua 5.4 or 5.5, libpng, PipeWire, libsndfile, XCB, Cairo with XCB, FFmpeg (libavformat, libavcodec, libavutil, libswscale), pkg-config, FreeType, HarfBuzz, Fontconfig, Noto CJK and GoogleTest. The CachyOS build was tested with Clang 23.1.7, CMake 4.5.2, Ninja 1.13.2, SDL 3.4.22 and GoogleTest 1.18.0.
 
-On CachyOS, install the development packages with `sudo pacman -S --needed gcc clang cmake ninja nlohmann-json sdl3 pipewire libsndfile libxcb gtest lua libpng pkgconf freetype2 harfbuzz fontconfig noto-fonts-cjk ttf-dejavu`. The [Linux workflow](.github/workflows/linux.yml) lists the equivalent Ubuntu 26.04 packages.
+On CachyOS, install the development packages with `sudo pacman -S --needed gcc clang cmake ninja nlohmann-json sdl3 pipewire libsndfile libxcb cairo ffmpeg gtest lua libpng pkgconf freetype2 harfbuzz fontconfig noto-fonts-cjk ttf-dejavu`. The [Linux workflow](.github/workflows/linux.yml) lists the equivalent Ubuntu 26.04 packages.
 
 From the root of a clean checkout, run
 
@@ -117,7 +117,7 @@ Run the preparation command again with `--offline` to index local bmson files ag
 ./build/linux/septone --prepare tests/fixtures/seven.bmson 0 RANDOM 5489 1
 ```
 
-The first seed has no effect on bmson. Version 1.0.0 beat-7k charts use the same lane mappings as BMS. The checker reports sound and BGA event counts. Audio playback, rendering and judgment are pending.
+The first seed has no effect on bmson. Version 1.0.0 beat-7k charts use the same lane mappings as BMS. The checker reports sound and BGA event counts. Use the single-song loop for playback and judgment.
 
 ### Check input and playback
 
@@ -133,3 +133,17 @@ python3 tests/audio_check.py build/linux/audio_device --device
 ```
 
 This injects SDL events inside the test process and checks timing during the pause, command overflow and retry. It cannot measure keyboard or speaker latency.
+
+### Play one song
+
+Use X11 or XWayland with PipeWire and trusted local files. Add the skin root to the table browser command.
+
+```sh
+root=~/.local/share/septone/skin
+./build/linux/septone --skin "$root/Luxe_Flat/music_select.luaskin" \
+  --tables ~/.local/share/septone/tables/sp/tables.tsv --play "$root"
+```
+
+Press Enter on a local chart. Right cycles NORMAL, MIRROR and RANDOM. Enter starts play. Use Z S X D C F V in US physical positions and A for scratch. B toggles BGA. During play or results, R retries the same mapping and N rerolls RANDOM while keeping the chart branch. Escape returns to the same row.
+
+This preview uses the Luxe_Flat decide background, WMII_FHD play7ac lane and BGA geometry and static play and result artwork. The client draws notes, holds, judgments, gauge and score. It uses a fixed 1.2 second approach, Normal gauge, rank 100 and TOTAL 300. Scores are transient. See the [single-song specification](docs/specs/play.md).

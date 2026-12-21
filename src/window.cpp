@@ -1,4 +1,5 @@
 #include "window.hpp"
+#include "play.hpp"
 #include "preview_renderer.hpp"
 #include "selection.hpp"
 #include <SDL3/SDL.h>
@@ -22,7 +23,7 @@ bool present(SDL_Window *window) {
 }
 } // namespace
 
-int run_window(Selection *skin) {
+int run_window(Selection *skin, const char *root) {
   std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window(
       SDL_CreateWindow("Septone", 960, 540, 0), SDL_DestroyWindow);
   if (!window)
@@ -53,10 +54,20 @@ int run_window(Selection *skin) {
         break;
       if (event.key.key == SDLK_UP || event.key.key == SDLK_DOWN)
         skin->move(event.key.key == SDLK_DOWN ? 1 : -1);
-      else if (!event.key.repeat &&
-               (event.key.key == SDLK_RETURN || event.key.key == SDLK_KP_ENTER))
+      else if (!event.key.repeat && (event.key.key == SDLK_RETURN ||
+                                     event.key.key == SDLK_KP_ENTER)) {
         skin->open();
-      else if (!event.key.repeat && event.key.key == SDLK_BACKSPACE)
+        if (root && skin->confirmed()) {
+          SDL_HideWindow(window.get());
+          try {
+            play::run(skin->confirmed()->path, root);
+          } catch (const std::exception &ex) {
+            std::fprintf(stderr, "Play: %s\n", ex.what());
+          }
+          SDL_ShowWindow(window.get());
+          skin->move(0);
+        }
+      } else if (!event.key.repeat && event.key.key == SDLK_BACKSPACE)
         skin->back();
       else
         break;

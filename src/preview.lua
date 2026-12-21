@@ -167,6 +167,8 @@ end
 local function run(config)
     local state = api("main_state", {
         option = option,
+        offset = function() return {x=0,y=0,w=0,h=0,a=0} end,
+        select_pressed = function() return false end,
         text = function(id) return (id == 10 or id == 12) and songs[current] or "" end,
         number = function() return 0 end,
         timer_off_value = math.mininteger,
@@ -224,13 +226,12 @@ for _, property in ipairs(header.property or {}) do
     if property.item and property.item[1] then choices[property.name] = property.item[1].op end
 end
 for _, id in pairs(choices) do chosen[id] = true end
-local config = api("skin_config", {option = choices, get_path = function(path) return path end})
+local offsets = {}
+for _, item in ipairs(header.offset or {}) do
+    offsets[item.name] = {x=0, y=0, w=0, h=0, r=0, g=0, b=0, a=0}
+end
+local config = api("skin_config", {option = choices, offset = offsets, file_path = {}, get_path = function(path) return path end})
 local skin = run(config)
-assert(skin.type == 5 and skin.w > 0 and skin.h > 0, "invalid selection canvas")
-local list = assert(skin.songlist, "missing song list")
-local center = assert(math.tointeger(list.center), "invalid song list center") + 1
-assert(list.liston[center] and list.listoff[center], "missing center row")
-
 local function index(entries, field)
     local result = {}
     for _, item in ipairs(entries or {}) do result[item.id] = field and item[field] or item end
@@ -254,6 +255,38 @@ local function layout(destination, id)
             path = path and resolve(path, true), image = image, op = destination.op,
             draw = destination.draw, timer = destination.timer, alpha = rect.a, rect = rect}
 end
+
+-- The single-song renderer consumes fixed geometry and static art.
+if entry == "play7ac.luaskin" or entry == "result.luaskin" then
+    local items, seen = {}, {}
+    local wanted = {background=true, bga=true, songinfobar=true, songinfobar_center=true,
+                    bg_default_failed=true, bg_default_clear=true, topShadow=true, bottomShadow=true}
+    for _, d in ipairs(skin.destination) do
+        if wanted[d.id] and not seen[d.id] then
+            items[#items+1] = layout(d, d.id)
+            seen[d.id] = true
+        end
+    end
+    if skin.note then
+        for i, rect in ipairs(skin.note.dst) do
+            items[#items+1] = layout({dst={rect}}, "lane"..i)
+        end
+    end
+    return function()
+        for _, item in ipairs(items) do
+            local src = item.image or {}
+            emit(item.id,item.x,item.y,item.w,item.h,"",item.path or "",
+                 src.x or 0,src.y or 0,src.w or -1,src.h or -1,false,0,"",0,0,
+                 0,0,0,0,255,255,255,255,false)
+        end
+        return skin.w,skin.h,entry
+    end
+end
+
+assert(skin.type == 5 and skin.w > 0 and skin.h > 0, "invalid selection canvas")
+local list = assert(skin.songlist, "missing song list")
+local center = assert(math.tointeger(list.center), "invalid song list center") + 1
+assert(list.liston[center] and list.listoff[center], "missing center row")
 
 local function visible(item)
     if item.alpha == 0 then return false end

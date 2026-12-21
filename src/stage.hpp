@@ -1,0 +1,49 @@
+#pragma once
+#include "audio.hpp"
+#include "play.hpp"
+#include <SDL3/SDL_scancode.h>
+#include <atomic>
+#include <functional>
+#include <mutex>
+#include <thread>
+namespace play {
+enum class Screen { Decide, Game, Result };
+struct Snapshot {
+  Screen screen = Screen::Decide;
+  int mode = 0;
+  int64_t now = -1;
+  unsigned held = 0;
+  bool hidden = false, loss = false;
+  std::optional<scoring::Outcome> last;
+  std::optional<int64_t> miss;
+  scoring::Lamp lamp = scoring::Lamp::Failed;
+};
+// True requests a fresh stream and renderer for the next attempt.
+bool control(Snapshot &, bms::Mapping &, std::mt19937 &, SDL_Scancode);
+// Main thread owns each attempt. Song and timeline outlive it.
+class Attempt {
+  const Timeline &timeline;
+  scoring::Live judge;
+  std::array<int, 8> source{};
+  int64_t watermark = -1000000000000LL;
+  size_t seen = 0;
+
+public:
+  Snapshot view{Screen::Game};
+  audio::Engine engine;
+  Attempt(const Timeline &, const audio::Song &, bms::Mapping);
+  void input(int lane, bool down, int64_t captureUs, bool focus = false);
+  void tick(int64_t nowUs);
+};
+using Sink = std::function<void(std::span<const uint32_t>)>;
+struct Stage {
+  // Main thread replaces one complete snapshot. Rendering never holds
+  // this lock during drawing, decoding or server communication.
+  std::mutex mutex;
+  Snapshot state;
+  std::atomic<bool> ready{}, failed{};
+  void draw(std::stop_token, uint32_t, const std::filesystem::path &,
+            const std::filesystem::path &, const Timeline &, bms::Mapping,
+            size_t, Sink = {});
+};
+} // namespace play

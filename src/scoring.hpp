@@ -2,6 +2,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <vector>
@@ -50,6 +51,19 @@ struct Result {
   std::vector<Outcome> trace;
   bool stopped = false;
   Lamp lamp = Lamp::Failed;
+};
+// Borrows ordered notes for the session. Feed ordered alternating edges
+// before committing silent deadlines through their timestamp.
+class Live {
+  struct State;
+  std::unique_ptr<State> state;
+
+public:
+  Live(std::span<const Note>, Rules);
+  ~Live();
+  void advance(int64_t);
+  void input(Edge);
+  const Result &result() const;
 };
 // All times are song microseconds. Invalid traces throw std::invalid_argument.
 Result evaluate(std::span<const Note>, std::span<const Edge>, Rules);

@@ -58,7 +58,16 @@ struct PulseTimeline {
   bool operator==(const PulseTimeline &) const = default;
 };
 
+struct Picture {
+  int64_t time;
+  int track;
+  uint32_t id;
+  bool operator==(const Picture &) const = default;
+};
 struct Chart {
+  std::vector<std::pair<int64_t, std::optional<int64_t>>> times;
+  std::map<uint32_t, std::string> images;
+  std::vector<Picture> visuals;
   std::optional<PulseTimeline> pulses;
   std::vector<SoundEvent> timed; // Text playback only, pulse unused.
   bool playerWarning = false;

@@ -237,14 +237,46 @@ struct Replay {
   }
 };
 } // namespace
-Result evaluate(std::span<const Note> notes, std::span<const Edge> edges,
-                Rules rules) {
+static void validate(std::span<const Note> notes, Rules rules) {
   auto valid = [](Gauge g) { return g >= Gauge::Assist && g <= Gauge::Hazard; };
   if (notes.empty() || notes.size() > 1000000 ||
       !(rules.total > 0 && rules.total <= 1000000) || rules.rank < 25 ||
       rules.rank > 125 || !valid(rules.selected) || !valid(rules.bottom) ||
       rules.shift < Shift::None || rules.shift > Shift::Under)
     throw std::invalid_argument("Invalid note count or scoring rules");
+}
+struct Live::State {
+  Replay replay;
+  size_t next = 0;
+};
+Live::Live(std::span<const Note> notes, Rules rules) {
+  validate(notes, rules);
+  state = std::make_unique<State>(State{Replay{
+      notes, {rules, notes.size()}, {}, std::vector<bool>(notes.size()), {}}});
+  state->replay.prepare({});
+}
+Live::~Live() = default;
+void Live::advance(int64_t time) {
+  auto &r = state->replay;
+  while (!r.score.result.stopped && state->next < r.deadlines.size() &&
+         std::get<0>(r.deadlines[state->next]) <= time)
+    r.expire(r.deadlines[state->next++]);
+  r.score.result.lamp = r.score.lamp();
+}
+void Live::input(Edge e) {
+  if (e.lane < 0 || e.lane >= 8 || e.time < -1000000000000LL ||
+      e.time > 1000000000000LL)
+    throw std::invalid_argument("Invalid live edge");
+  advance(e.time - 1);
+  auto &r = state->replay;
+  if (!r.score.result.stopped)
+    r.input(e);
+  r.score.result.lamp = r.score.lamp();
+}
+const Result &Live::result() const { return state->replay.score.result; }
+Result evaluate(std::span<const Note> notes, std::span<const Edge> edges,
+                Rules rules) {
+  validate(notes, rules);
   Replay replay{
       notes, {rules, notes.size()}, {}, std::vector<bool>(notes.size()), {}};
   replay.prepare(edges);
