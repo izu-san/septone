@@ -19,9 +19,20 @@ struct Record {
 using Lines = std::array<std::string, 4>;
 struct Summary {
   std::optional<Record> previous, ex, bp, lamp;
+  int64_t position = 0, groups = 0;
   std::string heading() const;
   Lines lines() const;
 };
+class Browser {
+public:
+  // One chart per browser. Positive steps move toward older groups.
+  Summary read(const std::filesystem::path &, const std::string &chart,
+               int step = 0);
+
+private:
+  int64_t index = 0;
+};
+std::string conditions(const bms::ChartRules &);
 std::string identity(std::string_view bytes, const std::string &expected);
 std::filesystem::path database();
 Record finish(std::string chart, uint32_t seed, int mode, bms::Mapping mapping,

@@ -125,21 +125,12 @@ TEST_F(History, EmptyDatabase) {
 
 TEST_F(History, RulesGroups) {
   auto a = make(10, 1, scoring::Lamp::Normal);
-  EXPECT_EQ(a.rules, "v2-normal-ln-r100-t300");
-  save(path, a);
-  sqlite3 *db;
-  ASSERT_EQ(sqlite3_open(path.c_str(), &db), SQLITE_OK);
-  ASSERT_EQ(sqlite3_exec(db, "UPDATE attempts SET rules='v1-normal-100-300-ln'",
-                         nullptr, nullptr, nullptr),
-            SQLITE_OK);
-  sqlite3_close(db);
-  EXPECT_TRUE(read(path, "chart").heading().contains("Legacy"));
-  EXPECT_THROW(save(path, a), std::runtime_error);
+  EXPECT_EQ(a.rules, "normal-ln-r100-t300");
   auto b = make(1, 1, scoring::Lamp::Failed);
   EXPECT_FALSE(save(path, b).previous);
   EXPECT_EQ(read(path, "chart").ex->id, b.id);
   auto c = make(2, 1, scoring::Lamp::Failed);
-  c.rules = "v2-normal-ln-r75-t300.125";
+  c.rules = "normal-ln-r75-t300.125";
   EXPECT_FALSE(save(path, c).previous);
   EXPECT_TRUE(
       read(path, "chart").heading().contains("Rank 75%   TOTAL 300.125"));
@@ -149,8 +140,9 @@ TEST_F(History, RulesGroups) {
   EXPECT_FALSE(save(path, c).previous);
   EXPECT_EQ(save(path, make(2, 0, scoring::Lamp::Max)).previous, b);
   EXPECT_EQ(read(path, "chart").ex->ex, 2);
-  for (auto bad : {"v2-normal-ln-r75-t300.0", "v2-normal-ln-r75-tNaN",
-                   "v2-normal-ln-r075-t300", "unknown"}) {
+  for (auto bad :
+       {"normal-ln-r75-t3e2", "normal-ln-r75-t+300", "normal-ln-r75-t300.0",
+        "normal-ln-r75-tNaN", "normal-ln-r075-t300", "unknown"}) {
     auto invalid = make(3, 0, scoring::Lamp::Normal);
     invalid.rules = bad;
     EXPECT_THROW(save(path, invalid), std::runtime_error);
@@ -158,7 +150,7 @@ TEST_F(History, RulesGroups) {
 }
 
 TEST_F(History, ExactConditions) {
-  for (double total : {std::numeric_limits<double>::denorm_min(), 1000000.,
+  for (double total : {std::numeric_limits<double>::denorm_min(), 1000000., 0.1,
                        300., std::nextafter(300., 301.)}) {
     bms::ChartRules rules{.rank = 75, .total = total};
     if (total == 1000000.) {
@@ -184,4 +176,43 @@ TEST_F(History, ExactConditions) {
   sqlite3_close(db);
   EXPECT_THROW(read(path, "x"), std::runtime_error);
   EXPECT_EQ(read(path, "chart").previous, valid);
+}
+
+TEST_F(History, BrowseConditions) {
+  auto first = make(20, 0, scoring::Lamp::Max);
+  first.rules = "normal-ln-r100-t301";
+  save(path, first);
+  auto a = make(5, 1, scoring::Lamp::Normal);
+  auto b = make(2, 2, scoring::Lamp::Failed);
+  b.rules = "normal-ln-r75-t300";
+  auto c = make(1, 4, scoring::Lamp::Failed);
+  c.utc = 1;
+  save(path, a);
+  save(path, b);
+  EXPECT_EQ(save(path, c).previous, a);
+  EXPECT_EQ(save(path, c).ex, a);
+  Browser browser;
+  auto latest = browser.read(path, "chart");
+  EXPECT_EQ(latest.previous, c);
+  EXPECT_EQ(latest.ex, a);
+  EXPECT_EQ(latest.bp, a);
+  EXPECT_EQ(latest.lamp, a);
+  EXPECT_TRUE(latest.heading().contains("Normal LN"));
+  EXPECT_TRUE(latest.heading().contains("1/3"));
+  EXPECT_EQ(browser.read(path, "chart", 1).previous, b);
+  EXPECT_EQ(browser.read(path, "chart").previous, b);
+  auto old = browser.read(path, "chart", 1);
+  EXPECT_EQ(old.previous, first);
+  EXPECT_TRUE(old.heading().contains("TOTAL 301"));
+  EXPECT_EQ(browser.read(path, "chart", 1).previous, c);
+  EXPECT_EQ(browser.read(path, "chart", -1).previous, first);
+  EXPECT_EQ(read(path, "chart").previous, c);
+  sqlite3 *db;
+  ASSERT_EQ(sqlite3_open(path.c_str(), &db), SQLITE_OK);
+  ASSERT_EQ(sqlite3_exec(db, "UPDATE attempts SET rules='invalid' WHERE seq=3",
+                         nullptr, nullptr, nullptr),
+            SQLITE_OK);
+  sqlite3_close(db);
+  EXPECT_THROW(browser.read(path, "chart", -1), std::runtime_error);
+  EXPECT_EQ(browser.read(path, "chart", -1).previous, c);
 }
