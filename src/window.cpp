@@ -46,9 +46,11 @@ int run_window(Selection *skin, const char *root) {
       heading = "H  SCORE HISTORY";
       lines = {"History unavailable. Select a local chart."};
       if (auto &row = skin->highlighted(); row) {
+        bool verified = false;
         try {
           auto id =
               history::identity(bms::source(row->path).bytes, row->digest);
+          verified = true;
           auto summary = browser.read(history::database(), id, step);
           heading = summary.heading();
           lines = summary.lines();
@@ -56,6 +58,8 @@ int run_window(Selection *skin, const char *root) {
           std::fprintf(stderr, "History: %s\n", e.what());
           lines = {"History unavailable. Check chart and database."};
         }
+        if (verified)
+          heading += browser.hint();
       }
     }
     return SDL_SetWindowTitle(window.get(),

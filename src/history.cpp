@@ -192,6 +192,7 @@ Summary read(const fs::path &path, const std::string &chart) {
 
 Summary Browser::read(const fs::path &path, const std::string &chart,
                       int step) {
+  groups = 0;
   if (!fs::exists(path))
     return {};
   Database db(path, false);
@@ -203,7 +204,7 @@ Summary Browser::read(const fs::path &path, const std::string &chart,
   count.bind(1, chart);
   if (!count.next() || !count.number(0))
     return {};
-  const auto groups = count.number(0);
+  groups = count.number(0);
   if (index >= groups)
     index = 0;
   // Advance before decoding so a damaged group never traps navigation.
@@ -220,10 +221,13 @@ Summary Browser::read(const fs::path &path, const std::string &chart,
     throw std::runtime_error("Missing history group");
   auto rules = selected.text(0);
   describe(rules);
-  auto summary = summarize(db, chart, rules, INT64_MAX);
-  summary.position = index + 1;
-  summary.groups = groups;
-  return summary;
+  return summarize(db, chart, rules, INT64_MAX);
+}
+
+std::string Browser::hint() const {
+  if (groups < 2)
+    return {};
+  return std::format("   Left/Right {}/{}", index + 1, groups);
 }
 Summary save(const fs::path &path, const Record &r) {
   describe(r.rules);
@@ -298,12 +302,8 @@ Record finish(std::string chart, uint32_t seed, int mode, bms::Mapping mapping,
   return r;
 }
 std::string Summary::heading() const {
-  std::string title = "H  SCORE HISTORY";
-  if (previous)
-    title += "   /   " + describe(previous->rules);
-  if (groups > 1)
-    title += std::format("   Left/Right {}/{}", position, groups);
-  return title;
+  return previous ? "H  SCORE HISTORY   /   " + describe(previous->rules)
+                  : "H  SCORE HISTORY";
 }
 Lines Summary::lines() const {
   if (!previous)

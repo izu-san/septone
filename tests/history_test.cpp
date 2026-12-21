@@ -198,7 +198,7 @@ TEST_F(History, BrowseConditions) {
   EXPECT_EQ(latest.bp, a);
   EXPECT_EQ(latest.lamp, a);
   EXPECT_TRUE(latest.heading().contains("Normal LN"));
-  EXPECT_TRUE(latest.heading().contains("1/3"));
+  EXPECT_TRUE(browser.hint().contains("1/3"));
   EXPECT_EQ(browser.read(path, "chart", 1).previous, b);
   EXPECT_EQ(browser.read(path, "chart").previous, b);
   auto old = browser.read(path, "chart", 1);
@@ -214,5 +214,6 @@ TEST_F(History, BrowseConditions) {
             SQLITE_OK);
   sqlite3_close(db);
   EXPECT_THROW(browser.read(path, "chart", -1), std::runtime_error);
+  EXPECT_TRUE(browser.hint().contains("2/3"));
   EXPECT_EQ(browser.read(path, "chart", -1).previous, c);
 }
