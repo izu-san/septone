@@ -8,8 +8,8 @@ Use the strictest applicable row. Every author reviews their own diff. Independe
 | Other features | Independent review for ambiguous or cross-component behavior | Independent review required |
 | Small fixes, refactors, tests and tooling | Issue criteria suffice | Independent review required |
 | Development policy | Independent draft review | Independent review required, draft review may cover the same diff |
-| Other substantive documentation | Issue criteria suffice | Independent review required |
-| Typos and minor documentation | Issue criteria suffice | Self-review |
+| Other documentation outside the self-review exception | Issue criteria suffice | Independent review required |
+| Minor documentation on the paths listed below | Issue criteria suffice | Self-review |
 
 When Codex is the author, it invokes Claude CLI automatically for required reviews. Use a fresh session, for example `claude -p --model opus --tools "" --no-session-persistence --output-format json` with a review packet on standard input. Confirm that the JSON `modelUsage` identifies Opus producing the review output. If attribution is unclear, repeat the review with an explicit model ID and verify the result.
 
@@ -28,3 +28,16 @@ Supply the goal, criteria, relevant constraints and specification. For PR review
 Validate findings against the specification, source and reproducible evidence. Record rejected findings with reasons. Escalate unresolved design or correctness disagreements to the owner. List each deferred Medium finding and its rationale for the owner to accept or reject when requesting approval. Record each owner decision in the PR and link a follow-up issue for each accepted deferral before merging. After corrections rerun affected checks and request independent review of the fixes and any material changes. Repeat specification review if required behavior changed.
 
 Record the reviewer, scope, revision, findings, dispositions and remaining gaps in the PR. Resolve review threads and ensure required checks pass. Keep the PR open without auto-merge until the owner explicitly approves that revision in chat. Record the approved commit SHA and date in the PR without quoting private chat. Recheck the head, issue links, checks and threads before merging. Obtain fresh approval if the head changes. Follow [CONTRIBUTING](../../CONTRIBUTING.md) for squash merge.
+
+## GitHub check
+
+Use the four [template](../../.github/pull_request_template.md) headings in order. Put each issue reference on its own line. The check accepts existing local issues, including closed ones for follow-up work. In Review, start with the two fields below, using the actual model ID and full PR head SHA. For a Codex review, add `Role swap: YYYY-MM-DD <scope>` on the next line. Follow with the review summary.
+
+```text
+Reviewer: claude-opus-5-5
+Revision: <full head SHA>
+```
+
+Use Opus for human-authored changes too. Use `Reviewer: self` only for minor edits to the root README or the existing client design, native architecture and BMS comparison documents. Other paths require independent review, even for small edits. Review every new head at least for the delta and refresh the body. Editing the body reruns the check.
+
+The workflow checks formatting, issue existence, whitespace and the recorded revision, including on drafts. It cannot establish review authenticity, TDD order, verification quality or owner consent. Changes to the workflow itself need particular scrutiny because PRs run their own checks. At merge time verify the latest run, title and approval, and use `gh pr merge --squash --match-head-commit <approved-sha>`.

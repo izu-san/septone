@@ -4,12 +4,17 @@
 
 ## Related work
 
-<!-- Use "Closes #123" only when all acceptance criteria are met. Use "Refs #123" for partial work. -->
+<!-- One line per issue. Use Closes #123 for completed work or Refs #123 for partial work. -->
 
 ## Verification
 
-<!-- List the checks performed, their results and anything still unverified. -->
+<!-- Map acceptance criteria to checks, results and remaining gaps. -->
 
 ## Review
 
-<!-- Record the review scope, reviewer, revision, findings and dispositions, or explain why self-review suffices. -->
+<!-- Replace this comment with the following lines, without blank lines between fields.
+Reviewer: <exact model ID or self>
+Revision: <full head commit SHA>
+Role swap: YYYY-MM-DD <scope of owner consent, only for Codex reviews>
+Summarize findings and dispositions or explain why self-review suffices.
+-->

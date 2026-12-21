@@ -16,4 +16,4 @@ Follow the [development workflow](docs/development/workflow.md) to specify behav
 4. Review the diff and resolve all review threads. Keep `main` buildable and playable as those capabilities become available. Complete the [review procedure](docs/development/review.md) and leave the PR open. GitHub does not require a formal reviewer approval for solo work.
 5. Only after the owner explicitly authorizes the reviewed revision in chat, squash merge using the pull request title. GitHub deletes the merged branch automatically.
 
-Direct pushes, force pushes and deletion of `main` are blocked for everyone. There are no bypass actors. Require CI checks once a working CI workflow is in place.
+Direct pushes, force pushes and deletion of `main` are blocked for everyone. There are no bypass actors. Require the working `Septone PR policy` check on main. See the [PR body format](docs/development/review.md#github-check).
