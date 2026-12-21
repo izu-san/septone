@@ -33,7 +33,8 @@ int run_window(Selection *skin, const char *root) {
     preview.emplace(window.get());
   bool historyVisible = false;
   std::string problem;
-  auto refresh = [&] {
+  history::Browser browser;
+  auto refresh = [&](int step = 0) {
     if (!skin)
       return present(window.get());
     history::Lines lines{};
@@ -45,16 +46,20 @@ int run_window(Selection *skin, const char *root) {
       heading = "H  SCORE HISTORY";
       lines = {"History unavailable. Select a local chart."};
       if (auto &row = skin->highlighted(); row) {
+        bool verified = false;
         try {
           auto id =
               history::identity(bms::source(row->path).bytes, row->digest);
-          auto summary = history::read(history::database(), id);
+          verified = true;
+          auto summary = browser.read(history::database(), id, step);
           heading = summary.heading();
           lines = summary.lines();
         } catch (const std::exception &e) {
           std::fprintf(stderr, "History: %s\n", e.what());
           lines = {"History unavailable. Check chart and database."};
         }
+        if (verified)
+          heading += browser.hint();
       }
     }
     return SDL_SetWindowTitle(window.get(),
@@ -76,6 +81,12 @@ int run_window(Selection *skin, const char *root) {
       if (!skin)
         break;
       problem.clear();
+      if (historyVisible &&
+          (event.key.key == SDLK_LEFT || event.key.key == SDLK_RIGHT)) {
+        if (!event.key.repeat && !refresh(event.key.key == SDLK_RIGHT ? 1 : -1))
+          return fail("Browse score history");
+        break;
+      }
       if (!event.key.repeat && event.key.key == SDLK_H)
         historyVisible = !historyVisible;
       else if (event.key.key == SDLK_UP || event.key.key == SDLK_DOWN)
@@ -105,6 +116,7 @@ int run_window(Selection *skin, const char *root) {
         skin->back();
       else
         break;
+      browser = {};
       [[fallthrough]];
     case SDL_EVENT_WINDOW_EXPOSED:
     case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:

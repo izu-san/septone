@@ -11,8 +11,7 @@ extern "C" {
 namespace history {
 namespace fs = std::filesystem;
 namespace {
-constexpr std::string_view legacy = "v1-normal-100-300-ln";
-constexpr std::string_view prefix = "v2-normal-ln-r";
+constexpr std::string_view prefix = "normal-ln-r";
 std::string ruleKey(const bms::ChartRules &rules) {
   if (!rules.supported())
     throw std::runtime_error("Unsupported history rules");
@@ -20,8 +19,6 @@ std::string ruleKey(const bms::ChartRules &rules) {
 }
 
 std::string describe(std::string_view key) {
-  if (key == legacy)
-    return "Legacy Normal LN   Rank 100%   TOTAL 300";
   bms::ChartRules rules;
   auto parse = [](std::string_view part, auto &value) {
     auto end = part.data() + part.size();
@@ -33,7 +30,7 @@ std::string describe(std::string_view key) {
       !parse(key.substr(prefix.size(), split - prefix.size()), rules.rank) ||
       !parse(key.substr(split + 2), rules.total) || ruleKey(rules) != key)
     throw std::runtime_error("Unknown score rules");
-  return "Normal LN   " + rules.label();
+  return conditions(rules);
 }
 
 std::string digest(std::string_view data, const char *algorithm) {
@@ -185,25 +182,54 @@ Summary summarize(Database &db, const std::string &chart,
   return s;
 }
 } // namespace
+std::string conditions(const bms::ChartRules &rules) {
+  return "Normal LN   " + rules.label();
+}
+
 Summary read(const fs::path &path, const std::string &chart) {
+  return Browser{}.read(path, chart);
+}
+
+Summary Browser::read(const fs::path &path, const std::string &chart,
+                      int step) {
+  groups = 0;
   if (!fs::exists(path))
     return {};
   Database db(path, false);
   db.exec("BEGIN");
   if (!initialized(db))
     return {};
-  Statement latest(db, "SELECT rules FROM attempts WHERE chart=? AND "
-                       "completed=1 ORDER BY seq DESC LIMIT 1");
-  latest.bind(1, chart);
-  if (!latest.next())
+  Statement count(db, "SELECT count(DISTINCT rules) FROM attempts "
+                      "WHERE chart=? AND completed=1");
+  count.bind(1, chart);
+  if (!count.next() || !count.number(0))
     return {};
-  auto rules = latest.text(0);
+  groups = count.number(0);
+  if (index >= groups)
+    index = 0;
+  // Advance before decoding so a damaged group never traps navigation.
+  if (step > 0)
+    index = index == groups - 1 ? 0 : index + 1;
+  if (step < 0)
+    index = index == 0 ? groups - 1 : index - 1;
+  Statement selected(
+      db, "SELECT rules FROM attempts WHERE chart=? AND "
+          "completed=1 GROUP BY rules ORDER BY max(seq) DESC LIMIT 1 OFFSET ?");
+  selected.bind(1, chart);
+  selected.bind(2, index);
+  if (!selected.next())
+    throw std::runtime_error("Missing history group");
+  auto rules = selected.text(0);
   describe(rules);
   return summarize(db, chart, rules, INT64_MAX);
 }
+
+std::string Browser::hint() const {
+  if (groups < 2)
+    return {};
+  return std::format("   Left/Right {}/{}", index + 1, groups);
+}
 Summary save(const fs::path &path, const Record &r) {
-  if (!r.rules.starts_with(prefix))
-    throw std::runtime_error("Expected current score rules");
   describe(r.rules);
   if (path.has_parent_path())
     fs::create_directories(path.parent_path());

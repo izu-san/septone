@@ -271,8 +271,9 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
           canvas.label(425, 550, 45,
                        "EX " + number(ex) + " / " + number(t.notes.size() * 2) +
                            "      Gauge " + number(gauge) + "%     " + layout);
-          canvas.label(425, 625, 32,
-                       rules + "   /   " + std::string(modes[s.mode]));
+          canvas.label(425, 625, 28,
+                       history::conditions(t.rules) + "   /   Layout " +
+                           modes[s.mode]);
           canvas.label(425, 700, 37,
                        "R  Retry       N  Reroll RANDOM       Esc  Back");
         }
