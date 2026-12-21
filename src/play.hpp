@@ -3,6 +3,7 @@
 #include "scoring.hpp"
 #include <random>
 #include <stdexcept>
+struct SDL_Window;
 namespace play {
 struct Cue {
   int64_t time;
@@ -23,6 +24,7 @@ struct Timeline {
   Frame at(int64_t now, std::optional<int64_t> miss) const;
 };
 bms::Mapping reroll(bms::Mapping, std::mt19937 &);
-void run(const std::filesystem::path &, const std::filesystem::path &,
-         const bms::Source &, const std::string &);
+void run(SDL_Window *selection, const std::filesystem::path &,
+         const std::filesystem::path &, const bms::Source &,
+         const std::string &);
 } // namespace play

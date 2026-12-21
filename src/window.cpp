@@ -39,7 +39,7 @@ int run_window(Selection *skin, const char *root) {
     history::Lines lines{};
     std::string heading;
     if (!problem.empty()) {
-      heading = "Unable to play";
+      heading = "Playback error";
       lines = {problem};
     } else if (historyVisible) {
       heading = "H  SCORE HISTORY";
@@ -90,8 +90,7 @@ int run_window(Selection *skin, const char *root) {
             auto source = bms::source(row.path);
             auto id = history::identity(source.bytes, row.digest);
             problem.clear();
-            SDL_HideWindow(window.get());
-            play::run(row.path, root, source, id);
+            play::run(window.get(), row.path, root, source, id);
           } catch (const play::UnsupportedRules &ex) {
             problem = ex.what();
           } catch (const std::exception &ex) {

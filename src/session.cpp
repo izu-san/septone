@@ -80,8 +80,8 @@ void persist(Snapshot &view, std::optional<history::Record> &pending,
     view.records = {"History unavailable"};
   }
 }
-void run(const fs::path &path, const fs::path &root, const bms::Source &source,
-         const std::string &chartId) {
+void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
+         const bms::Source &source, const std::string &chartId) {
   auto seed = std::random_device{}();
   std::seed_seq lanes{seed, 0x4c414e45u};
   std::mt19937 rng(lanes);
@@ -91,6 +91,7 @@ void run(const fs::path &path, const fs::path &root, const bms::Source &source,
   for (auto &warning : song.warnings)
     std::fprintf(stderr, "Warning: %s\n", warning.c_str());
   auto keys = audio::bindings("zsxdcfva");
+  SDL_HideWindow(selection);
   std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window(
       SDL_CreateWindow("Septone Play", 960, 540, 0), SDL_DestroyWindow);
   if (!window)

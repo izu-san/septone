@@ -161,6 +161,9 @@ TEST_F(History, ExactConditions) {
   for (double total : {std::numeric_limits<double>::denorm_min(), 1000000.,
                        300., std::nextafter(300., 301.)}) {
     bms::ChartRules rules{.rank = 75, .total = total};
+    if (total == 1000000.) {
+      EXPECT_EQ(rules.label(), "Rank 75%   TOTAL 1e+06");
+    }
     auto row =
         finish("x", 1, 0, bms::layout(bms::Mode::Normal, 0), false, {}, rules);
     EXPECT_FALSE(save(path, row).previous);
