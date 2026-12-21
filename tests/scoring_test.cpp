@@ -72,20 +72,22 @@ TEST(Scoring, ComboAndEmpty) {
   }
 }
 TEST(Scoring, Ends) {
-  for (int lane : {0, 7}) {
-    int i = 0;
-    for (int ms : {120, 160, 200, 220}) {
-      for (int delta : {-1, 0, 1}) {
-        int early = (ms + (lane ? 10 : 0)) * 1000 + delta;
-        auto r = run({{lane, 0, 1000000}},
-                     {{lane, 0}, {lane, 1000000 - early, false}});
-        ASSERT_EQ(r.trace.size(), 1);
-        EXPECT_EQ(r.trace[0].grade, Grade(std::min(3, i + (delta > 0))));
-        EXPECT_EQ(r.trace[0].offset, early);
+  for (int rank : {25, 100, 125})
+    for (int lane : {0, 7}) {
+      int i = 0;
+      for (int ms : {120, 160, 200, 220}) {
+        for (int delta : {-1, 0, 1}) {
+          int early = (ms + (lane ? 10 : 0)) * 10 * rank + delta;
+          auto r =
+              run({{lane, 0, 1000000}},
+                  {{lane, 0}, {lane, 1000000 - early, false}}, {240, rank});
+          ASSERT_EQ(r.trace.size(), 1);
+          EXPECT_EQ(r.trace[0].grade, Grade(std::min(3, i + (delta > 0))));
+          EXPECT_EQ(r.trace[0].offset, early);
+        }
+        ++i;
       }
-      ++i;
     }
-  }
   auto held = run({{0, 0, 500000}}, {{0, 40000}});
   EXPECT_EQ(held.trace.at(0).time, 500001);
   EXPECT_EQ(held.lamp, Lamp::Perfect);
@@ -143,5 +145,35 @@ TEST(Scoring, RecoveryAndFallback) {
       run({{0, 0}, {1, 1000000}}, {{1, 1000000}}, {160.1, 100, Gauge::Hard});
   EXPECT_EQ(hard.trace.back().levels[3], 90.1f);
   EXPECT_EQ(hard.lamp, Lamp::Hard);
+}
+TEST(Scoring, ShiftAndHoldTiming) {
+  std::vector<Note> notes;
+  for (int i = 0; i < 20; i++)
+    notes.push_back({0, i * 1000000});
+  for (auto mode : {Shift::Best, Shift::Under}) {
+    auto r = run(notes, {}, {240, 100, Gauge::Hazard, mode, Gauge::Hard});
+    EXPECT_FALSE(r.stopped);
+    EXPECT_EQ(r.trace.size(), 20);
+    EXPECT_EQ(r.trace.back().active, Gauge::Hard);
+    EXPECT_EQ(r.trace.back().levels[3], 0);
+    EXPECT_EQ(r.lamp, Lamp::Failed);
+  }
+  auto fallback =
+      run(notes, {}, {240, 100, Gauge::Easy, Shift::Under, Gauge::Normal});
+  EXPECT_EQ(fallback.trace.front().active, Gauge::Easy);
+  auto bad = run({{0, 0, 1000000}}, {{0, 180000}, {0, 850000, false}},
+                 {240, 100, Gauge::Hazard});
+  ASSERT_EQ(bad.trace.size(), 1);
+  EXPECT_EQ(bad.trace.front().time, 850000);
+  EXPECT_EQ(bad.trace.front().grade, Grade::Bad);
+  EXPECT_TRUE(bad.stopped);
+  for (int lane : {0, 7})
+    for (int delta : {-1, 0, 1}) {
+      auto late = (lane ? 160000 : 150000) + delta;
+      auto r = run({{lane, 0}}, {{lane, 0}, {lane, 1, false}, {lane, late}});
+      ASSERT_EQ(r.trace.size(), delta > 0 ? 1 : 2);
+      if (delta <= 0)
+        EXPECT_EQ(r.trace.back().grade, Grade::Empty);
+    }
 }
 } // namespace
