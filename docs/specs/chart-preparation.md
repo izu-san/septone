@@ -27,7 +27,7 @@ Verify explicit expected note positions, source lanes, hold spans, sound referen
 
 Only unsigned decimal 36 and 62 are accepted (leading zeros and surrounding spaces or tabs allowed, no signs or trailing text). Compare decoded IDs for definitions, note references, LN markers and distinct releases. Thus aa and AA merge only in base 36. LNOBJ 00 is invalid in both. BMSDecoder.java lines 139–176 scan before branch control, so even a BASE in an inactive arm applies. Include this case in tests. Report actual comparison counts for the local base-62 set against the pinned independent parser, not just exit status.
 
-Strip LF or CRLF before parsing. Longer alphabetic directive names such as BASEBPM are independent metadata. Separate BASE from its argument by spaces or tabs. Reject malformed BASE declarations (including colon or missing separator), non-alphanumeric object digits and malformed WAV suffixes in the supported streams with a line number. Diagnostics need not reproduce ID spelling. Strict invalid-input rejection is intentional and excluded from valid-chart reference equivalence.
+Strip LF or CRLF before parsing. Longer alphabetic directive names such as BASEBPM and WAVCMD are independent metadata. Separate BASE from its argument by spaces or tabs. Reject malformed BASE declarations (including colon or missing separator), non-alphanumeric object digits and malformed WAV suffixes in the supported streams with a line number. Diagnostics need not reproduce ID spelling. Strict invalid-input rejection is intentional and excluded from valid-chart reference equivalence.
 
 ## Reading verification results
 

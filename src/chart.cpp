@@ -280,6 +280,11 @@ Chart parse(View text, uint32_t branchSeed) {
     auto arg = split == View::npos ? View{} : trim(s.substr(split));
     if (branches.control(cmd, arg, line, chart.choices) || !branches.active())
       continue;
+    // WAVCMD and other extended metadata are not two-digit WAV definitions.
+    if (cmd.starts_with("WAV") && cmd.size() > 5 &&
+        std::ranges::all_of(View(cmd).substr(3),
+                            [](char c) { return c >= 'A' && c <= 'Z'; }))
+      continue;
     if (cmd.starts_with("WAV")) {
       int sound = id(s.substr(0, split).substr(3), line, base);
       if (arg.empty())

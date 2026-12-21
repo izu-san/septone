@@ -209,6 +209,18 @@ TEST(Chart, InvalidRadixAndDigits) {
 }
 
 TEST(Chart, BaseBpmIsNotARadix) {
-  auto chart = parse("#BASEBPM 140\n#WAV0a note.wav\n#00119:0A", 0);
+  auto chart =
+      parse("#WAVCMD 00 01 02\n#BASEBPM 140\n#WAV0a note.wav\n#00119:0A", 0);
   EXPECT_EQ(chart.wav.at(chart.notes.at(0).sound), "note.wav");
+}
+
+TEST(Chart, InvalidPlayableDigits) {
+  for (auto row : {"#00111:!0", "#00116:0!", "#00151:!0"}) {
+    try {
+      parse(std::string("#BASE 62\n#00119:01\n") + row, 0);
+      FAIL() << "accepted invalid ID";
+    } catch (const std::runtime_error &e) {
+      EXPECT_STREQ(e.what(), "line 3: invalid object ID");
+    }
+  }
 }
