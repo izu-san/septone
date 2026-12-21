@@ -1,0 +1,14 @@
+#PLAYER 1
+#TITLE Seven Key Test
+#BPM 120
+#WAV01 key.wav
+#WAV02 scratch.wav
+#RANDOM 2
+#IF 1
+#00111:01
+#ELSE
+#00112:01
+#ENDIF
+#ENDRANDOM
+#00116:02
+#00159:0101

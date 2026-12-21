@@ -98,3 +98,13 @@ python3 tools/tables.py ~/.local/share/septone/tables/sp --table Practice https:
 ```
 
 The command remembers extra tables even on refresh failure. Repeating an ID with a different URL fails. Use another directory to start fresh. Rerun preparation after changing files. It reuses unchanged hashes and replaces the registered folder if you specify a different one. Selection checks file presence against the last scan. An edited file can have a stale digest until rescanned. Rebuild old three-column snapshots with `--offline` to enable [confirmation and restoration](docs/specs/chart-selection.md).
+
+### Check seven-key charts
+
+Run the [chart preparation check](docs/specs/chart-preparation.md) without a window or audio device.
+
+```sh
+./build/linux/septone --prepare tests/fixtures/seven.bms 5489 RANDOM 5489 1
+```
+
+The check supports base-36 and case-sensitive base-62 WAV, LNOBJ and playable note IDs. The first seed chooses the chart branch once. Choose `NORMAL`, `MIRROR` or `RANDOM`, then provide one or more lane seeds. Each output row lists the destination of keys 1 through 7 followed by scratch. Repeat the lane seed for the same mapping or change it to reroll. The check counts notes and holds and reports undefined WAV references. It does not look for audio files or start playback.

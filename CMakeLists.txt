@@ -16,6 +16,9 @@ pkg_check_modules(HarfBuzz REQUIRED IMPORTED_TARGET harfbuzz)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS src/preview.lua)
 file(READ src/preview.lua PREVIEW)
 configure_file(src/preview.hpp.in preview.hpp @ONLY)
+add_library(chart STATIC src/chart.cpp)
+target_include_directories(chart PUBLIC src)
+
 add_library(window STATIC src/window.cpp src/selection.cpp src/preview_renderer.cpp src/text.cpp)
 target_include_directories(window PRIVATE ${LUA_INCLUDE_DIR} ${CMAKE_CURRENT_BINARY_DIR})
 target_link_libraries(window PRIVATE ${LUA_LIBRARIES} PNG::PNG Freetype::Freetype Fontconfig::Fontconfig PkgConfig::HarfBuzz)
@@ -23,7 +26,7 @@ target_link_libraries(window PUBLIC SDL3::SDL3)
 target_include_directories(window PUBLIC src)
 
 add_executable(septone src/main.cpp)
-target_link_libraries(septone PRIVATE window)
+target_link_libraries(septone PRIVATE window chart)
 
 include(CTest)
 if(BUILD_TESTING)
@@ -33,6 +36,14 @@ if(BUILD_TESTING)
     add_executable(window_test tests/window_test.cpp)
     target_link_libraries(window_test PRIVATE window GTest::gtest_main)
     include(GoogleTest)
+    add_executable(chart_test tests/chart_test.cpp)
+    target_link_libraries(chart_test PRIVATE chart GTest::gtest_main)
+    gtest_discover_tests(chart_test)
+    add_test(NAME prepare_chart COMMAND ${CMAKE_COMMAND}
+        -DCLIENT=$<TARGET_FILE:septone>
+        -DFILE=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/seven.bms
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/prepare_chart.cmake)
+    set_tests_properties(prepare_chart PROPERTIES ENVIRONMENT SDL_VIDEO_DRIVER=missing)
     add_executable(selection_test tests/selection_test.cpp)
     target_link_libraries(selection_test PRIVATE window GTest::gtest_main)
     gtest_discover_tests(selection_test PROPERTIES ENVIRONMENT SDL_VIDEO_DRIVER=dummy TIMEOUT 10)
