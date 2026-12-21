@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <cstdio>
 #include <fstream>
 #include <numeric>
 #include <random>
@@ -209,6 +210,14 @@ struct Timing {
     char kind = s[4];
     if (kind == '2') {
       scale[bar] = decimal(data, line);
+      return;
+    }
+    if (View("467").contains(kind) &&
+        (data.empty() || data.size() % 2 ||
+         data.find_first_not_of("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJ"
+                                "KLMNOPQRSTUVWXYZ") != View::npos)) {
+      std::fprintf(stderr, "Warning: line %zu: invalid BGA channel omitted\n",
+                   line);
       return;
     }
     if (data.empty() || data.size() % 2)

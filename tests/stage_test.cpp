@@ -2,6 +2,8 @@
 #include "stage.hpp"
 #include "video.hpp"
 #include <algorithm>
+#include <cairo.h>
+#include <fontconfig/fontconfig.h>
 #include <fstream>
 #include <gtest/gtest.h>
 #include <unistd.h>
@@ -38,7 +40,10 @@ TEST(Stage, DecodeAndReset) {
   Timeline t(bms::parse(
       "#BPM 120\n#BMP01 test.bmp\n#BMP02 bad.bmp\n#00019:01\n", 0, true));
   Video video;
-  auto im = waitFor(video, {0, 1}, t, dir, true);
+  fs::create_directory_symlink(dir, dir / "alias");
+  auto im =
+      waitFor(video, {0, 1}, t,
+              (dir / "alias").lexically_relative(fs::current_path()), true);
   ASSERT_TRUE(im);
   EXPECT_EQ(im->data[0], 0u);
   EXPECT_EQ(im->data[1], 0xffff0000);
@@ -110,6 +115,9 @@ TEST(Stage, LocalPlayback) {
     EXPECT_FALSE(stage.failed);
     EXPECT_EQ(count, 12);
   }
+  // Release process-wide font caches after the last offscreen surface.
+  cairo_debug_reset_static_data();
+  FcFini();
 }
 } // namespace
 TEST(Stage, Retry) {
@@ -171,4 +179,82 @@ TEST(Stage, Commands) {
   EXPECT_TRUE(control(view, m, rng, SDL_SCANCODE_N));
   EXPECT_NE(m, original);
   EXPECT_FALSE(view.hidden);
+}
+TEST(Stage, AudioOverflowKeepsScoreEdges) {
+  Timeline t(bms::parse("#BPM 120\n#00059:0101\n", 0, true));
+  audio::Song song;
+  std::array<float, 2> clip{.5, .5}, output{};
+  song.keys[6][0].push_back(clip);
+  Attempt a(t, song, bms::layout(bms::Mode::Normal, 0));
+  a.engine.mix(output, 0);
+  a.input(6, true, 0);
+  a.input(6, false, 50000, true);
+  a.tick(100000);
+  ASSERT_TRUE(a.view.last);
+  EXPECT_EQ(a.view.last->grade, scoring::Grade::Bad);
+  EXPECT_EQ(a.view.held, 0);
+  EXPECT_EQ(a.view.miss, 50000);
+  for (int i = 0; i < 300; i++) {
+    a.input(6, true, 100000 + 2 * i);
+    a.input(6, false, 100001 + 2 * i);
+  }
+  a.tick(t.finish + 30000);
+  EXPECT_TRUE(a.view.loss);
+  EXPECT_EQ(a.view.held, 0);
+  EXPECT_EQ(a.view.screen, Screen::Result);
+}
+TEST(Stage, Composition) {
+  char name[] = "/tmp/septone-XXXXXX";
+  ASSERT_TRUE(mkdtemp(name));
+  fs::path root = name, dir = root / "WMII_FHD/play";
+  fs::create_directories(dir);
+  std::ofstream(dir / "play7ac.luaskin") << R"(
+ local lanes={}
+ for i=1,8 do lanes[i]={x=i*80,y=200,w=80,h=800} end
+ return {type=0,w=1920,h=1080,source={{id=1,path="base.png"}},
+ image={{id="background",src=1}},note={dst=lanes},
+ destination={{id="background",dst={{x=0,y=0,w=1920,h=1080}}},
+ {id="bga",dst={{x=1200,y=200,w=400,h=400}}}}}
+ )";
+  auto png = [&](const char *file, double r, double g, double b) {
+    auto surface = cairo_image_surface_create(CAIRO_FORMAT_RGB24, 8, 8);
+    auto c = cairo_create(surface);
+    cairo_set_source_rgb(c, r, g, b);
+    cairo_paint(c);
+    EXPECT_EQ(cairo_surface_write_to_png(surface, (dir / file).c_str()),
+              CAIRO_STATUS_SUCCESS);
+    cairo_destroy(c);
+    cairo_surface_destroy(surface);
+  };
+  png("base.png", 0, 0, 0);
+  png("main.png", 1, 0, 0);
+  png("poor.png", 0, 1, 0);
+  Timeline t(bms::parse(
+      "#BPM 120\n#BMP01 main.png\n#BMP00 poor.png\n#00004:01\n#00019:01\n", 0,
+      true));
+  Stage stage;
+  stage.state.screen = Screen::Game;
+  stage.state.now = 0;
+  std::stop_source stop;
+  int frames = 0;
+  bool main = false, poor = false;
+  stage.draw(stop.get_token(), 0, root, dir, t,
+             bms::layout(bms::Mode::Normal, 0), 0, [&](auto pixels) {
+               auto color = pixels[340 * 960 + 700] & 0xffffff;
+               EXPECT_EQ(pixels[435 * 960 + 300] & 0xffffff, 0xffffff);
+               if (color == 0xff0000) {
+                 main = true;
+                 stage.state.miss = 0;
+               }
+               if (color == 0x00ff00)
+                 poor = true;
+               if (++frames >= 100 || poor)
+                 stop.request_stop();
+             });
+  EXPECT_FALSE(stage.failed);
+  EXPECT_TRUE(main);
+  EXPECT_TRUE(poor);
+  fs::remove_all(root);
+  cairo_debug_reset_static_data();
+  FcFini();
 }

@@ -66,7 +66,8 @@ bool control(Snapshot &s, bms::Mapping &mapping, std::mt19937 &rng,
 }
 void run(const fs::path &path, const fs::path &root) {
   auto seed = std::random_device{}();
-  std::mt19937 rng(seed);
+  std::seed_seq lanes{seed, 0x4c414e45u};
+  std::mt19937 rng(lanes);
   auto chart = bms::load(path, seed, true);
   Timeline timeline(chart);
   auto song = audio::prepare(chart, path.parent_path());

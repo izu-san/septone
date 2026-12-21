@@ -53,3 +53,16 @@ TEST(Play, Controls) {
   EXPECT_EQ(keys['v' - 'a'], 6);
   EXPECT_EQ(keys['b' - 'a'], -1);
 }
+TEST(Play, InvalidVisualChannels) {
+  auto chart = bms::parse(
+      "#BPM 120\n#00004:0\n#00106:??\n#00007:01\n#00019:01\n", 0, true);
+  EXPECT_EQ(chart.timed.size(), 1);
+  EXPECT_EQ(chart.visuals.size(), 1);
+}
+TEST(Play, UnsortedVisuals) {
+  auto chart = bms::parseBmson(
+      R"({"version":"1.0.0","info":{"mode_hint":"beat-7k","init_bpm":120,"resolution":240},"sound_channels":[{"name":"n.wav","notes":[{"x":1,"y":0}]}],"bga":{"bga_header":[{"id":1,"name":"a.png"},{"id":2,"name":"b.png"}],"bga_events":[{"y":240,"id":2},{"y":0,"id":1}]}})");
+  play::Timeline t(chart);
+  EXPECT_EQ(t.at(0, {})[0]->id, 1);
+  EXPECT_EQ(t.at(500000, {})[0]->id, 2);
+}

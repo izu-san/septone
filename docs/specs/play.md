@@ -11,3 +11,5 @@ Trusted regular chart-relative files contained by canonical path. Resolve lazily
 
 ## Offscreen verification
 Run the Linux presets. For a read-only local check, set SEPTONE_PLAY_ROOT to the skin root and SEPTONE_PLAY_CHART to an absolute chart path. Run stage_test with --gtest_filter=Stage.LocalPlayback. This mixes to memory and renders into Cairo image surfaces without connecting to a display or sound device. It expects the first asset on each populated track to decode. Set SEPTONE_MOVIE=1 for a changing main movie lasting at least five seconds or SEPTONE_MISSING=1 for an example with all first assets missing. Use the existing local selection tests separately. No device timing or desktop input is exercised by these tests.
+
+BGA visibility starts enabled on each attempt. Invalid text visual channel payloads produce a warning and are ignored. Each track has one worker, one replaceable pending cue and one latest frame per job. Cancelling a cue disconnects its frame mailbox immediately. Shutdown cancels the last job and joins the worker.

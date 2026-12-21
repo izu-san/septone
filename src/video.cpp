@@ -60,6 +60,8 @@ struct Decoder {
     std::optional<int64_t> first;
     int64_t time = 0;
     Image pending;
+    std::unique_ptr<SwsContext, decltype(&sws_freeContext)> scale(
+        nullptr, sws_freeContext);
     while (!stop.stop_requested()) {
       int rc = avcodec_receive_frame(codec, frame);
       if (rc == AVERROR_EOF) {
@@ -109,12 +111,10 @@ struct Decoder {
       im->width = std::min(frame->width, 960);
       im->height = std::min(frame->height, 720);
       im->data.resize(im->width * im->height + 16);
-      std::unique_ptr<SwsContext, decltype(&sws_freeContext)> scale(
-          sws_getContext(frame->width, frame->height,
-                         AVPixelFormat(frame->format), im->width, im->height,
-                         AV_PIX_FMT_BGRA, SWS_BILINEAR, nullptr, nullptr,
-                         nullptr),
-          sws_freeContext);
+      scale.reset(sws_getCachedContext(
+          scale.release(), frame->width, frame->height,
+          AVPixelFormat(frame->format), im->width, im->height, AV_PIX_FMT_BGRA,
+          SWS_BILINEAR, nullptr, nullptr, nullptr));
       uint8_t *dst[] = {reinterpret_cast<uint8_t *>(im->data.data()), nullptr,
                         nullptr, nullptr};
       int stride[] = {4 * im->width, 0, 0, 0};
@@ -138,33 +138,70 @@ struct Decoder {
   }
 };
 } // namespace
+struct Video::Job {
+  uint32_t id;
+  std::string name;
+  std::filesystem::path dir;
+  bool layer;
+  std::stop_source cancel;
+  std::atomic<int64_t> target{};
+  std::atomic<Image> latest;
+};
+Video::~Video() {
+  if (active)
+    active->cancel.request_stop();
+}
+void Video::decode(std::stop_token stop) {
+  while (!stop.stop_requested()) {
+    std::shared_ptr<Job> job;
+    {
+      std::unique_lock lock(mutex);
+      if (!changed.wait(lock, stop, [&] { return bool(pending); }))
+        return;
+      job = std::move(pending);
+    }
+    try {
+      assets::Resolver resolver{std::filesystem::canonical(job->dir), {}};
+      auto file = resolver.resolve(job->name, {"", ".png", ".bmp", ".jpg",
+                                               ".mpg", ".mp4", ".avi", ".wmv"});
+      require(!file.empty());
+      Decoder{}.run(file, job->layer, job->cancel.get_token(), job->target,
+                    job->latest);
+    } catch (const std::exception &ex) {
+      job->latest.store(nullptr);
+      if (!job->cancel.stop_requested())
+        std::fprintf(stderr, "BGA %u omitted: %s\n", job->id, ex.what());
+    }
+  }
+}
 Image Video::sample(std::optional<Cue> cue, int64_t now,
                     const Timeline &timeline, const std::filesystem::path &dir,
                     bool layer) {
   if (current != cue) {
-    worker = {};
-    latest.store(nullptr);
+    if (active)
+      active->cancel.request_stop();
+    active.reset();
     current = cue;
     if (cue) {
-      target = now - cue->time;
-      worker = std::jthread(
-          [this, &timeline, dir, layer, id = cue->id](std::stop_token stop) {
-            try {
-              assets::Resolver resolver{dir, {}};
-              auto file = resolver.resolve(
-                  timeline.images.at(id),
-                  {"", ".png", ".bmp", ".jpg", ".mpg", ".mp4", ".avi", ".wmv"});
-              require(!file.empty());
-              Decoder{}.run(file, layer, stop, target, latest);
-            } catch (const std::exception &ex) {
-              latest.store(nullptr);
-              std::fprintf(stderr, "BGA %u omitted: %s\n", id, ex.what());
-            }
-          });
+      active = std::make_shared<Job>();
+      active->id = cue->id;
+      if (auto it = timeline.images.find(cue->id); it != timeline.images.end())
+        active->name = it->second;
+      active->dir = dir;
+      active->layer = layer;
+      active->target = now - cue->time;
+      if (!worker.joinable())
+        worker = std::jthread([this](std::stop_token stop) { decode(stop); });
+      {
+        std::lock_guard lock(mutex);
+        pending = active;
+      }
+      changed.notify_one();
     }
   }
-  if (cue)
-    target = now - cue->time;
-  return latest.load();
+  if (!active)
+    return {};
+  active->target = now - cue->time;
+  return active->latest.load();
 }
 } // namespace play

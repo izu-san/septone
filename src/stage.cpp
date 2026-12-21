@@ -21,6 +21,7 @@ struct Canvas {
   explicit Canvas(uint32_t window) {
     if (cairo_status(c))
       throw std::runtime_error("cannot create frame buffer");
+    cairo_scale(c, .5, .5);
     if (!window)
       return;
     connection.reset(xcb_connect(nullptr, nullptr));
@@ -41,7 +42,7 @@ struct Canvas {
              xcb_visualtype_next(&v))
           if (v.data->visual_id == attr->visual) {
             output.reset(cairo_xcb_surface_create(x, window, v.data, 960, 540));
-            cairo_scale(c, .5, .5);
+
             return;
           }
     throw std::runtime_error("missing X11 visual");
