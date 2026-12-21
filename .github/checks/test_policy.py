@@ -49,6 +49,10 @@ class PolicyTests(unittest.TestCase):
     def test_fenced_headings(self):
         self.check(BODY.replace("Tests passed", "Tests passed\n```md\n## Goal\n```"))
 
+        self.check(BODY.replace("Tests passed", "Tests passed\n~~~md\n## Goal\n~~~~"))
+        with self.assertRaises(ValueError):
+            self.check(BODY.replace("Tests passed", "Tests passed\n```md"))
+
     def test_transferred_issue(self):
         with self.assertRaises(ValueError):
             self.check(lookup=lambda number: {"repository_url": "https://api.github.com/repos/a/b"})

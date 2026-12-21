@@ -7,12 +7,25 @@ import subprocess
 from pathlib import Path
 
 
+def outside_fences(body):
+    fence = None
+    for line in body.splitlines():
+        if fence:
+            if fence.fullmatch(line):
+                fence = None
+        elif match := re.match(r"^ {0,3}(`{3,}|~{3,})", line):
+            marker = match[1]
+            fence = re.compile(r" {0,3}" + marker + marker[0] + r"*\s*")
+        else:
+            yield line
+
+
 def validate(title, body, head, files, lookup):
     if not re.fullmatch(r"(feat|fix|refactor|perf|docs|test|chore|ci)(\([^)]+\))?!?: \S.*", title):
         raise ValueError("Use a Conventional Commit title from CONTRIBUTING.md")
 
     body = re.sub(r"<!--.*?-->", "", body.replace("\r\n", "\n"), flags=re.S)
-    body = re.sub(r"^ {0,3}(`{3,}|~{3,})[^\n]*\n.*?^ {0,3}\1 *$", "", body, flags=re.M | re.S)
+    body = "\n".join(outside_fences(body))
     sections = re.split(r"^## +(.*?) *$", body, flags=re.M)
     keys = sections[1::2]
     if keys != ["Goal", "Related work", "Verification", "Review"]:
