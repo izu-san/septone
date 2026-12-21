@@ -1,5 +1,6 @@
 #include "audio.hpp"
 #include <gtest/gtest.h>
+#include <sndfile.h>
 #include <thread>
 using namespace audio;
 TEST(Audio, TextTiming) {
@@ -83,4 +84,52 @@ TEST(Audio, OverloadAndConcurrentRetry) {
     for (int j = 0; j < 300; j++)
       engine.edge(0, false, 10000 + j, 0);
   }
+}
+
+TEST(Audio, ValidateSlices) {
+  auto chart = bms::load(BMSON_FIXTURE, 0, true);
+  chart.pulses->sounds.resize(1);
+  chart.wav[1] = "seven.bmson";
+  auto &event = chart.pulses->sounds.front();
+  event.durationUs = -1;
+  try {
+    auto song =
+        prepare(chart, std::filesystem::path(BMSON_FIXTURE).parent_path());
+    FAIL();
+  } catch (const std::runtime_error &error) {
+    EXPECT_NE(std::string(error.what()).find("invalid slice"),
+              std::string::npos);
+  }
+}
+
+TEST(Audio, ResampleAndSlice) {
+  char path[] = "/tmp/septone-audio-XXXXXX";
+  ASSERT_NE(mkdtemp(path), nullptr);
+  struct Cleanup {
+    std::filesystem::path dir;
+    ~Cleanup() {
+      std::error_code ec;
+      std::filesystem::remove_all(dir, ec);
+    }
+  } temp{path};
+  auto c = bms::parse("#BPM 120\n#WAV01 key.wav\n#00019:01", 0, true);
+  for (int rate : {44100, 96000}) {
+    SF_INFO info{};
+    info.samplerate = rate;
+    info.channels = 1;
+    info.format = SF_FORMAT_WAV | SF_FORMAT_FLOAT;
+    std::unique_ptr<SNDFILE, decltype(&sf_close)> f(
+        sf_open((temp.dir / "key.wav").c_str(), SFM_WRITE, &info), sf_close);
+    ASSERT_TRUE(f);
+    float values[] = {0, .5, 1};
+    ASSERT_EQ(sf_writef_float(f.get(), values, 3), 3);
+    f.reset();
+    auto s = prepare(c, temp.dir);
+    auto clip = s.keys[6].at(0).front();
+    ASSERT_EQ(clip.size(), rate == 44100 ? 8 : 4);
+    EXPECT_FLOAT_EQ(clip[2], rate == 44100 ? .459375f : 1.f);
+    EXPECT_EQ(clip.back(), 1);
+  }
+  c.timed.front().offsetUs = 1000000;
+  EXPECT_THROW(prepare(c, temp.dir), std::runtime_error);
 }

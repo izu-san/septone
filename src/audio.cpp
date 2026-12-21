@@ -42,27 +42,39 @@ std::vector<float> decode(const fs::path &path, size_t &budget) {
   // Stream source blocks through linear interpolation during preparation.
   std::array<float, 8192> block;
   size_t index = 0, count = 0;
-  auto read = [&]() {
+  auto read = [&]() -> std::optional<std::array<float, 2>> {
     if (index == count) {
       count = sf_readf_float(file.get(), block.data(), 4096);
       index = 0;
-      if (!count || count > 4096)
-        throw std::runtime_error("short audio read");
+      if (count > 4096 || sf_error(file.get()) != SF_ERR_NO_ERROR)
+        throw std::runtime_error("audio read error");
+      if (!count)
+        return {};
     }
     size_t i = index++ * info.channels;
     return std::array{block[i], block[i + info.channels - 1]};
   };
-  auto a = read(), b = info.frames > 1 ? read() : a;
+  auto a = read();
+  if (!a)
+    throw std::runtime_error("empty audio");
+  auto b = read();
   int64_t pos = 0;
   for (size_t i = 0; i < frames; i++) {
     auto t = i * int64_t(info.samplerate);
     while (pos < int64_t(t / 48000)) {
+      // Some compressed streams overestimate their duration. Only a clean
+      // EOF can shorten playback, never synthesize a missing tail.
+      if (!b) {
+        pcm.resize(2 * i);
+        return pcm;
+      }
       a = b;
       ++pos;
-      b = pos + 1 < info.frames ? read() : a;
+      b = read();
     }
     for (int ch = 0; ch < 2; ch++) {
-      float x = std::lerp(a[ch], b[ch], float(t % 48000) / 48000);
+      float x =
+          std::lerp((*a)[ch], (b ? *b : *a)[ch], float(t % 48000) / 48000);
       if (!std::isfinite(x))
         throw std::runtime_error("nonfinite audio");
       pcm[2 * i + ch] = std::clamp(x, -1.f, 1.f);
@@ -82,6 +94,10 @@ Song prepare(const bms::Chart &chart, const fs::path &dir) {
     if (it == chart.wav.end())
       throw std::runtime_error(label + " undefined");
     try {
+      if (e.offsetUs < 0 || e.offsetUs > 86400000000LL ||
+          (e.durationUs &&
+           (*e.durationUs < 0 || *e.durationUs > 86400000000LL)))
+        throw std::runtime_error("invalid slice");
       if (!loaded.contains(e.channel)) {
         auto path = resolve(root, it->second);
         if (!s.pcm.contains(path))
@@ -99,8 +115,10 @@ Song prepare(const bms::Chart &chart, const fs::path &dir) {
       if (!e.note)
         s.bgm.emplace_back(frame(e.timeUs), clip);
       else {
-        auto &group =
-            s.keys.at(chart.notes.at(*e.note).lane + 8 * e.release)[e.timeUs];
+        auto lane = chart.notes.at(*e.note).lane;
+        if (lane < 0 || lane >= 8)
+          throw std::runtime_error("invalid lane");
+        auto &group = s.keys.at(lane + 8 * e.release)[e.timeUs];
         if (group.size() == 64)
           throw std::runtime_error("too many layers");
         group.push_back(clip);

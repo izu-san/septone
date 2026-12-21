@@ -121,7 +121,7 @@ The first seed has no effect on bmson. Version 1.0.0 beat-7k charts use the same
 
 ### Check input and playback
 
-Use `./build/linux/septone --audio FILE [KEYS [OFFSET_US]]` on X11 or XWayland with PipeWire. Use a trusted local seven-key BMS, BME, BML or bmson file. Missing references stop playback before opening the window. Wait for the moving bar, then press the seven keys and scratch (default `zsxdcfva` in US physical positions). Each edge prints song microseconds. The optional signed offset adds to both edges. The nearest matching sound plays without scoring.
+Use `./build/linux/septone --audio FILE [KEYS [OFFSET_US]]` on X11 or XWayland with PipeWire. Use a trusted local seven-key BMS, BME, BML or bmson file. Missing references stop playback before opening the window. Wait for the moving bar, then press the seven keys and scratch (default `zsxdcfva` in US physical positions). Each edge prints song microseconds. The optional signed offset adds to both edges. The nearest matching sound plays even several seconds away from a note. There is no scoring.
 
 Space suspends rendering for two seconds. Continue playing and check the trace and the buffer counts printed on resume. A red background reports input, trace or audio loss. R restarts and Escape exits. See the [audio specification](docs/specs/audio.md) for limits.
 

@@ -1,6 +1,6 @@
 # Playback clock for the Linux probe
 
-2026-12-21, proposed for [#5](https://github.com/izu-san/septone/issues/5).
+2026-12-21, implemented for [#5](https://github.com/izu-san/septone/issues/5).
 
 The [native design](../native-architecture.md) requires captured input to survive rendering stalls and audio work to remain bounded. A frame counter in the display loop stops during the stall. A free-running start timestamp misses changes in device buffering.
 

@@ -211,7 +211,7 @@ void run(const Song &song, const std::array<int, 26> &keys, int offset) {
         display.loss = true;
     }
   };
-  bool warned = false;
+  bool warned = false, stalled = false;
   for (;;) {
     if (display.failed)
       throw std::runtime_error("display connection failed");
@@ -219,9 +219,22 @@ void run(const Song &song, const std::array<int, 26> &keys, int offset) {
       last = SDL_GetTicks();
       frames = device.frames;
     }
-    if (device.failed || SDL_GetTicks() - last > 5000)
-      throw std::runtime_error("PipeWire playback stalled");
-    if (!warned && (display.loss || (engine.active() && engine.overloaded))) {
+    bool timeout = SDL_GetTicks() - last > 5000;
+    if (device.failed || (timeout && !frames))
+      throw std::runtime_error("PipeWire playback unavailable");
+    if (timeout && !stalled) {
+      stalled = true;
+      display.held = 0;
+      display.loss = true;
+      SDL_SetWindowTitle(window.get(),
+                         "Septone | Waiting for PipeWire | Esc exit");
+    }
+    if (stalled && !timeout) {
+      stalled = false;
+      warned = false;
+    }
+    if (!stalled && !warned &&
+        (display.loss || (engine.active() && engine.overloaded))) {
       warned = true;
       SDL_SetWindowTitle(window.get(),
                          "Septone | Input, trace or audio lost | R retry");
@@ -231,6 +244,11 @@ void run(const Song &song, const std::array<int, 26> &keys, int offset) {
       continue;
     if (e.type == SDL_EVENT_QUIT || e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED)
       return;
+    if (stalled) {
+      if (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_ESCAPE)
+        return;
+      continue;
+    }
     if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
       for (int i = 0; i < 8; i++)
         handle(i, true, e.common.timestamp, true);
