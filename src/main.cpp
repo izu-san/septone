@@ -18,12 +18,14 @@ int main(int argc, char **argv) {
   }
   if (argc == 1)
     return run_window();
-  if (argc != 3 || std::string_view(argv[1]) != "--skin") {
-    std::fprintf(stderr, "Usage: septone [--skin ENTRY]\n");
+  bool tables =
+      argc == 5 && std::string_view(argv[3]) == "--tables" && argv[4][0];
+  if ((!tables && argc != 3) || std::string_view(argv[1]) != "--skin") {
+    std::fprintf(stderr, "Usage: septone [--skin ENTRY [--tables FILE]]\n");
     return 1;
   }
   try {
-    Selection skin(argv[2]);
+    Selection skin(argv[2], tables ? argv[4] : "");
     return run_window(&skin);
   } catch (const std::exception &error) {
     std::fprintf(stderr, "%s: %s\n", argv[2], error.what());

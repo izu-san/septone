@@ -131,7 +131,8 @@ struct Selection::Script {
     lua_pushcclosure(L, lookup, 1);
     lua_pushvalue(L, 2);
     lua_pushcclosure(L, emit, 1);
-    lua_call(L, 3, 1);
+    lua_pushvalue(L, 3);
+    lua_call(L, 4, 1);
     return 1;
   }
   void check(int status) {
@@ -146,7 +147,7 @@ struct Selection::Script {
   }
 };
 
-Selection::Selection(const fs::path &entry)
+Selection::Selection(const fs::path &entry, const fs::path &tables)
     : script(std::make_unique<Script>()) {
   auto *L = script->vm.get();
   if (!L)
@@ -155,17 +156,23 @@ Selection::Selection(const fs::path &entry)
   lua_pushcfunction(L, Script::setup);
   lua_pushstring(L, entry.filename().c_str());
   lua_pushlightuserdata(L, script.get());
-  script->check(lua_pcall(L, 2, 1, 0));
+  lua_pushstring(L, tables.c_str());
+  script->check(lua_pcall(L, 3, 1, 0));
   move(0);
 }
 Selection::~Selection() = default;
 
-void Selection::move(int step) {
+void Selection::move(int step) { update(step, "move"); }
+void Selection::open() { update(0, "open"); }
+void Selection::back() { update(0, "back"); }
+
+void Selection::update(int step, const char *action) {
   auto *L = script->vm.get();
   script->pending.clear();
   lua_pushvalue(L, 1);
   lua_pushinteger(L, step);
-  script->check(lua_pcall(L, 1, 3, 0));
+  lua_pushstring(L, action);
+  script->check(lua_pcall(L, 2, 3, 0));
   double width = lua_tonumber(L, 2), height = lua_tonumber(L, 3);
   if (!(width >= 1 && width <= 65536 && height >= 1 && height <= 65536))
     throw std::runtime_error("invalid skin dimensions");

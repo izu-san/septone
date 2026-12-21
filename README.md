@@ -18,7 +18,7 @@ The initial environment runs CachyOS x86_64 with Wayland and PipeWire on a Core 
 
 ### Build and launch on Linux
 
-Use Clang with a C++23 standard library, CMake 3.25 or newer, Ninja, SDL 3.2 or newer, Lua 5.4 or 5.5, libpng, pkg-config, FreeType, HarfBuzz, Fontconfig, Noto CJK and GoogleTest. The CachyOS build was tested with Clang 23.1.7, CMake 4.5.2, Ninja 1.13.2, SDL 3.4.22 and GoogleTest 1.18.0.
+Use Python 3.11+, Clang with a C++23 standard library, CMake 3.25 or newer, Ninja, SDL 3.2 or newer, Lua 5.4 or 5.5, libpng, pkg-config, FreeType, HarfBuzz, Fontconfig, Noto CJK and GoogleTest. The CachyOS build was tested with Clang 23.1.7, CMake 4.5.2, Ninja 1.13.2, SDL 3.4.22 and GoogleTest 1.18.0.
 
 On CachyOS, install the development packages with `sudo pacman -S --needed gcc clang cmake ninja sdl3 gtest lua libpng pkgconf freetype2 harfbuzz fontconfig noto-fonts-cjk ttf-dejavu`. The [Linux workflow](.github/workflows/linux.yml) lists the equivalent Ubuntu 26.04 packages.
 
@@ -71,3 +71,14 @@ The first goal is a complete local practice session on Linux. A player should be
 | [M4 · Grade courses](https://github.com/izu-san/septone/milestone/4) | Enforce course rules and keep course results separate from regular play. |
 
 See the [development workflow](CONTRIBUTING.md) for how issues and pull requests track progress.
+
+### Browse SP tables
+
+Use Python 3.11+ for the offline tests and the [16-table preparation tool](docs/specs/sp-tables.md). Run from the checkout. The tool downloads metadata only. LN and both scratch feeds redirect to unauthenticated HTTP. Omit `--legacy-http` to decline those redirects and use cached copies when available.
+
+```sh
+python3 tools/tables.py --legacy-http ~/.local/share/septone/tables/sp
+./build/linux/septone --skin ~/.local/share/septone/skin/Luxe_Flat/music_select.luaskin --tables ~/.local/share/septone/tables/sp/tables.tsv
+```
+
+Add `--songs /path/to/music` to the preparation command to match extracted charts. Without it every row is marked missing. A failed refresh reports a nonzero exit and keeps the last valid rows for that source. Reopen the browser to see a new snapshot. Up and Down wrap, Enter opens a table or level and Backspace returns to the parent. Song confirmation and session restoration are pending.

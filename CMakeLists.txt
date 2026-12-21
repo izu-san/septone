@@ -27,6 +27,8 @@ target_link_libraries(septone PRIVATE window)
 
 include(CTest)
 if(BUILD_TESTING)
+    find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
+    add_test(NAME tables COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tests/tables_test.py)
     find_package(GTest CONFIG REQUIRED)
     add_executable(window_test tests/window_test.cpp)
     target_link_libraries(window_test PRIVATE window GTest::gtest_main)

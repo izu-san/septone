@@ -306,3 +306,54 @@ TEST(Text, LayoutAndPixels) {
   ASSERT_FALSE(std::getenv("GITHUB_ACTIONS")) << "CI requires DejaVu Sans";
   GTEST_SKIP() << "Install DejaVu Sans for mixed-face checks";
 }
+
+TEST_F(SelectionTest, BrowseTables) {
+  std::ofstream(entry()) << R"(
+local row={dst={{x=0,y=0,w=40,h=10}}}
+return {type=5,w=100,h=100,songlist={center=0,liston={row},listoff={row}},
+text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
+)";
+  auto file = root / "tables";
+  std::ofstream(file) << "Old\t0\tOne\nNew\t0\tTwo\nNew\t0\t[Missing] Three\n";
+  Selection skin(entry(), file);
+  EXPECT_EQ(skin.title(), "Old");
+  skin.move(-1);
+  skin.open();
+  EXPECT_EQ(skin.title(), "0");
+  skin.open();
+  EXPECT_EQ(skin.title(), "Two");
+  skin.move(1);
+  EXPECT_TRUE(skin.visible("title"));
+  EXPECT_EQ(skin.title(), "[Missing] Three");
+  skin.back();
+  skin.back();
+  EXPECT_EQ(skin.title(), "New");
+  for (const auto &bad : std::vector<std::string>{
+           "invalid", "A\tB\tC\r\n", "A\tB\t\xff\n",
+           "A\tB\t" + std::string(513, 'c') + "\n"}) {
+    std::ofstream(file) << bad;
+    EXPECT_THROW(Selection(entry(), file), std::runtime_error);
+  }
+}
+
+TEST(LocalSkin, SpTables) {
+  const char *entry = std::getenv("SEPTONE_LUXE_FLAT");
+  const char *tables = std::getenv("SEPTONE_SP_TABLES");
+  if (!entry || !tables)
+    GTEST_SKIP();
+  Selection skin(entry, tables);
+  for (int i = 0; i < 16; ++i) {
+    auto table = skin.title();
+    EXPECT_FALSE(skin.visible("chart_panel"));
+    skin.open();
+    skin.open();
+    EXPECT_TRUE(skin.visible("chart_panel"));
+    EXPECT_FALSE(skin.title().empty());
+    skin.move(1);
+    skin.back();
+    skin.back();
+    EXPECT_EQ(skin.title(), table);
+    skin.move(1);
+  }
+  EXPECT_EQ(skin.title(), "Insane BMS");
+}
