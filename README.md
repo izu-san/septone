@@ -107,4 +107,4 @@ Run the [chart preparation check](docs/specs/chart-preparation.md) without a win
 ./build/linux/septone --prepare tests/fixtures/seven.bms 5489 RANDOM 5489 1
 ```
 
-The first seed chooses the chart branch once. Choose `NORMAL`, `MIRROR` or `RANDOM`, then provide one or more lane seeds. Each output row lists the destination of keys 1 through 7 followed by scratch. Repeat the lane seed for the same mapping or change it to reroll. The check counts notes and holds and reports undefined WAV references. It does not look for audio files or start playback.
+The check supports base-36 and case-sensitive base-62 WAV, LNOBJ and playable note IDs. The first seed chooses the chart branch once. Choose `NORMAL`, `MIRROR` or `RANDOM`, then provide one or more lane seeds. Each output row lists the destination of keys 1 through 7 followed by scratch. Repeat the lane seed for the same mapping or change it to reroll. The check counts notes and holds and reports undefined WAV references. It does not look for audio files or start playback.

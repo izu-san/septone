@@ -91,7 +91,7 @@ TEST(Chart, NestedBranches) {
 
 TEST(Chart, RejectMalformed) {
   for (auto bad :
-       {"#PLAYER 4", "#BASE 62", "#00121:01", "#00111:A", "#00111:!-",
+       {"#PLAYER 4", "#BASE 16", "#00121:01", "#00111:A", "#00111:!-",
         "#00151:01", "#LNTYPE 2", "#00111:01\n#00111:0100",
         "#00111:0001\n#00151:01000100", "#LNOBJ ZZ\n#00111:ZZ",
         "#LNOBJ ZZ\n#00151:0101\n#00211:ZZ", "#IF 1", "#SWITCH 1",
@@ -158,4 +158,57 @@ TEST(Chart, DirectiveBoundaries) {
                   0)
                 .choices.size(),
             3u);
+}
+
+TEST(Chart, Base62PreservesCaseAndAssociations) {
+  const auto c = parse(
+      "#WAVAA upper.wav\n#wAvAa lower.wav\n#WAVaA tail.wav\n#WAVzz last.wav\n"
+      "#LNOBJ zZ\n#00119:AAaA\n#00116:AazZ\n#00158:AaaA\n#00211:zz\n"
+      "#base\t062\r\n",
+      0);
+  EXPECT_EQ(c.wav.at(630), "upper.wav");
+  EXPECT_EQ(c.wav.at(656), "lower.wav");
+  EXPECT_EQ(c.wav.at(2242), "tail.wav");
+  EXPECT_EQ(c.wav.at(3843), "last.wav");
+  const std::vector<Note> expected{{{1, 0, 1}, 5, 656, Position{1, 1, 2}, 2242},
+                                   {{1, 0, 1}, 6, 630, {}},
+                                   {{1, 0, 1}, 7, 656, Position{1, 1, 2}},
+                                   {{1, 1, 2}, 6, 2242, {}},
+                                   {{2, 0, 1}, 0, 3843, {}}};
+  EXPECT_EQ(c.notes, expected);
+}
+TEST(Chart, GlobalRadix) {
+  const std::string source = "#WAVAA first\n#WAVaa second\n#00159:AAaa\n";
+  for (auto suffix : {"", "#BASE 36", "#BASE 62\n#BASE 36"}) {
+    auto c = parse(source + suffix, 0);
+    ASSERT_EQ(c.wav.size(), 1u);
+    EXPECT_EQ(c.wav.at(370), "second");
+    ASSERT_EQ(c.notes.size(), 1u);
+    EXPECT_EQ(c.notes.front().release, 0);
+  }
+  auto c = parse(source + "#RANDOM 1\n#IF 2\n#BASE 62\n#ENDIF", 0);
+  EXPECT_EQ(c.wav.size(), 2u);
+  ASSERT_EQ(c.notes.size(), 1u);
+  EXPECT_EQ(c.notes.front().release, 2268);
+  EXPECT_EQ(c.choices, (std::vector<uint32_t>{1}));
+}
+TEST(Chart, InvalidRadixAndDigits) {
+  for (auto base : {"#BASE 36\n", "#BASE 62\n"})
+    for (auto bad : {"#BASE 16", "#BASE", "#BASE +62", "#BASE:62", "#BASE62",
+                     "#BASE 62 junk", "#WAV!a name", "#WAV1 name", "#LNOBJ 00",
+                     "#LNOBJ !A", "#00211:!0", "#00259:0!"}) {
+      SCOPED_TRACE(bad);
+      try {
+        parse(std::string(base) + "#00119:01\n" + bad, 0);
+        FAIL() << "accepted invalid data";
+      } catch (const std::runtime_error &e) {
+        EXPECT_TRUE(std::string_view(e.what()).starts_with("line 3:"))
+            << e.what();
+      }
+    }
+}
+
+TEST(Chart, BaseBpmIsNotARadix) {
+  auto chart = parse("#BASEBPM 140\n#WAV0a note.wav\n#00119:0A", 0);
+  EXPECT_EQ(chart.wav.at(chart.notes.at(0).sound), "note.wav");
 }

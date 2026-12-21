@@ -45,19 +45,52 @@ uint32_t number(View s, size_t line) {
   }
   fail(line, "expected a positive integer");
 }
-int id(View s, size_t line) {
+View nextLine(View &text) {
+  auto nl = text.find('\n');
+  auto s = trim(text.substr(0, nl));
+  text = nl == View::npos ? View{} : text.substr(nl + 1);
+  return s;
+}
+
+// BASE is file-wide, even when it follows the objects it governs.
+int objectBase(View text) {
+  int base = 36;
+  size_t line = 0;
+  while (!text.empty()) {
+    ++line;
+    auto s = nextLine(text);
+    if (s.size() < 5 ||
+        !std::ranges::equal(s.substr(0, 5), View("#BASE"), {}, upper))
+      continue;
+    // Longer directive names such as BASEBPM are independent metadata.
+    if (s.size() > 5 && upper(s[5]) >= 'A' && upper(s[5]) <= 'Z')
+      continue;
+    if (s.size() == 5 || (s[5] != ' ' && s[5] != '\t'))
+      fail(line, "invalid BASE header");
+    auto value = number(trim(s.substr(5)), line);
+    if (value != 36 && value != 62)
+      fail(line, "unsupported base");
+    base = static_cast<int>(value);
+  }
+  return base;
+}
+
+int id(View s, size_t line, int base) {
   if (s.size() != 2)
     fail(line, "expected a two-character ID");
   int value = 0;
   for (auto c : s) {
-    c = upper(c);
-    value *= 36;
+    if (base == 36)
+      c = upper(c);
+    value *= base;
     if (c >= '0' && c <= '9')
       value += c - '0';
     else if (c >= 'A' && c <= 'Z')
       value += c - 'A' + 10;
+    else if (c >= 'a' && c <= 'z')
+      value += c - 'a' + 36;
     else
-      fail(line, "invalid base-36 ID");
+      fail(line, "invalid object ID");
   }
   return value;
 }
@@ -134,7 +167,7 @@ bool before(const Object &a, const Object &b) {
   return left == right ? a.lane < b.lane : left < right;
 }
 
-void channel(View s, size_t line, std::vector<Object> &objects) {
+void channel(View s, size_t line, int base, std::vector<Object> &objects) {
   if (s.size() < 6 || s[5] != ':')
     fail(line, "malformed measure");
   uint32_t measure = 0;
@@ -159,7 +192,7 @@ void channel(View s, size_t line, std::vector<Object> &objects) {
     fail(line, "invalid channel length");
   uint32_t count = data.size() / 2;
   for (uint32_t i = 0; i < count; ++i) {
-    auto sound = id(data.substr(i * 2, 2), line);
+    auto sound = id(data.substr(i * 2, 2), line, base);
     if (!sound)
       continue;
     if (objects.size() >= 1000000)
@@ -222,6 +255,7 @@ Chart parse(View text, uint32_t branchSeed) {
     throw std::runtime_error("embedded NUL");
   if (text.starts_with("\xef\xbb\xbf"))
     text.remove_prefix(3);
+  const int base = objectBase(text);
   Chart chart;
   Branches branches(branchSeed);
   std::vector<Object> objects;
@@ -229,9 +263,7 @@ Chart parse(View text, uint32_t branchSeed) {
   size_t line = 0;
   while (!text.empty()) {
     ++line;
-    auto nl = text.find('\n');
-    auto s = trim(text.substr(0, nl));
-    text = nl == View::npos ? View{} : text.substr(nl + 1);
+    auto s = nextLine(text);
     if (!s.starts_with('#'))
       continue;
     s.remove_prefix(1);
@@ -239,7 +271,7 @@ Chart parse(View text, uint32_t branchSeed) {
       continue;
     if (s.front() >= '0' && s.front() <= '9') {
       if (branches.active())
-        channel(s, line, objects);
+        channel(s, line, base, objects);
       continue;
     }
     auto split = s.find_first_of(" \t");
@@ -248,13 +280,13 @@ Chart parse(View text, uint32_t branchSeed) {
     auto arg = split == View::npos ? View{} : trim(s.substr(split));
     if (branches.control(cmd, arg, line, chart.choices) || !branches.active())
       continue;
-    if (cmd.starts_with("WAV") && cmd.size() == 5) {
-      int sound = id(View(cmd).substr(3), line);
+    if (cmd.starts_with("WAV")) {
+      int sound = id(s.substr(0, split).substr(3), line, base);
       if (arg.empty())
         fail(line, "empty WAV name");
       chart.wav[sound] = arg;
     } else if (cmd == "LNOBJ") {
-      marker = id(arg, line);
+      marker = id(arg, line, base);
       if (!marker)
         fail(line, "invalid LNOBJ");
     } else if (cmd == "PLAYER") {
@@ -266,8 +298,6 @@ Chart parse(View text, uint32_t branchSeed) {
       chart.playerWarning = player != 1;
     } else if (cmd == "LNTYPE" && number(arg, line) != 1)
       fail(line, "unsupported hold type");
-    else if (cmd == "BASE" && number(arg, line) != 36)
-      fail(line, "unsupported base");
   }
   if (!branches.balanced())
     fail(line, "unterminated IF");
