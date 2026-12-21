@@ -18,9 +18,9 @@ The initial environment runs CachyOS x86_64 with Wayland and PipeWire on a Core 
 
 ### Build and launch on Linux
 
-Use Python 3.11+, Clang with a C++23 standard library, CMake 3.25 or newer, Ninja, nlohmann_json 3.11+, SDL 3.2 or newer, Lua 5.4 or 5.5, libpng, pkg-config, FreeType, HarfBuzz, Fontconfig, Noto CJK and GoogleTest. The CachyOS build was tested with Clang 23.1.7, CMake 4.5.2, Ninja 1.13.2, SDL 3.4.22 and GoogleTest 1.18.0.
+Use Python 3.11+, Clang with a C++23 standard library, CMake 3.25 or newer, Ninja, nlohmann_json 3.11+, SDL 3.2 or newer, Lua 5.4 or 5.5, libpng, PipeWire, libsndfile, XCB, pkg-config, FreeType, HarfBuzz, Fontconfig, Noto CJK and GoogleTest. The CachyOS build was tested with Clang 23.1.7, CMake 4.5.2, Ninja 1.13.2, SDL 3.4.22 and GoogleTest 1.18.0.
 
-On CachyOS, install the development packages with `sudo pacman -S --needed gcc clang cmake ninja nlohmann-json sdl3 gtest lua libpng pkgconf freetype2 harfbuzz fontconfig noto-fonts-cjk ttf-dejavu`. The [Linux workflow](.github/workflows/linux.yml) lists the equivalent Ubuntu 26.04 packages.
+On CachyOS, install the development packages with `sudo pacman -S --needed gcc clang cmake ninja nlohmann-json sdl3 pipewire libsndfile libxcb gtest lua libpng pkgconf freetype2 harfbuzz fontconfig noto-fonts-cjk ttf-dejavu`. The [Linux workflow](.github/workflows/linux.yml) lists the equivalent Ubuntu 26.04 packages.
 
 From the root of a clean checkout, run
 
@@ -118,3 +118,18 @@ Run the preparation command again with `--offline` to index local bmson files ag
 ```
 
 The first seed has no effect on bmson. Version 1.0.0 beat-7k charts use the same lane mappings as BMS. The checker reports sound and BGA event counts. Audio playback, rendering and judgment are pending.
+
+### Check input and playback
+
+Use `./build/linux/septone --audio FILE [KEYS [OFFSET_US]]` on X11 or XWayland with PipeWire. Use a trusted local seven-key BMS, BME, BML or bmson file. Missing or empty files and undefined IDs produce warnings before the window opens. Only the missing sounds are silent. Wait for the moving bar, then press the seven keys and scratch (default `zsxdcfva` in US physical positions). Each edge prints song microseconds. The optional signed offset adds to both edges. The nearest matching sound plays even several seconds away from a note. There is no scoring.
+
+Space suspends rendering for two seconds. Continue playing and check the trace and the buffer counts printed on resume. A red background reports input, trace or audio loss. R restarts and Escape exits. See the [audio specification](docs/specs/audio.md) for limits.
+
+For an optional live test with quiet synthetic tones, build and run
+
+```sh
+cmake --build --preset linux --target audio_device
+python3 tests/audio_check.py build/linux/audio_device --device
+```
+
+This injects SDL events inside the test process and checks timing during the pause, command overflow and retry. It cannot measure keyboard or speaker latency.

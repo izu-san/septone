@@ -1,6 +1,7 @@
 #include "chart.hpp"
 #include <algorithm>
 #include <charconv>
+#include <cmath>
 #include <fstream>
 #include <numeric>
 #include <random>
@@ -167,6 +168,120 @@ bool before(const Object &a, const Object &b) {
   return left == right ? a.lane < b.lane : left < right;
 }
 
+struct Timing {
+  struct Event {
+    Position pos;
+    char kind;
+    int value;
+    size_t line;
+    std::optional<size_t> note;
+  };
+  double bpm = 0;
+  std::array<double, 1000> scale;
+  std::map<int, double> tempos, stops;
+  std::vector<Event> events;
+  Timing() { scale.fill(1); }
+  static double decimal(View s, size_t line, bool zero = false) {
+    double x;
+    if (!s.empty()) {
+      auto [p, err] = std::from_chars(s.data(), s.data() + s.size(), x);
+      if (err == std::errc{} && p == s.end() && std::isfinite(x) &&
+          (x > 0 || (zero && x == 0)))
+        return x;
+    }
+    fail(line, "invalid timing value");
+  }
+  void header(View cmd, View raw, View arg, int base, size_t line) {
+    if (cmd == "BPM")
+      bpm = decimal(arg, line);
+    else if (cmd.starts_with("BPM") && cmd.size() == 5)
+      tempos[id(raw.substr(3, 2), line, base)] = decimal(arg, line);
+    else if (cmd.starts_with("STOP") && cmd.size() == 6)
+      stops[id(raw.substr(4, 2), line, base)] = decimal(arg, line, true);
+  }
+  // Called after channel() validates the measure prefix.
+  void add(View s, int base, size_t line) {
+    if (s[3] != '0' || !View("12389").contains(s[4]))
+      return;
+    uint32_t bar = 0;
+    std::from_chars(s.data(), s.data() + 3, bar);
+    auto data = trim(s.substr(6));
+    char kind = s[4];
+    if (kind == '2') {
+      scale[bar] = decimal(data, line);
+      return;
+    }
+    if (data.empty() || data.size() % 2)
+      fail(line, "invalid timing channel length");
+    uint32_t count = data.size() / 2;
+    for (uint32_t i = 0; i < count; i++) {
+      auto pair = data.substr(i * 2, 2);
+      int value = 0;
+      if (kind == '3') {
+        if (pair.find_first_not_of("0123456789abcdefABCDEF") != View::npos)
+          fail(line, "invalid hex BPM");
+        std::from_chars(pair.data(), pair.data() + 2, value, 16);
+      } else
+        value = id(pair, line, base);
+      if (!value)
+        continue;
+      if (events.size() >= 1000000)
+        fail(line, "too many timeline events");
+      events.push_back({{bar, i, count}, kind, value, line, {}});
+    }
+  }
+  void finish(Chart &chart) {
+    if (!bpm)
+      throw std::runtime_error("missing BPM");
+    for (size_t i = 0; i < chart.notes.size(); i++) {
+      auto &n = chart.notes[i];
+      events.push_back({n.start, 'P', n.sound, 0, i});
+      if (n.release)
+        events.push_back({*n.end, 'R', n.release, 0, i});
+    }
+    std::stable_sort(events.begin(), events.end(), [](auto &a, auto &b) {
+      auto x = a.pos, y = b.pos;
+      if (x.measure != y.measure)
+        return x.measure < y.measure;
+      auto l = uint64_t(x.numerator) * y.denominator,
+           r = uint64_t(y.numerator) * x.denominator;
+      auto rank = [](char c) {
+        return c == '9' ? 2 : c == '8' || c == '3' ? 1 : 0;
+      };
+      return l == r ? rank(a.kind) < rank(b.kind) : l < r;
+    });
+    double us = 0, prev = 0;
+    uint32_t bar = 0;
+    for (auto &e : events) {
+      auto advance = [&](double bars) {
+        us += bars * 240000000 / bpm;
+        if (!std::isfinite(us) || us > 86400000000.)
+          fail(e.line, "timeline exceeds 24 hours");
+      };
+      while (bar < e.pos.measure) {
+        advance((1 - prev) * scale[bar++]);
+        prev = 0;
+      }
+      double pos = double(e.pos.numerator) / e.pos.denominator;
+      advance((pos - prev) * scale[bar]);
+      prev = pos;
+      if (e.kind == '3')
+        bpm = e.value;
+      else if (e.kind == '8' || e.kind == '9') {
+        auto &table = e.kind == '8' ? tempos : stops;
+        if (!table.contains(e.value))
+          fail(e.line, "undefined timing ID");
+        if (e.kind == '8')
+          bpm = table.at(e.value);
+        else
+          advance(table.at(e.value) / 192);
+      } else
+        chart.timed.push_back(
+            {0, e.value, e.note, e.kind == 'R', std::llround(us), 0, {}});
+    }
+  }
+};
+
 void channel(View s, size_t line, int base, std::vector<Object> &objects) {
   if (s.size() < 6 || s[5] != ':')
     fail(line, "malformed measure");
@@ -246,7 +361,7 @@ std::vector<Note> pairNotes(std::vector<Object> &objects, int marker) {
 }
 } // namespace
 
-Chart parse(View text, uint32_t branchSeed) {
+Chart parse(View text, uint32_t branchSeed, bool playback) {
   if (text.size() > maxBytes)
     throw std::runtime_error("chart exceeds 16 MiB");
   while (text.ends_with('\0'))
@@ -257,6 +372,7 @@ Chart parse(View text, uint32_t branchSeed) {
     text.remove_prefix(3);
   const int base = objectBase(text);
   Chart chart;
+  Timing timing;
   Branches branches(branchSeed);
   std::vector<Object> objects;
   int marker = 0;
@@ -270,8 +386,11 @@ Chart parse(View text, uint32_t branchSeed) {
     if (s.empty())
       continue;
     if (s.front() >= '0' && s.front() <= '9') {
-      if (branches.active())
+      if (branches.active()) {
         channel(s, line, base, objects);
+        if (playback)
+          timing.add(s, base, line);
+      }
       continue;
     }
     auto split = s.find_first_of(" \t");
@@ -280,6 +399,8 @@ Chart parse(View text, uint32_t branchSeed) {
     auto arg = split == View::npos ? View{} : trim(s.substr(split));
     if (branches.control(cmd, arg, line, chart.choices) || !branches.active())
       continue;
+    if (playback)
+      timing.header(cmd, s, arg, base, line);
     // WAVCMD and other extended metadata are not two-digit WAV definitions.
     if (cmd.starts_with("WAV") && cmd.size() > 5 &&
         std::ranges::all_of(View(cmd).substr(3),
@@ -307,10 +428,13 @@ Chart parse(View text, uint32_t branchSeed) {
   if (!branches.balanced())
     fail(line, "unterminated IF");
   chart.notes = pairNotes(objects, marker);
+  if (playback)
+    timing.finish(chart);
   return chart;
 }
 
-Chart load(const std::filesystem::path &path, uint32_t branchSeed) {
+Chart load(const std::filesystem::path &path, uint32_t branchSeed,
+           bool playback) {
   auto ext = path.extension().string();
   std::ranges::transform(ext, ext.begin(), upper);
   if (ext != ".BMS" && ext != ".BME" && ext != ".BML" && ext != ".BMSON")
@@ -327,7 +451,7 @@ Chart load(const std::filesystem::path &path, uint32_t branchSeed) {
   }
   if (input.bad() || !input.eof())
     throw std::runtime_error("cannot read chart");
-  return ext == ".BMSON" ? parseBmson(data) : parse(data, branchSeed);
+  return ext == ".BMSON" ? parseBmson(data) : parse(data, branchSeed, playback);
 }
 
 Mapping layout(Mode mode, uint32_t laneSeed) {
