@@ -2,6 +2,7 @@
 #include "preview.hpp"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <lua.hpp>
 #include <stdexcept>
@@ -186,12 +187,14 @@ void Selection::save() const {
   int fd = mkstemp(temp.data());
   if (fd >= 0) {
     const auto bytes = write(fd, cursor.data(), cursor.size());
-    if (close(fd) == 0 && bytes == static_cast<ssize_t>(cursor.size()) &&
+    bool synced =
+        bytes == static_cast<ssize_t>(cursor.size()) && fsync(fd) == 0;
+    if (close(fd) == 0 && synced &&
         rename(temp.c_str(), cursorFile.c_str()) == 0)
       return;
     unlink(temp.c_str());
   }
-  throw std::runtime_error("cannot save cursor to " + cursorFile.string());
+  std::fprintf(stderr, "Cannot save cursor to %s\n", cursorFile.c_str());
 }
 void Selection::back() { update(0, "back"); }
 

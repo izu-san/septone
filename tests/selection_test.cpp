@@ -391,6 +391,12 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
   EXPECT_EQ(skin.confirmed()->path, chart);
   EXPECT_EQ(skin.confirmed()->digest, hash);
   EXPECT_EQ(skin.title(), "[Selected] Example");
+  skin.move(1);
+  EXPECT_FALSE(skin.confirmed());
+  skin.move(-1);
+  skin.open();
+  skin.back();
+  EXPECT_FALSE(skin.confirmed());
   std::ofstream(file) << track << missing << first;
   Selection restored(entry(), file);
   EXPECT_EQ(restored.title(), "Example");
@@ -399,6 +405,10 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
   restored.open();
   ASSERT_TRUE(restored.confirmed());
   EXPECT_EQ(restored.confirmed()->digest, hash);
+  fs::remove(chart);
+  fs::create_symlink(file, chart);
+  restored.open();
+  EXPECT_FALSE(restored.confirmed());
   fs::remove(chart);
   restored.open();
   EXPECT_FALSE(restored.confirmed());
@@ -420,6 +430,13 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
   const auto renamed = "Second\t2\tRenamed\t" + hash + "\t" + path + "\n";
   std::ofstream(file) << track << renamed;
   EXPECT_EQ(Selection(entry(), file).title(), "Renamed");
+  const auto state = file.string() + ".cursor";
+  fs::remove(state);
+  fs::create_directory(state);
+  std::ofstream(chart) << "#TITLE Present\n";
+  EXPECT_NO_THROW(duplicate.open());
+  EXPECT_TRUE(duplicate.confirmed());
+  EXPECT_TRUE(fs::is_directory(state));
   const auto prefix = "Second\t2\tLong\t" + hash + "\t2f";
   std::ofstream(file) << prefix << std::string(8188, 'a') << '\n';
   EXPECT_NO_THROW(Selection(entry(), file));

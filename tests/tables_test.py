@@ -89,6 +89,12 @@ class Tables(unittest.TestCase):
                 with self.assertRaises(OSError):
                     tables.register(output, root / "bad", [])
                 self.assertEqual(snapshot.read_bytes(), original)
+                old = chart.stat()
+                chart.chmod(0o600)
+                if old.st_ctime_ns != chart.stat().st_ctime_ns:
+                    with patch.object(tables, "hash_chart", wraps=tables.hash_chart) as hashed:
+                        self.assertTrue(tables.register(output, None, [], offline=True))
+                        hashed.assert_called_once()
                 chart.write_bytes(b"second")
                 self.assertTrue(tables.register(output, None, [], offline=True))
                 self.assertTrue(snapshot.read_bytes().endswith(b"\t-\n"))
@@ -100,6 +106,18 @@ class Tables(unittest.TestCase):
                 self.assertIn(bytes(alternate / "a.bme").hex().encode(), snapshot.read_bytes())
                 chart.unlink()
                 self.assertTrue(tables.register(output, None, [], offline=True))
+
+    def test_registration_on_failure(self):
+        url = "https://Example.org:8443/table.json"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with patch.dict(tables.SOURCES, {}, clear=True), patch.object(
+                    tables, "refresh", side_effect=OSError("offline")) as fetch:
+                self.assertFalse(tables.register(root, None, [("New", url)]))
+                fetch.reset_mock()
+                self.assertFalse(tables.register(root, None, []))
+                fetch.assert_called_once_with(url, False)
+                self.assertEqual(tables.Publisher(url).check(url), url)
 
     def test_catalog(self):
         self.assertEqual(len(tables.SOURCES), 16)

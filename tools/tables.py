@@ -37,18 +37,18 @@ class Publisher(HTTPRedirectHandler):
         self.origin = urlsplit(header).hostname
         self.fc2 = self.origin in {"flowermaster.web.fc2.com", "minddnim.web.fc2.com"}
         self.legacy = legacy
-        self.hosts = {urlsplit(header).hostname, "script.google.com",
+        self.hosts = {urlsplit(header).netloc.lower(), "script.google.com",
                       "script.googleusercontent.com"}
 
     def check(self, url):
         parts = urlsplit(url)
-        if self.fc2 and parts.netloc != self.origin:
+        if self.fc2 and parts.netloc.lower() != self.origin:
             raise ValueError("unexpected FC2 host")
         if self.fc2 and parts.scheme == "http":
             if self.legacy:
                 return url
             raise ValueError("unauthenticated FC2 feed requires --legacy-http")
-        if parts.scheme != "https" or parts.netloc not in self.hosts:
+        if parts.scheme != "https" or parts.netloc.lower() not in self.hosts:
             raise ValueError("unexpected table URL")
         return url
 
@@ -107,7 +107,7 @@ def refresh(url, legacy):
         raise ValueError("invalid header")
     target = urljoin(url, header["data_url"])
     rows = fetch(re.sub("^http:", "https:", target), publisher)
-    return normalize(rows, header.get("level_order", []), url == SOURCES["16th Stream"])
+    return normalize(rows, header.get("level_order", []), url == SOURCES.get("16th Stream"))
 
 
 def stamp(info):
@@ -177,7 +177,8 @@ def register(output, folder, additions, legacy=False, offline=False):
         if not isinstance(url, str):
             raise ValueError("invalid table URL")
         parts = urlsplit(url)
-        if (parts.scheme != "https" or not parts.hostname or parts.netloc != parts.hostname
+        if (parts.scheme != "https" or not parts.hostname or parts.username is not None
+                or parts.port == 0 or parts.netloc.endswith(":")
                 or parts.fragment or any(c.isspace() for c in url)):
             raise ValueError(f"expected HTTPS header URL for {name}")
         custom[name] = url
