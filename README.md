@@ -18,9 +18,9 @@ The initial environment runs CachyOS x86_64 with Wayland and PipeWire on a Core 
 
 ### Build and launch on Linux
 
-Use Clang with a C++23 standard library, CMake 3.25 or newer, Ninja, SDL 3.2 or newer, Lua 5.4 or 5.5, libpng and GoogleTest. The CachyOS build was tested with Clang 23.1.7, CMake 4.5.2, Ninja 1.13.2, SDL 3.4.22 and GoogleTest 1.18.0.
+Use Clang with a C++23 standard library, CMake 3.25 or newer, Ninja, SDL 3.2 or newer, Lua 5.4 or 5.5, libpng, pkg-config, FreeType, HarfBuzz, Fontconfig, Noto CJK and GoogleTest. The CachyOS build was tested with Clang 23.1.7, CMake 4.5.2, Ninja 1.13.2, SDL 3.4.22 and GoogleTest 1.18.0.
 
-On CachyOS, install the development packages with `sudo pacman -S --needed gcc clang cmake ninja sdl3 gtest lua libpng`. The [Linux workflow](.github/workflows/linux.yml) lists the equivalent Ubuntu 26.04 packages.
+On CachyOS, install the development packages with `sudo pacman -S --needed gcc clang cmake ninja sdl3 gtest lua libpng pkgconf freetype2 harfbuzz fontconfig noto-fonts-cjk ttf-dejavu`. The [Linux workflow](.github/workflows/linux.yml) lists the equivalent Ubuntu 26.04 packages.
 
 From the root of a clean checkout, run
 
@@ -37,7 +37,7 @@ CTest checks quit and close events with SDL's dummy video driver and verifies th
 
 Run `./build/linux/septone --skin /path/to/skin/Luxe_Flat/music_select.luaskin` with your own trusted local copy. Keep the folder name and contents intact while running. The preview only reads the skin tree. Texture caches stay in memory and Lua log output is discarded. Scripts run on the main thread without CPU or memory isolation.
 
-Press Down twice to change First Light to Afterglow and then Favorites. Check that the chart panel changes to a folder count panel. Up reverses the selection. Errors and unsupported calls go to standard error. The [preview specification](docs/specs/selection-preview.md) covers the supported subset. Expect static PNGs and placeholder text, partial panels and no sound.
+Press Down twice to cycle through the two mixed-script songs and the Favorites folder. Check that the chart panel changes to a folder count panel. Up reverses the selection. Errors and unsupported calls go to standard error. The [preview specification](docs/specs/selection-preview.md) covers the supported subset. Expect static PNGs and [single-line text](docs/specs/skin-text.md) with system font fallback for bitmap fonts, partial panels and no sound.
 
 ## Proposed first checks
 

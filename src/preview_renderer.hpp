@@ -1,4 +1,5 @@
 #pragma once
+#include "text.hpp"
 #include <SDL3/SDL.h>
 #include <memory>
 #include <string>
@@ -15,6 +16,7 @@ public:
 private:
   using Texture = std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)>;
   std::unique_ptr<SDL_Renderer, decltype(&SDL_DestroyRenderer)> renderer;
+  TextRenderer text;
   std::unordered_map<std::string, Texture> textures;
   SDL_Texture *texture(const std::string &path);
 };

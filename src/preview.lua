@@ -1,6 +1,6 @@
 -- Host privileges stay in this chunk. Skin chunks share a separate environment.
 local entry, resolve, emit = ...
-local songs = {"First Light", "Afterglow", "Favorites"}
+local songs = {"First Light \u{671d}", "Afterglow \u{5915}", "Favorites \u{661f}"}
 local current = 1
 local chosen = {}
 local function option(id)
@@ -129,6 +129,7 @@ end
 local sources = index(skin.source, "path")
 local images = index(skin.image)
 local sets = index(skin.imageset, "images")
+local fonts = index(skin.font, "path")
 local texts = index(skin.text)
 
 local function layout(destination, id)
@@ -139,9 +140,9 @@ local function layout(destination, id)
     assert(rect.x and rect.y and rect.w and rect.h, "incomplete destination " .. tostring(id))
     local image = images[id]
     local path = image and sources[image.src]
-    return {id = tostring(id), x = rect.x, y = rect.y, w = rect.w, h = rect.h,
+    return {key = id, id = tostring(id), x = rect.x, y = rect.y, w = rect.w, h = rect.h,
             path = path and resolve(path, true), image = image, op = destination.op,
-            draw = destination.draw, timer = destination.timer, alpha = rect.a}
+            draw = destination.draw, timer = destination.timer, alpha = rect.a, rect = rect}
 end
 
 local function visible(item)
@@ -167,7 +168,6 @@ for _, d in ipairs(skin.destination) do
         local ok, item = pcall(layout, d, d.id)
         if ok then
             item.title = title
-            item.align = title and texts[d.id].align
             has_title = has_title or title
             elements[#elements+1] = item
         else
@@ -182,11 +182,40 @@ local function firstCell(size, divisions)
     return size / math.max(1, divisions or 1)
 end
 
-local function paint(item, text, selected)
+local function label(item)
+    local definition = texts[item.key] or {}
+    local path = fonts[definition.font]
+    return {font = path and resolve(path) or "", size = definition.size or 0,
+            align = definition.align or 0, overflow = definition.overflow or 0,
+            rect = item.rect}
+end
+for _, item in ipairs(elements) do
+    if item.title then item.label = label(item) end
+end
+
+local function rowLabel(index)
+    local entries = list.text or {}
+    for _, i in ipairs({index, 1}) do
+        local d = entries[i]
+        if d and texts[d.id] then
+            local ok, item = pcall(layout, d, d.id)
+            if ok then return label(item) end
+        end
+    end
+end
+local songLabel, folderLabel = rowLabel(3), rowLabel(5)
+
+local function paint(item, text, selected, relative)
+    local style = relative or item.label or {}
+    local box = style.rect or (text and item.rect) or item
+    local x = box.x + (relative and item.x or 0)
+    local y = box.y + (relative and item.y or 0)
     local src = item.image or {}
     emit(item.id, item.x, item.y, item.w, item.h, text or "", item.path or "",
          src.x or 0, src.y or 0, firstCell(src.w, src.divx), firstCell(src.h, src.divy),
-         selected or false, item.align or 0)
+         selected or false, style.align or 0, style.font or "", style.size or 0,
+         style.overflow or 0, x, y, box.w, box.h, box.r or 255, box.g or 255,
+         box.b or 255, box.a or 255, item.title or false)
 end
 
 local rows = {}
@@ -213,7 +242,9 @@ return function(step)
     for i, row in ipairs(rows) do
         local n = (current - 1 + i - center) % #songs + 1
         local item = row and row[n == 3 and 2 or 1]
-        if item and visible(item) then paint(item, songs[n], i == center) end
+        local style = songLabel
+        if n == 3 then style = folderLabel end
+        if item and visible(item) then paint(item, songs[n], i == center, style) end
     end
     return skin.w, skin.h, songs[current]
 end

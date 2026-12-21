@@ -41,15 +41,15 @@ text={{id="title",ref=12}},destination={
   EXPECT_FALSE(skin.visible("dynamic"));
   EXPECT_FALSE(skin.visible("transparent"));
   EXPECT_FALSE(skin.visible("folder"));
-  EXPECT_EQ(skin.items().front().text, "First Light");
+  EXPECT_EQ(skin.items().front().text, "First Light \u671d");
   EXPECT_EQ(skin.items().front().x, 5);
   skin.move(1);
-  EXPECT_EQ(skin.items().front().text, "Afterglow");
+  EXPECT_EQ(skin.items().front().text, "Afterglow \u5915");
   skin.move(1);
   EXPECT_TRUE(skin.visible("folder"));
   EXPECT_FALSE(skin.visible("title"));
   skin.move(1);
-  EXPECT_EQ(skin.items().front().text, "First Light");
+  EXPECT_EQ(skin.items().front().text, "First Light \u671d");
   skin.move(-1);
   EXPECT_TRUE(skin.visible("folder"));
 }
@@ -131,7 +131,7 @@ text={{id="title",ref=10}},destination={row}}
   EXPECT_TRUE(SDL_PushEvent(&event));
   EXPECT_EQ(run_window(&skin), 0);
   SDL_Quit();
-  EXPECT_EQ(skin.title(), "Favorites");
+  EXPECT_EQ(skin.title(), "Favorites \u661f");
 }
 } // namespace
 
@@ -146,7 +146,8 @@ TEST(LocalSkin, LuxeFlat) {
   EXPECT_FALSE(skin.visible("score_detail_window"));
   EXPECT_FALSE(skin.visible("chart_count_panel"));
   ASSERT_TRUE(SDL_Init(SDL_INIT_VIDEO));
-  for (auto title : {"Afterglow", "Favorites", "First Light"}) {
+  for (auto title :
+       {"Afterglow \u5915", "Favorites \u661f", "First Light \u671d"}) {
     SDL_Event event{};
     event.type = SDL_EVENT_KEY_DOWN;
     event.key.key = SDLK_DOWN;
@@ -155,7 +156,7 @@ TEST(LocalSkin, LuxeFlat) {
     EXPECT_TRUE(SDL_PushEvent(&event));
     EXPECT_EQ(run_window(&skin), 0);
     EXPECT_EQ(skin.title(), title);
-    bool folder = skin.title() == "Favorites";
+    bool folder = skin.title() == "Favorites \u661f";
     EXPECT_EQ(skin.visible("chart_panel"), !folder);
     EXPECT_EQ(skin.visible("chart_count_panel"), folder);
     bool renderedTitle = false, selectedRow = false;
@@ -169,4 +170,94 @@ TEST(LocalSkin, LuxeFlat) {
     EXPECT_TRUE(selectedRow);
   }
   SDL_Quit();
+}
+
+TEST_F(SelectionTest, RelativeTextStyle) {
+  std::ofstream(root / "font.ttf") << "invalid";
+  std::ofstream(entry()) << R"(
+local row={dst={{x=20,y=10,w=80,h=20}}}
+local function label(x) return {id=42,dst={{x=x,y=2,w=45,h=12,r=34,a=128}}} end
+return {type=5,w=100,h=100,font={{id=1,path="font.ttf"}},
+text={{id=42,ref=10,font=1,size=24,align=1,overflow=2}},
+songlist={center=0,liston={row},listoff={row},text={label(1),label(2),label(3),label(4),label(5)}},
+destination={label(7)}}
+)";
+  Selection skin(entry());
+  auto style = skin.items().back().style;
+  EXPECT_EQ(style.font, root / "font.ttf");
+  EXPECT_EQ(style.size, 24);
+  EXPECT_EQ(style.align, 1);
+  EXPECT_EQ(style.overflow, 2);
+  EXPECT_EQ(style.box.x, 23);
+  EXPECT_EQ(style.box.y, 12);
+  EXPECT_EQ(style.color.r, 34);
+  EXPECT_EQ(style.color.a, 128);
+  EXPECT_EQ(skin.items().front().style.box.x, 7);
+  skin.move(-1);
+  EXPECT_EQ(skin.items().back().style.box.x, 25);
+}
+
+TEST(Text, LayoutAndPixels) {
+  std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> surface(
+      SDL_CreateSurface(400, 100, SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface);
+  ASSERT_TRUE(surface);
+  std::unique_ptr<SDL_Renderer, decltype(&SDL_DestroyRenderer)> renderer(
+      SDL_CreateSoftwareRenderer(surface.get()), SDL_DestroyRenderer);
+  ASSERT_TRUE(renderer);
+  TextRenderer text(renderer.get());
+  TextStyle style{"/missing.ttf",   32, 0, 0, {255, 0, 0, 255},
+                  {200, 30, 50, 40}};
+  auto draw = [&](std::string s = "A1+\u65e5\u304b\u306a") {
+    return text.draw(s, style, 1, 1, 100);
+  };
+  auto full = draw();
+  EXPECT_EQ(full.glyphs, 6);
+  EXPECT_EQ(full.boxes, 0);
+  EXPECT_GT(full.width, 50);
+  EXPECT_EQ(full.left, 200);
+  EXPECT_EQ(text.cachedGlyphs(), 6);
+  ASSERT_TRUE(SDL_FlushRenderer(renderer.get()));
+  int ink = 0;
+  for (int y = 0; y < 100; ++y)
+    for (int x = 0; x < 400; ++x) {
+      Uint8 r, g, b, a;
+      ASSERT_TRUE(SDL_ReadSurfacePixel(surface.get(), x, y, &r, &g, &b, &a));
+      if (r) {
+        EXPECT_EQ(g + b, 0);
+        EXPECT_GE(x, 200);
+        EXPECT_GE(y, 28);
+        EXPECT_LT(y, 73);
+        ++ink;
+      }
+    }
+  EXPECT_GT(ink, 100);
+  style.align = 1;
+  style.overflow = 1;
+  EXPECT_FLOAT_EQ(draw().left, 175);
+  EXPECT_FLOAT_EQ(draw("A1+\u65e5\u304b\u306aA1+\u65e5\u304b\u306a").width, 50);
+  EXPECT_EQ(text.cachedGlyphs(), 6);
+  style.align = 2;
+  style.overflow = 2;
+  auto prefix = draw();
+  EXPECT_GE(prefix.left, 150);
+  EXPECT_FLOAT_EQ(prefix.left + prefix.width, 200);
+  EXPECT_GT(prefix.glyphs, 0);
+  EXPECT_LT(prefix.glyphs, 6);
+  style.overflow = 0;
+  EXPECT_EQ(draw("\U0010ffff").boxes, 1);
+  EXPECT_EQ(draw("\xff").glyphs, 1);
+  for (auto path : {"/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+                    "/usr/share/fonts/TTF/DejaVuSans.ttf"}) {
+    if (!fs::exists(path))
+      continue;
+    style.font = path;
+    auto count = text.cachedGlyphs();
+    auto mixed = draw("A\u304b\U0010ffff");
+    EXPECT_EQ(mixed.boxes, 1);
+    // Only the Latin glyph needs a new raster. Kana reuses the fallback.
+    EXPECT_EQ(text.cachedGlyphs(), count + 1);
+    break;
+  }
+  style.box.h = 0;
+  EXPECT_EQ(draw().glyphs, 0);
 }
