@@ -1,9 +1,12 @@
 #include "audio.hpp"
+#include "selection.hpp"
 #include "stage.hpp"
 #include "video.hpp"
 #include <algorithm>
 #include <cairo.h>
+#include <cmath>
 #include <fontconfig/fontconfig.h>
+#include <format>
 #include <fstream>
 #include <gtest/gtest.h>
 #include <unistd.h>
@@ -62,21 +65,48 @@ TEST(Stage, LocalPlayback) {
   if (!path || !root)
     GTEST_SKIP();
   auto dir = fs::path(path).parent_path();
-  auto chart = bms::load(path, 0, true);
+  auto digest = std::getenv("SEPTONE_PLAY_DIGEST");
+  ConfirmedChart selected{path, digest ? digest : ""};
+  if (digest) {
+    char temp[] = "/tmp/septone-XXXXXX";
+    ASSERT_TRUE(mkdtemp(temp));
+    auto tables = fs::path(temp) / "tables.tsv";
+    std::string encoded;
+    for (unsigned char ch : std::string(path))
+      encoded += std::format("{:02x}", ch);
+    std::ofstream(tables) << "Table\t1\tChart\t" << digest << "\t" << encoded
+                          << "\n";
+    Selection selection(fs::path(root) / "Luxe_Flat/music_select.luaskin",
+                        tables);
+    selection.open();
+    selection.open();
+    selection.open();
+    ASSERT_TRUE(selection.confirmed());
+    ASSERT_EQ(selection.confirmed()->path, path);
+    ASSERT_EQ(selection.confirmed()->digest, digest);
+    selected = *selection.confirmed();
+    fs::remove_all(temp);
+  }
+  const auto source = bms::source(selected.path);
+  const auto id =
+      digest ? history::identity(source.bytes, selected.digest) : std::string{};
+  auto chart = source.decode(0, true);
   Timeline t(chart);
   auto song = audio::prepare(chart, dir);
   auto mapping = bms::layout(bms::Mode::Random, 42);
-  audio::Engine engine(song);
+  Attempt live(t, song, mapping);
+  live.view.mode = 2;
   std::array<float, 960> samples;
   size_t audible = 0;
   for (int64_t us = 0; us < t.finish; us += 10000) {
-    engine.mix(samples, us);
+    live.engine.mix(samples, us);
+    live.tick(us);
     audible += std::ranges::any_of(samples, [](float f) { return f != 0; });
   }
   std::fprintf(stderr, "blocks=%zu warnings=%zu\n", audible,
                song.warnings.size());
-  scoring::Live live(t.notes, {300});
-  live.advance(t.finish);
+  live.tick(t.finish + 30000);
+  ASSERT_EQ(live.view.screen, Screen::Result);
   EXPECT_EQ(live.result().trace.size(), t.notes.size());
   for (int i = 0; i < 3; i++) {
     if (t.tracks[i].empty())
@@ -98,23 +128,28 @@ TEST(Stage, LocalPlayback) {
     }
   }
   history::Lines records{};
-  if (auto digest = std::getenv("SEPTONE_PLAY_DIGEST")) {
-    auto id = history::identity(bms::source(path).bytes, digest);
-    auto attempt = history::finish(id, 0, 2, mapping, false, live.result());
+  if (digest) {
+    auto attempt =
+        history::finish(id, 0, 2, mapping, false, live.result(), t.rules);
     char name[] = "/tmp/septone-XXXXXX";
     ASSERT_TRUE(mkdtemp(name));
     auto db = fs::path(name) / "history";
-    EXPECT_FALSE(history::save(db, attempt).previous);
+    auto prior = history::save(db, attempt);
+    EXPECT_FALSE(prior.previous);
     EXPECT_FALSE(history::save(db, attempt).previous);
     auto summary = history::read(db, id);
     ASSERT_TRUE(summary.previous);
     EXPECT_EQ(*summary.previous, attempt);
     EXPECT_EQ(summary.previous->bp, t.notes.size());
-    records = summary.lines();
+    EXPECT_TRUE(summary.heading().contains(t.rules.label()));
+    records = prior.lines();
     fs::remove_all(name);
   }
   for (auto screen : {Screen::Decide, Screen::Game, Screen::Result}) {
     Stage stage;
+    if (screen == Screen::Result)
+      stage.state = live.view;
+    stage.state.mode = 2;
     stage.state.screen = screen;
     stage.state.records = records;
     stage.state.bp = t.notes.size();
@@ -167,11 +202,11 @@ TEST(Stage, Retry) {
   }
   Attempt a(timeline, song, layout);
   a.engine.mix(output, 0);
-  a.tick(299000);
+  a.tick(230000);
   EXPECT_FALSE(a.view.last);
-  a.tick(301000);
-  EXPECT_EQ(a.view.miss, 280001);
-  a.input(layout[6], true, 280000);
+  a.tick(230001);
+  EXPECT_EQ(a.view.miss, 210001);
+  a.input(layout[6], true, 210000);
   EXPECT_TRUE(a.view.loss);
 }
 TEST(Stage, Commands) {
@@ -275,4 +310,77 @@ TEST(Stage, Composition) {
   fs::remove_all(root);
   cairo_debug_reset_static_data();
   FcFini();
+}
+
+TEST(Stage, LiveChartRules) {
+  auto run = [](const Timeline &t, bms::Mapping mapping, int64_t offset) {
+    audio::Song song;
+    Attempt attempt(t, song, mapping);
+    std::array<float, 2> output{};
+    attempt.engine.mix(output, 0);
+    attempt.input(mapping[6], true, offset);
+    attempt.tick(t.finish + 30000);
+    EXPECT_EQ(attempt.view.screen, Screen::Result);
+    EXPECT_EQ(attempt.view.lamp, attempt.result().lamp);
+    return attempt.result();
+  };
+  auto chart = [](std::string headers) {
+    return Timeline(bms::parse(headers + "\n#BPM 120\n#00019:0101", 0, true));
+  };
+  auto narrow = chart("#RANK 2\n#TOTAL 132");
+  auto wide = chart("#RANK 3\n#TOTAL 132");
+  auto lower = chart("#RANK 3\n#TOTAL 130");
+  EXPECT_EQ(narrow.rules.label(), "Rank 75%   TOTAL 132");
+  std::mt19937 rng(35);
+  auto mapping = bms::layout(bms::Mode::Random, 42);
+  Snapshot s{Screen::Result, 2};
+  for (auto key : {SDL_SCANCODE_R, SDL_SCANCODE_N}) {
+    ASSERT_TRUE(control(s, mapping, rng, key));
+    auto at = run(narrow, mapping, 15000);
+    auto beyond = run(narrow, mapping, 15001);
+    auto clear = run(wide, mapping, 15001);
+    auto fail = run(lower, mapping, 15001);
+    ASSERT_EQ(at.trace.size(), 2);
+    EXPECT_EQ(at.trace.at(0).grade, scoring::Grade::PG);
+    EXPECT_EQ(beyond.trace.at(0).grade, scoring::Grade::Great);
+    EXPECT_EQ(clear.trace.at(0).grade, scoring::Grade::PG);
+    EXPECT_EQ(clear.trace.at(0).levels[2], 86);
+    EXPECT_EQ(clear.trace.at(1).levels[2], 80);
+    EXPECT_EQ(clear.lamp, scoring::Lamp::Normal);
+    EXPECT_EQ(fail.trace.at(0).levels[2], 85);
+    EXPECT_EQ(fail.trace.at(1).levels[2], 79);
+    EXPECT_EQ(fail.lamp, scoring::Lamp::Failed);
+    EXPECT_EQ(run(chart("#RANK 4"), mapping, 350000).trace.at(0).grade,
+              scoring::Grade::Bad);
+  }
+}
+
+TEST(Stage, BmsonRulesAndBounds) {
+  auto c = bms::parseBmson(
+      R"({"version":"1.0.0","info":{"init_bpm":120,"judge_rank":125,"total":50},"sound_channels":[{"name":"a.wav","notes":[{"x":1,"y":0,"l":240}]}]})");
+  Timeline t(c);
+  EXPECT_EQ(t.rules.label(), "Rank 125%   TOTAL 130");
+  audio::Song song;
+  Attempt a(t, song, bms::layout(bms::Mode::Normal, 0));
+  std::array<float, 2> output{};
+  a.engine.mix(output, 0);
+  a.input(0, true, 25000);
+  a.input(0, false, 750000);
+  a.tick(t.finish + 30000);
+  EXPECT_EQ(a.result().trace.at(0).time, 500001);
+  EXPECT_EQ(a.view.lamp, scoring::Lamp::Max);
+  for (int rank : {24, 25, 125, 126}) {
+    c.rules.rank = rank;
+    if (rank == 24 || rank == 126) {
+      EXPECT_THROW((void)Timeline(c), play::UnsupportedRules);
+    } else {
+      EXPECT_NO_THROW((void)Timeline(c));
+    }
+  }
+  c.rules.rank = 100;
+  for (double total : {0., -1., std::nextafter(1000000., 2000000.),
+                       double(INFINITY), double(NAN)}) {
+    c.rules.total = total;
+    EXPECT_THROW((void)Timeline(c), play::UnsupportedRules);
+  }
 }

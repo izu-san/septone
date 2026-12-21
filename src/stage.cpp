@@ -138,6 +138,7 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
       start = state;
     }
     auto initial = start.screen;
+    const auto rules = t.rules.label();
     std::map<std::string, Element> items;
     if (initial == Screen::Decide)
       canvas.png(decide(root));
@@ -252,10 +253,10 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
                        std::string(modes[s.mode]) + "    /    NORMAL GAUGE");
           canvas.label(425, 545, 36,
                        "Right  Layout       Enter  Start       Esc  Back");
-          canvas.label(
-              425, 615, 34,
-              "Z S X D C F V    +    A scratch     /     Rank 100   TOTAL 300");
-          canvas.label(425, 685, 30, number(warnings) + " audio warnings");
+          canvas.label(425, 615, 32, rules);
+          canvas.label(425, 685, 30,
+                       "Z S X D C F V  +  A scratch     /     " +
+                           number(warnings) + " audio warnings");
         } else {
           canvas.label(425, 465, 65,
                        std::string(lamps[int(s.lamp)]) + "     BP " +
@@ -271,8 +272,7 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
                        "EX " + number(ex) + " / " + number(t.notes.size() * 2) +
                            "      Gauge " + number(gauge) + "%     " + layout);
           canvas.label(425, 625, 32,
-                       "Rank 100   TOTAL 300   /   " +
-                           std::string(modes[s.mode]));
+                       rules + "   /   " + std::string(modes[s.mode]));
           canvas.label(425, 700, 37,
                        "R  Retry       N  Reroll RANDOM       Esc  Back");
         }

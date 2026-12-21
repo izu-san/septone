@@ -2,6 +2,7 @@
 #include "chart.hpp"
 #include "scoring.hpp"
 #include <random>
+#include <stdexcept>
 namespace play {
 struct Cue {
   int64_t time;
@@ -9,7 +10,11 @@ struct Cue {
   bool operator==(const Cue &) const = default;
 };
 using Frame = std::array<std::optional<Cue>, 3>;
+struct UnsupportedRules : std::runtime_error {
+  using std::runtime_error::runtime_error;
+};
 struct Timeline {
+  const bms::ChartRules rules;
   std::vector<scoring::Note> notes;
   std::map<uint32_t, std::string> images;
   std::array<std::vector<Cue>, 3> tracks;

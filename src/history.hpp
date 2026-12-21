@@ -13,17 +13,19 @@ struct Record {
   int64_t bp;
   scoring::Lamp lamp;
   std::array<int64_t, 6> counts{};
+  std::string rules;
   bool operator==(const Record &) const = default;
 };
 using Lines = std::array<std::string, 4>;
 struct Summary {
   std::optional<Record> previous, ex, bp, lamp;
+  std::string heading() const;
   Lines lines() const;
 };
 std::string identity(std::string_view bytes, const std::string &expected);
 std::filesystem::path database();
 Record finish(std::string chart, uint32_t seed, int mode, bms::Mapping mapping,
-              bool loss, const scoring::Result &);
+              bool loss, const scoring::Result &, const bms::ChartRules &);
 Summary save(const std::filesystem::path &, const Record &);
 Summary read(const std::filesystem::path &, const std::string &chart);
 } // namespace history

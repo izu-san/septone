@@ -12,7 +12,8 @@ class Selection;
 class PreviewRenderer {
 public:
   explicit PreviewRenderer(SDL_Window *window);
-  bool present(const Selection &skin, const history::Lines &lines = {});
+  bool present(const Selection &skin, const history::Lines &lines = {},
+               const std::string &heading = {});
 
 private:
   using Texture = std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)>;

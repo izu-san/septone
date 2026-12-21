@@ -1,7 +1,12 @@
 #include "play.hpp"
 #include <algorithm>
 namespace play {
-Timeline::Timeline(const bms::Chart &chart) : images(chart.images) {
+Timeline::Timeline(const bms::Chart &chart)
+    : rules(chart.rules), images(chart.images) {
+  if (!rules.supported())
+    throw UnsupportedRules(
+        "Unsupported " + rules.label() +
+        ". Requires rank 25-125% and TOTAL above 0 up to 1000000.");
   auto &events = chart.pulses ? chart.pulses->sounds : chart.timed;
   for (auto &e : events)
     finish = std::max(finish, e.timeUs);

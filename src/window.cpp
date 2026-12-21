@@ -32,20 +32,25 @@ int run_window(Selection *skin, const char *root) {
   if (skin)
     preview.emplace(window.get());
   bool historyVisible = false;
-  bool stale = false;
+  std::string problem;
   auto refresh = [&] {
     if (!skin)
       return present(window.get());
     history::Lines lines{};
-    if (stale)
-      lines = {"Chart unavailable or changed. Rescan tables."};
-    else if (historyVisible) {
+    std::string heading;
+    if (!problem.empty()) {
+      heading = "Unable to play";
+      lines = {problem};
+    } else if (historyVisible) {
+      heading = "H  SCORE HISTORY";
       lines = {"History unavailable. Select a local chart."};
       if (auto &row = skin->highlighted(); row) {
         try {
           auto id =
               history::identity(bms::source(row->path).bytes, row->digest);
-          lines = history::read(history::database(), id).lines();
+          auto summary = history::read(history::database(), id);
+          heading = summary.heading();
+          lines = summary.lines();
         } catch (const std::exception &e) {
           std::fprintf(stderr, "History: %s\n", e.what());
           lines = {"History unavailable. Check chart and database."};
@@ -54,7 +59,7 @@ int run_window(Selection *skin, const char *root) {
     }
     return SDL_SetWindowTitle(window.get(),
                               ("Septone - " + skin->title()).c_str()) &&
-           preview->present(*skin, lines);
+           preview->present(*skin, lines, heading);
   };
   if (!refresh())
     return fail("Present initial window surface");
@@ -70,7 +75,7 @@ int run_window(Selection *skin, const char *root) {
     case SDL_EVENT_KEY_DOWN:
       if (!skin)
         break;
-      stale = false;
+      problem.clear();
       if (!event.key.repeat && event.key.key == SDLK_H)
         historyVisible = !historyVisible;
       else if (event.key.key == SDLK_UP || event.key.key == SDLK_DOWN)
@@ -79,15 +84,19 @@ int run_window(Selection *skin, const char *root) {
                                      event.key.key == SDLK_KP_ENTER)) {
         skin->open();
         if (root && skin->confirmed()) {
-          stale = true;
+          problem = "Chart unavailable or changed. Rescan tables.";
           try {
             auto &row = *skin->confirmed();
             auto source = bms::source(row.path);
             auto id = history::identity(source.bytes, row.digest);
-            stale = false;
+            problem.clear();
             SDL_HideWindow(window.get());
             play::run(row.path, root, source, id);
+          } catch (const play::UnsupportedRules &ex) {
+            problem = ex.what();
           } catch (const std::exception &ex) {
+            if (problem.empty())
+              problem = "Check chart, skin and audio. See log for details.";
             std::fprintf(stderr, "Play: %s\n", ex.what());
           }
           SDL_ShowWindow(window.get());

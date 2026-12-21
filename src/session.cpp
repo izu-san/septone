@@ -5,7 +5,7 @@ namespace play {
 namespace fs = std::filesystem;
 Attempt::Attempt(const Timeline &t, const audio::Song &song,
                  bms::Mapping mapping)
-    : timeline(t), judge(t.notes, {300}), engine(song) {
+    : timeline(t), judge(t.notes, {t.rules.total, t.rules.rank}), engine(song) {
   for (int i = 0; i < 8; i++)
     source.at(mapping[i]) = i;
 }
@@ -202,7 +202,7 @@ void run(const fs::path &path, const fs::path &root, const bms::Source &source,
     if (device && s.screen == Screen::Result) {
       device.reset();
       pending = history::finish(chartId, seed, s.mode, mapping, s.loss,
-                                attempt.result());
+                                attempt.result(), timeline.rules);
       s.bp = pending->bp;
       persist(s, pending);
     }
