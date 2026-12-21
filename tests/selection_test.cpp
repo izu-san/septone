@@ -28,6 +28,7 @@ local row = {dst=box}
 return {type=5,w=100,h=100,songlist={center=0,liston={row},listoff={row}},
 text={{id="title",ref=12}},destination={
 {id="title",dst=box,op={-1},timer=11},
+{id="bad",dst=box,op={"x"}},
 {id="overlay",dst=box,op={2},timer=10001},
 {id="dynamic",dst=box,op={2},timer=function() error("inactive") end},
 {id="transparent",dst={{x=1,y=2,w=20,h=10},{a=0}},op={2}},
@@ -35,6 +36,7 @@ text={{id="title",ref=12}},destination={
 )";
   Selection skin(entry());
   EXPECT_TRUE(skin.visible("title"));
+  EXPECT_FALSE(skin.visible("bad"));
   EXPECT_FALSE(skin.visible("overlay"));
   EXPECT_FALSE(skin.visible("dynamic"));
   EXPECT_FALSE(skin.visible("transparent"));
@@ -66,7 +68,7 @@ if not skin_config then
 end
 assert(mode.ready and not header_only and skin_config.option.Style==910)
 local row={id="title",dst={{x=0,y=0,w=40,h=10}},op={910,-911}}
-return {type=5,w=100,h=100,songlist={center=0,liston={row},listoff={row}},
+return {type=5,w=100,h=100,songlist={center=0,liston={row},listoff={row,{dst={{x=0}}}}},
 text={{id="title",ref=10}},destination={row,{id="partial",op={2},dst={{time=0}}}}}
 )";
   Selection skin(entry());
@@ -85,6 +87,8 @@ io.open("log","w"):write("ignored")
 assert(not pcall(function() require("main_state").missing() end))
 assert(not pcall(function() os.execute("false") end))
 assert(not pcall(function() print("missing") end))
+assert(not xpcall(function() coroutine.wrap(print) end, function() end))
+assert(not pcall(function() io.open("log","w"):flush() end))
 error("finished")
 )";
   testing::internal::CaptureStderr();
@@ -99,6 +103,8 @@ error("finished")
   EXPECT_NE(errors.find("main_state.missing"), std::string::npos);
   EXPECT_NE(errors.find("os.execute"), std::string::npos);
   EXPECT_NE(errors.find("unsupported call print"), std::string::npos);
+  EXPECT_NE(errors.find("coroutine.wrap"), std::string::npos);
+  EXPECT_NE(errors.find("file.flush"), std::string::npos);
   EXPECT_FALSE(fs::exists(root / "log"));
 }
 TEST_F(SelectionTest, RejectMissingLayout) {

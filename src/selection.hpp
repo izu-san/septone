@@ -19,6 +19,7 @@ class Selection {
 public:
   explicit Selection(const std::filesystem::path &entry);
   ~Selection();
+  // A script failure is terminal. Discard the preview if move throws.
   void move(int step);
   bool visible(const std::string &id) const;
   const auto &items() const { return elements; }

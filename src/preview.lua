@@ -26,7 +26,7 @@ end
 
 local function open(path, mode)
     if mode == "w" then
-        return {write = function(self) return self end, close = function() return true end}
+        return api("file", {write = function(self) return self end, close = function() return true end})
     end
     if mode and mode ~= "r" and mode ~= "rb" then return nil, "read only" end
     local file = resolve(path)
@@ -39,11 +39,11 @@ local function open(path, mode)
         end
         return value
     end
-    return {
-        lines = function() return function() return read() end end,
+    return api("file", {
+        lines = function(_, format) return function() return read(nil, format) end end,
         read = read,
         close = function() return handle:close() end
-    }
+    })
 end
 
 string.dump = unsupported("string.dump")
@@ -65,7 +65,13 @@ local function run(config)
     })
 
     local env = {
-        skin_config = config, xpcall = xpcall,
+        skin_config = config, coroutine = api("coroutine"),
+        xpcall = function(fn, handler, ...)
+            return xpcall(fn, function(message)
+                io.stderr:write(tostring(message), "\n")
+                return handler(message)
+            end, ...)
+        end,
         assert = assert, error = error, ipairs = ipairs, pairs = pairs, next = next,
         pcall = function(...)
             local result = table.pack(pcall(...))
@@ -79,7 +85,7 @@ local function run(config)
         loadstring = unsupported("loadstring"), unpack = table.unpack
     }
     for _, name in ipairs({"print", "setmetatable", "getmetatable", "rawget", "rawset",
-                           "collectgarbage", "warn"}) do
+                           "collectgarbage", "warn", "rawlen", "rawequal", "getfenv", "setfenv"}) do
         env[name] = unsupported(name)
     end
     env._G = env
@@ -141,7 +147,9 @@ end
 local function visible(item)
     if item.alpha == 0 then return false end
     if item.timer ~= nil and item.timer ~= 0 and item.timer ~= 11 then return false end
+    if item.op and type(item.op) ~= "table" then return false end
     for _, id in ipairs(item.op or {}) do
+        if type(id) ~= "number" then return false end
         if option(math.abs(id)) ~= (id > 0) then return false end
     end
     if not item.draw then return true end
@@ -185,7 +193,15 @@ local rows = {}
 for i, row in ipairs(list.listoff) do
     local d = i == center and list.liston[i] or row
     local set = sets[d.id] or {}
-    rows[i] = {layout(d, set[1] or d.id or "row"), layout(d, set[2] or d.id or "row")}
+    local ok, pair = pcall(function()
+        return {layout(d, set[1] or d.id or "row"), layout(d, set[2] or d.id or "row")}
+    end)
+    if ok then rows[i] = pair
+    elseif i == center then error(pair)
+    else
+        io.stderr:write(tostring(pair), "\n")
+        rows[i] = false
+    end
 end
 assert(rows[center], "sparse song list")
 
@@ -196,8 +212,8 @@ return function(step)
     end
     for i, row in ipairs(rows) do
         local n = (current - 1 + i - center) % #songs + 1
-        local item = row[n == 3 and 2 or 1]
-        if visible(item) then paint(item, songs[n], i == center) end
+        local item = row and row[n == 3 and 2 or 1]
+        if item and visible(item) then paint(item, songs[n], i == center) end
     end
     return skin.w, skin.h, songs[current]
 end
