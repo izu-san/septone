@@ -25,13 +25,16 @@ class Tables(unittest.TestCase):
                 tables.prepare(root, sources, root)
                 self.assertEqual(fetch.call_args_list[1].args[0], "https://example.org/data.json")
             output = root / "tables.tsv"
-            self.assertEqual(output.read_text(),
-                             "Old\t2\t[Missing] Two\nOld\t1\tOne\nNew\t1\tOne\n")
+            rows = [line.split("\t") for line in output.read_text().splitlines()]
+            self.assertEqual(rows[0], ["Old", "2", "Two", "a" * 64, "-"])
+            path = bytes(root / "chart.BME").hex()
+            self.assertEqual(rows[1:], [[name, "1", "One", row["md5"], path]
+                                        for name in ("Old", "New")])
             with patch.object(tables, "fetch", side_effect=[
                 {"data_url": "d"}, [row, {}], OSError("offline")
             ]):
                 self.assertFalse(tables.prepare(root, sources, None))
-            self.assertEqual(output.read_text().count("[Missing]"), 3)
+            self.assertEqual(output.read_text().count("\t-\n"), 3)
 
     def test_legacy_sources(self):
         row = dict(level="0", title="A\nB", md5="A" * 64)
@@ -57,9 +60,46 @@ class Tables(unittest.TestCase):
             row = dict(title="Found", level=0, sha256=hashlib.sha256(b"song").hexdigest())
             with patch.object(tables, "refresh", side_effect=[OSError("offline"), [row]]):
                 self.assertFalse(tables.prepare(root, {"Bad": "", "Good": ""}, root))
-            self.assertEqual((root / "tables.tsv").read_text(), "Good\t0\tFound\n")
+            self.assertEqual((root / "tables.tsv").read_text(), f"Good\t0\tFound\t{row['sha256']}\t{bytes(root / 'chart.bml').hex()}\n")
             with self.assertRaises(OSError):
                 tables.prepare(root, {}, root / "missing")
+
+    def test_registered_library(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            songs = root / "songs"
+            songs.mkdir()
+            output = root / "library"
+            chart = songs / "example.BMS"
+            chart.write_bytes(b"first")
+            url = "https://example.org/header.json"
+            row = dict(title="First", level="1", md5=hashlib.md5(b"first").hexdigest())
+            with patch.dict(tables.SOURCES, {}, clear=True):
+                with patch.object(tables, "refresh", return_value=[row]):
+                    self.assertTrue(tables.register(output, songs, [("Local", url)]))
+                snapshot = output / "tables.tsv"
+                original = snapshot.read_bytes()
+                self.assertIn(bytes(chart).hex().encode(), original)
+                with patch.object(tables, "hash_chart", side_effect=AssertionError):
+                    self.assertTrue(tables.register(output, None, [("Local", url)], offline=True))
+                with self.assertRaises(ValueError):
+                    tables.register(output, None, [("Local", url + "2")])
+                with self.assertRaises(ValueError):
+                    tables.register(output, None, [("../test", url)])
+                with self.assertRaises(OSError):
+                    tables.register(output, root / "bad", [])
+                self.assertEqual(snapshot.read_bytes(), original)
+                chart.write_bytes(b"second")
+                self.assertTrue(tables.register(output, None, [], offline=True))
+                self.assertTrue(snapshot.read_bytes().endswith(b"\t-\n"))
+                alternate = root / "other"
+                alternate.mkdir()
+                (alternate / "b.bme").write_bytes(b"first")
+                (alternate / "a.bme").write_bytes(b"first")
+                self.assertTrue(tables.register(output, alternate, [], offline=True))
+                self.assertIn(bytes(alternate / "a.bme").hex().encode(), snapshot.read_bytes())
+                chart.unlink()
+                self.assertTrue(tables.register(output, None, [], offline=True))
 
     def test_catalog(self):
         self.assertEqual(len(tables.SOURCES), 16)

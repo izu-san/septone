@@ -2,8 +2,11 @@
 #include "preview.hpp"
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <lua.hpp>
 #include <stdexcept>
+#include <sys/stat.h>
+#include <unistd.h>
 
 namespace fs = std::filesystem;
 namespace {
@@ -132,7 +135,13 @@ struct Selection::Script {
     lua_pushvalue(L, 2);
     lua_pushcclosure(L, emit, 1);
     lua_pushvalue(L, 3);
-    lua_call(L, 4, 1);
+    lua_pushcfunction(L, [](lua_State *state) {
+      struct stat info;
+      const char *path = luaL_checkstring(state, 1);
+      lua_pushboolean(state, lstat(path, &info) == 0 && S_ISREG(info.st_mode));
+      return 1;
+    });
+    lua_call(L, 5, 1);
     return 1;
   }
   void check(int status) {
@@ -148,7 +157,8 @@ struct Selection::Script {
 };
 
 Selection::Selection(const fs::path &entry, const fs::path &tables)
-    : script(std::make_unique<Script>()) {
+    : script(std::make_unique<Script>()),
+      cursorFile(tables.string() + ".cursor") {
   auto *L = script->vm.get();
   if (!L)
     throw std::bad_alloc();
@@ -163,7 +173,26 @@ Selection::Selection(const fs::path &entry, const fs::path &tables)
 Selection::~Selection() = default;
 
 void Selection::move(int step) { update(step, "move"); }
-void Selection::open() { update(0, "open"); }
+void Selection::open() {
+  update(0, "open");
+  if (selectedChart)
+    save();
+}
+
+void Selection::save() const {
+  if (cursor.empty())
+    return;
+  auto temp = cursorFile.string() + ".XXXXXX";
+  int fd = mkstemp(temp.data());
+  if (fd >= 0) {
+    const auto bytes = write(fd, cursor.data(), cursor.size());
+    if (close(fd) == 0 && bytes == static_cast<ssize_t>(cursor.size()) &&
+        rename(temp.c_str(), cursorFile.c_str()) == 0)
+      return;
+    unlink(temp.c_str());
+  }
+  throw std::runtime_error("cannot save cursor to " + cursorFile.string());
+}
 void Selection::back() { update(0, "back"); }
 
 void Selection::update(int step, const char *action) {
@@ -172,13 +201,17 @@ void Selection::update(int step, const char *action) {
   lua_pushvalue(L, 1);
   lua_pushinteger(L, step);
   lua_pushstring(L, action);
-  script->check(lua_pcall(L, 2, 3, 0));
+  script->check(lua_pcall(L, 2, 6, 0));
   double width = lua_tonumber(L, 2), height = lua_tonumber(L, 3);
   if (!(width >= 1 && width <= 65536 && height >= 1 && height <= 65536))
     throw std::runtime_error("invalid skin dimensions");
   w = width;
   h = height;
   current = lua_tostring(L, 4);
+  cursor = lua_isnil(L, 5) ? "" : lua_tostring(L, 5);
+  selectedChart.reset();
+  if (!lua_isnil(L, 6))
+    selectedChart.emplace(lua_tostring(L, 6), lua_tostring(L, 7));
   lua_settop(L, 1);
   elements.swap(script->pending);
 }

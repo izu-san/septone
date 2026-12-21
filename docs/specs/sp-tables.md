@@ -1,6 +1,6 @@
 # SP table browser
 
-Partial delivery for #3. Prepare the 16 SP tables in the December 13 BMS Library list, in page order. Exclude DP, package downloads and gameplay. Use current publisher data or a named mirror. Counts can differ from package snapshots. Keep old and third-generation Overjoy separate by table ID. Old Overjoy uses the 252-row DARKSABUN archive pending verification of the package's 255 rows.
+Initial delivery for #3. See [local chart selection](chart-selection.md) for the current snapshot and navigation extensions. Prepare the 16 SP tables in the December 13 BMS Library list, in page order. Exclude DP, package downloads and gameplay. Use current publisher data or a named mirror. Counts can differ from package snapshots. Keep old and third-generation Overjoy separate by table ID. Old Overjoy uses the 252-row DARKSABUN archive pending verification of the package's 255 rows.
 
 A separate Python 3.11+ command reads a trusted list of IDs and header URLs. Resolve relative data URLs, follow HTTPS redirects, bound JSON sizes and timeouts, validate every row and atomically replace each successful normalized table independently. On failure report the table and reuse its last valid data. Keep the resulting browser snapshot usable offline. Optionally scan one local folder recursively for BMS, BME, BML and PMS files without following directory links. Match raw bytes by SHA-256 when supplied, otherwise MD5. Show missing entries even with no scan. No downloads or scans on client launch.
 
