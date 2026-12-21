@@ -47,9 +47,16 @@ int run_window(Selection *skin) {
     case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
       return 0;
     case SDL_EVENT_KEY_DOWN:
-      if (!skin || (event.key.key != SDLK_UP && event.key.key != SDLK_DOWN))
+      if (!skin)
         break;
-      skin->move(event.key.key == SDLK_DOWN ? 1 : -1);
+      if (event.key.key == SDLK_UP || event.key.key == SDLK_DOWN)
+        skin->move(event.key.key == SDLK_DOWN ? 1 : -1);
+      else if (!event.key.repeat && event.key.key == SDLK_RETURN)
+        skin->open();
+      else if (!event.key.repeat && event.key.key == SDLK_BACKSPACE)
+        skin->back();
+      else
+        break;
       [[fallthrough]];
     case SDL_EVENT_WINDOW_EXPOSED:
     case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:

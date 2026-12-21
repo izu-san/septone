@@ -1,0 +1,17 @@
+# SP table browser
+
+Partial delivery for #3. Prepare the 16 SP tables in the December 13 BMS Library list, in page order. Exclude DP, package downloads and gameplay. Use current publisher data or a named mirror. Counts can differ from package snapshots. Keep old and third-generation Overjoy separate by table ID. Old Overjoy uses the 252-row DARKSABUN archive pending verification of the package's 255 rows.
+
+A separate Python 3.11+ command reads a trusted list of IDs and header URLs. Resolve relative data URLs, follow HTTPS redirects, bound JSON sizes and timeouts, validate every row and atomically replace each successful normalized table independently. On failure report the table and reuse its last valid data. Keep the resulting browser snapshot usable offline. Optionally scan one local folder recursively for BMS, BME, BML and PMS files without following directory links. Match raw bytes by SHA-256 when supplied, otherwise MD5. Show missing entries even with no scan. No downloads or scans on client launch.
+
+With an explicit snapshot argument alongside the original skin, start at the table list. Up and Down wrap. Enter opens levels then songs. Backspace returns to the parent with cursor retained. Mark missing rows. No confirmation, restart persistence or automatic refresh in this slice. Preserve the original sample preview without a snapshot. Treat snapshot text as data only.
+
+Check synthetic parsing, fallback, matching, invalid data, navigation and sample regression offline. Verify all 16 sources locally and exercise navigation with the original selection skin.
+
+The catalog in tools/tables.py maps unique display IDs to headers for [these packages](https://horieyuuka.github.io/#sp). Old Overjoy is a provisional historical source. Recheck against the owner's files when available. Require HTTPS except for explicit --legacy-http permission for the three FC2 feeds (flowermaster.web.fc2.com and minddnim.web.fc2.com only), reject other redirect downgrades and limit data hosts to the publisher or Google Apps Script. Limit each response to 16 MiB with a 20-second socket timeout. A single invalid row rejects the whole refresh. Keep duplicate rows, accept case-insensitive exact hex, preserve level_order then first occurrence and within-level source order. Ignore symlinks and special files. Abort on scan errors. Missing means absent from the supplied scan (empty by default).
+
+Publish one atomic nonempty UTF-8 TSV (table, level, display title, final newline). Skip unavailable tables without cache with a nonzero exit. Never replace with an empty list. Fail explicitly on unreadable or malformed snapshots, exceeding 16 MiB or 50000 rows, control characters or fields over 512 bytes. No action above root or below songs. Enter resets the child cursor. Singleton movement wraps in place.
+
+Each output-directory JSON cache stores normalized rows for one ID. The combined TSV bakes the scan result into each title with a leading "[Missing] " for unmatched rows. Replace controls with spaces before checking display limits at ingest. Require 64 hex SHA-256 or, if absent or empty, 32 hex MD5 on each row. Permit script.google.com and script.googleusercontent.com alongside the publisher. Expect 252 rows for the historical archive.
+
+For the stream table, a 64-digit hex digest in the MD5 field with no nonempty SHA-256 field is interpreted as SHA-256. The FC2 publishers redirect HTTPS requests back to HTTP. Warn that these three feeds are unauthenticated and decline those redirects unless explicitly enabled.

@@ -18,10 +18,13 @@ struct Element {
 // Owned and evaluated on the main thread. Items live until the next move.
 class Selection {
 public:
-  explicit Selection(const std::filesystem::path &entry);
+  explicit Selection(const std::filesystem::path &entry,
+                     const std::filesystem::path &tables = {});
   ~Selection();
   // A script failure is terminal. Discard the preview if move throws.
   void move(int step);
+  void open();
+  void back();
   bool visible(const std::string &id) const;
   const auto &items() const { return elements; }
   const auto &title() const { return current; }
@@ -29,6 +32,7 @@ public:
   float height() const { return h; }
 
 private:
+  void update(int step, const char *action);
   struct Script;
   std::unique_ptr<Script> script;
   std::vector<Element> elements;

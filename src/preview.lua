@@ -1,11 +1,44 @@
 -- Host privileges stay in this chunk. Skin chunks share a separate environment.
-local entry, resolve, emit = ...
+local entry, resolve, emit, snapshot = ...
 local songs = {"First Light \u{671d}", "Afterglow \u{5915}", "Favorites \u{661f}"}
 local current = 1
+local parents = {}
+local function append(list, label)
+    local child = list[label]
+    if not child then
+        child = {}
+        list[label] = child
+        list[#list + 1] = label
+    end
+    return child
+end
+
+if snapshot ~= "" then
+    local file <close> = assert(io.open(snapshot, "rb"))
+    local limit = 16 * 1024 * 1024
+    local data = assert(file:read(limit + 1), "empty table snapshot")
+    assert(#data <= limit and data:sub(-1) == "\n" and utf8.len(data), "invalid table snapshot")
+    songs = {}
+    local count = 0
+    for line in data:gmatch("([^\n]*)\n") do
+        count = count + 1
+        local name, level, title = line:match("^([^%c]+)\t([^%c]+)\t([^%c]+)$")
+        assert(count <= 50000 and name and #name <= 512 and #level <= 512 and #title <= 512,
+               "invalid table row " .. count)
+        local tracks = append(append(songs, name), level)
+        tracks[#tracks + 1] = title
+    end
+end
+
+local function folder(n)
+    if snapshot == "" then return n == 3 end
+    return #parents < 2
+end
+
 local chosen = {}
 local function option(id)
     if chosen[id] then return true end
-    return (id == 1 and current == 3) or (id == 2 and current ~= 3)
+    return (id == 1 and folder(current)) or (id == 2 and not folder(current))
 end
 
 local function unsupported(name, source)
@@ -245,16 +278,22 @@ for i, row in ipairs(list.listoff) do
 end
 assert(rows[center], "sparse song list")
 
-return function(step)
+return function(step, action)
+    if snapshot ~= "" and action == "open" and folder(current) then
+        parents[#parents + 1] = {songs, current}
+        songs, current = songs[songs[current]], 1
+    elseif action == "back" and #parents > 0 then
+        songs, current = table.unpack(table.remove(parents))
+    end
     current = (current - 1 + step) % #songs + 1
     for _, item in ipairs(elements) do
         if visible(item) then paint(item, item.title and songs[current]) end
     end
     for i, row in ipairs(rows) do
         local n = (current - 1 + i - center) % #songs + 1
-        local item = row and row[n == 3 and 2 or 1]
+        local item = row and row[folder(n) and 2 or 1]
         local style = songLabel
-        if n == 3 then style = folderLabel end
+        if folder(n) then style = folderLabel end
         if item and visible(item) then paint(item, songs[n], i == center, style) end
     end
     return skin.w, skin.h, songs[current]
