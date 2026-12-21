@@ -138,12 +138,18 @@ TEST(Chart, DirectiveBoundaries) {
   std::string nested;
   for (int i = 0; i < 256; ++i)
     nested += "#RANDOM 1\n#IF 1\n";
-  auto deeper = nested + "#RANDOM 1\n#IF 1\n";
   nested += "#00119:01\n";
   for (int i = 0; i < 256; ++i)
     nested += "#ENDIF\n#ENDRANDOM\n";
   EXPECT_EQ(parse(nested, 0).choices.size(), 256u);
-  EXPECT_THROW(parse(deeper + "#00119:01", 0), std::runtime_error);
+  auto deeper = "#RANDOM 1\n#IF 1\n" + nested + "#ENDIF\n#ENDRANDOM\n";
+  try {
+    parse(deeper, 0);
+    FAIL() << "Accepted 257 nested conditions";
+  } catch (const std::runtime_error &error) {
+    EXPECT_NE(std::string_view(error.what()).find("too deep"),
+              std::string_view::npos);
+  }
   EXPECT_THROW(parse("#LNOBJ ZZ\n#00119:01ZZZZ", 0), std::runtime_error);
   EXPECT_THROW(parse("#RANDOM 1\n#IF 2\n#SWITCH 1\n#ENDIF\n#00119:01", 0),
                std::runtime_error);
