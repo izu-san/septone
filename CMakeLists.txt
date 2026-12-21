@@ -24,7 +24,7 @@ find_package(nlohmann_json 3.11 REQUIRED)
 add_library(chart STATIC src/play.cpp src/scoring.cpp src/chart.cpp src/bmson.cpp src/audio.cpp)
 target_link_libraries(chart PRIVATE PkgConfig::SndFile nlohmann_json::nlohmann_json)
 target_include_directories(chart PUBLIC src)
-set_source_files_properties(src/scoring.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+set_source_files_properties(src/scoring.cpp src/chart.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 
 add_library(window STATIC src/history.cpp src/session.cpp src/stage.cpp src/video.cpp src/window.cpp src/selection.cpp src/preview_renderer.cpp src/text.cpp)
 target_include_directories(window PRIVATE ${LUA_INCLUDE_DIR} ${CMAKE_CURRENT_BINARY_DIR})

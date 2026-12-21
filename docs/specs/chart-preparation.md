@@ -1,5 +1,7 @@
 # Seven-key chart preparation
 
+See [chart scoring metadata](chart-rules.md) for active rank, total and LN mode handling.
+
 [Issue #4](https://github.com/izu-san/septone/issues/4) prepares the playable note stream before audio scheduling. Expose a C++23 API and a headless client check with an explicit chart path, branch seed, mode and lane seed. No changes to selection UI. Integration with gameplay, timing conversion, BGA, mines, hidden notes, BGM, decoding, path resolution and judgment are later work.
 
 - Read at most 16 MiB of text BMS/BME/BML. Treat WAV values as original filename bytes. ASCII commands and base-36 IDs are case insensitive. Ignore terminal NUL padding and reject embedded NUL bytes. Keep active WAV definitions (last wins), retain unresolved IDs for later missing-sound diagnostics. Treat PLAYER 0 through 3 as advisory and report non-1 values. Reject PMS, nonempty P2 note channels (including invisible and mine channels), unsupported BASE and charts without a visible key 6 or 7 object. This follows channel-based detection and excludes ambiguous five-key charts.

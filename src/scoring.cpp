@@ -1,4 +1,5 @@
 #include "scoring.hpp"
+#include "chart_rules.hpp"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -240,9 +241,9 @@ struct Replay {
 static void validate(std::span<const Note> notes, Rules rules) {
   auto valid = [](Gauge g) { return g >= Gauge::Assist && g <= Gauge::Hazard; };
   if (notes.empty() || notes.size() > 1000000 ||
-      !(rules.total > 0 && rules.total <= 1000000) || rules.rank < 25 ||
-      rules.rank > 125 || !valid(rules.selected) || !valid(rules.bottom) ||
-      rules.shift < Shift::None || rules.shift > Shift::Under)
+      !bms::supportedRules(rules.rank, rules.total) || !valid(rules.selected) ||
+      !valid(rules.bottom) || rules.shift < Shift::None ||
+      rules.shift > Shift::Under)
     throw std::invalid_argument("Invalid note count or scoring rules");
 }
 struct Live::State {

@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <fstream>
+#include <limits>
 #include <numeric>
 #include <random>
 #include <stdexcept>
@@ -38,6 +39,21 @@ View trim(View s) {
 }
 
 char upper(char c) { return c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c; }
+template <typename T> std::optional<T> decimal(View s) {
+  if (s.starts_with('+')) {
+    s.remove_prefix(1);
+    if (s.starts_with('-'))
+      return {};
+  }
+  if (s.empty())
+    return {};
+  T value;
+  auto [end, ec] = std::from_chars(s.data(), s.data() + s.size(), value);
+  if (ec != std::errc{} || end != s.data() + s.size() || !std::isfinite(value))
+    return {};
+  return value;
+}
+
 uint32_t number(View s, size_t line) {
   uint32_t value = 0;
   if (!s.empty()) {
@@ -383,6 +399,25 @@ std::vector<Note> pairNotes(std::vector<Object> &objects, int marker) {
 }
 } // namespace
 
+void ChartRules::resolve(std::size_t heads, std::size_t rankLine) {
+  const double base = std::max(260., 7.605 * heads / (0.01 * heads + 6.5));
+  const int value = rawRank.value_or(kind == RankKind::Bmson ? 100 : 2);
+  if (kind == RankKind::DefExRank) {
+    if (value <= 0 || value > std::numeric_limits<int>::max() / 75)
+      fail(rankLine, "DEFEXRANK exceeds reference arithmetic range");
+    rank = value * 75 / 100;
+  } else if (value < 0) {
+    rank = 75;
+  } else {
+    rank = value < 5 ? (value + 1) * 25 : value;
+  }
+  total = rawTotal.value_or(base);
+  if (kind == RankKind::Bmson)
+    total = rawTotal && *rawTotal > 0 ? *rawTotal / 100. * base : base;
+  if (!std::isfinite(total) || total <= 0)
+    throw std::runtime_error("chart total outside representable range");
+}
+
 Chart parse(View text, uint32_t branchSeed, bool playback) {
   if (text.size() > maxBytes)
     throw std::runtime_error("chart exceeds 16 MiB");
@@ -398,6 +433,7 @@ Chart parse(View text, uint32_t branchSeed, bool playback) {
   Branches branches(branchSeed);
   std::vector<Object> objects;
   int marker = 0;
+  size_t chargeLine = 0, rankLine = 0, invalidModeLine = 0;
   size_t line = 0;
   while (!text.empty()) {
     ++line;
@@ -421,6 +457,22 @@ Chart parse(View text, uint32_t branchSeed, bool playback) {
     auto arg = split == View::npos ? View{} : trim(s.substr(split));
     if (branches.control(cmd, arg, line, chart.choices) || !branches.active())
       continue;
+    if (cmd == "RANK" || cmd == "DEFEXRANK") {
+      auto rank = decimal<int>(arg);
+      if (rank && *rank >= 0 && (cmd == "RANK" ? *rank <= 4 : *rank > 0)) {
+        chart.rules.kind = cmd == "RANK" ? RankKind::Rank : RankKind::DefExRank;
+        chart.rules.rawRank = rank;
+        rankLine = line;
+      }
+    } else if (cmd == "TOTAL") {
+      if (auto total = decimal<double>(arg); total && *total > 0)
+        chart.rules.rawTotal = total;
+    } else if (cmd == "LNMODE") {
+      if (auto mode = decimal<int>(arg); mode && *mode >= 0 && *mode <= 3)
+        chargeLine = *mode <= 1 ? 0 : line;
+      else
+        invalidModeLine = line;
+    }
     if (playback)
       timing.header(cmd, s, arg, base, line);
     if (playback && cmd.starts_with("BMP") && cmd.size() == 5)
@@ -452,6 +504,14 @@ Chart parse(View text, uint32_t branchSeed, bool playback) {
   if (!branches.balanced())
     fail(line, "unterminated IF");
   chart.notes = pairNotes(objects, marker);
+  if ((chargeLine || invalidModeLine) &&
+      std::ranges::any_of(chart.notes,
+                          [](const Note &n) { return n.end.has_value(); })) {
+    if (invalidModeLine)
+      fail(invalidModeLine, "invalid LNMODE for a chart with holds");
+    fail(chargeLine, "unsupported CN/HCN LNMODE");
+  }
+  chart.rules.resolve(chart.notes.size(), rankLine);
   if (playback)
     timing.finish(chart);
   return chart;
