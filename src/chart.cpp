@@ -457,8 +457,7 @@ Chart parse(View text, uint32_t branchSeed, bool playback) {
   return chart;
 }
 
-Chart load(const std::filesystem::path &path, uint32_t branchSeed,
-           bool playback) {
+Source source(const std::filesystem::path &path) {
   auto ext = path.extension().string();
   std::ranges::transform(ext, ext.begin(), upper);
   if (ext != ".BMS" && ext != ".BME" && ext != ".BML" && ext != ".BMSON")
@@ -475,7 +474,13 @@ Chart load(const std::filesystem::path &path, uint32_t branchSeed,
   }
   if (input.bad() || !input.eof())
     throw std::runtime_error("cannot read chart");
-  return ext == ".BMSON" ? parseBmson(data) : parse(data, branchSeed, playback);
+  return {std::move(data), ext == ".BMSON"};
+}
+Chart Source::decode(uint32_t seed, bool playback) const {
+  return bmson ? parseBmson(bytes) : parse(bytes, seed, playback);
+}
+Chart load(const std::filesystem::path &path, uint32_t seed, bool playback) {
+  return source(path).decode(seed, playback);
 }
 
 Mapping layout(Mode mode, uint32_t laneSeed) {

@@ -64,11 +64,28 @@ bool control(Snapshot &s, bms::Mapping &mapping, std::mt19937 &rng,
     s.hidden = !s.hidden;
   return false;
 }
-void run(const fs::path &path, const fs::path &root) {
+void persist(Snapshot &view, std::optional<history::Record> &pending,
+             const fs::path &path) {
+  if (!pending)
+    return;
+  try {
+    view.records =
+        history::save(path.empty() ? history::database() : path, *pending)
+            .lines();
+    view.unsaved = false;
+    pending.reset();
+  } catch (const std::exception &e) {
+    std::fprintf(stderr, "Score save failed: %s\n", e.what());
+    view.unsaved = true;
+    view.records = {"History unavailable"};
+  }
+}
+void run(const fs::path &path, const fs::path &root, const bms::Source &source,
+         const std::string &chartId) {
   auto seed = std::random_device{}();
   std::seed_seq lanes{seed, 0x4c414e45u};
   std::mt19937 rng(lanes);
-  auto chart = bms::load(path, seed, true);
+  auto chart = source.decode(seed, true);
   Timeline timeline(chart);
   auto song = audio::prepare(chart, path.parent_path());
   for (auto &warning : song.warnings)
@@ -83,6 +100,7 @@ void run(const fs::path &path, const fs::path &root) {
   if (!xid)
     throw std::runtime_error("Play requires X11");
   Snapshot next;
+  std::optional<history::Record> pending;
   auto mapping = bms::layout(bms::Mode::Normal, 0);
   unsigned generation = 0;
   for (;;) {
@@ -136,7 +154,10 @@ void run(const fs::path &path, const fs::path &root) {
         if (e.key.down) {
           if (code == SDL_SCANCODE_ESCAPE)
             return;
+          if (s.screen == Screen::Result && code == SDL_SCANCODE_S && pending)
+            persist(s, pending);
           if (control(s, mapping, rng, code)) {
+            pending.reset();
             transition = true;
             continue;
           }
@@ -177,6 +198,13 @@ void run(const fs::path &path, const fs::path &root) {
         stage.state = s;
       }
       SDL_Delay(2);
+    }
+    if (device && s.screen == Screen::Result) {
+      device.reset();
+      pending = history::finish(chartId, seed, s.mode, mapping, s.loss,
+                                attempt.result());
+      s.bp = pending->bp;
+      persist(s, pending);
     }
     next = s;
   }

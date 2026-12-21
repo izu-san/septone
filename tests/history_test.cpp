@@ -1,0 +1,108 @@
+#include "history.hpp"
+#include "stage.hpp"
+#include <fstream>
+#include <gtest/gtest.h>
+#include <sqlite3.h>
+using namespace history;
+struct History : testing::Test {
+  char dir[64] = "/tmp/septone-XXXXXX";
+  std::filesystem::path path;
+  void SetUp() override {
+    ASSERT_TRUE(mkdtemp(dir));
+    path = std::filesystem::path(dir) / "db";
+  }
+  void TearDown() override { std::filesystem::remove_all(dir); }
+  Record make(int ex, int bp, scoring::Lamp lamp) {
+    scoring::Result result;
+    result.lamp = lamp;
+    for (int i = 1; i <= ex; i++)
+      result.trace.push_back({.grade = scoring::Grade::Great, .ex = i});
+    for (int i = 0; i < bp; i++)
+      result.trace.push_back({.grade = scoring::Grade(3 + i % 3), .ex = ex});
+    return finish("chart", 42, 0, bms::layout(bms::Mode::Normal, 0), false,
+                  result);
+  }
+};
+TEST_F(History, Reopen) {
+  EXPECT_EQ(read(path, "chart").lines()[0], "Unplayed");
+  auto a = make(0, 5, scoring::Lamp::Failed);
+  EXPECT_FALSE(save(path, a).previous);
+  EXPECT_FALSE(save(path, a).previous);
+  EXPECT_TRUE(read(path, "chart").lines()[0].contains("EX 0"));
+  EXPECT_FALSE(read(path, "other").previous);
+  auto b = make(20, 4, scoring::Lamp::Failed),
+       c = make(17, 0, scoring::Lamp::Failed),
+       d = make(17, 2, scoring::Lamp::Normal);
+  b.loss = true;
+  c.utc = b.utc;
+  d.utc = 1;
+  save(path, b);
+  save(path, c);
+  save(path, d);
+  EXPECT_EQ(save(path, b).previous->id, a.id);
+  auto h = read(path, "chart");
+  ASSERT_TRUE(h.previous);
+  EXPECT_EQ(h.previous->id, d.id);
+  EXPECT_EQ(h.ex->id, b.id);
+  EXPECT_EQ(h.bp->id, c.id);
+  EXPECT_EQ(h.lamp->id, d.id);
+  EXPECT_TRUE(h.lines()[1].contains("LOSS"));
+  EXPECT_EQ(h.ex->counts[3], 2);
+  b.seed++;
+  EXPECT_THROW(save(path, b), std::runtime_error);
+  EXPECT_EQ(read(path, "chart").ex->id, h.ex->id);
+}
+TEST_F(History, Recovery) {
+  auto a = make(1, 1, scoring::Lamp::Failed),
+       b = make(1, 0, scoring::Lamp::Max);
+  save(path, a);
+  sqlite3 *db;
+  ASSERT_EQ(sqlite3_open(path.c_str(), &db), SQLITE_OK);
+  ASSERT_EQ(sqlite3_exec(db, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr),
+            SQLITE_OK);
+  EXPECT_THROW(save(path, b), std::runtime_error);
+  sqlite3_close(db);
+  EXPECT_EQ(save(path, b).previous->id, a.id);
+  EXPECT_EQ(read(path, "chart").ex->id, a.id);
+  ASSERT_EQ(sqlite3_open(path.c_str(), &db), SQLITE_OK);
+  sqlite3_exec(db, "PRAGMA user_version=2", nullptr, nullptr, nullptr);
+  sqlite3_close(db);
+  EXPECT_THROW(save(path, b), std::runtime_error);
+  std::ofstream(path) << "garbage";
+  EXPECT_THROW(save(path, b), std::runtime_error);
+  EXPECT_EQ(std::filesystem::file_size(path), 7);
+}
+TEST_F(History, Identity) {
+  EXPECT_EQ(identity("abc", "900150983cd24fb0d6963f7d28e17f72"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+  EXPECT_THROW(identity("abd", "900150983cd24fb0d6963f7d28e17f72"),
+               std::runtime_error);
+}
+TEST_F(History, InvalidRowCannotBecomeBest) {
+  auto a = make(1, 1, scoring::Lamp::Failed);
+  save(path, a);
+  sqlite3 *db;
+  ASSERT_EQ(sqlite3_open(path.c_str(), &db), SQLITE_OK);
+  ASSERT_EQ(
+      sqlite3_exec(db, "UPDATE attempts SET bp=-1", nullptr, nullptr, nullptr),
+      SQLITE_OK);
+  sqlite3_close(db);
+  EXPECT_THROW(read(path, "chart"), std::runtime_error);
+  EXPECT_THROW(save(path, make(0, 2, scoring::Lamp::Failed)),
+               std::runtime_error);
+}
+TEST_F(History, PendingResult) {
+  play::Snapshot view{play::Screen::Result};
+  auto a = make(2, 1, scoring::Lamp::Failed);
+  std::optional<Record> pending = a;
+  std::filesystem::create_directory(path);
+  play::persist(view, pending, path);
+  EXPECT_TRUE(view.unsaved);
+  EXPECT_EQ(pending, a);
+  std::filesystem::remove(path);
+  play::persist(view, pending, path);
+  EXPECT_FALSE(view.unsaved);
+  EXPECT_FALSE(pending);
+  EXPECT_EQ(view.records.front(), "Unplayed");
+  EXPECT_EQ(read(path, "chart").previous, a);
+}

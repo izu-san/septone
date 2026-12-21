@@ -18,5 +18,6 @@ struct Timeline {
   Frame at(int64_t now, std::optional<int64_t> miss) const;
 };
 bms::Mapping reroll(bms::Mapping, std::mt19937 &);
-void run(const std::filesystem::path &, const std::filesystem::path &);
+void run(const std::filesystem::path &, const std::filesystem::path &,
+         const bms::Source &, const std::string &);
 } // namespace play

@@ -1,4 +1,5 @@
 #pragma once
+#include "history.hpp"
 #include "text.hpp"
 #include <SDL3/SDL.h>
 #include <memory>
@@ -11,7 +12,7 @@ class Selection;
 class PreviewRenderer {
 public:
   explicit PreviewRenderer(SDL_Window *window);
-  bool present(const Selection &skin);
+  bool present(const Selection &skin, const history::Lines &lines = {});
 
 private:
   using Texture = std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)>;

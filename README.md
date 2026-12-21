@@ -18,9 +18,9 @@ The initial environment runs CachyOS x86_64 with Wayland and PipeWire on a Core 
 
 ### Build and launch on Linux
 
-Use Python 3.11+, Clang with a C++23 standard library, CMake 3.25 or newer, Ninja, nlohmann_json 3.11+, SDL 3.2 or newer, Lua 5.4 or 5.5, libpng, PipeWire, libsndfile, XCB, Cairo with XCB, FFmpeg (libavformat, libavcodec, libavutil, libswscale), pkg-config, FreeType, HarfBuzz, Fontconfig, Noto CJK and GoogleTest. The CachyOS build was tested with Clang 23.1.7, CMake 4.5.2, Ninja 1.13.2, SDL 3.4.22 and GoogleTest 1.18.0.
+Use Python 3.11+, Clang with a C++23 standard library, CMake 3.25 or newer, Ninja, SQLite 3.24+, nlohmann_json 3.11+, SDL 3.2 or newer, Lua 5.4 or 5.5, libpng, PipeWire, libsndfile, XCB, Cairo with XCB, FFmpeg (libavformat, libavcodec, libavutil, libswscale), pkg-config, FreeType, HarfBuzz, Fontconfig, Noto CJK and GoogleTest. The CachyOS build was tested with Clang 23.1.7, CMake 4.5.2, Ninja 1.13.2, SDL 3.4.22 and GoogleTest 1.18.0.
 
-On CachyOS, install the development packages with `sudo pacman -S --needed gcc clang cmake ninja nlohmann-json sdl3 pipewire libsndfile libxcb cairo ffmpeg gtest lua libpng pkgconf freetype2 harfbuzz fontconfig noto-fonts-cjk ttf-dejavu`. The [Linux workflow](.github/workflows/linux.yml) lists the equivalent Ubuntu 26.04 packages.
+On CachyOS, install the development packages with `sudo pacman -S --needed gcc clang cmake ninja nlohmann-json sqlite sdl3 pipewire libsndfile libxcb cairo ffmpeg gtest lua libpng pkgconf freetype2 harfbuzz fontconfig noto-fonts-cjk ttf-dejavu`. The [Linux workflow](.github/workflows/linux.yml) lists the equivalent Ubuntu 26.04 packages.
 
 From the root of a clean checkout, run
 
@@ -146,4 +146,6 @@ root=~/.local/share/septone/skin
 
 Press Enter on a local chart. Right cycles NORMAL, MIRROR and RANDOM. Enter starts play. Use Z S X D C F V in US physical positions and A for scratch. B toggles BGA. During play or results, R retries the same mapping and N rerolls RANDOM while keeping the chart branch. Escape returns to the same row.
 
-This preview uses the Luxe_Flat decide background, WMII_FHD play7ac lane and BGA geometry and static play and result artwork. The client draws notes, holds, judgments, gauge and score. It uses a fixed 1.2 second approach, Normal gauge, rank 100 and TOTAL 300. Scores are transient. See the [single-song specification](docs/specs/play.md).
+This preview uses the Luxe_Flat decide background, WMII_FHD play7ac lane and BGA geometry and static play and result artwork. The client draws notes, holds, judgments, gauge and score. It uses a fixed 1.2 second approach, Normal gauge, rank 100 and TOTAL 300. See the [single-song specification](docs/specs/play.md).
+
+Finished plays save automatically to `$XDG_DATA_HOME/septone/history.sqlite3` (default `~/.local/share/septone/history.sqlite3`). Press H in selection to toggle the previous play and independent records. Results compare against history before this play. LOSS marks late input or audio loss. If saving fails, press S on results to retry before leaving or starting another play. Leaving discards unsaved results. Rescan edited charts before playing. See [score history](docs/specs/history.md).
