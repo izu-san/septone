@@ -39,10 +39,11 @@ if(BUILD_TESTING)
     add_executable(chart_test tests/chart_test.cpp)
     target_link_libraries(chart_test PRIVATE chart GTest::gtest_main)
     gtest_discover_tests(chart_test)
-    add_test(NAME prepare_chart COMMAND septone --prepare
-        ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/seven.bms 5489 RANDOM 5489 1)
-    set_tests_properties(prepare_chart PROPERTIES ENVIRONMENT SDL_VIDEO_DRIVER=missing
-        PASS_REGULAR_EXPRESSION "RANDOM seed 5489: 6 3 4 7 5 1 2 S")
+    add_test(NAME prepare_chart COMMAND ${CMAKE_COMMAND}
+        -DCLIENT=$<TARGET_FILE:septone>
+        -DFILE=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/seven.bms
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/prepare_chart.cmake)
+    set_tests_properties(prepare_chart PROPERTIES ENVIRONMENT SDL_VIDEO_DRIVER=missing)
     add_executable(selection_test tests/selection_test.cpp)
     target_link_libraries(selection_test PRIVATE window GTest::gtest_main)
     gtest_discover_tests(selection_test PROPERTIES ENVIRONMENT SDL_VIDEO_DRIVER=dummy TIMEOUT 10)

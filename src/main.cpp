@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <stdexcept>
 #include <string_view>
+#include <vector>
 
 namespace {
 uint32_t seed(std::string_view s) {
@@ -33,6 +34,9 @@ int prepare(int argc, char **argv) {
       mode = bms::Mode::Random;
     else
       throw std::invalid_argument("unknown lane mode");
+    std::vector<uint32_t> lanes;
+    for (int i = 5; i < argc; ++i)
+      lanes.push_back(seed(argv[i]));
     const auto chart = bms::load(argv[2], seed(argv[3]));
     if (chart.playerWarning)
       std::fprintf(stderr,
@@ -49,10 +53,10 @@ int prepare(int argc, char **argv) {
     for (auto value : chart.choices)
       std::printf(" %u", value);
     std::puts("");
-    for (int i = 5; i < argc; ++i) {
-      auto m = bms::layout(mode, seed(argv[i]));
+    for (auto laneSeed : lanes) {
+      auto m = bms::layout(mode, laneSeed);
       const auto placed = bms::place(chart, m);
-      std::printf("%s seed %s:", argv[4], argv[i]);
+      std::printf("%s seed %u:", argv[4], laneSeed);
       for (int k = 0; k < 7; ++k)
         std::printf(" %d", m[k] + 1);
       std::printf(" S (%zu notes)\n", placed.size());

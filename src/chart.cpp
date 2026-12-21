@@ -258,7 +258,9 @@ Chart parse(View text, uint32_t branchSeed) {
       if (!marker)
         fail(line, "invalid LNOBJ");
     } else if (cmd == "PLAYER") {
-      uint32_t player = arg == "0" ? 0 : number(arg, line);
+      uint32_t player = !arg.empty() && arg.find_first_not_of('0') == View::npos
+                            ? 0
+                            : number(arg, line);
       if (player > 3)
         fail(line, "unsupported PLAYER value");
       chart.playerWarning = player != 1;
