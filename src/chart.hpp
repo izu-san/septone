@@ -60,6 +60,7 @@ struct PulseTimeline {
 
 struct Chart {
   std::optional<PulseTimeline> pulses;
+  std::vector<SoundEvent> timed; // Text playback only, pulse unused.
   bool playerWarning = false;
   std::vector<uint32_t> choices;
   std::map<int, std::string> wav;
@@ -70,9 +71,10 @@ struct Chart {
 enum class Mode { Normal, Mirror, Random };
 // Destination indexed by source. Lane 7 is scratch.
 using Mapping = std::array<int, 8>;
-Chart parse(std::string_view text, uint32_t branchSeed);
+Chart parse(std::string_view text, uint32_t branchSeed, bool playback = false);
 Chart parseBmson(std::string_view text);
-Chart load(const std::filesystem::path &path, uint32_t branchSeed);
+Chart load(const std::filesystem::path &path, uint32_t branchSeed,
+           bool playback = false);
 Mapping layout(Mode mode, uint32_t laneSeed);
 // Retain chronological order and source order within chords.
 std::vector<Note> place(const Chart &chart, const Mapping &mapping);

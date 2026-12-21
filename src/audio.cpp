@@ -1,0 +1,210 @@
+#include "audio.hpp"
+#include <algorithm>
+#include <cmath>
+#include <memory>
+#include <sndfile.h>
+namespace audio {
+namespace fs = std::filesystem;
+namespace {
+int64_t frame(int64_t us) { return std::llround(us * .048); }
+fs::path resolve(const fs::path &root, std::string name) {
+  std::replace(name.begin(), name.end(), '\\', '/');
+  fs::path path(name);
+  if (path.is_absolute() || std::ranges::find(path, "..") != path.end())
+    throw std::runtime_error("unsafe path");
+  for (auto ext : {"", ".wav", ".ogg", ".flac"}) {
+    auto p = root / path;
+    if (*ext)
+      p.replace_extension(ext);
+    if (!fs::exists(p))
+      continue;
+    auto target = fs::canonical(p);
+    auto rel = target.lexically_relative(root);
+    if (rel.empty() || *rel.begin() == ".." || !fs::is_regular_file(target))
+      throw std::runtime_error("unsafe asset");
+    return target;
+  }
+  throw std::runtime_error("missing file");
+}
+std::vector<float> decode(const fs::path &path, size_t &budget) {
+  SF_INFO info{};
+  std::unique_ptr<SNDFILE, decltype(&sf_close)> file(
+      sf_open(path.c_str(), SFM_READ, &info), sf_close);
+  if (!file || info.frames <= 0 || info.frames > 1000000000 ||
+      info.channels < 1 || info.channels > 2 || info.samplerate < 8000 ||
+      info.samplerate > 192000)
+    throw std::runtime_error("unsupported or empty audio");
+  size_t frames = (info.frames * 48000 + info.samplerate - 1) / info.samplerate;
+  if (frames > budget / 2)
+    throw std::runtime_error("PCM budget exceeded");
+  budget -= frames * 2;
+  std::vector<float> pcm(frames * 2);
+  // Stream source blocks through linear interpolation during preparation.
+  std::array<float, 8192> block;
+  size_t index = 0, count = 0;
+  auto read = [&]() {
+    if (index == count) {
+      count = sf_readf_float(file.get(), block.data(), 4096);
+      index = 0;
+      if (!count || count > 4096)
+        throw std::runtime_error("short audio read");
+    }
+    size_t i = index++ * info.channels;
+    return std::array{block[i], block[i + info.channels - 1]};
+  };
+  auto a = read(), b = info.frames > 1 ? read() : a;
+  int64_t pos = 0;
+  for (size_t i = 0; i < frames; i++) {
+    auto t = i * int64_t(info.samplerate);
+    while (pos < int64_t(t / 48000)) {
+      a = b;
+      ++pos;
+      b = pos + 1 < info.frames ? read() : a;
+    }
+    for (int ch = 0; ch < 2; ch++) {
+      float x = std::lerp(a[ch], b[ch], float(t % 48000) / 48000);
+      if (!std::isfinite(x))
+        throw std::runtime_error("nonfinite audio");
+      pcm[2 * i + ch] = std::clamp(x, -1.f, 1.f);
+    }
+  }
+  return pcm;
+}
+} // namespace
+Song prepare(const bms::Chart &chart, const fs::path &dir) {
+  auto root = fs::canonical(dir.empty() ? "." : dir);
+  Song s;
+  size_t budget = (1ull << 30) / sizeof(float);
+  std::map<int, Clip> loaded;
+  for (auto &e : chart.pulses ? chart.pulses->sounds : chart.timed) {
+    auto it = chart.wav.find(e.channel);
+    auto label = "channel " + std::to_string(e.channel);
+    if (it == chart.wav.end())
+      throw std::runtime_error(label + " undefined");
+    try {
+      if (!loaded.contains(e.channel)) {
+        auto path = resolve(root, it->second);
+        if (!s.pcm.contains(path))
+          s.pcm.emplace(path, decode(path, budget));
+        loaded[e.channel] = s.pcm.at(path);
+      }
+      Clip clip = loaded.at(e.channel);
+      auto offset = frame(e.offsetUs);
+      if (offset < 0 || size_t(offset) >= clip.size() / 2)
+        throw std::runtime_error("slice outside audio");
+      clip = clip.subspan(2 * offset);
+      if (e.durationUs)
+        clip =
+            clip.first(std::min(clip.size(), size_t(frame(*e.durationUs)) * 2));
+      if (!e.note)
+        s.bgm.emplace_back(frame(e.timeUs), clip);
+      else {
+        auto &group =
+            s.keys.at(chart.notes.at(*e.note).lane + 8 * e.release)[e.timeUs];
+        if (group.size() == 64)
+          throw std::runtime_error("too many layers");
+        group.push_back(clip);
+      }
+    } catch (const std::exception &ex) {
+      throw std::runtime_error(label + " " + it->second + ": " + ex.what());
+    }
+  }
+  return s;
+}
+std::array<int, 26> bindings(std::string_view keys) {
+  std::array<int, 26> lanes;
+  lanes.fill(-1);
+  if (keys.size() != 8)
+    throw std::invalid_argument("expected eight letter keys");
+  for (int i = 0; i < 8; i++) {
+    char c = keys[i];
+    if (c < 'a' || c > 'z' || c == 'r' || lanes[c - 'a'] != -1)
+      throw std::invalid_argument(std::string("invalid or duplicate key ") + c);
+    lanes[c - 'a'] = i;
+  }
+  return lanes;
+}
+int64_t origin(int64_t nowUs, int64_t delay, unsigned num, unsigned den,
+               int64_t queued, int64_t submitted) {
+  return nowUs + std::llround(delay * 1e6 * num / den +
+                              (queued - submitted) * 1e6 / 48000);
+}
+void Engine::retry() {
+  ++requested;
+  lost = false;
+  previous = std::numeric_limits<int64_t>::min();
+}
+std::optional<int64_t> Engine::edge(int lane, bool up, int64_t captureUs,
+                                    int offsetUs, bool audition) {
+  if (!active())
+    return {};
+  auto us = previous = std::max(previous, captureUs - anchor.load() + offsetUs);
+  const auto &groups = song.keys.at(lane + 8 * up);
+  if (audition && !groups.empty()) {
+    auto it = groups.lower_bound(us);
+    if (it != groups.begin() &&
+        (it == groups.end() || us - std::prev(it)->first <= it->first - us))
+      --it;
+    if (!commands.push({frame(us), &it->second}))
+      lost = true;
+  }
+  return us;
+}
+void Engine::start(Clip clip) {
+  if (clip.empty())
+    return;
+  if (live == voices.size())
+    overloaded = true;
+  else
+    voices[live++] = clip;
+}
+void Engine::mix(std::span<float> stereo, int64_t presentationUs) {
+  // Only the input producer can request retry. It cannot enqueue again
+  // until ready acknowledges the reset, so discard includes all old work.
+  unsigned gen = requested;
+  bool reset = ready != gen;
+  if (reset) {
+    commands.discard();
+    live = 0;
+    submitted = 0;
+    background = 0;
+    overloaded = false;
+  }
+  anchor = presentationUs - std::llround(submitted * 1e6 / 48000);
+  ready = gen;
+  unsigned bg = 0, inputs = 0;
+  for (size_t i = 0; i < stereo.size(); i += 2, ++submitted) {
+    while (background < song.bgm.size() &&
+           song.bgm[background].first <= submitted) {
+      if (bg == 256) {
+        overloaded = true;
+        break;
+      }
+      start(song.bgm[background++].second);
+      ++bg;
+    }
+    while (inputs < 256) {
+      auto cmd = commands.front();
+      if (!cmd || cmd->frame > submitted)
+        break;
+      for (auto clip : *cmd->group)
+        start(clip);
+      commands.pop();
+      ++inputs;
+    }
+    float l = 0, r = 0;
+    for (size_t j = 0; j < live;) {
+      auto &v = voices[j];
+      l += v[0];
+      r += v[1];
+      v = v.subspan(2);
+      if (v.empty())
+        v = voices[--live];
+      else
+        ++j;
+    }
+    stereo[i] = std::clamp(l, -1.f, 1.f);
+    stereo[i + 1] = std::clamp(r, -1.f, 1.f);
+  }
+}
+} // namespace audio

@@ -1,3 +1,4 @@
+#include "audio.hpp"
 #include "chart.hpp"
 #include "selection.hpp"
 #include "window.hpp"
@@ -83,6 +84,8 @@ int main(int argc, char **argv) {
   if (argc >= 2 && std::string_view(argv[1]) == "--prepare")
     return prepare(argc, argv);
   SdlLifetime sdl;
+  if (argc >= 2 && std::string_view(argv[1]) == "--audio")
+    return audio::probe(argc, argv);
   if (!SDL_Init(SDL_INIT_VIDEO)) {
     std::fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
     return 1;
