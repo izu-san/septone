@@ -106,3 +106,17 @@ TEST_F(History, PendingResult) {
   EXPECT_EQ(view.records.front(), "Unplayed");
   EXPECT_EQ(read(path, "chart").previous, a);
 }
+TEST_F(History, EmptyDatabase) {
+  std::ofstream{path};
+  EXPECT_EQ(read(path, "chart").lines()[0], "Unplayed");
+  EXPECT_EQ(std::filesystem::file_size(path), 0);
+  sqlite3 *db;
+  ASSERT_EQ(sqlite3_open(path.c_str(), &db), SQLITE_OK);
+  ASSERT_EQ(
+      sqlite3_exec(db, "CREATE TABLE unrelated(x)", nullptr, nullptr, nullptr),
+      SQLITE_OK);
+  sqlite3_close(db);
+  EXPECT_THROW(read(path, "chart"), std::runtime_error);
+  EXPECT_THROW(save(path, make(0, 1, scoring::Lamp::Failed)),
+               std::runtime_error);
+}

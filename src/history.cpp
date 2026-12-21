@@ -107,12 +107,17 @@ int64_t scalar(Database &db, const char *sql) {
     throw std::runtime_error("Missing database metadata");
   return q.number(0);
 }
-void schema(Database &db) {
+bool initialized(Database &db) {
   auto version = scalar(db, "PRAGMA user_version");
   if (version == 1)
-    return;
+    return true;
   if (version != 0 || scalar(db, "SELECT count(*) FROM sqlite_master") != 0)
     throw std::runtime_error("Unsupported history schema");
+  return false;
+}
+void schema(Database &db) {
+  if (initialized(db))
+    return;
   db.exec(R"(
  CREATE TABLE attempts(
  seq INTEGER PRIMARY KEY, id TEXT UNIQUE NOT NULL, chart TEXT NOT NULL,
@@ -152,8 +157,8 @@ Summary read(const fs::path &path, const std::string &chart) {
     return {};
   Database db(path, false);
   db.exec("BEGIN");
-  if (scalar(db, "PRAGMA user_version") != 1)
-    throw std::runtime_error("Unsupported history schema");
+  if (!initialized(db))
+    return {};
   return summarize(db, chart, INT64_MAX);
 }
 Summary save(const fs::path &path, const Record &r) {
