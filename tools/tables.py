@@ -134,6 +134,8 @@ def publish(path, data):
         temp = Path(f.name)
         try:
             f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
             f.close()
             temp.replace(path)
         finally:
@@ -149,18 +151,25 @@ def prepare(output, sources, folder, legacy=False):
         cache = output / (name + ".json")
         try:
             rows = refresh(url, legacy)
-            publish(cache, json.dumps(rows, ensure_ascii=False).encode())
         except (OSError, HTTPException, ValueError, KeyError, RecursionError, OverflowError) as error:
             complete = False
             print(f"{name}: {error}", file=sys.stderr)
-            if not cache.exists():
+            try:
+                with cache.open("rb") as f:
+                    data = f.read(LIMIT + 1)
+                if len(data) > LIMIT:
+                    raise ValueError("oversized cache")
+                rows = normalize(json.loads(data), [])
+            except (OSError, ValueError, KeyError, RecursionError) as cache_error:
+                print(f"{name}: no valid cache ({cache_error})", file=sys.stderr)
                 continue
-            with cache.open("rb") as f:
-                data = f.read(LIMIT + 1)
-            if len(data) > LIMIT:
-                raise ValueError("oversized cache")
-            rows = normalize(json.loads(data), [])
             print(f"{name}: using cached rows", file=sys.stderr)
+        else:
+            try:
+                publish(cache, json.dumps(rows, ensure_ascii=False).encode())
+            except (OSError, ValueError) as error:
+                complete = False
+                print(f"{name}: cache write failed ({error})", file=sys.stderr)
         matched = 0
         for row in rows:
             found = (row.get("sha256") or row.get("md5")) in hashes

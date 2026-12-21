@@ -48,6 +48,19 @@ class Tables(unittest.TestCase):
             with self.assertRaises(ValueError):
                 legacy.check(bad)
 
+    def test_corrupt_cache_and_sha256(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "Bad.json").write_text("{}")
+            (root / "chart.bml").write_bytes(b"song")
+            (root / "loop").symlink_to(root)
+            row = dict(title="Found", level=0, sha256=hashlib.sha256(b"song").hexdigest())
+            with patch.object(tables, "refresh", side_effect=[OSError("offline"), [row]]):
+                self.assertFalse(tables.prepare(root, {"Bad": "", "Good": ""}, root))
+            self.assertEqual((root / "tables.tsv").read_text(), "Good\t0\tFound\n")
+            with self.assertRaises(OSError):
+                tables.prepare(root, {}, root / "missing")
+
     def test_catalog(self):
         self.assertEqual(len(tables.SOURCES), 16)
         self.assertEqual(len(set(tables.SOURCES.values())), 16)

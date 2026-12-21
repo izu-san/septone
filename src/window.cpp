@@ -51,7 +51,8 @@ int run_window(Selection *skin) {
         break;
       if (event.key.key == SDLK_UP || event.key.key == SDLK_DOWN)
         skin->move(event.key.key == SDLK_DOWN ? 1 : -1);
-      else if (!event.key.repeat && event.key.key == SDLK_RETURN)
+      else if (!event.key.repeat &&
+               (event.key.key == SDLK_RETURN || event.key.key == SDLK_KP_ENTER))
         skin->open();
       else if (!event.key.repeat && event.key.key == SDLK_BACKSPACE)
         skin->back();

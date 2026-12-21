@@ -328,8 +328,12 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
   skin.back();
   skin.back();
   EXPECT_EQ(skin.title(), "New");
-  std::ofstream(file) << "invalid";
-  EXPECT_THROW(Selection(entry(), file), std::runtime_error);
+  for (const auto &bad : std::vector<std::string>{
+           "invalid", "A\tB\tC\r\n", "A\tB\t\xff\n",
+           "A\tB\t" + std::string(513, 'c') + "\n"}) {
+    std::ofstream(file) << bad;
+    EXPECT_THROW(Selection(entry(), file), std::runtime_error);
+  }
 }
 
 TEST(LocalSkin, SpTables) {
