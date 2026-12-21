@@ -201,7 +201,7 @@ struct Timing {
   }
   // Called after channel() validates the measure prefix.
   void add(View s, int base, size_t line) {
-    if (s[3] != '0' || !View("12389").contains(s[4]))
+    if (s[3] != '0' || !View("12346789").contains(s[4]))
       return;
     uint32_t bar = 0;
     std::from_chars(s.data(), s.data() + 3, bar);
@@ -236,7 +236,7 @@ struct Timing {
     for (size_t i = 0; i < chart.notes.size(); i++) {
       auto &n = chart.notes[i];
       events.push_back({n.start, 'P', n.sound, 0, i});
-      if (n.release)
+      if (n.end)
         events.push_back({*n.end, 'R', n.release, 0, i});
     }
     std::stable_sort(events.begin(), events.end(), [](auto &a, auto &b) {
@@ -250,6 +250,7 @@ struct Timing {
       };
       return l == r ? rank(a.kind) < rank(b.kind) : l < r;
     });
+    chart.times.resize(chart.notes.size());
     double us = 0, prev = 0;
     uint32_t bar = 0;
     for (auto &e : events) {
@@ -275,9 +276,21 @@ struct Timing {
           bpm = table.at(e.value);
         else
           advance(table.at(e.value) / 192);
-      } else
-        chart.timed.push_back(
-            {0, e.value, e.note, e.kind == 'R', std::llround(us), 0, {}});
+      } else if (auto track = View("476").find(e.kind); track != View::npos) {
+        chart.visuals.push_back(
+            {std::llround(us), int(track), uint32_t(e.value)});
+      } else {
+        if (e.note) {
+          auto &times = chart.times[*e.note];
+          if (e.kind == 'R')
+            times.second = std::llround(us);
+          else
+            times.first = std::llround(us);
+        }
+        if (e.value)
+          chart.timed.push_back(
+              {0, e.value, e.note, e.kind == 'R', std::llround(us), 0, {}});
+      }
     }
   }
 };
@@ -401,6 +414,8 @@ Chart parse(View text, uint32_t branchSeed, bool playback) {
       continue;
     if (playback)
       timing.header(cmd, s, arg, base, line);
+    if (playback && cmd.starts_with("BMP") && cmd.size() == 5)
+      chart.images[id(s.substr(3, 2), line, base)] = arg;
     // WAVCMD and other extended metadata are not two-digit WAV definitions.
     if (cmd.starts_with("WAV") && cmd.size() > 5 &&
         std::ranges::all_of(View(cmd).substr(3),

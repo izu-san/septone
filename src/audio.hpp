@@ -67,6 +67,7 @@ public:
   bool lost = false;
   unsigned generation() const { return requested.load(); }
   bool active() const { return ready == requested.load(); }
+  int64_t songTime(int64_t now) const { return now - anchor.load(); }
   void retry();
   std::optional<int64_t> edge(int lane, bool up, int64_t captureUs,
                               int offsetUs, bool audition = true);

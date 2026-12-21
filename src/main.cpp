@@ -86,21 +86,26 @@ int main(int argc, char **argv) {
   SdlLifetime sdl;
   if (argc >= 2 && std::string_view(argv[1]) == "--audio")
     return audio::probe(argc, argv);
+  bool play = argc == 7 && std::string_view(argv[5]) == "--play" && argv[6][0];
+  if (play)
+    SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "x11");
   if (!SDL_Init(SDL_INIT_VIDEO)) {
     std::fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
     return 1;
   }
   if (argc == 1)
     return run_window();
-  bool tables =
-      argc == 5 && std::string_view(argv[3]) == "--tables" && argv[4][0];
+  bool tables = (argc == 5 || play) &&
+                std::string_view(argv[3]) == "--tables" && argv[4][0];
   if ((!tables && argc != 3) || std::string_view(argv[1]) != "--skin") {
-    std::fprintf(stderr, "Usage: septone [--skin ENTRY [--tables FILE]]\n");
+    std::fprintf(
+        stderr,
+        "Usage: septone [--skin ENTRY [--tables FILE [--play SKIN_ROOT]]]\n");
     return 1;
   }
   try {
     Selection skin(argv[2], tables ? argv[4] : "");
-    return run_window(&skin);
+    return run_window(&skin, play ? argv[6] : nullptr);
   } catch (const std::exception &error) {
     std::fprintf(stderr, "%s: %s\n", argv[2], error.what());
     return 1;

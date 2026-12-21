@@ -1,0 +1,170 @@
+#include "video.hpp"
+#include "resolver.hpp"
+extern "C" {
+#include <libavcodec/avcodec.h>
+#include <libavformat/avformat.h>
+#include <libswscale/swscale.h>
+}
+namespace play {
+namespace {
+void require(bool ok) {
+  if (!ok)
+    throw std::runtime_error("unsupported or corrupt visual");
+}
+struct Decoder {
+  AVFormatContext *file = nullptr;
+  AVCodecContext *codec = nullptr;
+  AVPacket *packet = av_packet_alloc();
+  AVFrame *frame = av_frame_alloc();
+  AVDictionary *options = nullptr;
+  ~Decoder() {
+    if (file)
+      file->interrupt_callback = {};
+    av_dict_free(&options);
+    av_frame_free(&frame);
+    av_packet_free(&packet);
+    avcodec_free_context(&codec);
+    avformat_close_input(&file);
+  }
+  void run(const std::filesystem::path &path, bool layer, std::stop_token stop,
+           const std::atomic<int64_t> &target, std::atomic<Image> &out) {
+    file = avformat_alloc_context();
+    require(file && packet && frame);
+    file->interrupt_callback = {
+        [](void *data) -> int {
+          return static_cast<std::stop_token *>(data)->stop_requested();
+        },
+        &stop};
+    require(av_dict_set(&options, "protocol_whitelist", "file", 0) >= 0);
+    require(av_dict_set(&options, "format_whitelist",
+                        "bmp_pipe,png_pipe,jpeg_pipe,avi,asf,mov,mp4,m4a,3gp,"
+                        "3g2,mj2,mpeg,mpegvideo,matroska,webm,ogg,flv,mpegts",
+                        0) >= 0);
+    require(avformat_open_input(&file, path.c_str(), nullptr, &options) >= 0);
+    // MPEG program streams may not advertise any tracks until probing.
+    if (file->nb_streams == 0) {
+      file->max_analyze_duration = 1000000;
+      require(avformat_find_stream_info(file, nullptr) >= 0);
+    }
+    const AVCodec *decoder = nullptr;
+    int index =
+        av_find_best_stream(file, AVMEDIA_TYPE_VIDEO, -1, -1, &decoder, 0);
+    require(index >= 0 && decoder);
+    auto stream = file->streams[index];
+    codec = avcodec_alloc_context3(decoder);
+    require(codec &&
+            avcodec_parameters_to_context(codec, stream->codecpar) >= 0);
+    codec->max_pixels = 4096 * 4096;
+    codec->thread_count = 1;
+    require(avcodec_open2(codec, decoder, nullptr) >= 0);
+    std::optional<int64_t> first;
+    int64_t time = 0;
+    Image pending;
+    while (!stop.stop_requested()) {
+      int rc = avcodec_receive_frame(codec, frame);
+      if (rc == AVERROR_EOF) {
+        if (pending)
+          out.store(std::move(pending));
+        require(first.has_value());
+        return;
+      }
+      if (rc == AVERROR(EAGAIN)) {
+        av_packet_unref(packet);
+        int read = av_read_frame(file, packet);
+        if (read == AVERROR_EOF)
+          require(avcodec_send_packet(codec, nullptr) >= 0);
+        else {
+          require(read >= 0);
+          if (packet->stream_index == index)
+            require(avcodec_send_packet(codec, packet) >= 0);
+        }
+        continue;
+      }
+      require(rc >= 0 && frame->width > 0 && frame->height > 0 &&
+              int64_t(frame->width) * frame->height <= 4096 * 4096);
+      auto pts = frame->best_effort_timestamp;
+      if (pts == AV_NOPTS_VALUE)
+        pts = frame->pts;
+      if (pts == AV_NOPTS_VALUE)
+        time = first ? time + 33333 : 0;
+      else {
+        auto us = av_rescale_q(pts, stream->time_base, AVRational{1, 1000000});
+        require(us >= -1000000000000LL && us <= 1000000000000LL);
+        time = std::max(time, us - first.value_or(us));
+        if (!first)
+          first = us;
+      }
+      if (!first)
+        first = 0;
+      // During catch-up, publish only the last due frame before the
+      // next future timestamp (or EOF).
+      if (pending && time > target.load())
+        out.store(std::move(pending));
+      while (time > target.load() && !stop.stop_requested())
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+      if (stop.stop_requested())
+        return;
+      auto im = std::make_shared<Pixels>();
+      im->timeUs = time;
+      im->width = std::min(frame->width, 960);
+      im->height = std::min(frame->height, 720);
+      im->data.resize(im->width * im->height + 16);
+      std::unique_ptr<SwsContext, decltype(&sws_freeContext)> scale(
+          sws_getContext(frame->width, frame->height,
+                         AVPixelFormat(frame->format), im->width, im->height,
+                         AV_PIX_FMT_BGRA, SWS_BILINEAR, nullptr, nullptr,
+                         nullptr),
+          sws_freeContext);
+      uint8_t *dst[] = {reinterpret_cast<uint8_t *>(im->data.data()), nullptr,
+                        nullptr, nullptr};
+      int stride[] = {4 * im->width, 0, 0, 0};
+      require(scale && sws_scale(scale.get(), frame->data, frame->linesize, 0,
+                                 frame->height, dst, stride) == im->height);
+      for (auto &v : im->data) {
+        auto a = v >> 24;
+        if (layer && !(v & 0xffffff))
+          v = 0;
+        else if (a != 255)
+          v = (a << 24) | ((((v >> 16) & 255) * a / 255) << 16) |
+              ((((v >> 8) & 255) * a / 255) << 8) | ((v & 255) * a / 255);
+      }
+      if (time + 40000 < target.load())
+        pending = std::move(im);
+      else {
+        pending.reset();
+        out.store(std::move(im));
+      }
+    }
+  }
+};
+} // namespace
+Image Video::sample(std::optional<Cue> cue, int64_t now,
+                    const Timeline &timeline, const std::filesystem::path &dir,
+                    bool layer) {
+  if (current != cue) {
+    worker = {};
+    latest.store(nullptr);
+    current = cue;
+    if (cue) {
+      target = now - cue->time;
+      worker = std::jthread(
+          [this, &timeline, dir, layer, id = cue->id](std::stop_token stop) {
+            try {
+              assets::Resolver resolver{dir, {}};
+              auto file = resolver.resolve(
+                  timeline.images.at(id),
+                  {"", ".png", ".bmp", ".jpg", ".mpg", ".mp4", ".avi", ".wmv"});
+              require(!file.empty());
+              Decoder{}.run(file, layer, stop, target, latest);
+            } catch (const std::exception &ex) {
+              latest.store(nullptr);
+              std::fprintf(stderr, "BGA %u omitted: %s\n", id, ex.what());
+            }
+          });
+    }
+  }
+  if (cue)
+    target = now - cue->time;
+  return latest.load();
+}
+} // namespace play
