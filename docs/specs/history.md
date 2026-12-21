@@ -4,7 +4,7 @@ Extend [play](play.md) and [record keeping](../client-design.md). On transition 
 
 Use a separate XDG data SQLite database (fallback HOME/.local/share, septone/history.sqlite3) on main outside gameplay. Append transactionally, unique ID, identical retries succeed, conflicting reuse fails. Derive summaries directly from attempts by insertion order per chart and rules. No cached summaries or schema upgrades (reject unknown schema versions). Never reset after failure. Show save error and allow S to retry unchanged on Result. Leaving discards pending memory.
 
-Result shows current, preceding saved play and independent pre-save records (exclude own row on retry). In table selection H toggles the latest saved rule group on local chart rows, arrows navigate, show previous, highest EX, lowest BP and strongest lamp independently with UTC dates and layout conditions, earliest wins ties. Missing files or read errors are unavailable, empty history is Unplayed, zero is real.
+Result shows current, preceding saved play and independent pre-save records (exclude own row on retry). In table selection, H toggles history for local charts. Up and Down move between rows. Show the previous play, highest EX, lowest BP and strongest lamp independently with UTC dates and layouts. Earliest wins ties. Missing files or read errors are unavailable, empty history is Unplayed, zero is real.
 
 Check temporary DB reopen, retry, conflicts, write failure and recovery, distinct plays winning each record, chart isolation, unplayed vs zero, grades and display text. Exercise real table charts and skins read-only with isolated history.
 
@@ -12,10 +12,12 @@ Use scoring.md lamp order (Failed=0 through Max=8) and judgment grades, no lette
 
 For offscreen checks in an isolated environment, follow [play](play.md) and set SEPTONE_PLAY_DIGEST to the chart row digest. Stage.LocalPlayback confirms a temporary table row through the unmodified selection skin, runs the attempt with no presses, saves twice, reopens a temporary history and renders record lines. Run the History tests for deterministic failure cases.
 
-## Browse scoring conditions (#36)
+## Compare scoring conditions (#36)
 
 Keep schema 1. Use the [effective conditions](live-chart-rules.md) as the comparison key without a score version. Normal gauge has no shift and no active bottom option. Show Normal, ordinary LN, rank and TOTAL in selection and results. Additional gauge choices belong to #41. No compatibility, migration or recovery tooling for previous development builds.
 
 Previous and best records use only completed attempts (including Failed) with equal chart hash and conditions, ordered by the explicit seq primary key. Layout, seed and loss remain annotations. Branches with identical effective conditions share records even if note counts differ.
 
-H toggles history starting at the latest group. While visible, Right cycles to older distinct groups and Left to newer ones, wrapping in descending order of each group's last sequence. Show position and key hints for multiple groups. Preserve position on redraw. Up, Down, Enter and Backspace reset to the latest group without changing visibility, including return from play. Group by raw key even for malformed identifiers. Show unavailable for an invalid group without blocking navigation to valid groups.
+Selection uses the conditions of the last completed attempt by sequence. An invalid latest key makes history unavailable. Left and Right have no history action. Right still cycles layouts on confirmation.
+
+Verify mixed conditions, including a newer incomplete row. In the isolated selection check, seed a different condition before the latest result. With H open, send Left and Right and verify the same records remain visible without navigation hints. Repeat with BMS and bmson using both MD5 and SHA-256 table rows.
