@@ -1,6 +1,6 @@
 # Chart scoring metadata
 
-[Issue #34](https://github.com/izu-san/septone/issues/34) prepares seven-key ordinary LN rules for #35. Resolve once per Chart from the bytes and active branch used for notes, in preparation and playback decoding. Keep the winning raw rank with its directive kind, raw TOTAL and effective rank percent and gauge total. Missing fields stay absent in raw metadata. Placement only moves notes. Do not change live scoring or history here.
+[Issue #34](https://github.com/izu-san/septone/issues/34) prepares seven-key ordinary LN rules for #35. Resolve once per Chart from the bytes and active branch used for notes, in preparation and playback decoding. Keep the winning raw rank with its directive kind, raw TOTAL and effective rank percent and gauge total. Missing fields stay absent in raw metadata. Placement only moves notes. See [live chart rules](live-chart-rules.md) for the session and history integration.
 
 ## Reference
 
@@ -9,7 +9,7 @@ Use beatoraja 0.8.9 (83574048ba489082eb46df7fe9806b464bf1f526), lib/jbms-parser.
 - Text BMS uses the last valid active declaration across RANK and DEFEXRANK, and independently the last valid TOTAL. Accept signed decimal int32 ranks and finite decimal totals including exponent notation. Ignore malformed or out-of-domain declarations like the loader warnings. An active LNMODE 0 resets to the ordinary LN default. No Java hex floats or suffixes. RANK 0 through 4 maps to 25, 50, 75, 100, 125 percent. Missing rank means index 2. Positive DEFEXRANK scales 75 by that percentage with integer truncation (101 gives 75, 80 gives 60). Reject a winning value above INT_MAX / 75 instead of emulating Java overflow. Only positive TOTAL is absolute.
 - bmson info.judge_rank is a signed int32, absent means 100, negative gives 75, 0 through 4 use the index table and 5 or more are direct percentages. info.total is a finite number. Absent or nonpositive means use the default. Otherwise divide by 100 then multiply by the default. Reject wrong types including explicit null instead of Java coercion.
 - For N heads the default total is max(260, 7.605 × N / (0.01 × N + 6.5)). For two heads, missing BMS TOTAL gives 260 and bmson total 50 gives 130.
-- Reject nonfinite or underflowed effective totals. Keep representable reference values outside the #6 scorer limits for inspection, with an explicit compatibility query shared with the scorer (rank 25..125 and total in (0, 1000000]). For example DEFEXRANK 1 resolves to 0 and bmson rank 5 to 5. Neither is scorable. Never clamp. #35 must check compatibility before play.
+- Reject nonfinite or underflowed effective totals. Keep representable reference values outside the #6 scorer limits for inspection, with an explicit compatibility query shared with the scorer (rank 25..125 and total in (0, 1000000]). For example DEFEXRANK 1 resolves to 0 and bmson rank 5 to 5. Neither is scorable. Never clamp. The timeline checks compatibility before play.
 
 Check paired inputs, overrides, boundaries, malformed inputs, note counting above the default floor and retry placement. Compare decoded note count, rank and total with the pinned parser and rule validation on local charts of both formats.
 

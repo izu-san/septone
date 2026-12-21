@@ -1,5 +1,6 @@
 #include "history.hpp"
 #include <algorithm>
+#include <charconv>
 #include <ctime>
 #include <format>
 #include <random>
@@ -10,6 +11,31 @@ extern "C" {
 namespace history {
 namespace fs = std::filesystem;
 namespace {
+constexpr std::string_view legacy = "v1-normal-100-300-ln";
+constexpr std::string_view prefix = "v2-normal-ln-r";
+std::string ruleKey(const bms::ChartRules &rules) {
+  if (!rules.supported())
+    throw std::runtime_error("Unsupported history rules");
+  return std::format("{}{}-t{}", prefix, rules.rank, rules.total);
+}
+
+std::string describe(std::string_view key) {
+  if (key == legacy)
+    return "Legacy Normal LN   Rank 100%   TOTAL 300";
+  bms::ChartRules rules;
+  auto parse = [](std::string_view part, auto &value) {
+    auto end = part.data() + part.size();
+    auto result = std::from_chars(part.data(), end, value);
+    return result.ec == std::errc{} && result.ptr == end;
+  };
+  auto split = key.find("-t", prefix.size());
+  if (!key.starts_with(prefix) || split == key.npos ||
+      !parse(key.substr(prefix.size(), split - prefix.size()), rules.rank) ||
+      !parse(key.substr(split + 2), rules.total) || ruleKey(rules) != key)
+    throw std::runtime_error("Unknown score rules");
+  return "Normal LN   " + rules.label();
+}
+
 std::string digest(std::string_view data, const char *algorithm) {
   AVHashContext *ctx = nullptr;
   if (av_hash_alloc(&ctx, algorithm) < 0)
@@ -79,11 +105,18 @@ struct Statement {
             size_t(sqlite3_column_bytes(stmt.get(), i))};
   }
   Record record() {
-    Record r{text(1),         text(2),
-             number(3),       uint32_t(number(4)),
-             int(number(5)),  text(6),
-             bool(number(7)), int(number(8)),
-             number(9),       scoring::Lamp(number(10))};
+    Record r{text(1),
+             text(2),
+             number(3),
+             uint32_t(number(4)),
+             int(number(5)),
+             text(6),
+             bool(number(7)),
+             int(number(8)),
+             number(9),
+             scoring::Lamp(number(10)),
+             {},
+             text(17)};
     for (int i = 0; i < 6; i++)
       r.counts[i] = number(11 + i);
     auto lanes = r.mapping;
@@ -131,13 +164,13 @@ void schema(Database &db) {
  PRAGMA user_version=1;
  )");
 }
-Summary summarize(Database &db, const std::string &chart, int64_t before) {
-  Statement q(
-      db,
-      "SELECT * FROM attempts WHERE chart=? AND rules='v1-normal-100-300-ln' "
-      "AND completed=1 AND seq<? ORDER BY seq");
+Summary summarize(Database &db, const std::string &chart,
+                  const std::string &rules, int64_t before) {
+  Statement q(db, "SELECT * FROM attempts WHERE chart=? AND rules=? "
+                  "AND completed=1 AND seq<? ORDER BY seq");
   q.bind(1, chart);
-  q.bind(2, before);
+  q.bind(2, rules);
+  q.bind(3, before);
   Summary s;
   while (q.next()) {
     auto r = q.record();
@@ -159,9 +192,19 @@ Summary read(const fs::path &path, const std::string &chart) {
   db.exec("BEGIN");
   if (!initialized(db))
     return {};
-  return summarize(db, chart, INT64_MAX);
+  Statement latest(db, "SELECT rules FROM attempts WHERE chart=? AND "
+                       "completed=1 ORDER BY seq DESC LIMIT 1");
+  latest.bind(1, chart);
+  if (!latest.next())
+    return {};
+  auto rules = latest.text(0);
+  describe(rules);
+  return summarize(db, chart, rules, INT64_MAX);
 }
 Summary save(const fs::path &path, const Record &r) {
+  if (!r.rules.starts_with(prefix))
+    throw std::runtime_error("Expected current score rules");
+  describe(r.rules);
   if (path.has_parent_path())
     fs::create_directories(path.parent_path());
   Database db(path, true);
@@ -169,8 +212,8 @@ Summary save(const fs::path &path, const Record &r) {
   db.exec("PRAGMA synchronous=FULL; BEGIN IMMEDIATE");
   schema(db);
   Statement insert(db, "INSERT INTO attempts "
-                       "VALUES(NULL,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'v1-normal-"
-                       "100-300-ln',1) ON CONFLICT(id) DO NOTHING");
+                       "VALUES(NULL,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1) ON "
+                       "CONFLICT(id) DO NOTHING");
   insert.bind(1, r.id);
   insert.bind(2, r.chart);
   insert.bind(3, r.utc);
@@ -183,13 +226,14 @@ Summary save(const fs::path &path, const Record &r) {
   insert.bind(10, int(r.lamp));
   for (int i = 0; i < 6; i++)
     insert.bind(11 + i, r.counts[i]);
+  insert.bind(17, r.rules);
   insert.next();
   Statement find(db, "SELECT * FROM attempts WHERE id=? AND "
-                     "rules='v1-normal-100-300-ln' AND completed=1");
+                     "completed=1");
   find.bind(1, r.id);
   if (!find.next() || find.record() != r)
     throw std::runtime_error("Conflicting attempt ID");
-  auto s = summarize(db, r.chart, find.number(0));
+  auto s = summarize(db, r.chart, r.rules, find.number(0));
   db.exec("COMMIT");
   return s;
 }
@@ -209,7 +253,8 @@ std::string identity(std::string_view bytes, const std::string &expected) {
   return sha;
 }
 Record finish(std::string chart, uint32_t seed, int mode, bms::Mapping mapping,
-              bool loss, const scoring::Result &result) {
+              bool loss, const scoring::Result &result,
+              const bms::ChartRules &rules) {
   std::random_device rng;
   Record r{std::format("{:08x}{:08x}{:08x}{:08x}", rng(), rng(), rng(), rng()),
            chart,
@@ -220,13 +265,19 @@ Record finish(std::string chart, uint32_t seed, int mode, bms::Mapping mapping,
            loss,
            result.trace.empty() ? 0 : result.trace.back().ex,
            0,
-           result.lamp};
+           result.lamp,
+           {},
+           ruleKey(rules)};
   for (int lane : mapping)
     r.mapping += char('0' + lane);
   for (auto &o : result.trace)
     ++r.counts.at(int(o.grade));
   r.bp = r.counts[3] + r.counts[4] + r.counts[5];
   return r;
+}
+std::string Summary::heading() const {
+  return previous ? "H  SCORE HISTORY   /   " + describe(previous->rules)
+                  : "H  SCORE HISTORY";
 }
 Lines Summary::lines() const {
   if (!previous)

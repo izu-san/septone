@@ -3,6 +3,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstdio>
+#include <format>
 #include <fstream>
 #include <limits>
 #include <numeric>
@@ -398,6 +399,10 @@ std::vector<Note> pairNotes(std::vector<Object> &objects, int marker) {
   return notes;
 }
 } // namespace
+
+std::string ChartRules::label() const {
+  return std::format("Rank {}%   TOTAL {}", rank, total);
+}
 
 void ChartRules::resolve(std::size_t heads, std::size_t rankLine) {
   const double base = std::max(260., 7.605 * heads / (0.01 * heads + 6.5));

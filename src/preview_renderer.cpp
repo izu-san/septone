@@ -47,7 +47,8 @@ SDL_Texture *PreviewRenderer::texture(const std::string &path) {
 }
 
 bool PreviewRenderer::present(const Selection &skin,
-                              const history::Lines &lines) {
+                              const history::Lines &lines,
+                              const std::string &heading) {
   auto *r = renderer.get();
   int width, height;
   if (!SDL_GetRenderOutputSize(r, &width, &height) ||
@@ -82,9 +83,7 @@ bool PreviewRenderer::present(const Selection &skin,
         !SDL_RenderFillRect(r, &panel) ||
         !SDL_SetRenderDrawColor(r, 238, 244, 255, 255))
       return false;
-    if (!SDL_RenderDebugText(
-            r, 16, 10,
-            "H  SCORE HISTORY    /    NORMAL GAUGE   RANK 100   TOTAL 300"))
+    if (!SDL_RenderDebugText(r, 16, 10, heading.c_str()))
       return false;
     for (size_t i = 0; i < lines.size(); i++)
       if (!SDL_RenderDebugText(r, 16, 29 + i * 16, lines[i].c_str()))
