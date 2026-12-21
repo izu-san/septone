@@ -187,47 +187,20 @@ std::string conditions(const bms::ChartRules &rules) {
 }
 
 Summary read(const fs::path &path, const std::string &chart) {
-  return Browser{}.read(path, chart);
-}
-
-Summary Browser::read(const fs::path &path, const std::string &chart,
-                      int step) {
-  groups = 0;
   if (!fs::exists(path))
     return {};
   Database db(path, false);
   db.exec("BEGIN");
   if (!initialized(db))
     return {};
-  Statement count(db, "SELECT count(DISTINCT rules) FROM attempts "
-                      "WHERE chart=? AND completed=1");
-  count.bind(1, chart);
-  if (!count.next() || !count.number(0))
+  Statement latest(db, "SELECT rules FROM attempts WHERE chart=? AND "
+                       "completed=1 ORDER BY seq DESC LIMIT 1");
+  latest.bind(1, chart);
+  if (!latest.next())
     return {};
-  groups = count.number(0);
-  if (index >= groups)
-    index = 0;
-  // Advance before decoding so a damaged group never traps navigation.
-  if (step > 0)
-    index = index == groups - 1 ? 0 : index + 1;
-  if (step < 0)
-    index = index == 0 ? groups - 1 : index - 1;
-  Statement selected(
-      db, "SELECT rules FROM attempts WHERE chart=? AND "
-          "completed=1 GROUP BY rules ORDER BY max(seq) DESC LIMIT 1 OFFSET ?");
-  selected.bind(1, chart);
-  selected.bind(2, index);
-  if (!selected.next())
-    throw std::runtime_error("Missing history group");
-  auto rules = selected.text(0);
+  auto rules = latest.text(0);
   describe(rules);
   return summarize(db, chart, rules, INT64_MAX);
-}
-
-std::string Browser::hint() const {
-  if (groups < 2)
-    return {};
-  return std::format("   Left/Right {}/{}", index + 1, groups);
 }
 Summary save(const fs::path &path, const Record &r) {
   describe(r.rules);

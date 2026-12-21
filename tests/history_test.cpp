@@ -178,7 +178,7 @@ TEST_F(History, ExactConditions) {
   EXPECT_EQ(read(path, "chart").previous, valid);
 }
 
-TEST_F(History, BrowseConditions) {
+TEST_F(History, LatestCompletedConditions) {
   auto first = make(20, 0, scoring::Lamp::Max);
   first.rules = "normal-ln-r100-t301";
   save(path, first);
@@ -191,29 +191,25 @@ TEST_F(History, BrowseConditions) {
   save(path, b);
   EXPECT_EQ(save(path, c).previous, a);
   EXPECT_EQ(save(path, c).ex, a);
-  Browser browser;
-  auto latest = browser.read(path, "chart");
+  auto latest = read(path, "chart");
   EXPECT_EQ(latest.previous, c);
   EXPECT_EQ(latest.ex, a);
   EXPECT_EQ(latest.bp, a);
   EXPECT_EQ(latest.lamp, a);
   EXPECT_TRUE(latest.heading().contains("Normal LN"));
-  EXPECT_TRUE(browser.hint().contains("1/3"));
-  EXPECT_EQ(browser.read(path, "chart", 1).previous, b);
-  EXPECT_EQ(browser.read(path, "chart").previous, b);
-  auto old = browser.read(path, "chart", 1);
-  EXPECT_EQ(old.previous, first);
-  EXPECT_TRUE(old.heading().contains("TOTAL 301"));
-  EXPECT_EQ(browser.read(path, "chart", 1).previous, c);
-  EXPECT_EQ(browser.read(path, "chart", -1).previous, first);
-  EXPECT_EQ(read(path, "chart").previous, c);
+  EXPECT_EQ(latest.heading(),
+            "H  SCORE HISTORY   /   Normal LN   Rank 100%   TOTAL 300");
   sqlite3 *db;
+  ASSERT_EQ(sqlite3_open(path.c_str(), &db), SQLITE_OK);
+  ASSERT_EQ(sqlite3_exec(db, "UPDATE attempts SET completed=0 WHERE seq=4",
+                         nullptr, nullptr, nullptr),
+            SQLITE_OK);
+  sqlite3_close(db);
+  EXPECT_EQ(read(path, "chart").previous, b);
   ASSERT_EQ(sqlite3_open(path.c_str(), &db), SQLITE_OK);
   ASSERT_EQ(sqlite3_exec(db, "UPDATE attempts SET rules='invalid' WHERE seq=3",
                          nullptr, nullptr, nullptr),
             SQLITE_OK);
   sqlite3_close(db);
-  EXPECT_THROW(browser.read(path, "chart", -1), std::runtime_error);
-  EXPECT_TRUE(browser.hint().contains("2/3"));
-  EXPECT_EQ(browser.read(path, "chart", -1).previous, c);
+  EXPECT_THROW(read(path, "chart"), std::runtime_error);
 }
