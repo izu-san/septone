@@ -30,7 +30,8 @@ SDL_Texture *decode(SDL_Renderer *renderer, const std::string &path) {
 } // namespace
 
 PreviewRenderer::PreviewRenderer(SDL_Window *window)
-    : renderer(SDL_CreateRenderer(window, nullptr), SDL_DestroyRenderer) {
+    : renderer(SDL_CreateRenderer(window, nullptr), SDL_DestroyRenderer),
+      text(renderer.get()) {
   if (!renderer)
     throw std::runtime_error(SDL_GetError());
 }
@@ -68,27 +69,11 @@ bool PreviewRenderer::present(const Selection &skin) {
   for (const auto &item : skin.items()) {
     if (item.text.empty())
       continue;
-    float scale = std::clamp(std::floor(item.h * yScale / 11), 1.f, 4.f);
-    float x = item.x * xScale / scale;
-    if (item.align == 2)
-      x -= 8 * item.text.size();
-    else
-      x += 12;
-    float y = (height - (item.y + item.h / 2) * yScale) / scale - 4;
-    if (!SDL_SetRenderScale(r, scale, scale))
-      return false;
-    if (item.align == 2) {
-      SDL_FRect label{x - 2, y - 2, 8.f * item.text.size() + 4, 12};
-      if (!SDL_SetRenderDrawColor(r, 10, 14, 24, 255) ||
-          !SDL_RenderFillRect(r, &label))
-        return false;
+    try {
+      text.draw(item.text, item.style, xScale, yScale, height);
+    } catch (const std::runtime_error &error) {
+      return SDL_SetError("%s", error.what());
     }
-    if (!SDL_SetRenderDrawColor(r, 10, 14, 24, 255) ||
-        !SDL_RenderDebugText(r, x + 1, y + 1, item.text.c_str()) ||
-        !SDL_SetRenderDrawColor(r, 255, item.selected ? 210 : 255,
-                                item.selected ? 65 : 255, 255) ||
-        !SDL_RenderDebugText(r, x, y, item.text.c_str()))
-      return false;
   }
-  return SDL_SetRenderScale(r, 1, 1) && SDL_RenderPresent(r);
+  return SDL_RenderPresent(r);
 }

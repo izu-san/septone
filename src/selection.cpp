@@ -88,10 +88,35 @@ struct Selection::Script {
     float sx = coordinate(L, 8), sy = coordinate(L, 9), sw = coordinate(L, 10),
           sh = coordinate(L, 11);
     bool selected = lua_toboolean(L, 12);
-    float align = coordinate(L, 13);
+    int align = coordinate(L, 13);
+    const char *font = luaL_checkstring(L, 14);
+    int size = std::lround(coordinate(L, 15)), overflow = coordinate(L, 16);
+    SDL_FRect box{coordinate(L, 17), coordinate(L, 18), coordinate(L, 19),
+                  coordinate(L, 20)};
+    auto channel = [L](int i) {
+      return static_cast<Uint8>(std::clamp(coordinate(L, i), 0.f, 255.f));
+    };
+    SDL_Color color{channel(21), channel(22), channel(23), channel(24)};
+    SDL_Color background{};
+    if (lua_toboolean(L, 25)) {
+      Uint8 shade = 3 * color.r + 6 * color.g + color.b > 1275 ? 12 : 245;
+      background = {shade, shade, shade, color.a};
+    }
     try {
       host.pending.push_back(
-          {id, x, y, w, h, text, path, sx, sy, sw, sh, selected, align});
+          {id,
+           x,
+           y,
+           w,
+           h,
+           text,
+           path,
+           sx,
+           sy,
+           sw,
+           sh,
+           selected,
+           {font, size, align, overflow, color, box, background}});
       return 0;
     } catch (...) {
     }

@@ -1,4 +1,5 @@
 #pragma once
+#include "text.hpp"
 
 #include <filesystem>
 #include <memory>
@@ -11,7 +12,7 @@ struct Element {
   std::string text, path;
   float sx, sy, sw, sh;
   bool selected;
-  float align;
+  TextStyle style;
 };
 
 // Owned and evaluated on the main thread. Items live until the next move.
