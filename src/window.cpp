@@ -75,13 +75,15 @@ int run_window(Selection *skin, const char *root) {
     case SDL_EVENT_KEY_DOWN:
       if (!skin)
         break;
-      problem.clear();
-      if (!event.key.repeat && event.key.key == SDLK_H)
+      if (!event.key.repeat && event.key.key == SDLK_H) {
+        problem.clear();
         historyVisible = !historyVisible;
-      else if (event.key.key == SDLK_UP || event.key.key == SDLK_DOWN)
+      } else if (event.key.key == SDLK_UP || event.key.key == SDLK_DOWN) {
+        problem.clear();
         skin->move(event.key.key == SDLK_DOWN ? 1 : -1);
-      else if (!event.key.repeat && (event.key.key == SDLK_RETURN ||
-                                     event.key.key == SDLK_KP_ENTER)) {
+      } else if (!event.key.repeat && (event.key.key == SDLK_RETURN ||
+                                       event.key.key == SDLK_KP_ENTER)) {
+        problem.clear();
         skin->open();
         if (root && skin->confirmed()) {
           problem = "Chart unavailable or changed. Rescan tables.";
@@ -101,9 +103,10 @@ int run_window(Selection *skin, const char *root) {
           SDL_ShowWindow(window.get());
           skin->move(0);
         }
-      } else if (!event.key.repeat && event.key.key == SDLK_BACKSPACE)
+      } else if (!event.key.repeat && event.key.key == SDLK_BACKSPACE) {
+        problem.clear();
         skin->back();
-      else
+      } else
         break;
       [[fallthrough]];
     case SDL_EVENT_WINDOW_EXPOSED:
