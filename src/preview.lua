@@ -2,7 +2,9 @@
 local entry, resolve, emit = ...
 local songs = {"First Light", "Afterglow", "Favorites"}
 local current = 1
+local chosen = {}
 local function option(id)
+    if chosen[id] then return true end
     return (id == 1 and current == 3) or (id == 2 and current ~= 3)
 end
 
@@ -16,18 +18,11 @@ end
 
 local function api(name, fields)
     return setmetatable(fields or {}, {__index = function(_, key)
-        return unsupported(name .. "." .. key, debug.getinfo(2, "S").source .. ": ")
+        io.stderr:write(debug.getinfo(2, "S").source, ": unsupported call or field ",
+                        name, ".", tostring(key), "\n")
+        return nil
     end})
 end
-
-local state = api("main_state", {
-    option = option,
-    text = function(id) return (id == 10 or id == 12) and songs[current] or "" end,
-    number = function() return 0 end,
-    timer_off_value = math.mininteger,
-    timer = function() return math.mininteger end,
-    time = function() return 0 end
-})
 
 local function open(path, mode)
     if mode == "w" then
@@ -36,53 +31,85 @@ local function open(path, mode)
     if mode and mode ~= "r" and mode ~= "rb" then return nil, "read only" end
     local file = resolve(path)
     if not file then return nil, "invalid skin path" end
-    local handle <close> = assert(io.open(file, "rb"))
-    local data = assert(handle:read("a"))
+    local handle = assert(io.open(file, "rb"))
+    local function read(_, format)
+        local value = handle:read(format or "l")
+        if value and (not format or format == "l" or format == "*l") then
+            return (value:gsub("\r$", ""))
+        end
+        return value
+    end
     return {
-        lines = function() return data:gmatch("[^\r\n]+") end,
-        read = function() return data end,
-        close = function() return true end
+        lines = function() return function() return read() end end,
+        read = read,
+        close = function() return handle:close() end
     }
 end
 
-local env = {
-    assert = assert, error = error, ipairs = ipairs, pairs = pairs, next = next,
-    pcall = function(...)
-        local result = table.pack(pcall(...))
-        if not result[1] then io.stderr:write(tostring(result[2]), "\n") end
-        return table.unpack(result, 1, result.n)
-    end, select = select, tonumber = tonumber, tostring = tostring,
-    type = type, math = math, string = string, table = table, utf8 = utf8,
-    io = api("io", {open = open}), os = api("os"), luajava = api("luajava"),
-    debug = api("debug"), package = api("package"),
-    load = unsupported("load"), loadfile = unsupported("loadfile"),
-    loadstring = unsupported("loadstring"), unpack = table.unpack
-}
 string.dump = unsupported("string.dump")
-env._G = env
-
-local function execute(path)
-    local file = resolve(path)
-    if not file then error("invalid skin file: " .. path, 2) end
-    local value = assert(loadfile(file, "t", env))()
-    return value
+local function copy(library)
+    local result = {}
+    for k, v in pairs(library) do result[k] = v end
+    return result
 end
-env.dofile = execute
-local modules = {main_state = state, event_util = api("event_util"), timer_util = api("timer_util")}
-function env.require(name)
-    if modules[name] == nil then
-        modules[name] = execute((name:gsub("%.", "/")) .. ".lua") or true
+
+-- Module caches and globals belong to one pass only.
+local function run(config)
+    local state = api("main_state", {
+        option = option,
+        text = function(id) return (id == 10 or id == 12) and songs[current] or "" end,
+        number = function() return 0 end,
+        timer_off_value = math.mininteger,
+        timer = function() return math.mininteger end,
+        time = function() return 0 end
+    })
+
+    local env = {
+        skin_config = config, xpcall = xpcall,
+        assert = assert, error = error, ipairs = ipairs, pairs = pairs, next = next,
+        pcall = function(...)
+            local result = table.pack(pcall(...))
+            if not result[1] then io.stderr:write(tostring(result[2]), "\n") end
+            return table.unpack(result, 1, result.n)
+        end, select = select, tonumber = tonumber, tostring = tostring,
+        type = type, math = copy(math), string = copy(string), table = copy(table), utf8 = copy(utf8),
+        io = api("io", {open = open}), os = api("os"), luajava = api("luajava"),
+        debug = api("debug"), package = api("package"),
+        load = unsupported("load"), loadfile = unsupported("loadfile"),
+        loadstring = unsupported("loadstring"), unpack = table.unpack
+    }
+    for _, name in ipairs({"print", "setmetatable", "getmetatable", "rawget", "rawset",
+                           "collectgarbage", "warn"}) do
+        env[name] = unsupported(name)
     end
-    return modules[name]
+    env._G = env
+
+    local function execute(path)
+        local file = resolve(path)
+        if not file then error("invalid skin file: " .. path, 2) end
+        local value = assert(loadfile(file, "t", env))()
+        return value
+    end
+    env.dofile = execute
+    local modules = {main_state = state, event_util = api("event_util"), timer_util = api("timer_util")}
+    function env.require(name)
+        if modules[name] == nil then
+            modules[name] = execute((name:gsub("%.", "/")) .. ".lua") or true
+        end
+        return modules[name]
+    end
+
+    return execute(entry)
 end
 
-local header = execute(entry)
+local header = run()
 local choices = {}
 for _, property in ipairs(header.property or {}) do
     if property.item and property.item[1] then choices[property.name] = property.item[1].op end
 end
-env.skin_config = api("skin_config", {option = choices, get_path = function(path) return path end})
-local skin = execute(entry)
+for _, id in pairs(choices) do chosen[id] = true end
+local config = api("skin_config", {option = choices, get_path = function(path) return path end})
+local skin = run(config)
 assert(skin.type == 5 and skin.w > 0 and skin.h > 0, "invalid selection canvas")
 local list = assert(skin.songlist, "missing song list")
 local center = assert(math.tointeger(list.center), "invalid song list center") + 1
@@ -103,14 +130,17 @@ local function layout(destination, id)
     for _, frame in ipairs(destination.dst) do
         for key, value in pairs(frame) do rect[key] = value end
     end
+    assert(rect.x and rect.y and rect.w and rect.h, "incomplete destination " .. tostring(id))
     local image = images[id]
     local path = image and sources[image.src]
     return {id = tostring(id), x = rect.x, y = rect.y, w = rect.w, h = rect.h,
             path = path and resolve(path, true), image = image, op = destination.op,
-            draw = destination.draw}
+            draw = destination.draw, timer = destination.timer, alpha = rect.a}
 end
 
 local function visible(item)
+    if item.alpha == 0 then return false end
+    if item.timer ~= nil and item.timer ~= 0 and item.timer ~= 11 then return false end
     for _, id in ipairs(item.op or {}) do
         if option(math.abs(id)) ~= (id > 0) then return false end
     end
@@ -126,19 +156,29 @@ for _, d in ipairs(skin.destination) do
     local ref = texts[d.id] and texts[d.id].ref
     local title = ref == 10 or ref == 12
     if d.dst and (title or images[d.id] or d.draw or d.op) then
-        local item = layout(d, d.id)
-        item.title = title
-        item.align = title and texts[d.id].align
-        has_title = has_title or title
-        elements[#elements+1] = item
+        local ok, item = pcall(layout, d, d.id)
+        if ok then
+            item.title = title
+            item.align = title and texts[d.id].align
+            has_title = has_title or title
+            elements[#elements+1] = item
+        else
+            io.stderr:write(tostring(item), "\n")
+        end
     end
 end
 assert(has_title, "missing title destination")
 
+local function firstCell(size, divisions)
+    if not size or size < 0 then return -1 end
+    return size / math.max(1, divisions or 1)
+end
+
 local function paint(item, text, selected)
     local src = item.image or {}
     emit(item.id, item.x, item.y, item.w, item.h, text or "", item.path or "",
-         src.x or 0, src.y or 0, src.w or -1, src.h or -1, selected or false, item.align or 0)
+         src.x or 0, src.y or 0, firstCell(src.w, src.divx), firstCell(src.h, src.divy),
+         selected or false, item.align or 0)
 end
 
 local rows = {}

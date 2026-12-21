@@ -13,3 +13,5 @@ Use standard Lua 5.4 or 5.5 with a separate environment for trusted, stationary 
 Use the first property choice and the first lexical PNG for a trailing wildcard. Require type 5, positive canvas dimensions, a centered song list and a title destination. Use last specified x, y, w and h in pixels from bottom left. Evaluate visibility initially and after each arrow press. Positive options must hold and negative options must be false. Option 1 selects folders and 2 selects songs. Unknown options are false, unknown text is empty and preview numbers are zero. Titles have no subtitle. Start on the first song. Compare sorted SHA-256 manifests of all regular files before and after real-skin checks.
 
 Set `SEPTONE_LUXE_FLAT` to the absolute entry file path before running CTest to include the local integration test. Without it the test skips.
+
+After validating the layout, hide destinations with a final alpha of zero. Use the last specified alpha even for loops. Only absent timers, 0 and song bar change (11) are active, including on startup. Function timers stay inactive.

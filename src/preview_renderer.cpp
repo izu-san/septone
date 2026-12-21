@@ -75,8 +75,15 @@ bool PreviewRenderer::present(const Selection &skin) {
     else
       x += 12;
     float y = (height - (item.y + item.h / 2) * yScale) / scale - 4;
-    if (!SDL_SetRenderScale(r, scale, scale) ||
-        !SDL_SetRenderDrawColor(r, 10, 14, 24, 255) ||
+    if (!SDL_SetRenderScale(r, scale, scale))
+      return false;
+    if (item.align == 2) {
+      SDL_FRect label{x - 2, y - 2, 8.f * item.text.size() + 4, 12};
+      if (!SDL_SetRenderDrawColor(r, 10, 14, 24, 255) ||
+          !SDL_RenderFillRect(r, &label))
+        return false;
+    }
+    if (!SDL_SetRenderDrawColor(r, 10, 14, 24, 255) ||
         !SDL_RenderDebugText(r, x + 1, y + 1, item.text.c_str()) ||
         !SDL_SetRenderDrawColor(r, 255, item.selected ? 210 : 255,
                                 item.selected ? 65 : 255, 255) ||

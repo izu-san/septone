@@ -21,14 +21,15 @@ fs::path resolve(const fs::path &root, std::string name, bool image) {
       std::ranges::find(path, "..") != path.end())
     return {};
   path = root / path;
-  if (image && path.filename() == "*") {
+  if (image && (path.filename() == "*" || path.filename() == "*.png")) {
     auto dir = fs::canonical(path.parent_path());
     if (!inside(root, dir))
       return {};
     path.clear();
     for (const auto &child : fs::directory_iterator(dir)) {
       auto candidate = child.path();
-      if (candidate.extension() == ".png" &&
+      if ((candidate.extension() == ".png" ||
+           candidate.extension() == ".PNG") &&
           (path.empty() || candidate < path) &&
           inside(root, fs::canonical(candidate)) && child.is_regular_file())
         path = candidate;
@@ -111,8 +112,12 @@ struct Selection::Script {
   void check(int status) {
     if (status == LUA_OK)
       return;
-    const char *message = lua_tostring(vm.get(), -1);
-    throw std::runtime_error(message ? message : "Lua selection failed");
+    const char *message = lua_type(vm.get(), -1) == LUA_TSTRING
+                              ? lua_tostring(vm.get(), -1)
+                              : nullptr;
+    std::runtime_error error(message ? message : "Lua selection failed");
+    lua_pop(vm.get(), 1);
+    throw error;
   }
 };
 
