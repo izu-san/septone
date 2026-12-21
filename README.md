@@ -2,7 +2,7 @@
 
 Septone is a personal BMS client for Linux written in C++23. It focuses on 1P seven-key play, with quick song selection from difficulty tables, retries, score history, and matches against local bot rivals.
 
-The development client opens a blank SDL3 window. Song selection and gameplay are still planned.
+The development client can preview a local Lua song selection skin with sample entries. Gameplay is still planned.
 
 ## Confirmed requirements
 
@@ -18,9 +18,9 @@ The initial environment runs CachyOS x86_64 with Wayland and PipeWire on a Core 
 
 ### Build and launch on Linux
 
-Use Clang with a C++23 standard library, CMake 3.25 or newer, Ninja, SDL 3.2 or newer and GoogleTest. The CachyOS build was tested with Clang 23.1.7, CMake 4.5.2, Ninja 1.13.2, SDL 3.4.22 and GoogleTest 1.18.0.
+Use Clang with a C++23 standard library, CMake 3.25 or newer, Ninja, SDL 3.2 or newer, Lua 5.4 or 5.5, libpng and GoogleTest. The CachyOS build was tested with Clang 23.1.7, CMake 4.5.2, Ninja 1.13.2, SDL 3.4.22 and GoogleTest 1.18.0.
 
-On CachyOS, install the development packages with `sudo pacman -S --needed gcc clang cmake ninja sdl3 gtest`. The [Linux workflow](.github/workflows/linux.yml) lists the equivalent Ubuntu 26.04 packages.
+On CachyOS, install the development packages with `sudo pacman -S --needed gcc clang cmake ninja sdl3 gtest lua libpng`. The [Linux workflow](.github/workflows/linux.yml) lists the equivalent Ubuntu 26.04 packages.
 
 From the root of a clean checkout, run
 
@@ -32,6 +32,12 @@ ctest --preset linux
 ```
 
 CTest checks quit and close events with SDL's dummy video driver and verifies the startup error for an unavailable driver. To check native Wayland separately, run `SDL_VIDEO_DRIVER=wayland ./build/linux/septone` in a desktop session. Confirm a dark window titled Septone appears, close it with the title bar and check that `echo $?` prints `0`.
+
+### Preview a selection skin
+
+Run `./build/linux/septone --skin /path/to/skin/Luxe_Flat/music_select.luaskin` with your own trusted local copy. Keep the folder name and contents intact while running. The preview only reads the skin tree. Texture caches stay in memory and Lua log output is discarded. Scripts run on the main thread without CPU or memory isolation.
+
+Press Down twice to change First Light to Afterglow and then Favorites. Check that the chart panel changes to a folder count panel. Up reverses the selection. Errors and unsupported calls go to standard error. The [preview specification](docs/specs/selection-preview.md) covers the supported subset. Expect static PNGs and placeholder text, partial panels and no sound.
 
 ## Proposed first checks
 

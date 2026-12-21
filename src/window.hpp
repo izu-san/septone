@@ -1,4 +1,5 @@
 #pragma once
 
 // Call on the main thread with SDL video initialized.
-int run_window();
+class Selection;
+int run_window(Selection *skin = nullptr);

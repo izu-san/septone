@@ -7,7 +7,14 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 find_package(SDL3 3.2 CONFIG REQUIRED)
 
-add_library(window STATIC src/window.cpp)
+find_package(Lua 5.4 REQUIRED)
+find_package(PNG REQUIRED)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS src/preview.lua)
+file(READ src/preview.lua PREVIEW)
+configure_file(src/preview.hpp.in preview.hpp @ONLY)
+add_library(window STATIC src/window.cpp src/selection.cpp src/preview_renderer.cpp)
+target_include_directories(window PRIVATE ${LUA_INCLUDE_DIR} ${CMAKE_CURRENT_BINARY_DIR})
+target_link_libraries(window PRIVATE ${LUA_LIBRARIES} PNG::PNG)
 target_link_libraries(window PUBLIC SDL3::SDL3)
 target_include_directories(window PUBLIC src)
 
@@ -20,6 +27,9 @@ if(BUILD_TESTING)
     add_executable(window_test tests/window_test.cpp)
     target_link_libraries(window_test PRIVATE window GTest::gtest_main)
     include(GoogleTest)
+    add_executable(selection_test tests/selection_test.cpp)
+    target_link_libraries(selection_test PRIVATE window GTest::gtest_main)
+    gtest_discover_tests(selection_test PROPERTIES ENVIRONMENT SDL_VIDEO_DRIVER=dummy TIMEOUT 10)
     gtest_discover_tests(window_test PROPERTIES ENVIRONMENT SDL_VIDEO_DRIVER=dummy TIMEOUT 10)
 
     add_test(NAME unavailable_driver

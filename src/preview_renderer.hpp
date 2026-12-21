@@ -1,0 +1,20 @@
+#pragma once
+#include <SDL3/SDL.h>
+#include <memory>
+#include <string>
+#include <unordered_map>
+
+class Selection;
+
+// Borrows a main-thread window which must outlive the renderer.
+class PreviewRenderer {
+public:
+  explicit PreviewRenderer(SDL_Window *window);
+  bool present(const Selection &skin);
+
+private:
+  using Texture = std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)>;
+  std::unique_ptr<SDL_Renderer, decltype(&SDL_DestroyRenderer)> renderer;
+  std::unordered_map<std::string, Texture> textures;
+  SDL_Texture *texture(const std::string &path);
+};
