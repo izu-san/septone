@@ -130,6 +130,17 @@ TEST(Bmson, ChartRules) {
                type + R"(}]}]})")
         .rules;
   };
+  EXPECT_EQ(
+      parseBmson(
+          R"({"version":"1.0.0","info":{"init_bpm":120,"ln_type":null},"sound_channels":[{"name":"a","notes":[{"x":1,"y":0}]},{"name":"b","notes":[{"x":1,"y":0}]}]})")
+          .notes.size(),
+      1u);
+  auto zero = rules(R"(,"total":0)");
+  EXPECT_EQ(zero.rawTotal, 0);
+  EXPECT_EQ(zero.total, 260);
+  EXPECT_EQ(rules(R"(,"total":1e-310)").total, 1e-310 / 100. * 260.);
+  EXPECT_THROW(rules("", R"(,"t":2)"), std::runtime_error);
+  EXPECT_THROW(rules(R"(,"ln_type":3)"), std::runtime_error);
   EXPECT_EQ(rules("").rank, 100);
   EXPECT_EQ(rules("").total, 260);
   auto r = rules(R"(,"judge_rank":0,"total":50)");

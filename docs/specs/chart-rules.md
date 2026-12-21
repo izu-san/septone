@@ -20,3 +20,7 @@ Use the existing text reader (initial UTF-8 BOM, case-insensitive exact command,
 Fix unspecified holds to ordinary LN. Exclude mines. Fail preparation on BMS holds with active LNMODE 2 or 3 and bmson holds with effective type 2 or 3 (note t overrides info.ln_type for 1..3). This prevents counting CN or HCN heads as ordinary LN. Keep the current scorer range because #6 verified only that range and uses bounded integer window arithmetic and a fixed search horizon. Higher and lower reference rates require separate window verification before live use.
 
 Reproduce the comparison with Java 21, the pinned jar, JudgeProperty and BMSPlayerRule (only GaugeProperty enum names are needed). For each nonrandom seven-key file use ChartDecoder.getDecoder(path).decode(path), call BMSPlayerRule.validate once, then compare getTotalNotes(), getJudgerank() and getTotal() to Chart notes and rules. Keep private results aggregate. Unit tests use self-authored inputs and fixed reference values.
+
+## Known differences from the reference
+
+The Java loader can accept Unicode digits for ranks and Java numeric forms such as 2f, 0x1p4 and Infinity for TOTAL. Septone ignores those rank and total declarations under the ASCII and finite decimal policy above. For charts with holds, any malformed active LNMODE declaration instead fails preparation to avoid silently treating charge notes as ordinary LN. Only read bmson ln_type for holds without a valid per-note type. The strict integer policy also applies to these consumed type fields.

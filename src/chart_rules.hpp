@@ -15,7 +15,7 @@ struct ChartRules {
   std::optional<double> rawTotal;
   int rank = 0;
   double total = 0;
-  void resolve(std::size_t heads);
+  void resolve(std::size_t heads, std::size_t rankLine = 0);
   bool supported() const { return supportedRules(rank, total); }
   bool operator==(const ChartRules &) const = default;
 };

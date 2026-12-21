@@ -244,6 +244,7 @@ TEST(Chart, RankAndTotal) {
   EXPECT_EQ(r.rawTotal, 325);
   EXPECT_EQ(r.total, 325);
   EXPECT_EQ(rules("#DEFEXRANK 80\n#RANK 3").rank, 100);
+  EXPECT_EQ(rules("#TOTAL 1e-310").rawTotal, 1e-310);
   EXPECT_EQ(rules("#RANK -0").rank, 25);
   EXPECT_EQ(rules("#DEFEXRANK 80").rank, 60);
   EXPECT_EQ(rules("#DEFEXRANK 1").rank, 0);
@@ -278,11 +279,12 @@ TEST(Chart, BranchRulesAndPlacement) {
 }
 
 TEST(Chart, OrdinaryHeadCount) {
-  std::string text =
-      "#00118:" + std::string(998, '1') + "\n#00256:0101\n#00101:01\n#001D1:01";
+  std::string text = "#00118:" + std::string(998, '1') +
+                     "\n#00256:0101\n#00101:01\n#00131:01\n#001D1:01";
   auto chart = parse("#LNMODE 1\n" + text, 0);
   ASSERT_EQ(chart.notes.size(), 500u);
   EXPECT_EQ(chart.rules.total, 330.6521739130435);
   EXPECT_EQ(parse("#LNMODE 3\n#LNMODE 0\n" + text, 0).rules, chart.rules);
+  EXPECT_THROW(parse("#LNMODE ２\n" + text, 0), std::runtime_error);
   EXPECT_THROW(parse("#LNMODE 2\n" + text, 0), std::runtime_error);
 }

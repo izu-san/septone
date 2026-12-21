@@ -177,7 +177,6 @@ std::vector<Trigger> triggers(const Json &root, Chart &chart) {
   std::vector<Trigger> result;
   auto &p = *chart.pulses;
   const auto &info = root.at("info");
-  const int mode = info.contains("ln_type") ? signedField(info, "ln_type") : 0;
   int channel = 0;
   for (auto &sc : array(root, "sound_channels", true)) {
     chart.wav.emplace(++channel, asset(sc));
@@ -187,7 +186,9 @@ std::vector<Trigger> triggers(const Json &root, Chart &chart) {
       auto length = note.contains("l") ? integer(note, "l") : 0;
       if (length) {
         const int type = note.contains("t") ? signedField(note, "t") : 0;
-        const int effective = type >= 1 && type <= 3 ? type : mode;
+        int effective = type;
+        if ((type < 1 || type > 3) && info.contains("ln_type"))
+          effective = signedField(info, "ln_type");
         if (effective == 2 || effective == 3)
           invalid("unsupported CN/HCN at pulse " + std::to_string(y));
       }
