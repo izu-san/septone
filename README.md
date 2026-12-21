@@ -18,9 +18,9 @@ The initial environment runs CachyOS x86_64 with Wayland and PipeWire on a Core 
 
 ### Build and launch on Linux
 
-Use Python 3.11+, Clang with a C++23 standard library, CMake 3.25 or newer, Ninja, SDL 3.2 or newer, Lua 5.4 or 5.5, libpng, pkg-config, FreeType, HarfBuzz, Fontconfig, Noto CJK and GoogleTest. The CachyOS build was tested with Clang 23.1.7, CMake 4.5.2, Ninja 1.13.2, SDL 3.4.22 and GoogleTest 1.18.0.
+Use Python 3.11+, Clang with a C++23 standard library, CMake 3.25 or newer, Ninja, nlohmann_json 3.11+, SDL 3.2 or newer, Lua 5.4 or 5.5, libpng, pkg-config, FreeType, HarfBuzz, Fontconfig, Noto CJK and GoogleTest. The CachyOS build was tested with Clang 23.1.7, CMake 4.5.2, Ninja 1.13.2, SDL 3.4.22 and GoogleTest 1.18.0.
 
-On CachyOS, install the development packages with `sudo pacman -S --needed gcc clang cmake ninja sdl3 gtest lua libpng pkgconf freetype2 harfbuzz fontconfig noto-fonts-cjk ttf-dejavu`. The [Linux workflow](.github/workflows/linux.yml) lists the equivalent Ubuntu 26.04 packages.
+On CachyOS, install the development packages with `sudo pacman -S --needed gcc clang cmake ninja nlohmann-json sdl3 gtest lua libpng pkgconf freetype2 harfbuzz fontconfig noto-fonts-cjk ttf-dejavu`. The [Linux workflow](.github/workflows/linux.yml) lists the equivalent Ubuntu 26.04 packages.
 
 From the root of a clean checkout, run
 
@@ -108,3 +108,13 @@ Run the [chart preparation check](docs/specs/chart-preparation.md) without a win
 ```
 
 The check supports base-36 and case-sensitive base-62 WAV, LNOBJ and playable note IDs. The first seed chooses the chart branch once. Choose `NORMAL`, `MIRROR` or `RANDOM`, then provide one or more lane seeds. Each output row lists the destination of keys 1 through 7 followed by scratch. Repeat the lane seed for the same mapping or change it to reroll. The check counts notes and holds and reports undefined WAV references. It does not look for audio files or start playback.
+
+### Prepare bmson charts
+
+Run the preparation command again with `--offline` to index local bmson files against cached tables. Selection checks file presence. The [bmson parser](docs/specs/bmson.md) checks the mode when preparing the chart.
+
+```sh
+./build/linux/septone --prepare tests/fixtures/seven.bmson 0 RANDOM 5489 1
+```
+
+The first seed has no effect on bmson. Version 1.0.0 beat-7k charts use the same lane mappings as BMS. The checker reports sound and BGA event counts. Audio playback, rendering and judgment are pending.

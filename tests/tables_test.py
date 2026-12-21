@@ -119,6 +119,17 @@ class Tables(unittest.TestCase):
                 fetch.assert_called_once_with(url, False)
                 self.assertEqual(tables.Publisher(url).check(url), url)
 
+    def test_bmson_bytes(self):
+        data = (Path(__file__).parent / "fixtures/seven.bmson").read_bytes()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            chart = root / "chart.BmSoN"
+            chart.write_bytes(data)
+            hashes = {}
+            tables.scan(root, {}, {}, hashes)
+            self.assertEqual(hashes[hashlib.sha256(data).hexdigest()], bytes(chart).hex())
+            self.assertEqual(hashes[hashlib.md5(data).hexdigest()], bytes(chart).hex())
+
     def test_catalog(self):
         self.assertEqual(len(tables.SOURCES), 16)
         self.assertEqual(len(set(tables.SOURCES.values())), 16)

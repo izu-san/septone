@@ -134,7 +134,7 @@ def scan(folder, previous, index, hashes):
             if entry.is_dir(follow_symlinks=False):
                 scan(entry.path, previous, index, hashes)
             elif (entry.is_file(follow_symlinks=False) and
-                  Path(entry.name).suffix.lower() in {".bms", ".bme", ".bml", ".pms"}):
+                  Path(entry.name).suffix.lower() in {".bms", ".bme", ".bml", ".pms", ".bmson"}):
                 key = os.fsencode(entry.path).hex()
                 if len(key) > 8190:
                     raise ValueError("chart path too long")
