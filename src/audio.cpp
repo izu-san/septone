@@ -25,7 +25,7 @@ struct Resolver {
     auto exact = dir / part;
     if (fs::exists(fs::symlink_status(exact)))
       return exact;
-    if (!fallback)
+    if (!fallback || !fs::is_directory(dir))
       return {};
     auto [it, fresh] = cache.try_emplace(dir);
     auto &index = it->second;

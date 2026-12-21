@@ -69,6 +69,13 @@ with tempfile.TemporaryDirectory() as tmp:
                              text=True, timeout=5, env=env)
         assert "Warning: channel 3 empty.wav: empty audio" in run.stderr, run
         assert "Warning: channel 4 zero.wav: empty audio" in run.stderr, run
+        file.write_text(header + "#WAV03 key.wav/sub.wav\n#WAV04 key.wav/sub.wav\n"
+                         "#00019:03040304\n")
+        run = subprocess.run([sys.argv[1], "--audio", file], capture_output=True,
+                             text=True, timeout=5, env=env)
+        for channel in (3, 4):
+            assert run.stderr.count(
+                f"Warning: channel {channel} key.wav/sub.wav: missing file") == 1, run
         bmson = root / "missing.bmson"
         bmson.write_text("""{"version":"1.0.0","info":{"init_bpm":120},
             "sound_channels":[
