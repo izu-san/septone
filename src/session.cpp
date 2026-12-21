@@ -87,11 +87,11 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
   std::mt19937 rng(lanes);
   auto chart = source.decode(seed, true);
   Timeline timeline(chart);
+  SDL_HideWindow(selection);
   auto song = audio::prepare(chart, path.parent_path());
   for (auto &warning : song.warnings)
     std::fprintf(stderr, "Warning: %s\n", warning.c_str());
   auto keys = audio::bindings("zsxdcfva");
-  SDL_HideWindow(selection);
   std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window(
       SDL_CreateWindow("Septone Play", 960, 540, 0), SDL_DestroyWindow);
   if (!window)

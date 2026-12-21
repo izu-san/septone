@@ -39,7 +39,7 @@ int run_window(Selection *skin, const char *root) {
     history::Lines lines{};
     std::string heading;
     if (!problem.empty()) {
-      heading = "Playback error";
+      heading = "Unable to play";
       lines = {problem};
     } else if (historyVisible) {
       heading = "H  SCORE HISTORY";
