@@ -1,7 +1,10 @@
 #include "window.hpp"
+#include "preview_renderer.hpp"
+#include "selection.hpp"
 #include <SDL3/SDL.h>
 #include <cstdio>
 #include <memory>
+#include <optional>
 
 namespace {
 int fail(const char *operation) {
@@ -19,12 +22,22 @@ bool present(SDL_Window *window) {
 }
 } // namespace
 
-int run_window() {
+int run_window(Selection *skin) {
   std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window(
       SDL_CreateWindow("Septone", 960, 540, 0), SDL_DestroyWindow);
   if (!window)
     return fail("SDL_CreateWindow");
-  if (!present(window.get()))
+  std::optional<PreviewRenderer> preview;
+  if (skin)
+    preview.emplace(window.get());
+  auto refresh = [&] {
+    if (!skin)
+      return present(window.get());
+    return SDL_SetWindowTitle(window.get(),
+                              ("Septone - " + skin->title()).c_str()) &&
+           preview->present(*skin);
+  };
+  if (!refresh())
     return fail("Present initial window surface");
 
   SDL_Event event;
@@ -33,9 +46,14 @@ int run_window() {
     case SDL_EVENT_QUIT:
     case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
       return 0;
+    case SDL_EVENT_KEY_DOWN:
+      if (!skin || (event.key.key != SDLK_UP && event.key.key != SDLK_DOWN))
+        break;
+      skin->move(event.key.key == SDLK_DOWN ? 1 : -1);
+      [[fallthrough]];
     case SDL_EVENT_WINDOW_EXPOSED:
     case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
-      if (!present(window.get()))
+      if (!refresh())
         return fail("Refresh window surface");
       break;
     default:

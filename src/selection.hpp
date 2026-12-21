@@ -1,0 +1,35 @@
+#pragma once
+
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <vector>
+
+struct Element {
+  std::string id;
+  float x, y, w, h;
+  std::string text, path;
+  float sx, sy, sw, sh;
+  bool selected;
+  float align;
+};
+
+// Owned and evaluated on the main thread. Items live until the next move.
+class Selection {
+public:
+  explicit Selection(const std::filesystem::path &entry);
+  ~Selection();
+  void move(int step);
+  bool visible(const std::string &id) const;
+  const auto &items() const { return elements; }
+  const auto &title() const { return current; }
+  float width() const { return w; }
+  float height() const { return h; }
+
+private:
+  struct Script;
+  std::unique_ptr<Script> script;
+  std::vector<Element> elements;
+  std::string current;
+  float w, h;
+};

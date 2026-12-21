@@ -1,0 +1,152 @@
+#include "selection.hpp"
+#include "preview.hpp"
+#include <algorithm>
+#include <cmath>
+#include <lua.hpp>
+#include <stdexcept>
+
+namespace fs = std::filesystem;
+namespace {
+bool inside(const fs::path &root, const fs::path &file) {
+  auto relative = file.lexically_relative(root);
+  return !relative.empty() && *relative.begin() != "..";
+}
+
+fs::path resolve(const fs::path &root, std::string name, bool image) {
+  auto prefix = "skin/" + root.filename().string() + "/";
+  if (name.starts_with(prefix))
+    name.erase(0, prefix.size());
+  fs::path path(name);
+  if (name.contains('\0') || path.is_absolute() ||
+      std::ranges::find(path, "..") != path.end())
+    return {};
+  path = root / path;
+  if (image && path.filename() == "*") {
+    auto dir = fs::canonical(path.parent_path());
+    if (!inside(root, dir))
+      return {};
+    path.clear();
+    for (const auto &child : fs::directory_iterator(dir)) {
+      auto candidate = child.path();
+      if (candidate.extension() == ".png" &&
+          (path.empty() || candidate < path) &&
+          inside(root, fs::canonical(candidate)) && child.is_regular_file())
+        path = candidate;
+    }
+    if (path.empty())
+      return {};
+  }
+  auto file = fs::canonical(path);
+  if (!inside(root, file) || !fs::is_regular_file(file))
+    return {};
+  return file;
+}
+
+float coordinate(lua_State *L, int index) {
+  double n = luaL_checknumber(L, index);
+  if (!std::isfinite(n) || std::abs(n) > 1000000)
+    luaL_error(L, "invalid layout coordinate");
+  return static_cast<float>(n);
+}
+} // namespace
+
+struct Selection::Script {
+  fs::path root, resolved;
+  std::vector<Element> pending;
+  std::unique_ptr<lua_State, decltype(&lua_close)> vm{luaL_newstate(),
+                                                      lua_close};
+
+  static Script &self(lua_State *L) {
+    return *static_cast<Script *>(lua_touserdata(L, lua_upvalueindex(1)));
+  }
+
+  // Complete owning C++ operations before calling any throwing Lua API.
+  static int lookup(lua_State *L) {
+    auto &host = self(L);
+    size_t length;
+    const char *name = luaL_checklstring(L, 1, &length);
+    bool image = lua_toboolean(L, 2);
+    try {
+      host.resolved = resolve(host.root, std::string(name, length), image);
+    } catch (...) {
+      return 0;
+    }
+    if (host.resolved.empty())
+      return 0;
+    lua_pushstring(L, host.resolved.c_str());
+    return 1;
+  }
+
+  static int emit(lua_State *L) {
+    auto &host = self(L);
+    const char *id = luaL_checkstring(L, 1);
+    const char *text = luaL_checkstring(L, 6);
+    const char *path = luaL_checkstring(L, 7);
+    float x = coordinate(L, 2), y = coordinate(L, 3), w = coordinate(L, 4),
+          h = coordinate(L, 5);
+    float sx = coordinate(L, 8), sy = coordinate(L, 9), sw = coordinate(L, 10),
+          sh = coordinate(L, 11);
+    bool selected = lua_toboolean(L, 12);
+    float align = coordinate(L, 13);
+    try {
+      host.pending.push_back(
+          {id, x, y, w, h, text, path, sx, sy, sw, sh, selected, align});
+      return 0;
+    } catch (...) {
+    }
+    return luaL_error(L, "cannot allocate selection layout");
+  }
+  static int setup(lua_State *L) {
+    luaL_openlibs(L);
+    if (luaL_loadbuffer(L, preview, sizeof(preview) - 1, "@preview.lua"))
+      return lua_error(L);
+    lua_pushvalue(L, 1);
+    lua_pushvalue(L, 2);
+    lua_pushcclosure(L, lookup, 1);
+    lua_pushvalue(L, 2);
+    lua_pushcclosure(L, emit, 1);
+    lua_call(L, 3, 1);
+    return 1;
+  }
+  void check(int status) {
+    if (status == LUA_OK)
+      return;
+    const char *message = lua_tostring(vm.get(), -1);
+    throw std::runtime_error(message ? message : "Lua selection failed");
+  }
+};
+
+Selection::Selection(const fs::path &entry)
+    : script(std::make_unique<Script>()) {
+  auto *L = script->vm.get();
+  if (!L)
+    throw std::bad_alloc();
+  script->root = fs::canonical(fs::absolute(entry).parent_path());
+  lua_pushcfunction(L, Script::setup);
+  lua_pushstring(L, entry.filename().c_str());
+  lua_pushlightuserdata(L, script.get());
+  script->check(lua_pcall(L, 2, 1, 0));
+  move(0);
+}
+Selection::~Selection() = default;
+
+void Selection::move(int step) {
+  auto *L = script->vm.get();
+  script->pending.clear();
+  lua_pushvalue(L, 1);
+  lua_pushinteger(L, step);
+  script->check(lua_pcall(L, 1, 3, 0));
+  double width = lua_tonumber(L, 2), height = lua_tonumber(L, 3);
+  if (!(width >= 1 && width <= 65536 && height >= 1 && height <= 65536))
+    throw std::runtime_error("invalid skin dimensions");
+  w = width;
+  h = height;
+  current = lua_tostring(L, 4);
+  lua_settop(L, 1);
+  elements.swap(script->pending);
+}
+
+bool Selection::visible(const std::string &id) const {
+  return std::ranges::any_of(elements,
+                             [&](const auto &item) { return item.id == id; });
+}
