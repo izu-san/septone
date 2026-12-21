@@ -1,0 +1,316 @@
+#include "chart.hpp"
+#include <algorithm>
+#include <charconv>
+#include <fstream>
+#include <numeric>
+#include <random>
+#include <stdexcept>
+
+namespace bms {
+namespace {
+using View = std::string_view;
+constexpr size_t maxBytes = 16 * 1024 * 1024;
+constexpr Mapping identity{0, 1, 2, 3, 4, 5, 6, 7};
+
+uint32_t draw(std::mt19937 &rng, uint32_t bound) {
+  constexpr uint64_t range = uint64_t{1} << 32;
+  const auto limit = range - range % bound;
+  for (;;) {
+    auto x = rng();
+    if (x < limit)
+      return x % bound;
+  }
+}
+
+[[noreturn]] void fail(size_t line, View reason) {
+  throw std::runtime_error("line " + std::to_string(line) + ": " +
+                           std::string(reason));
+}
+
+View trim(View s) {
+  constexpr View space = " \t\r";
+  auto start = s.find_first_not_of(space);
+  if (start == View::npos)
+    return {};
+  return s.substr(start, s.find_last_not_of(space) - start + 1);
+}
+
+char upper(char c) { return c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c; }
+uint32_t number(View s, size_t line) {
+  uint32_t value = 0;
+  if (!s.empty()) {
+    auto [end, ec] = std::from_chars(s.data(), s.data() + s.size(), value);
+    if (ec == std::errc{} && end == s.data() + s.size() && value)
+      return value;
+  }
+  fail(line, "expected a positive integer");
+}
+int id(View s, size_t line) {
+  if (s.size() != 2)
+    fail(line, "expected a two-character ID");
+  int value = 0;
+  for (auto c : s) {
+    c = upper(c);
+    value *= 36;
+    if (c >= '0' && c <= '9')
+      value += c - '0';
+    else if (c >= 'A' && c <= 'Z')
+      value += c - 'A' + 10;
+    else
+      fail(line, "invalid base-36 ID");
+  }
+  return value;
+}
+
+struct Frame {
+  bool active = true, matched = false, otherwise = false;
+  std::optional<uint32_t> choice;
+};
+
+class Branches {
+  std::mt19937 rng;
+  std::vector<Frame> stack{Frame{}};
+
+public:
+  explicit Branches(uint32_t seed) : rng(seed) {}
+  bool active() const { return stack.back().active; }
+  bool balanced() const { return stack.size() == 1; }
+  bool control(View cmd, View arg, size_t line,
+               std::vector<uint32_t> &choices) {
+    auto &f = stack.back();
+    if (cmd == "RANDOM") {
+      auto bound = number(arg, line);
+      f.choice = active() ? draw(rng, bound) + 1 : 0;
+      if (active())
+        choices.push_back(*f.choice);
+    } else if (cmd == "ENDRANDOM") {
+      if (!arg.empty() || !f.choice)
+        fail(line, "unmatched ENDRANDOM");
+      f.choice.reset();
+    } else if (cmd == "IF") {
+      if (!f.choice || stack.size() > 256)
+        fail(line, "IF without RANDOM or too deep");
+      bool match = *f.choice == number(arg, line);
+      stack.push_back({f.active && match, match, false, {}});
+    } else if (cmd == "ELSEIF" || cmd == "ELSE" || cmd == "ENDIF") {
+      if (balanced() || f.choice)
+        fail(line, "unbalanced branch");
+      if (cmd != "ELSEIF" && !arg.empty())
+        fail(line, "unexpected branch argument");
+      if (cmd == "ENDIF") {
+        stack.pop_back();
+        return true;
+      }
+      if (f.otherwise)
+        fail(line, "branch after ELSE");
+      auto &parent = stack[stack.size() - 2];
+      f.otherwise = cmd == "ELSE";
+      bool match = f.otherwise || *parent.choice == number(arg, line);
+      f.active = parent.active && !f.matched && match;
+      f.matched |= match;
+    } else if (cmd == "SETRANDOM" || cmd == "SWITCH" || cmd == "SETSWITCH" ||
+               cmd == "CASE" || cmd == "SKIP" || cmd == "DEF" ||
+               cmd == "ENDSW" || cmd == "ENDSWITCH") {
+      fail(line, "unsupported branch directive");
+    } else
+      return false;
+    return true;
+  }
+};
+
+struct Object {
+  Position pos;
+  int lane, sound;
+  bool hold;
+  size_t line;
+};
+
+bool before(const Object &a, const Object &b) {
+  auto x = a.pos, y = b.pos;
+  if (x.measure != y.measure)
+    return x.measure < y.measure;
+  auto left = uint64_t{x.numerator} * y.denominator;
+  auto right = uint64_t{y.numerator} * x.denominator;
+  return left == right ? a.lane < b.lane : left < right;
+}
+
+void channel(View s, size_t line, std::vector<Object> &objects) {
+  if (s.size() < 6 || s[5] != ':')
+    fail(line, "malformed measure");
+  uint32_t measure = 0;
+  auto result = std::from_chars(s.data(), s.data() + 3, measure);
+  if (result.ptr != s.data() + 3 || result.ec != std::errc{})
+    fail(line, "invalid measure");
+  if (View("246E").contains(upper(s[3])) && s[4] >= '1' && s[4] <= '9') {
+    auto data = trim(s.substr(6));
+    if (data.size() % 2)
+      fail(line, "invalid second player channel length");
+    if (data.find_first_not_of('0') != View::npos)
+      fail(line, "unsupported second player");
+    return;
+  }
+  if (s[3] != '1' && s[3] != '5')
+    return;
+  auto lane = View("12345896").find(s[4]);
+  if (lane == View::npos)
+    return;
+  auto data = trim(s.substr(6));
+  if (data.empty() || data.size() % 2)
+    fail(line, "invalid channel length");
+  uint32_t count = data.size() / 2;
+  for (uint32_t i = 0; i < count; ++i) {
+    auto sound = id(data.substr(i * 2, 2), line);
+    if (!sound)
+      continue;
+    if (objects.size() >= 1000000)
+      fail(line, "too many playable objects");
+    auto g = std::gcd(i, count);
+    objects.push_back({{measure, i / g, count / g},
+                       static_cast<int>(lane),
+                       sound,
+                       s[3] == '5',
+                       line});
+  }
+}
+
+std::vector<Note> pairNotes(std::vector<Object> &objects, int marker) {
+  std::ranges::sort(objects, before);
+  std::vector<Note> notes;
+  std::array<const Object *, 8> last{};
+  std::array<size_t, 8> index{};
+  std::array<bool, 8> open{};
+  for (const auto &o : objects) {
+    int lane = o.lane;
+    auto prev = last[lane];
+    if (prev && o.pos == prev->pos)
+      fail(o.line, "lane collision");
+    bool tail = !o.hold && o.sound == marker;
+    if (open[lane]) {
+      if (!o.hold)
+        fail(o.line, "overlapping hold");
+      auto &note = notes[index[lane]];
+      note.end = o.pos;
+      if (note.sound != o.sound)
+        note.release = o.sound;
+      open[lane] = false;
+    } else if (tail) {
+      if (!prev || notes[index[lane]].end)
+        fail(o.line, "unpaired LNOBJ");
+      notes[index[lane]].end = o.pos;
+    } else {
+      index[lane] = notes.size();
+      notes.push_back({o.pos, lane, o.sound, {}});
+      open[lane] = o.hold;
+    }
+    last[lane] = &o;
+  }
+  for (int lane = 0; lane < 8; ++lane)
+    if (open[lane])
+      fail(last[lane]->line, "unclosed hold");
+  if (!last[5] && !last[6])
+    throw std::runtime_error("no visible seven-key evidence");
+  return notes;
+}
+} // namespace
+
+Chart parse(View text, uint32_t branchSeed) {
+  if (text.size() > maxBytes)
+    throw std::runtime_error("chart exceeds 16 MiB");
+  while (text.ends_with('\0'))
+    text.remove_suffix(1);
+  if (text.contains('\0'))
+    throw std::runtime_error("embedded NUL");
+  if (text.starts_with("\xef\xbb\xbf"))
+    text.remove_prefix(3);
+  Chart chart;
+  Branches branches(branchSeed);
+  std::vector<Object> objects;
+  int marker = 0;
+  size_t line = 0;
+  while (!text.empty()) {
+    ++line;
+    auto nl = text.find('\n');
+    auto s = trim(text.substr(0, nl));
+    text = nl == View::npos ? View{} : text.substr(nl + 1);
+    if (!s.starts_with('#'))
+      continue;
+    s.remove_prefix(1);
+    if (s.empty())
+      continue;
+    if (s.front() >= '0' && s.front() <= '9') {
+      if (branches.active())
+        channel(s, line, objects);
+      continue;
+    }
+    auto split = s.find_first_of(" \t");
+    std::string cmd(s.substr(0, split));
+    std::ranges::transform(cmd, cmd.begin(), upper);
+    auto arg = split == View::npos ? View{} : trim(s.substr(split));
+    if (branches.control(cmd, arg, line, chart.choices) || !branches.active())
+      continue;
+    if (cmd.starts_with("WAV") && cmd.size() == 5) {
+      int sound = id(View(cmd).substr(3), line);
+      if (arg.empty())
+        fail(line, "empty WAV name");
+      chart.wav[sound] = arg;
+    } else if (cmd == "LNOBJ") {
+      marker = id(arg, line);
+      if (!marker)
+        fail(line, "invalid LNOBJ");
+    } else if (cmd == "PLAYER") {
+      uint32_t player = arg == "0" ? 0 : number(arg, line);
+      if (player > 3)
+        fail(line, "unsupported PLAYER value");
+      chart.playerWarning = player != 1;
+    } else if (cmd == "LNTYPE" && number(arg, line) != 1)
+      fail(line, "unsupported hold type");
+    else if (cmd == "BASE" && number(arg, line) != 36)
+      fail(line, "unsupported base");
+  }
+  if (!branches.balanced())
+    fail(line, "unterminated IF");
+  chart.notes = pairNotes(objects, marker);
+  return chart;
+}
+
+Chart load(const std::filesystem::path &path, uint32_t branchSeed) {
+  auto ext = path.extension().string();
+  std::ranges::transform(ext, ext.begin(), upper);
+  if (ext != ".BMS" && ext != ".BME" && ext != ".BML")
+    throw std::runtime_error("unsupported chart extension");
+  std::ifstream input(path, std::ios::binary);
+  if (!input)
+    throw std::runtime_error("cannot open chart");
+  std::string data;
+  char block[65536];
+  while (input.read(block, sizeof(block)) || input.gcount()) {
+    if (data.size() + input.gcount() > maxBytes)
+      throw std::runtime_error("chart exceeds 16 MiB");
+    data.append(block, input.gcount());
+  }
+  if (input.bad() || !input.eof())
+    throw std::runtime_error("cannot read chart");
+  return parse(data, branchSeed);
+}
+
+Mapping layout(Mode mode, uint32_t laneSeed) {
+  auto m = identity;
+  if (mode == Mode::Mirror)
+    std::reverse(m.begin(), m.begin() + 7);
+  if (mode == Mode::Random) {
+    std::mt19937 rng(laneSeed);
+    for (int i = 6; i > 0; --i)
+      std::swap(m[i], m[draw(rng, i + 1)]);
+  }
+  return m;
+}
+
+std::vector<Note> place(const Chart &chart, const Mapping &mapping) {
+  if (mapping[7] != 7 || !std::ranges::is_permutation(mapping, identity))
+    throw std::invalid_argument("invalid lane mapping");
+  auto notes = chart.notes;
+  for (auto &note : notes)
+    note.lane = mapping.at(note.lane);
+  return notes;
+}
+} // namespace bms

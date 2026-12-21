@@ -1,16 +1,77 @@
+#include "chart.hpp"
 #include "selection.hpp"
 #include "window.hpp"
 #include <SDL3/SDL.h>
+#include <charconv>
 #include <cstdio>
+#include <stdexcept>
 #include <string_view>
 
 namespace {
+uint32_t seed(std::string_view s) {
+  uint32_t value;
+  auto [end, ec] = std::from_chars(s.data(), s.data() + s.size(), value);
+  if (ec != std::errc{} || end != s.data() + s.size())
+    throw std::invalid_argument("expected an unsigned 32-bit decimal seed");
+  return value;
+}
+
+int prepare(int argc, char **argv) {
+  if (argc < 6) {
+    std::fprintf(stderr, "Usage: septone --prepare FILE BRANCH_SEED "
+                         "NORMAL|MIRROR|RANDOM LANE_SEED [LANE_SEED ...]\n");
+    return 1;
+  }
+  try {
+    std::string_view name = argv[4];
+    bms::Mode mode;
+    if (name == "NORMAL")
+      mode = bms::Mode::Normal;
+    else if (name == "MIRROR")
+      mode = bms::Mode::Mirror;
+    else if (name == "RANDOM")
+      mode = bms::Mode::Random;
+    else
+      throw std::invalid_argument("unknown lane mode");
+    const auto chart = bms::load(argv[2], seed(argv[3]));
+    if (chart.playerWarning)
+      std::fprintf(stderr,
+                   "Warning: PLAYER disagrees with single-player channels\n");
+    size_t holds = 0, undefined = 0;
+    for (const auto &note : chart.notes) {
+      holds += note.end.has_value();
+      undefined += !chart.wav.contains(note.sound);
+      undefined += note.release && !chart.wav.contains(note.release);
+    }
+    std::printf("Notes: %zu, holds: %zu, undefined sound references: "
+                "%zu\nBranch choices:",
+                chart.notes.size(), holds, undefined);
+    for (auto value : chart.choices)
+      std::printf(" %u", value);
+    std::puts("");
+    for (int i = 5; i < argc; ++i) {
+      auto m = bms::layout(mode, seed(argv[i]));
+      const auto placed = bms::place(chart, m);
+      std::printf("%s seed %s:", argv[4], argv[i]);
+      for (int k = 0; k < 7; ++k)
+        std::printf(" %d", m[k] + 1);
+      std::printf(" S (%zu notes)\n", placed.size());
+    }
+    return 0;
+  } catch (const std::exception &error) {
+    std::fprintf(stderr, "%s: %s\n", argv[2], error.what());
+    return 1;
+  }
+}
+
 struct SdlLifetime {
   ~SdlLifetime() { SDL_Quit(); }
 };
 } // namespace
 
 int main(int argc, char **argv) {
+  if (argc >= 2 && std::string_view(argv[1]) == "--prepare")
+    return prepare(argc, argv);
   SdlLifetime sdl;
   if (!SDL_Init(SDL_INIT_VIDEO)) {
     std::fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
