@@ -4,6 +4,7 @@ from unittest.mock import Mock
 
 from policy import validate
 
+LOCAL = {"repository_url": "https://api.github.com/repos/izu-san/septone"}
 HEAD = "a" * 40
 BODY = f"""## Goal
 Check changes
@@ -21,10 +22,10 @@ No findings.
 
 class PolicyTests(unittest.TestCase):
     def check(self, body=BODY, title="ci: check PR", files=("src/main.cpp",), lookup=None):
-        validate(title, body, HEAD, files, lookup or (lambda number: {"number": number}))
+        validate(title, body, HEAD, files, lookup or (lambda number: LOCAL))
 
     def test_checks_every_issue(self):
-        lookup = Mock(return_value={})
+        lookup = Mock(return_value=LOCAL)
         self.check(BODY.replace("\n", "\r\n"), lookup=lookup)
         self.assertCountEqual([call.args[0] for call in lookup.call_args_list], [17, 15])
 
@@ -43,7 +44,14 @@ class PolicyTests(unittest.TestCase):
 
     def test_rejects_pr_as_issue(self):
         with self.assertRaises(ValueError):
-            self.check(lookup=lambda number: {"pull_request": {}})
+            self.check(lookup=lambda number: {**LOCAL, "pull_request": {}})
+
+    def test_fenced_headings(self):
+        self.check(BODY.replace("Tests passed", "Tests passed\n```md\n## Goal\n```"))
+
+    def test_transferred_issue(self):
+        with self.assertRaises(ValueError):
+            self.check(lookup=lambda number: {"repository_url": "https://api.github.com/repos/a/b"})
 
     def test_self_review(self):
         body = BODY.replace("claude-opus-5-5", "self")

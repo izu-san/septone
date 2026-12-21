@@ -27,7 +27,7 @@ Supply the goal, criteria, relevant constraints and specification. For PR review
 
 Validate findings against the specification, source and reproducible evidence. Record rejected findings with reasons. Escalate unresolved design or correctness disagreements to the owner. List each deferred Medium finding and its rationale for the owner to accept or reject when requesting approval. Record each owner decision in the PR and link a follow-up issue for each accepted deferral before merging. After corrections rerun affected checks and request independent review of the fixes and any material changes. Repeat specification review if required behavior changed.
 
-Record the reviewer, scope, revision, findings, dispositions and remaining gaps in the PR. Resolve review threads and ensure required checks pass. Keep the PR open without auto-merge until the owner explicitly approves that revision in chat. Record the approved commit SHA and date in the PR without quoting private chat. Recheck the head, issue links, checks and threads before merging. Obtain fresh approval if the head changes. Follow [CONTRIBUTING](../../CONTRIBUTING.md) for squash merge.
+Record the reviewer, scope, revision, findings, dispositions and remaining gaps in the PR. Resolve review threads and ensure required checks pass. Keep the PR open without auto-merge until the owner explicitly approves that revision in chat. Append the approved SHA and date under Review without quoting private chat. Wait for the resulting check run before merging. Recheck the head, issue links, checks and threads before merging. Obtain fresh approval if the head changes. Follow [CONTRIBUTING](../../CONTRIBUTING.md) for squash merge.
 
 ## GitHub check
 

@@ -12,6 +12,7 @@ def validate(title, body, head, files, lookup):
         raise ValueError("Use a Conventional Commit title from CONTRIBUTING.md")
 
     body = re.sub(r"<!--.*?-->", "", body.replace("\r\n", "\n"), flags=re.S)
+    body = re.sub(r"^ {0,3}(`{3,}|~{3,})[^\n]*\n.*?^ {0,3}\1 *$", "", body, flags=re.M | re.S)
     sections = re.split(r"^## +(.*?) *$", body, flags=re.M)
     keys = sections[1::2]
     if keys != ["Goal", "Related work", "Verification", "Review"]:
@@ -51,7 +52,10 @@ def validate(title, body, head, files, lookup):
         raise ValueError("Summarize the review and dispositions")
 
     for number in sorted(issues):
-        if "pull_request" in lookup(number):
+        issue = lookup(number)
+        if issue.get("repository_url", "").lower() != "https://api.github.com/repos/izu-san/septone":
+            raise ValueError(f"#{number} is not a local issue")
+        if "pull_request" in issue:
             raise ValueError(f"#{number} is a PR, not an issue")
 
 
