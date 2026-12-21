@@ -97,7 +97,11 @@ struct Selection::Script {
       return static_cast<Uint8>(std::clamp(coordinate(L, i), 0.f, 255.f));
     };
     SDL_Color color{channel(21), channel(22), channel(23), channel(24)};
-    bool panel = lua_toboolean(L, 25);
+    SDL_Color background{};
+    if (lua_toboolean(L, 25)) {
+      Uint8 shade = 3 * color.r + 6 * color.g + color.b > 1275 ? 12 : 245;
+      background = {shade, shade, shade, color.a};
+    }
     try {
       host.pending.push_back(
           {id,
@@ -112,7 +116,7 @@ struct Selection::Script {
            sw,
            sh,
            selected,
-           {font, size, align, overflow, color, box, panel}});
+           {font, size, align, overflow, color, box, background}});
       return 0;
     } catch (...) {
     }

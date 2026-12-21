@@ -69,7 +69,11 @@ bool PreviewRenderer::present(const Selection &skin) {
   for (const auto &item : skin.items()) {
     if (item.text.empty())
       continue;
-    text.draw(item.text, item.style, xScale, yScale, height);
+    try {
+      text.draw(item.text, item.style, xScale, yScale, height);
+    } catch (const std::runtime_error &error) {
+      return SDL_SetError("%s", error.what());
+    }
   }
   return SDL_RenderPresent(r);
 }

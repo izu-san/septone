@@ -92,6 +92,15 @@ std::vector<Glyph> shape(const std::string &text, Face &primary, Face &fallback,
   unsigned cluster = 0;
   while (*p) {
     auto cp = SDL_StepUTF8(&p, nullptr);
+    // Keep selectors and invisible formatting controls with their base.
+    // HarfBuzz can apply variants even without a standalone cmap entry.
+    if (hb_unicode_general_category(hb_unicode_funcs_get_default(), cp) ==
+            HB_UNICODE_GENERAL_CATEGORY_FORMAT ||
+        (cp >= 0xfe00 && cp <= 0xfe0f) || (cp >= 0xe0100 && cp <= 0xe01ef)) {
+      if (run)
+        hb_buffer_add(b, cp, cluster - 1);
+      continue;
+    }
     Face *face = primary.covers(cp)    ? &primary
                  : fallback.covers(cp) ? &fallback
                                        : nullptr;
@@ -174,8 +183,10 @@ struct TextRenderer::Cache {
   }
 };
 
-TextRenderer::TextRenderer(SDL_Renderer *renderer)
-    : cache(std::make_unique<Cache>(renderer)) {}
+TextRenderer::TextRenderer(SDL_Renderer *renderer) {
+  check(renderer != nullptr);
+  cache = std::make_unique<Cache>(renderer);
+}
 TextRenderer::~TextRenderer() = default;
 size_t TextRenderer::cachedGlyphs() const { return cache->glyphs.size(); }
 
@@ -216,12 +227,12 @@ TextMetrics TextRenderer::draw(const std::string &text, const TextStyle &style,
     baseline += (metrics.ascender + metrics.descender) / 128.f * sy * ys;
   }
   auto *renderer = cache->renderer;
-  if (style.contrastPanel && width > 0) {
-    Uint8 shade = 3 * color.r + 6 * color.g + color.b > 1275 ? 12 : 245;
+  if (style.background.a && width > 0) {
+    auto bg = style.background;
     SDL_FRect panel{(pen - h * .1f) * xs, height - (y + h * 1.1f) * ys,
                     (width + h * .2f) * xs, h * 1.2f * ys};
     check(SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND));
-    check(SDL_SetRenderDrawColor(renderer, shade, shade, shade, color.a));
+    check(SDL_SetRenderDrawColor(renderer, bg.r, bg.g, bg.b, bg.a));
     check(SDL_RenderFillRect(renderer, &panel));
   }
   for (auto glyph : line) {

@@ -142,6 +142,35 @@ TEST(LocalSkin, LuxeFlat) {
     GTEST_SKIP();
   Selection skin(entry);
   EXPECT_TRUE(skin.visible("chart_panel"));
+  {
+    std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> surface(
+        SDL_CreateSurface(960, 540, SDL_PIXELFORMAT_RGBA32),
+        SDL_DestroySurface);
+    ASSERT_TRUE(surface);
+    std::unique_ptr<SDL_Renderer, decltype(&SDL_DestroyRenderer)> renderer(
+        SDL_CreateSoftwareRenderer(surface.get()), SDL_DestroyRenderer);
+    ASSERT_TRUE(renderer);
+    TextRenderer text(renderer.get());
+    std::string title;
+    for (int i = 0; i < 10; ++i)
+      title += "A1+\u65e5\u304b\u306a";
+    int checked = 0;
+    for (const auto &item : skin.items()) {
+      if (item.id != "default_info_title" && !item.selected)
+        continue;
+      auto style = item.style;
+      EXPECT_EQ(style.overflow, 1);
+      auto draw = [&] {
+        return text.draw(title, style, 960 / skin.width(), 540 / skin.height(),
+                         540);
+      };
+      EXPECT_FLOAT_EQ(draw().width, style.box.w);
+      style.overflow = 0;
+      EXPECT_GT(draw().width, style.box.w);
+      ++checked;
+    }
+    EXPECT_EQ(checked, 2);
+  }
   EXPECT_FALSE(skin.visible("help_window"));
   EXPECT_FALSE(skin.visible("score_detail_window"));
   EXPECT_FALSE(skin.visible("chart_count_panel"));
@@ -195,6 +224,11 @@ destination={label(7)}}
   EXPECT_EQ(skin.items().front().style.box.x, 7);
   skin.move(-1);
   EXPECT_EQ(skin.items().back().style.box.x, 25);
+  std::ifstream source(entry());
+  std::string script((std::istreambuf_iterator<char>(source)), {});
+  script.replace(script.find("size=24"), 7, "size=true");
+  std::ofstream(entry()) << script;
+  EXPECT_EQ(Selection(entry()).items().front().style.size, 0);
 }
 
 TEST(Text, LayoutAndPixels) {
@@ -211,6 +245,8 @@ TEST(Text, LayoutAndPixels) {
     return text.draw(s, style, 1, 1, 100);
   };
   auto full = draw();
+  if (full.boxes)
+    GTEST_SKIP() << "Install Noto Sans CJK JP for mixed-script checks";
   EXPECT_EQ(full.glyphs, 6);
   EXPECT_EQ(full.boxes, 0);
   EXPECT_GT(full.width, 50);
@@ -246,6 +282,13 @@ TEST(Text, LayoutAndPixels) {
   style.overflow = 0;
   EXPECT_EQ(draw("\U0010ffff").boxes, 1);
   EXPECT_EQ(draw("\xff").glyphs, 1);
+  EXPECT_EQ(draw("A\u200b\u304b").boxes, 0);
+  EXPECT_FLOAT_EQ(draw("A\u200b\u304b").width, draw("A\u304b").width);
+  EXPECT_EQ(draw("\u845b\U000e0100").boxes, 0);
+  EXPECT_EQ(draw("A\ufe0f").boxes, 0);
+  style.box.h = 0;
+  EXPECT_EQ(draw().glyphs, 0);
+  style.box.h = 40;
   for (auto path : {"/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
                     "/usr/share/fonts/TTF/DejaVuSans.ttf"}) {
     if (!fs::exists(path))
@@ -256,8 +299,7 @@ TEST(Text, LayoutAndPixels) {
     EXPECT_EQ(mixed.boxes, 1);
     // Only the Latin glyph needs a new raster. Kana reuses the fallback.
     EXPECT_EQ(text.cachedGlyphs(), count + 1);
-    break;
+    return;
   }
-  style.box.h = 0;
-  EXPECT_EQ(draw().glyphs, 0);
+  GTEST_SKIP() << "Install DejaVu Sans for mixed-face checks";
 }

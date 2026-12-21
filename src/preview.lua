@@ -182,11 +182,21 @@ local function firstCell(size, divisions)
     return size / math.max(1, divisions or 1)
 end
 
+local function field(item, source, key, default)
+    local value = source[key]
+    if value == nil then return default end
+    local number = tonumber(value)
+    if number and math.abs(number) <= 1000000 then return number end
+    io.stderr:write("Invalid text ", key, " for ", item.id, "\n")
+    return default
+end
+
 local function label(item)
     local definition = texts[item.key] or {}
     local path = fonts[definition.font]
-    return {font = path and resolve(path) or "", size = definition.size or 0,
-            align = definition.align or 0, overflow = definition.overflow or 0,
+    return {font = path and resolve(path) or "", size = field(item, definition, "size", 0),
+            align = field(item, definition, "align", 0),
+            overflow = field(item, definition, "overflow", 0),
             rect = item.rect}
 end
 for _, item in ipairs(elements) do
@@ -214,8 +224,9 @@ local function paint(item, text, selected, relative)
     emit(item.id, item.x, item.y, item.w, item.h, text or "", item.path or "",
          src.x or 0, src.y or 0, firstCell(src.w, src.divx), firstCell(src.h, src.divy),
          selected or false, style.align or 0, style.font or "", style.size or 0,
-         style.overflow or 0, x, y, box.w, box.h, box.r or 255, box.g or 255,
-         box.b or 255, box.a or 255, item.title or false)
+         style.overflow or 0, x, y, box.w, box.h, field(item, box, "r", 255),
+         field(item, box, "g", 255), field(item, box, "b", 255),
+         field(item, box, "a", 255), item.title or false)
 end
 
 local rows = {}
