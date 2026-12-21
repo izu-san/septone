@@ -22,7 +22,44 @@ struct Note {
   bool operator==(const Note &) const = default;
 };
 
+struct PulsePoint {
+  std::optional<double> bpm;
+  std::optional<uint32_t> stop;
+  int64_t timeUs = 0;
+  bool operator==(const PulsePoint &) const = default;
+};
+
+// The note index survives placement. No index means background audio.
+struct SoundEvent {
+  uint32_t pulse;
+  int channel;
+  std::optional<std::size_t> note;
+  bool release;
+  int64_t timeUs, offsetUs;
+  std::optional<int64_t> durationUs; // Absent means play to EOF.
+  bool operator==(const SoundEvent &) const = default;
+};
+
+enum class VisualKind { Main, Layer, Poor };
+struct Visual {
+  uint32_t pulse, id;
+  VisualKind kind;
+  bool operator==(const Visual &) const = default;
+};
+struct PulseTimeline {
+  uint32_t resolution;
+  double initialBpm;
+  bool implicitLines;
+  std::vector<uint32_t> lines;
+  std::map<uint32_t, PulsePoint> points;
+  std::vector<SoundEvent> sounds;
+  std::map<uint32_t, std::string> images;
+  std::vector<Visual> visuals;
+  bool operator==(const PulseTimeline &) const = default;
+};
+
 struct Chart {
+  std::optional<PulseTimeline> pulses;
   bool playerWarning = false;
   std::vector<uint32_t> choices;
   std::map<int, std::string> wav;
@@ -34,6 +71,7 @@ enum class Mode { Normal, Mirror, Random };
 // Destination indexed by source. Lane 7 is scratch.
 using Mapping = std::array<int, 8>;
 Chart parse(std::string_view text, uint32_t branchSeed);
+Chart parseBmson(std::string_view text);
 Chart load(const std::filesystem::path &path, uint32_t branchSeed);
 Mapping layout(Mode mode, uint32_t laneSeed);
 // Retain chronological order and source order within chords.

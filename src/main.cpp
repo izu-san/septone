@@ -41,6 +41,12 @@ int prepare(int argc, char **argv) {
     if (chart.playerWarning)
       std::fprintf(stderr,
                    "Warning: PLAYER disagrees with single-player channels\n");
+    if (chart.pulses) {
+      const auto &p = *chart.pulses;
+      std::printf(
+          "bmson: %u pulses per quarter, %zu sound events, %zu BGA events\n",
+          p.resolution, p.sounds.size(), p.visuals.size());
+    }
     size_t holds = 0, undefined = 0;
     for (const auto &note : chart.notes) {
       holds += note.end.has_value();

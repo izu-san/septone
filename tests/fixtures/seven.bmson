@@ -1,0 +1,18 @@
+{
+  "version": "1.0.0",
+  "info": {"title":"Pulse test","mode_hint":"beat-7k","resolution":240,"init_bpm":120},
+  "lines": [{"y":0},{"y":720}],
+  "bpm_events": [{"y":240,"bpm":60}],
+  "stop_events": [{"y":240,"duration":120}],
+  "sound_channels": [
+    {"name":"stem.ogg","notes":[{"x":0,"y":0},{"x":1,"y":240,"l":240,"c":true},{"x":8,"y":480,"c":true},{"x":7,"y":720}]},
+    {"name":"layer.wav","notes":[{"x":8,"y":480},{"x":2,"y":0}]},
+    {"name":"release.wav","notes":[{"x":1,"y":480,"up":true}]}
+  ],
+  "bga": {
+    "bga_header":[{"id":1,"name":"frame.png"}],
+    "bga_events":[{"y":240,"id":1}],
+    "layer_events":[{"y":480,"id":1}],
+    "poor_events":[{"y":0,"id":1}]
+  }
+}

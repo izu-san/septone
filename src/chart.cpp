@@ -313,7 +313,7 @@ Chart parse(View text, uint32_t branchSeed) {
 Chart load(const std::filesystem::path &path, uint32_t branchSeed) {
   auto ext = path.extension().string();
   std::ranges::transform(ext, ext.begin(), upper);
-  if (ext != ".BMS" && ext != ".BME" && ext != ".BML")
+  if (ext != ".BMS" && ext != ".BME" && ext != ".BML" && ext != ".BMSON")
     throw std::runtime_error("unsupported chart extension");
   std::ifstream input(path, std::ios::binary);
   if (!input)
@@ -327,7 +327,7 @@ Chart load(const std::filesystem::path &path, uint32_t branchSeed) {
   }
   if (input.bad() || !input.eof())
     throw std::runtime_error("cannot read chart");
-  return parse(data, branchSeed);
+  return ext == ".BMSON" ? parseBmson(data) : parse(data, branchSeed);
 }
 
 Mapping layout(Mode mode, uint32_t laneSeed) {
