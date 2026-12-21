@@ -245,7 +245,9 @@ TEST(Text, LayoutAndPixels) {
     return text.draw(s, style, 1, 1, 100);
   };
   auto full = draw();
-  if (full.boxes)
+  if (full.boxes && !std::getenv("GITHUB_ACTIONS") &&
+      !fs::exists("/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc") &&
+      !fs::exists("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"))
     GTEST_SKIP() << "Install Noto Sans CJK JP for mixed-script checks";
   EXPECT_EQ(full.glyphs, 6);
   EXPECT_EQ(full.boxes, 0);
@@ -301,5 +303,6 @@ TEST(Text, LayoutAndPixels) {
     EXPECT_EQ(text.cachedGlyphs(), count + 1);
     return;
   }
+  ASSERT_FALSE(std::getenv("GITHUB_ACTIONS")) << "CI requires DejaVu Sans";
   GTEST_SKIP() << "Install DejaVu Sans for mixed-face checks";
 }
