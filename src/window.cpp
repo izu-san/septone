@@ -45,6 +45,8 @@ int run_window(Selection *skin) {
     switch (event.type) {
     case SDL_EVENT_QUIT:
     case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+      if (skin)
+        skin->save();
       return 0;
     case SDL_EVENT_KEY_DOWN:
       if (!skin)

@@ -81,4 +81,20 @@ python3 tools/tables.py --legacy-http ~/.local/share/septone/tables/sp
 ./build/linux/septone --skin ~/.local/share/septone/skin/Luxe_Flat/music_select.luaskin --tables ~/.local/share/septone/tables/sp/tables.tsv
 ```
 
-Add `--songs /path/to/music` to the preparation command to match extracted charts. Without it every row is marked missing. A failed refresh reports a nonzero exit and keeps the last valid rows for that source. Reopen the browser to see a new snapshot. Up and Down wrap, Enter opens a table or level and Backspace returns to the parent. Song confirmation and session restoration are pending.
+Add `--songs /path/to/music` to the preparation command to match extracted charts. The folder is remembered for later runs. Until the first scan every row is marked missing. A failed refresh reports a nonzero exit and keeps the last valid rows for that source. Reopen the browser to see a new snapshot. Up and Down wrap, Enter opens a table or level and Backspace returns to the parent. Enter on a local song marks it selected. Closing the window saves the current position. Reopening restores the cursor without confirming again.
+
+### Register a library
+
+Use a private, writable output directory. It holds absolute paths, table URLs, caches and the snapshot. To scan against the cached tables without network access, run
+
+```sh
+python3 tools/tables.py ~/.local/share/septone/tables/sp --offline --songs /path/to/music
+```
+
+To add a difficulty table, supply its HTTPS header JSON URL and a unique ID. Replace the example URL with the publisher's header.
+
+```sh
+python3 tools/tables.py ~/.local/share/septone/tables/sp --table Practice https://example.org/table/header.json
+```
+
+The command remembers extra tables even on refresh failure. Repeating an ID with a different URL fails. Use another directory to start fresh. Rerun preparation after changing files. It reuses unchanged hashes and replaces the registered folder if you specify a different one. Selection checks file presence against the last scan. An edited file can have a stale digest until rescanned. Rebuild old three-column snapshots with `--offline` to enable [confirmation and restoration](docs/specs/chart-selection.md).

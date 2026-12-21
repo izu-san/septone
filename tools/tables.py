@@ -37,18 +37,18 @@ class Publisher(HTTPRedirectHandler):
         self.origin = urlsplit(header).hostname
         self.fc2 = self.origin in {"flowermaster.web.fc2.com", "minddnim.web.fc2.com"}
         self.legacy = legacy
-        self.hosts = {urlsplit(header).hostname, "script.google.com",
+        self.hosts = {urlsplit(header).netloc.lower(), "script.google.com",
                       "script.googleusercontent.com"}
 
     def check(self, url):
         parts = urlsplit(url)
-        if self.fc2 and parts.netloc != self.origin:
+        if self.fc2 and parts.netloc.lower() != self.origin:
             raise ValueError("unexpected FC2 host")
         if self.fc2 and parts.scheme == "http":
             if self.legacy:
                 return url
             raise ValueError("unauthenticated FC2 feed requires --legacy-http")
-        if parts.scheme != "https" or parts.netloc not in self.hosts:
+        if parts.scheme != "https" or parts.netloc.lower() not in self.hosts:
             raise ValueError("unexpected table URL")
         return url
 
@@ -107,28 +107,89 @@ def refresh(url, legacy):
         raise ValueError("invalid header")
     target = urljoin(url, header["data_url"])
     rows = fetch(re.sub("^http:", "https:", target), publisher)
-    return normalize(rows, header.get("level_order", []), url == SOURCES["16th Stream"])
+    return normalize(rows, header.get("level_order", []), url == SOURCES.get("16th Stream"))
 
 
-def scan(folder):
+def stamp(info):
+    return [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
+
+
+def hash_chart(path, expected):
+    md5 = hashlib.md5(usedforsecurity=False)
+    sha = hashlib.sha256()
+    with open(path, "rb") as chart:
+        if stamp(os.fstat(chart.fileno())) != expected:
+            raise OSError(f"chart replaced: {path}")
+        while block := chart.read(65536):
+            md5.update(block)
+            sha.update(block)
+        if stamp(os.fstat(chart.fileno())) != expected:
+            raise OSError(f"chart changed: {path}")
+    return [md5.hexdigest(), sha.hexdigest()]
+
+
+def scan(folder, previous, index, hashes):
     with os.scandir(folder) as entries:
         for entry in entries:
             if entry.is_dir(follow_symlinks=False):
-                yield from scan(entry.path)
+                scan(entry.path, previous, index, hashes)
             elif (entry.is_file(follow_symlinks=False) and
                   Path(entry.name).suffix.lower() in {".bms", ".bme", ".bml", ".pms"}):
-                md5 = hashlib.md5(usedforsecurity=False)
-                sha = hashlib.sha256()
-                with open(entry.path, "rb") as chart:
-                    while block := chart.read(65536):
-                        md5.update(block)
-                        sha.update(block)
-                yield md5.hexdigest()
-                yield sha.hexdigest()
+                key = os.fsencode(entry.path).hex()
+                if len(key) > 8190:
+                    raise ValueError("chart path too long")
+                version = stamp(entry.stat(follow_symlinks=False))
+                saved = previous.get(key)
+                if (isinstance(saved, list) and len(saved) == 2 and saved[0] == version
+                        and isinstance(saved[1], list) and len(saved[1]) == 2
+                        and re.fullmatch("[0-9a-f]{32}", str(saved[1][0]))
+                        and re.fullmatch("[0-9a-f]{64}", str(saved[1][1]))):
+                    pair = saved[1]
+                else:
+                    pair = hash_chart(entry.path, version)
+                if stamp(os.stat(entry.path, follow_symlinks=False)) != version:
+                    raise OSError(f"chart changed: {entry.path}")
+                index[key] = [version, pair]
+                for digest in pair:
+                    hashes[digest] = min(key, hashes.get(digest, key))
 
 
-def publish(path, data):
-    if len(data) > LIMIT:
+def read_json(path):
+    try:
+        with path.open("rb") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return {}
+
+
+def register(output, folder, additions, legacy=False, offline=False):
+    config = output / "library.json"
+    settings = read_json(config)
+    if (not isinstance(settings, dict) or not isinstance(settings.get("tables", {}), dict)
+            or ("songs" in settings and (not isinstance(settings["songs"], str)
+                                         or not Path(settings["songs"]).is_absolute()))):
+        raise ValueError("invalid library.json")
+    custom = settings.setdefault("tables", {})
+    for name, url in [*custom.items(), *additions]:
+        if (not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", name) or name in SOURCES
+                or custom.get(name, url) != url):
+            raise ValueError(f"invalid or conflicting table ID: {name}")
+        if not isinstance(url, str):
+            raise ValueError("invalid table URL")
+        parts = urlsplit(url)
+        if (parts.scheme != "https" or not parts.hostname or parts.username is not None
+                or parts.port == 0 or parts.netloc.endswith(":")
+                or parts.fragment or any(c.isspace() for c in url)):
+            raise ValueError(f"expected HTTPS header URL for {name}")
+        custom[name] = url
+    if folder is not None:
+        settings["songs"] = str(folder.resolve(strict=True))
+    return prepare(output, SOURCES | custom, settings.get("songs"), legacy,
+                   offline, settings)
+
+
+def publish(path, data, limit=LIMIT):
+    if limit and len(data) > limit:
         raise ValueError("output too large")
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
         temp = Path(f.name)
@@ -142,45 +203,65 @@ def publish(path, data):
             temp.unlink(missing_ok=True)
 
 
-def prepare(output, sources, folder, legacy=False):
-    hashes = set(scan(folder)) if folder else set()
-    output.mkdir(parents=True, exist_ok=True)
-    complete = True
-    lines = []
-    for name, url in sources.items():
-        cache = output / (name + ".json")
+def load_table(url, cache, legacy, offline):
+    if not offline:
         try:
             rows = refresh(url, legacy)
         except (OSError, HTTPException, ValueError, KeyError, RecursionError, OverflowError) as error:
-            complete = False
-            print(f"{name}: {error}", file=sys.stderr)
-            try:
-                with cache.open("rb") as f:
-                    data = f.read(LIMIT + 1)
-                if len(data) > LIMIT:
-                    raise ValueError("oversized cache")
-                rows = normalize(json.loads(data), [])
-            except (OSError, ValueError, KeyError, RecursionError) as cache_error:
-                print(f"{name}: no valid cache ({cache_error})", file=sys.stderr)
-                continue
-            print(f"{name}: using cached rows", file=sys.stderr)
+            print(f"{cache.name}: {error}", file=sys.stderr)
         else:
             try:
                 publish(cache, json.dumps(rows, ensure_ascii=False).encode())
             except (OSError, ValueError) as error:
-                complete = False
-                print(f"{name}: cache write failed ({error})", file=sys.stderr)
+                print(f"{cache.name}: cache write failed ({error})", file=sys.stderr)
+                return rows, False
+            return rows, True
+    try:
+        with cache.open("rb") as f:
+            data = f.read(LIMIT + 1)
+        if len(data) > LIMIT:
+            raise ValueError("oversized cache")
+        rows = normalize(json.loads(data), [])
+    except (OSError, ValueError, KeyError, RecursionError) as error:
+        print(f"{cache.name}: no valid cache ({error})", file=sys.stderr)
+        return [], False
+    print(f"{cache.name}: using cached rows", file=sys.stderr)
+    return rows, offline
+
+
+def prepare(output, sources, folder, legacy=False, offline=False, settings=None):
+    hashes, index = {}, {}
+    if folder:
+        try:
+            previous = read_json(output / "index.json")
+        except (ValueError, RecursionError):
+            previous = {}
+        scan(Path(folder).absolute(), previous if isinstance(previous, dict) else {}, index, hashes)
+    output.mkdir(parents=True, exist_ok=True)
+    complete = True
+    lines = []
+    for name, url in sources.items():
+        prefix = "custom." if name not in SOURCES and settings is not None else ""
+        cache = output / (prefix + name + ".json")
+        rows, success = load_table(url, cache, legacy, offline)
+        complete &= success
         matched = 0
         for row in rows:
-            found = (row.get("sha256") or row.get("md5")) in hashes
-            matched += found
-            mark = "" if found else "[Missing] "
-            lines.append(f"{name}\t{row['level']}\t{mark}{row['title']}\n")
+            digest = row.get("sha256") or row["md5"]
+            path = hashes.get(digest, "-")
+            matched += path != "-"
+            lines.append(f"{name}\t{row['level']}\t{row['title']}\t{digest}\t{path}\n")
             if len(lines) > 50000:
                 raise ValueError("too many rows")
         print(f"{name}: {matched}/{len(rows)}")
+    data = "".join(lines).encode()
+    if len(data) > LIMIT:
+        raise ValueError("snapshot too large")
+    if settings is not None:
+        publish(output / "index.json", json.dumps(index).encode(), limit=None)
+        publish(output / "library.json", json.dumps(settings).encode())
     if lines:
-        publish(output / "tables.tsv", "".join(lines).encode())
+        publish(output / "tables.tsv", data)
     return complete
 
 
@@ -190,7 +271,13 @@ if __name__ == "__main__":
     parser.add_argument("--songs", type=Path)
     parser.add_argument("--legacy-http", action="store_true",
                         help="allow unauthenticated HTTP for LN and both scratch tables")
+    parser.add_argument("--table", nargs=2, action="append", default=[], metavar=("ID", "URL"))
+    parser.add_argument("--offline", action="store_true", help="use cached table data")
     args = parser.parse_args()
     if args.legacy_http:
         print("Warning: FC2 tables may use unauthenticated HTTP", file=sys.stderr)
-    sys.exit(0 if prepare(args.output, SOURCES, args.songs, args.legacy_http) else 1)
+    try:
+        success = register(args.output, args.songs, args.table, args.legacy_http, args.offline)
+    except (ValueError, OSError) as error:
+        parser.error(str(error))
+    sys.exit(0 if success else 1)

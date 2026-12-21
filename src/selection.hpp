@@ -3,6 +3,7 @@
 
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -15,6 +16,11 @@ struct Element {
   TextStyle style;
 };
 
+struct ConfirmedChart {
+  std::filesystem::path path;
+  std::string digest;
+};
+
 // Owned and evaluated on the main thread. Items live until the next move.
 class Selection {
 public:
@@ -25,6 +31,8 @@ public:
   void move(int step);
   void open();
   void back();
+  void save() const;
+  const auto &confirmed() const { return selectedChart; }
   bool visible(const std::string &id) const;
   const auto &items() const { return elements; }
   const auto &title() const { return current; }
@@ -36,6 +44,8 @@ private:
   struct Script;
   std::unique_ptr<Script> script;
   std::vector<Element> elements;
-  std::string current;
+  std::string current, cursor;
+  std::filesystem::path cursorFile;
+  std::optional<ConfirmedChart> selectedChart;
   float w, h;
 };

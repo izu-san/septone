@@ -1,5 +1,5 @@
 -- Host privileges stay in this chunk. Skin chunks share a separate environment.
-local entry, resolve, emit, snapshot = ...
+local entry, resolve, emit, snapshot, regular = ...
 local songs = {"First Light \u{671d}", "Afterglow \u{5915}", "Favorites \u{661f}"}
 local current = 1
 local parents = {}
@@ -13,6 +13,68 @@ local function append(list, label)
     return child
 end
 
+local function descend()
+    parents[#parents + 1] = {songs, current}
+    songs, current = songs[songs[current]], 1
+end
+
+local function validDigest(value)
+    return value and (#value == 32 or #value == 64) and not value:find("[^0-9a-f]")
+end
+
+local function decodePath(value)
+    if value == "-" then return nil end
+    assert(#value <= 8190 and #value % 2 == 0 and not value:find("[^0-9a-f]"),
+           "invalid chart path encoding")
+    local path = value:gsub("..", function(pair) return string.char(tonumber(pair, 16)) end)
+    assert(path:sub(1, 1) == "/" and not path:find("%z"), "invalid chart path")
+    return path
+end
+
+local function restore()
+    local file <close> = io.open(snapshot .. ".cursor", "rb")
+    if not file then return end
+    local data = file:read(2049)
+    if not data or #data > 2048 then return end
+    local name, level, digest, occurrence =
+        data:match("^([^%c]+)\t([^%c]*)\t([^%c]*)\t(%d+)$")
+    if not name or not songs[name] then return end
+    local n = tonumber(occurrence)
+    if digest == "" then
+        if n ~= 0 then return end
+    elseif level == "" or not validDigest(digest) or n < 1 or n > 50000 then
+        return
+    end
+    for i, value in ipairs(songs) do
+        if value == name then current = i; break end
+    end
+    if level == "" then return end
+    descend()
+    if not songs[level] then return end
+    for i, value in ipairs(songs) do
+        if value == level then current = i; break end
+    end
+    if digest == "" then return end
+    descend()
+    for i, chart in ipairs(songs.charts) do
+        if chart.digest == digest and chart.occurrence == n then current = i; break end
+    end
+end
+
+local modern
+local function position()
+    if not modern then return end
+    local fields = {"", "", "", "0"}
+    for i, parent in ipairs(parents) do fields[i] = parent[1][parent[2]] end
+    if #parents < 2 then
+        fields[#parents + 1] = songs[current]
+    else
+        local chart = songs.charts[current]
+        fields[3], fields[4] = chart.digest, chart.occurrence
+    end
+    return table.concat(fields, "\t")
+end
+
 if snapshot ~= "" then
     local file <close> = assert(io.open(snapshot, "rb"))
     local limit = 16 * 1024 * 1024
@@ -22,12 +84,27 @@ if snapshot ~= "" then
     local count = 0
     for line in data:gmatch("([^\n]*)\n") do
         count = count + 1
-        local name, level, title = line:match("^([^%c]+)\t([^%c]+)\t([^%c]+)$")
-        assert(count <= 50000 and name and #name <= 512 and #level <= 512 and #title <= 512,
-               "invalid table row " .. count)
+        local name, level, title, digest, path =
+            line:match("^([^%c]+)\t([^%c]+)\t([^%c]+)\t([^%c]+)\t([^%c]+)$")
+        if not digest then
+            name, level, title = line:match("^([^%c]+)\t([^%c]+)\t([^%c]+)$")
+        end
+        if count == 1 then modern = digest ~= nil end
+        assert(count <= 50000 and name and #name <= 512 and #level <= 512 and #title <= 512
+               and modern == (digest ~= nil), "invalid table row " .. count)
         local tracks = append(append(songs, name), level)
+        if modern then
+            assert(validDigest(digest) and #title <= 502, "invalid chart row " .. count)
+            tracks.charts = tracks.charts or {}
+            tracks.counts = tracks.counts or {}
+            local n = (tracks.counts[digest] or 0) + 1
+            tracks.counts[digest] = n
+            tracks.charts[#tracks + 1] = {digest=digest, occurrence=n, path=decodePath(path)}
+            if path == "-" then title = "[Missing] " .. title end
+        end
         tracks[#tracks + 1] = title
     end
+    if modern then restore() end
 end
 
 local function folder(n)
@@ -279,22 +356,31 @@ end
 assert(rows[center], "sparse song list")
 
 return function(step, action)
+    local selected, prefix = nil, ""
     if snapshot ~= "" and action == "open" and folder(current) then
-        parents[#parents + 1] = {songs, current}
-        songs, current = songs[songs[current]], 1
+        descend()
+    elseif modern and action == "open" then
+        local chart = songs.charts[current]
+        if chart.path and regular(chart.path) then
+            selected, prefix = chart, "[Selected] "
+        elseif chart.path then
+            prefix = "[Missing] "
+        end
     elseif action == "back" and #parents > 0 then
         songs, current = table.unpack(table.remove(parents))
     end
     current = (current - 1 + step) % #songs + 1
+    local display = prefix .. songs[current]
     for _, item in ipairs(elements) do
-        if visible(item) then paint(item, item.title and songs[current]) end
+        if visible(item) then paint(item, item.title and display) end
     end
     for i, row in ipairs(rows) do
         local n = (current - 1 + i - center) % #songs + 1
         local item = row and row[folder(n) and 2 or 1]
         local style = songLabel
         if folder(n) then style = folderLabel end
-        if item and visible(item) then paint(item, songs[n], i == center, style) end
+        if item and visible(item) then paint(item, n == current and display or songs[n], i == center, style) end
     end
-    return skin.w, skin.h, songs[current]
+    return skin.w, skin.h, display, position(),
+           selected and selected.path, selected and selected.digest
 end

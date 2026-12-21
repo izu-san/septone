@@ -357,3 +357,92 @@ TEST(LocalSkin, SpTables) {
   }
   EXPECT_EQ(skin.title(), "Insane BMS");
 }
+
+TEST_F(SelectionTest, ConfirmAndRestore) {
+  std::ofstream(entry()) << R"(
+local row={dst={{x=0,y=0,w=40,h=10}}}
+return {type=5,w=100,h=100,songlist={center=0,liston={row},listoff={row}},
+text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
+)";
+  const auto file = root / "tables.tsv";
+  const auto chart = root / "example.bms";
+  std::ofstream(chart) << "#TITLE Example\n";
+  std::string path;
+  for (unsigned char c : chart.string()) {
+    constexpr char hex[] = "0123456789abcdef";
+    path += hex[c / 16];
+    path += hex[c % 16];
+  }
+  const std::string hash(64, 'a');
+  const auto first = "First\t1\tOther\t" + hash + "\t-\n";
+  const auto missing = "Second\t2\tAbsent\t" + std::string(32, 'b') + "\t-\n";
+  const auto track = "Second\t2\tExample\t" + hash + "\t" + path + "\n";
+  std::ofstream(file) << first << missing << track;
+  Selection skin(entry(), file);
+  skin.move(1);
+  skin.open();
+  skin.open();
+  skin.open();
+  EXPECT_FALSE(skin.confirmed());
+  EXPECT_EQ(skin.title(), "[Missing] Absent");
+  skin.move(1);
+  skin.open();
+  ASSERT_TRUE(skin.confirmed());
+  EXPECT_EQ(skin.confirmed()->path, chart);
+  EXPECT_EQ(skin.confirmed()->digest, hash);
+  EXPECT_EQ(skin.title(), "[Selected] Example");
+  skin.move(1);
+  EXPECT_FALSE(skin.confirmed());
+  skin.move(-1);
+  skin.open();
+  skin.back();
+  EXPECT_FALSE(skin.confirmed());
+  std::ofstream(file) << track << missing << first;
+  Selection restored(entry(), file);
+  EXPECT_EQ(restored.title(), "Example");
+  EXPECT_FALSE(restored.confirmed());
+  std::ofstream(chart) << "#TITLE Edited\n";
+  restored.open();
+  ASSERT_TRUE(restored.confirmed());
+  EXPECT_EQ(restored.confirmed()->digest, hash);
+  fs::remove(chart);
+  fs::create_symlink(file, chart);
+  restored.open();
+  EXPECT_FALSE(restored.confirmed());
+  fs::remove(chart);
+  restored.open();
+  EXPECT_FALSE(restored.confirmed());
+  restored.move(1);
+  restored.save();
+  EXPECT_EQ(Selection(entry(), file).title(), "[Missing] Absent");
+  std::ofstream(file) << track << first;
+  EXPECT_EQ(Selection(entry(), file).title(), "Example");
+  std::ofstream(file) << first;
+  EXPECT_EQ(Selection(entry(), file).title(), "First");
+  std::ofstream(file) << track << track;
+  std::ofstream(file.string() + ".cursor") << "corrupt";
+  Selection duplicate(entry(), file);
+  EXPECT_EQ(duplicate.title(), "Second");
+  duplicate.open();
+  duplicate.open();
+  duplicate.move(1);
+  duplicate.save();
+  const auto renamed = "Second\t2\tRenamed\t" + hash + "\t" + path + "\n";
+  std::ofstream(file) << track << renamed;
+  EXPECT_EQ(Selection(entry(), file).title(), "Renamed");
+  const auto state = file.string() + ".cursor";
+  fs::remove(state);
+  fs::create_directory(state);
+  std::ofstream(chart) << "#TITLE Present\n";
+  EXPECT_NO_THROW(duplicate.open());
+  EXPECT_TRUE(duplicate.confirmed());
+  EXPECT_TRUE(fs::is_directory(state));
+  const auto prefix = "Second\t2\tLong\t" + hash + "\t2f";
+  std::ofstream(file) << prefix << std::string(8188, 'a') << '\n';
+  EXPECT_NO_THROW(Selection(entry(), file));
+  for (auto bad :
+       {std::string(8190, 'a'), std::string("a"), std::string("00")}) {
+    std::ofstream(file) << prefix << bad << '\n';
+    EXPECT_THROW(Selection(entry(), file), std::runtime_error);
+  }
+}
