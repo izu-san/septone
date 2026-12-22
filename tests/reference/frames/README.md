@@ -1,0 +1,65 @@
+# Seven-key framebuffer comparison (#82)
+
+Compare **2560×1440 only**. The offline Java harness runs the pinned beatoraja MainController in a real LWJGL3 application. It reads the GL backbuffer after MainController.render and before swap. It checks both dimensions and the loaded skin path to catch fallback. Septone draws directly into an SDL software surface or an offscreen Cairo buffer of the same size. Windowed rendering is unchanged.
+
+## Initial inventory
+
+Reference revision `e58f5f889784d3efd5891bb98b1e1615f5faed30`. Septone base `3e417560e249130fcda74b6af909213c256b03c7` plus this harness. Two fresh reference runs matched byte for byte on all 114 RGBA frames, object lists and scene records. Native Debug and sanitizer captures matched each other. Between engines, 99 pairs differed in pixels and all 114 differed in metadata. The remaining 15 are end-of-fade samples within RGB tolerance. Five of these already show the next scene upstream while the native probe still draws the outgoing snapshot. Keep those samples and inspect the transition separately.
+
+| Scene and owner | Samples | Differing pixels | Missing / extra occurrences | Investigation |
+| --- | ---: | ---: | ---: | --- |
+| Selection #84 | 43 | 69.13% | 1580 / 2680 | Background, bar titles, song details, scrolling and option panels |
+| Decide #85 | 19 | 14.96% | 497 / 18 | Animated letters, lines, background alias and two transitions |
+| Play #65 | 25 | 59.78% | 2495 / 200 | Lane art, READY, gauge, HUD and score graph |
+| Result #65 | 27 | 60.99% | 3618 / 61 | Summary, digits, graphs, retry controls and three transitions |
+
+Percentages include every pixel in every sample of a scene. [Regional counts](regions.txt) give totals by grid cell. Missing and extra count unmatched object occurrences, including differences in representation. They do not count distinct defects. Track common blending, sampling and scaling under #83. These differences block #74.
+
+## Decision rule
+
+Count a pixel once when any absolute RGB byte difference exceeds two. That allows one rounding step each for tint and compositing. Report every nonzero count in a 3 by 3 grid indexed from the top left with integer cuts at thirds. No area budget or masks. Allow half a design unit per box component for nearest-integer layout rounding. Compare cells, RGBA, values, presence and relative order exactly. A single mismatch fails equivalence. Keep unresolved failures. Never refresh expectations to pass a check.
+
+[patch.py](patch.py) records destination IDs during JSON and Lua loading and draw dispatches in Skin.drawObject. Reference boxes use bottom-left viewport coordinates converted to 1920×1080 design units. Septone emits design units directly. Visible list indices give order. Key repeated IDs by occurrence, checking adjacent matches when duplicates disappear. Unnamed objects use their class. SkinImage and SkinNumber supply source cells in texture pixels, with four numbers per digit and -1 sizes for unspecified cells. SkinText and SkinNumber supply values. A dispatched object can still be clipped, transparent or empty. Neither list describes every internal primitive. Native text passes, generated labels, nested bars, graph primitives and shader effects require the full pixel comparison.
+
+## Reproduce locally
+
+Use [desktop isolation](../../../AGENTS.md) throughout, including builds and tests. The tested environment was Linux x86-64, JDK 21, OpenJFX 17.0.14, Xvfb, Mesa llvmpipe, SDL 3.4.22 software surfaces, Cairo 1.18.6, Lua 5.5.1 and Pillow 13.0.0. Freeze the two original packs and fonts by retaining recursive checksums privately. Use upstream's packaged fonts, skin fonts and the same system matches (Noto Sans CJK JP 131334 and Noto Sans 132055). Use only trusted local fixtures and a fresh private OUT directory outside the checkout. Keep original images, logs, traces and reports local.
+
+Use an empty disposable WORK directory. Set REF to the upstream Git checkout, JDK to the JDK root and D to the absolute path of this directory. Export the pinned source. Populate WORK/deps with the Linux runtime classpath specified by the exported build.gradle.kts, including its selected local libraries, LuaJ, LWJGL3 and JavaCPP Linux natives, plus the Linux OpenJFX jars. Use the pinned parser jars. Exclude obsolete GDX jars from lib. The run used GDX 1.14.2, LWJGL 3.4.3, gdx-jnigen-loader 2.5.2, Commons IO 2.20.0, Codec 1.19.0 and Lang 3.18.0.
+
+```sh
+set -eu
+umask 077
+git -C "$REF" archive e58f5f889784d3efd5891bb98b1e1615f5faed30 | tar -x -C "$WORK"
+# Stage the classpath described above before compiling.
+(
+    cd "$WORK"
+    mkdir out
+    touch run.json
+    python3 -B "$D/patch.py"
+    find src -name '*.java' >sources
+    "$JDK/bin/javac" -encoding UTF-8 -cp 'deps/*' -d out "$D/Frames.java" @sources
+)
+```
+
+Run from the Septone root. SKINS contains the two unmodified packs. XVFB names the server executable. [beatoraja.py](beatoraja.py) creates a separate bubblewrap environment for each group with private networking, IPC, tmp, proc and minimal dev. It checks isolation before launching Xvfb with TCP disabled. It binds the original packs read-only and redirects the selection skin's existing log file to disposable output. It requires a merged /usr layout with Mesa EGL and the log mount point present. Never fall back to a host display. Run the native commands in a similarly isolated environment with the build and OUT writable. No X server is needed for native capture.
+
+```sh
+python3 -B "$D/beatoraja.py" "$WORK" "$SKINS" "$JDK" "$XVFB" "$OUT/gl"
+cmake --preset linux
+cmake --build --preset linux
+ctest --preset linux -R 'frames|Stage.Composition'
+python3 -B "$D/route.py" build/linux/frame_capture "$SKINS" "$OUT/native"
+python3 -B "$D/reference.py" "$OUT/gl" "$OUT/native" "$OUT/reference"
+python3 -B "$D/inventory.py" "$OUT/reference"
+```
+
+Each name has a bitmap, object array, absolute difference bitmap and diff JSON. The inventory validates route completeness and reports differences. Successful measurement does not imply parity. For a second run use fresh output and compare the two sets of .rgba, .tsv and .scene files with cmp, and native directories with diff -qr. Review any changed fixture, dependency or revision before adopting its evidence.
+
+## Inputs and limits
+
+[route.py](route.py) defines the 18 independent groups and their scene milliseconds. Start each with empty history, first skin options and sorted wildcard choices. Use [eight taps](../README.md), a second title for scrolling, RANDOM seed 42, Normal, fixed duration 500, cover 200 (300 during adjustment), no lift. The simulated fail route presses only the first tap, because upstream skips results without a judgment. Final EX is 8 on clear and 2 on failure. No keysound is required. The offline search refresh and missing placeholder sound produce expected diagnostics.
+
+[Frames.java](Frames.java) supplies logical inputs and steps the actual judge synchronously with the original press timestamps. Honor the 500 ms upstream lead-in on both sides. Play starts at 4702 ms. Result setup advances play in 50 ms steps after the first 10 ms. Retry uses 42 and reroll injects 43. Hold skip, cancel, exit and retry inputs through the final boundary in both clients. Each group starts with fresh input state. Native play uses snapshots and the Attempt trace. The transition command and next startup are independent samples. This checks screen output, excluding device polling, audio latency, RNG distribution and continuous end-to-end play. The test fixes the calendar to 2024-01-01 UTC plus scene time, derives uptime from the same clock and seeds LuaJ and gauge animation independently. This instrumentation operates only on the disposable upstream export. It leaves the renderer, scene drawing and original skins in place.
+
+CI uses the self-authored pulse and generated scene fixtures, without Java or private assets. The analytical oracle checks a moving red rectangle at 9, 10, 11, 15, 19, 20 and 21 ms. Mutations shift its first key six units, hide the layer or delay it one millisecond. Each must change pixels and object metadata at 10 ms. The reader checks byte length, timestamp and geometry conversion. A synthetic two-row marker checks top-down row order after import. The upstream readback requests a vertical flip. For an end-to-end orientation check the importer requires more red clock pixels at the top of song-999 than in the mirrored bottom strip. A changed clock design requires reviewing this check. Validate the observed scene path and timer on every capture. Only the last sample with a matching transition command may report a new scene at zero.

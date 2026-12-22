@@ -58,8 +58,10 @@ public:
   SongRecord record;
   // A script failure is terminal. Discard the preview if move throws.
   void move(int step);
+  enum class Navigation { None, Open, Back };
   void sample(SkinFrame, int panel = 0, settings::LaneView = {},
-              bool visible = true);
+              bool visible = true, int step = 0,
+              Navigation navigation = Navigation::None);
   static constexpr int OpenBar = 1, CloseBar = 2;
   int click(float x, float y, bool right = false);
   void panel(int number, const settings::LaneView &, bool bga);
@@ -78,7 +80,7 @@ public:
 
 private:
   void update(int step, const char *action, int panel = 0, float x = 0,
-              float y = 0, bool right = false);
+              float y = 0, bool right = false, bool sampled = false);
   SkinFrame frame;
   int activePanel{}, event{};
   settings::LaneView view;

@@ -91,7 +91,8 @@ public:
 Command joystick(Attempt &, settings::Editor &, const SDL_Event &, bool focused,
                  int64_t captureUs);
 Command dispatch(Attempt &, const SDL_Event &, SDL_WindowID, int64_t captureUs);
-using Sink = std::function<void(std::span<const uint32_t>)>;
+// Synchronous offscreen capture. Both arguments expire on return.
+using Sink = std::function<void(std::span<const uint32_t>, const Selection &)>;
 struct Stage {
   // Main thread replaces one complete snapshot. Rendering never holds
   // this lock during drawing, decoding or server communication.
@@ -101,6 +102,6 @@ struct Stage {
   std::atomic<bool> ready{}, failed{};
   void draw(std::stop_token, uint32_t, const std::filesystem::path &,
             const std::filesystem::path &, const Timeline &, bms::Mapping,
-            size_t, Sink = {});
+            size_t, Sink = {}, SDL_Point size = {960, 540});
 };
 } // namespace play

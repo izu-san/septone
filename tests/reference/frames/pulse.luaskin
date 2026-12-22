@@ -1,0 +1,12 @@
+local hidden = {dst={{x=0,y=0,w=1,h=1,a=0}}}
+return {
+    type=5, w=1920, h=1080,
+    songlist={center=0,liston={hidden},listoff={hidden}},
+    source={{id=1,path="red.png"}},
+    image={{id="pulse",src=1,x=0,y=0,w=12,h=12}},
+    text={{id="title",ref=12}},
+    destination={
+        {id="title",dst=hidden.dst},
+        {id="pulse",loop=-1,dst={{time=10,x=120,y=120,w=240,h=180},{time=20,x=240}}}
+    }
+}

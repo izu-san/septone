@@ -1,0 +1,215 @@
+#include "preview_renderer.hpp"
+#include "stage.hpp"
+#include <algorithm>
+#include <cairo.h>
+#include <fontconfig/fontconfig.h>
+#include <fstream>
+#include <iostream>
+#include <map>
+#include <nlohmann/json.hpp>
+
+namespace fs = std::filesystem;
+using Json = nlohmann::json;
+
+namespace {
+void save(const Selection &skin, SDL_Surface *surface,
+          const std::string &name) {
+  if (name.empty() ||
+      name.find_first_not_of(
+          "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-") !=
+          std::string::npos ||
+      fs::exists(name + ".bmp") || fs::exists(name + ".json"))
+    throw std::runtime_error("unsafe or duplicate output name");
+  if (!surface || !SDL_SaveBMP(surface, (name + ".bmp").c_str()))
+    throw std::runtime_error(SDL_GetError());
+  Json objects = Json::array();
+  for (const auto &e : skin.items()) {
+    auto c = e.style.color;
+    objects.push_back({{"id", e.id},
+                       {"box", {e.x, e.y, e.w, e.h}},
+                       {"cell", {e.sx, e.sy, e.sw, e.sh}},
+                       {"value", e.text},
+                       {"rgba", {c.r, c.g, c.b, c.a}}});
+  }
+  std::ofstream out(name + ".json");
+  out.exceptions(std::ios::badbit | std::ios::failbit);
+  out << objects;
+  out.close();
+}
+
+void selection(const fs::path &root, SDL_Point size, const Json &frames) {
+  settings::Frame target(
+      SDL_CreateSurface(size.x, size.y, SDL_PIXELFORMAT_XRGB8888),
+      SDL_DestroySurface);
+  if (!target)
+    throw std::runtime_error(SDL_GetError());
+  PreviewRenderer renderer(*target);
+  Selection skin(root / "Luxe_Flat/music_select.luaskin",
+                 fs::path(REFERENCE_DIR) / "frames/folders.tsv");
+  if (!frames.front().contains("nav")) {
+    for (int i = 0; i < 2; ++i)
+      skin.sample({}, 0, {.mode = 2}, true, 0, Selection::Navigation::Open);
+  }
+  for (auto &f : frames) {
+    auto nav = f.value("nav", "");
+    using Nav = Selection::Navigation;
+    skin.sample({.us = f.at("ms").get<int64_t>() * 1000}, f.value("panel", 0),
+                {.mode = 2}, true, f.value("step", 0),
+                nav == "open"   ? Nav::Open
+                : nav == "back" ? Nav::Back
+                                : Nav::None);
+    if (f.contains("folder") && skin.folder() != f.at("folder").get<bool>())
+      throw std::runtime_error("unexpected folder state");
+    if (!renderer.present(skin))
+      throw std::runtime_error(SDL_GetError());
+    save(skin, target.get(), f.at("name"));
+  }
+}
+
+void stage(const fs::path &root, SDL_Point size, const Json &frames,
+           play::Screen screen) {
+  auto chart = bms::load(fs::path(REFERENCE_DIR) / "taps.bms", 0, true);
+  auto mapping = play::arrange(chart, 2, frames.front().value("seed", 42));
+  play::Timeline timeline(chart);
+  audio::Song silence;
+  play::Attempt attempt(timeline, silence, mapping, {.mode = 2, .gauge = 2});
+  std::array<float, 2> output{};
+  attempt.engine.mix(output, 0);
+  {
+    std::ifstream input(fs::path(REFERENCE_DIR) / "presses.txt");
+    scoring::Edge edge{};
+    while (input >> edge.lane >> edge.time) {
+      attempt.input(edge.lane, true, edge.time);
+      if (frames.front().value("fail", false))
+        break;
+    }
+  }
+  attempt.tick(timeline.finish + 30000);
+  const auto &result = attempt.result();
+  auto graph = std::make_shared<play::Snapshot::Graph>();
+  auto last = [&](int64_t us) -> std::optional<scoring::Outcome> {
+    std::optional<scoring::Outcome> outcome;
+    for (auto &event : result.trace)
+      if (event.time <= us)
+        outcome = event;
+    return outcome;
+  };
+  for (size_t i = 0; i < graph->size(); ++i)
+    if (auto e = last(timeline.finish * int64_t(i) / 499))
+      (*graph)[i] = e->levels;
+
+  play::Stage stage;
+  auto &s = stage.state;
+  s.screen = screen;
+  s.mode = s.options.view.mode = 2;
+  if (screen == play::Screen::Result) {
+    s.levels = graph;
+    s.lamp = result.lamp;
+    s.bp = std::ranges::count_if(
+        result.trace, [](auto &e) { return e.grade >= scoring::Grade::Bad; });
+    if (result.trace.empty() ||
+        s.bp != (frames.front().value("fail", false) ? 7 : 1))
+      throw std::runtime_error("unexpected BP");
+    s.scores = {result.trace.back().ex, s.bp, -1, -1};
+  }
+  play::Flow flow;
+  flow.begin(0);
+  if (screen != play::Screen::Game) {
+    Selection config(root / (screen == play::Screen::Decide
+                                 ? "Luxe_Flat/decide/decide.json"
+                                 : "WMII_FHD/result/result.luaskin"));
+    flow.timing = config.timing;
+  }
+  auto set = [&](const Json &f) {
+    s.skin.us = f.at("ms").get<int64_t>() * 1000;
+    s.skin.ready = f.value("ready", -1LL) * 1000;
+    s.skin.play = f.value("play", -1LL) * 1000;
+    s.skin.fade = f.value("fade", -1LL) * 1000;
+    s.ready = s.skin.ready >= 0;
+    s.adjusting = f.value("adjust", false);
+    s.options.view.cover = s.adjusting ? 300 : 200;
+
+    s.now = screen == play::Screen::Result ? timeline.finish
+            : s.skin.play < 0              ? -1
+                                           : s.skin.us - s.skin.play - 500000;
+    s.last = last(s.now);
+    if (screen != play::Screen::Game) {
+      const std::map<std::string, settings::Action> actions{
+          {"skip", settings::Key1},  {"cancel", settings::Leave},
+          {"graph", settings::Key6}, {"exit", settings::Key1},
+          {"retry", settings::Key7}, {"reroll", settings::Key5}};
+      const std::map<std::string, play::Command> commands{
+          {"play", play::Command::Play},
+          {"leave", play::Command::Leave},
+          {"retry", play::Command::Retry},
+          {"reroll", play::Command::Reroll}};
+      if (f.contains("press"))
+        flow.edge(s, actions.at(f.at("press")), true, false, s.skin.us);
+      auto command = flow.advance(s, s.skin.us);
+      if (command != ((&f == &frames.back() && f.contains("command"))
+                          ? commands.at(f.at("command"))
+                          : play::Command::None))
+        throw std::runtime_error("unexpected scene transition");
+      if (s.graph != f.value("graph", 2) ||
+          std::max<int64_t>(s.skin.fade, -1) != flow.fade)
+        throw std::runtime_error("unexpected graph or fade");
+      s.skin.fade = flow.fade;
+    }
+  };
+  size_t i = 0;
+  set(frames.at(i));
+  std::stop_source stop;
+  stage.draw(
+      stop.get_token(), 0, root, REFERENCE_DIR, timeline, mapping, 0,
+      [&](auto pixels, const Selection &skin) {
+        settings::Frame image(
+            SDL_CreateSurfaceFrom(size.x, size.y, SDL_PIXELFORMAT_XRGB8888,
+                                  const_cast<uint32_t *>(pixels.data()),
+                                  size.x * 4),
+            SDL_DestroySurface);
+        save(skin, image.get(), frames.at(i).at("name"));
+        if (++i == frames.size())
+          stop.request_stop();
+        else
+          set(frames.at(i));
+      },
+      size);
+  if (stage.failed || i != frames.size())
+    throw std::runtime_error("incomplete stage capture");
+}
+} // namespace
+
+int main(int argc, char **argv) try {
+  struct Cleanup {
+    ~Cleanup() {
+      cairo_debug_reset_static_data();
+      FcFini();
+    }
+  } cleanup;
+  if (argc != 4)
+    return 2;
+  SDL_Point size{std::stoi(argv[2]), std::stoi(argv[3])};
+  if (size.x != 2560 || size.y != 1440)
+    return 2;
+  auto runs = Json::parse(std::cin);
+  for (auto &run : runs) {
+    auto &frames = run.at("frames");
+    if (!frames.is_array() || frames.empty())
+      return 2;
+    auto scene = run.at("scene");
+    if (scene != "select" && scene != "result" && scene != "decide" &&
+        scene != "play")
+      return 2;
+    if (scene == "select")
+      selection(argv[1], size, frames);
+    else
+      stage(argv[1], size, frames,
+            scene == "play"     ? play::Screen::Game
+            : scene == "result" ? play::Screen::Result
+                                : play::Screen::Decide);
+  }
+
+} catch (const std::exception &e) {
+  std::cerr << e.what() << '\n';
+  return 1;
+}

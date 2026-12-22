@@ -36,6 +36,13 @@ PreviewRenderer::PreviewRenderer(SDL_Window *window)
     throw std::runtime_error(SDL_GetError());
 }
 
+PreviewRenderer::PreviewRenderer(SDL_Surface &target)
+    : renderer(SDL_CreateSoftwareRenderer(&target), SDL_DestroyRenderer),
+      text(renderer.get()) {
+  if (!renderer)
+    throw std::runtime_error(SDL_GetError());
+}
+
 SDL_Texture *PreviewRenderer::texture(const std::string &path) {
   auto [it, created] = textures.try_emplace(path, nullptr, SDL_DestroyTexture);
   if (created) {

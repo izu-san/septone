@@ -186,12 +186,14 @@ TEST(Stage, LocalPlayback) {
     std::stop_source stop;
     int count = 0;
     stage.draw(stop.get_token(), 0, root, dir, t, mapping, song.warnings.size(),
-               [&](auto pixels) {
+               [&](auto pixels, const Selection &) {
+                 EXPECT_EQ(pixels.size(), 2560 * 1440);
                  EXPECT_TRUE(std::ranges::any_of(
                      pixels, [](auto v) { return (v & 0xffffff) != 0; }));
                  if (++count == 12)
                    stop.request_stop();
-               });
+               },
+               {2560, 1440});
     EXPECT_FALSE(stage.failed);
     EXPECT_EQ(count, 12);
     if (screen == Screen::Decide)
@@ -333,9 +335,14 @@ TEST(Stage, Composition) {
   int frames = 0;
   bool main = false, poor = false;
   stage.draw(stop.get_token(), 0, root, dir, t,
-             bms::layout(bms::Mode::Normal, 0), 0, [&](auto pixels) {
-               auto color = pixels[340 * 960 + 700] & 0xffffff;
-               EXPECT_EQ(pixels[435 * 960 + 300] & 0xffffff, 0xffffff);
+             bms::layout(bms::Mode::Normal, 0), 0,
+             [&](auto pixels, const Selection &) {
+               if (pixels.size() != 2560 * 1440) {
+                 stop.request_stop();
+                 FAIL() << "wrong surface size";
+               }
+               auto color = pixels[907 * 2560 + 1867] & 0xffffff;
+               EXPECT_EQ(pixels[1160 * 2560 + 800] & 0xffffff, 0xffffff);
                if (color == 0xff0000) {
                  main = true;
                  stage.state.miss = 0;
@@ -344,7 +351,8 @@ TEST(Stage, Composition) {
                  poor = true;
                if (++frames >= 100 || poor)
                  stop.request_stop();
-             });
+             },
+             {2560, 1440});
   EXPECT_FALSE(stage.failed);
   EXPECT_TRUE(main);
   EXPECT_TRUE(poor);
