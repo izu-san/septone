@@ -179,7 +179,8 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
     else {
       Selection skin(root / (initial == Screen::Game
                                  ? "WMII_FHD/play/play7ac.luaskin"
-                                 : "WMII_FHD/result/result.luaskin"));
+                                 : "WMII_FHD/result/result.luaskin"),
+                     {}, start.scores);
       timing = skin.timing;
       for (auto &e : skin.items())
         items[e.id] = e;
@@ -191,6 +192,24 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
            {"songinfobar", "songinfobar_center", "topShadow", "bottomShadow"})
         if (items.contains(name) && !items.at(name).path.empty())
           canvas.png(items.at(name));
+      if (initial == Screen::Result) {
+        for (auto name : {"mainFrame", "whiteBar"})
+          if (items.contains(name) && !items.at(name).path.empty())
+            canvas.png(items.at(name));
+        // Decode each digit sheet once while building the static result.
+        std::map<std::string, Surface> sheets;
+        for (auto &e : skin.items()) {
+          if (!e.id.starts_with("score:"))
+            continue;
+          auto [it, added] =
+              sheets.try_emplace(e.path, nullptr, cairo_surface_destroy);
+          if (added)
+            it->second.reset(
+                cairo_image_surface_create_from_png(e.path.c_str()));
+          if (!cairo_surface_status(it->second.get()))
+            canvas.paint(it->second.get(), e);
+        }
+      }
     }
     Surface base(cairo_image_surface_create(CAIRO_FORMAT_RGB24, 960, 540),
                  cairo_surface_destroy);
@@ -345,6 +364,9 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
             canvas.label(780, 610, 44, "READY");
         }
       } else if (initial == Screen::Result) {
+        cairo_save(canvas.c);
+        if (auto frame = items.find("mainFrame"); frame != items.end())
+          cairo_translate(canvas.c, frame->second.x < 960 ? 210 : -210, 0);
         canvas.box(340, 320, 1240, 430, 0x080d1e, .9);
         canvas.label(425, 465, 65,
                      std::string(lamps[int(s.lamp)]) + "     BP " +
@@ -355,18 +377,19 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
             canvas.box(430 + i * 2, 728 - h, 2, h, 0x52bcff);
           }
         }
-        canvas.box(170, 750, 1580, 275, 0x080d1e, .95);
-        canvas.label(210, 798, 32,
-                     s.unsaved ? "Score save failed"
-                               : "Saved   /   Before this play");
-        for (size_t i = 0; i < s.records.size(); i++)
-          canvas.label(210, 850 + i * 48, 26, s.records[i]);
         canvas.label(425, 550, 45,
                      "EX " + number(ex) + " / " + number(t.notes.size() * 2) +
                          "      Gauge " + number(gauge) + "%     " + layout);
         canvas.label(425, 625, 28,
                      std::string(gauges[active]) + "   " + t.rules.label() +
                          "   /   Layout " + modes[s.mode]);
+        cairo_restore(canvas.c);
+        canvas.box(170, 750, 1580, 275, 0x080d1e, .95);
+        canvas.label(210, 798, 32,
+                     s.unsaved ? "Score save failed"
+                               : "Saved   /   Before this play");
+        for (size_t i = 0; i < s.records.size(); i++)
+          canvas.label(210, 850 + i * 48, 26, s.records[i]);
       }
       if (s.fade > 0)
         canvas.box(0, 0, 1920, 1080, 0, s.fade);

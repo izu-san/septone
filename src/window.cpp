@@ -283,7 +283,7 @@ int run_window(Selection *skin, const char *root,
             auto id = history::identity(source.bytes, row.digest);
             problem.clear();
             play::run(window.get(), row.path, root, source, id, editor.active,
-                      &editor);
+                      &editor, joystick && action == Key1);
           } catch (const play::UnsupportedRules &ex) {
             problem = ex.what();
           } catch (const std::exception &ex) {

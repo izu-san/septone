@@ -132,6 +132,7 @@ TEST(Stage, LocalPlayback) {
     }
   }
   history::Lines records{};
+  ResultScores scores;
   if (digest) {
     auto attempt =
         history::finish(id, 0, 2, mapping, false, live.result(), t.rules);
@@ -146,7 +147,24 @@ TEST(Stage, LocalPlayback) {
     EXPECT_EQ(*summary.previous, attempt);
     EXPECT_EQ(summary.previous->bp, t.notes.size());
     EXPECT_TRUE(summary.heading().contains(t.rules.label()));
-    records = prior.lines();
+    Selection first(fs::path(root) / "WMII_FHD/result/result.luaskin", {},
+                    {attempt.ex, attempt.bp});
+    EXPECT_TRUE(first.visible("whiteBar"));
+    EXPECT_FALSE(first.visible("score:176:1"));
+    play::Snapshot replay{Screen::Result};
+    std::optional<history::Record> pending =
+        history::finish(id, 0, 2, mapping, false, live.result(), t.rules);
+    persist(replay, pending, db);
+    ASSERT_FALSE(replay.unsaved);
+    records = replay.records;
+    scores = replay.scores;
+    Selection result(fs::path(root) / "WMII_FHD/result/result.luaskin", {},
+                     scores);
+    EXPECT_FALSE(result.visible("whiteBar"));
+    for (auto ref : {101, 170, 176, 177}) {
+      auto value = ref == 101 || ref == 170 ? attempt.ex : attempt.bp;
+      EXPECT_EQ(result.visible(std::format("score:{}:1", ref)), value < 10000);
+    }
     fs::remove_all(name);
   }
   for (auto screen : {Screen::Decide, Screen::Game, Screen::Result}) {
@@ -157,6 +175,7 @@ TEST(Stage, LocalPlayback) {
     stage.state.mode = 2;
     stage.state.screen = screen;
     stage.state.records = records;
+    stage.state.scores = scores;
     stage.state.bp = t.notes.size();
     stage.state.now =
         t.tracks[0].empty() ? 0 : t.tracks[0].front().time + 100000;
@@ -477,6 +496,9 @@ TEST(Stage, GaugeAndGraph) {
   EXPECT_TRUE(a.result().stopped);
   EXPECT_EQ(a.view.screen, Screen::Result);
   a.flow.edge(a.view, settings::Key6, true, true, 600000);
+  EXPECT_EQ(a.view.graph, 5);
+  a.flow.begin(700000);
+  a.flow.edge(a.view, settings::Key6, true, true, 800000);
   EXPECT_EQ(a.view.graph, 0);
 }
 TEST(Stage, CustomJudgeAndLegacy) {
@@ -511,4 +533,67 @@ TEST(Stage, SkinTimesAndCancel) {
   EXPECT_EQ(f.advance(s, 2000001), Command::None);
   EXPECT_TRUE(s.ready);
   EXPECT_EQ(f.advance(s, 2000125), Command::Audio);
+}
+
+TEST(Stage, ResultInputGateAndSimultaneousGraph) {
+  using namespace settings;
+  for (bool graphFirst : {false, true}) {
+    Flow f;
+    Snapshot s{Screen::Result};
+    f.timing = {100, 5000, 200};
+    f.begin(0);
+    f.edge(s, Key1, true, true, 10);
+    f.edge(s, Key1, false, true, 20);
+    f.edge(s, Key6, true, true, 50);
+    f.advance(s, 100);
+    EXPECT_EQ(s.graph, 2);
+    f.advance(s, 101);
+    f.advance(s, 110);
+    EXPECT_EQ(s.graph, 3);
+    EXPECT_EQ(f.fade, -1);
+    f.edge(s, Key6, false, true, 115);
+    f.edge(s, graphFirst ? Key6 : Key7, true, true, 120);
+    f.edge(s, graphFirst ? Key7 : Key6, true, true, 121);
+    f.advance(s, 122);
+    EXPECT_EQ(s.graph, 4);
+    EXPECT_EQ(f.advance(s, 322), Command::Retry);
+    f.begin(330);
+    f.edge(s, Key5, true, true, 340);
+    EXPECT_EQ(f.advance(s, 431), Command::None);
+    EXPECT_EQ(f.advance(s, 632), Command::Reroll);
+  }
+}
+
+TEST(Stage, FocusBreaksAdjustmentChords) {
+  using namespace settings;
+  Flow f;
+  Snapshot s{Screen::Game};
+  f.begin(0);
+  ASSERT_TRUE(s.options.view.sudden);
+  f.edge(s, Start, true, true, 10);
+  f.edge(s, Select, true, true, 20);
+  f.advance(s, 30);
+  f.release(true);
+  f.edge(s, Start, true, true, 40);
+  EXPECT_TRUE(s.options.view.sudden);
+  f.edge(s, Select, true, true, 50);
+  EXPECT_EQ(f.advance(s, 1000031), Command::None);
+}
+
+TEST(Stage, HeldSelectionConfirmationOnlySkipsDecide) {
+  using namespace settings;
+  Flow f;
+  Snapshot s;
+  f.timing = {100, 5000, 200};
+  f.begin(0, true);
+  f.advance(s, 101);
+  EXPECT_EQ(f.advance(s, 302), Command::Play);
+  f.begin(303);
+  EXPECT_FALSE(f.pressed(Key1));
+  f.begin(400, true);
+  f.edge(s, Key1, false, true, 401);
+  EXPECT_EQ(f.advance(s, 1000), Command::None);
+  f.begin(1100, true);
+  f.release(true);
+  EXPECT_EQ(f.advance(s, 1500), Command::None);
 }

@@ -488,3 +488,45 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
     EXPECT_THROW(Selection(entry(), file), std::runtime_error);
   }
 }
+
+TEST_F(SelectionTest, ResultValuesUsePreviousBestAndCurrentScores) {
+  auto file = root / "result.luaskin";
+  std::ofstream(root / "sheet.png") << "geometry only";
+  std::ofstream(file) << R"(
+local state = require("main_state")
+assert(state.number(101)==23 and state.number(177)==0)
+local skin={w=1920,h=1080,source={{id=1,path="sheet.png"}},value={},destination={}}
+for _,ref in ipairs({101,170,176,177}) do
+  local id = tostring(ref)
+  table.insert(skin.value,{id=id,ref=ref,src=1,x=5,y=10,w=110,h=12,divx=11,digit=4})
+  table.insert(skin.destination,{id=id,dst={{x=20,y=100,w=10,h=12}}})
+end
+return skin
+)";
+  Selection first(file, {}, {23, 0});
+  ASSERT_EQ(first.items().size(), 3u);
+  EXPECT_EQ(first.items()[0].x, 40);
+  EXPECT_EQ(first.items()[0].sx, 25);
+  EXPECT_EQ(first.items()[1].sx, 35);
+  Selection next(file, {}, {23, 0, 0, 42});
+  ASSERT_EQ(next.items().size(), 6u);
+  EXPECT_EQ(next.items()[2].sx, 5);
+  EXPECT_EQ(next.items()[3].sx, 45);
+}
+
+TEST_F(SelectionTest, ResultSkipsUnsupportedOrMissingDigitSheets) {
+  auto file = root / "result.luaskin";
+  std::ofstream(root / "sheet.png") << "geometry only";
+  std::ofstream(file) << R"(
+local function value(id,src,rows)
+  return {id=id,ref=101,src=src,x=0,y=0,w=110,h=12,divx=11,divy=rows,digit=4}
+end
+local rect={{x=10,y=20,w=10,h=12}}
+return {w=1920,h=1080,source={{id=1,path="sheet.png"}},
+value={value("missing",2),value("stack",1,2),value("ex",1)},
+destination={{id="missing",dst=rect},{id="stack",dst=rect},
+{id="ex",dst=rect,op={1}},{id="ex",dst=rect},{id="ex",dst=rect}}}
+)";
+  Selection skin(file, {}, {12, 0});
+  EXPECT_EQ(skin.items().size(), 2u);
+}

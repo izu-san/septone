@@ -970,3 +970,47 @@ TEST_F(Profile, FreshAndLegacyGauge) {
   EXPECT_EQ(old.active.view.gauge, 2);
   EXPECT_EQ(old.active.view.mode, 2);
 }
+
+TEST_F(Profile, ControllerBoundariesAndLiveAdjustment) {
+  Editor editor(file);
+  auto &pad = editor.active.pad;
+  pad.guid = std::string(32, 'a');
+  pad.buttons[Key1] = 1;
+  pad.buttons[Start] = 2;
+  editor.devices.add(1, pad.guid, "Pad");
+  play::Timeline timeline(
+      bms::parse("#BPM 120\n#00011:01\n#00119:01\n", 0, true));
+  audio::Song song;
+  play::Attempt a(timeline, song, bms::layout(bms::Mode::Normal, 0));
+  a.view.options = editor.active;
+  auto send = [&](int button, bool down, bool accepted) {
+    SDL_Event event{};
+    event.type =
+        down ? SDL_EVENT_JOYSTICK_BUTTON_DOWN : SDL_EVENT_JOYSTICK_BUTTON_UP;
+    event.jbutton.which = 1;
+    event.jbutton.button = button;
+    play::joystick(a, editor, event, accepted, 0);
+  };
+  a.view.screen = play::Screen::Decide;
+  send(0, true, true);
+  a.flow.begin(0, true);
+  send(0, false, false);
+  EXPECT_FALSE(a.flow.pressed(Key1));
+  send(0, true, false);
+  EXPECT_FALSE(a.flow.pressed(Key1));
+  send(0, false, true);
+  send(1, true, true);
+  a.flow.begin(0);
+  a.view.screen = play::Screen::Game;
+  EXPECT_TRUE(a.flow.pressed(Start));
+  std::array<float, 2> samples{};
+  a.engine.mix(samples, 0);
+  send(0, true, true);
+  EXPECT_GT(a.view.options.view.duration, 500);
+  EXPECT_EQ(a.view.held, 1u);
+  send(0, false, false);
+  EXPECT_EQ(a.view.held, 0u);
+  a.tick(100000);
+  ASSERT_EQ(a.result().trace.size(), 1u);
+  EXPECT_EQ(a.result().trace.front().grade, scoring::Grade::PG);
+}
