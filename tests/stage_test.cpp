@@ -431,6 +431,12 @@ TEST(Stage, PreparationAndResultHolds) {
   EXPECT_EQ(f.advance(s, 101000002), Command::None);
   EXPECT_TRUE(s.ready);
   EXPECT_EQ(f.advance(s, 102200002), Command::Audio);
+  s.now = 100000;
+  f.edge(s, Start, true, true, 102300002);
+  f.edge(s, Key4, true, true, 102300003);
+  EXPECT_EQ(s.options.view.duration, 401);
+  EXPECT_EQ(f.advance(s, 102300004), Command::Audio);
+  f.release(true);
   s.screen = Screen::Result;
   f.begin(0);
   f.edge(s, Key6, true, true, 600000);

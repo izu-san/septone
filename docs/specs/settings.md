@@ -19,7 +19,7 @@ Only fresh key-down events bind. Ignore releases for commands. Require a fresh m
 | --- | --- |
 | Selection | Up/Down move, Enter opens, Backspace goes up, H shows history |
 | System | Q for START, W for SELECT, Escape leaves |
-| Game | Z S X D C F V play keys 1–7, A scratches |
+| Game | Z S X D C F V play keys 1–7, A scratches in one direction, use Up and Down to scroll both ways in selection |
 | Results | Hold 5 to reroll, 7 to retry, 0 retries a failed score save |
 
 See [single-song navigation](play.md) for screen transitions. Keep the original selection keyboard shortcuts ahead of lane aliases in selection. Reserve system buttons across contexts. Keep the seven result keys distinct from score recovery. Name conflicting bindings and refuse F10 until resolved. Default to visible BGA and 100% volume.
@@ -28,7 +28,7 @@ See [single-song navigation](play.md) for screen transitions. Keep the original 
 
 Use `$XDG_CONFIG_HOME/septone/settings.conf` with an absolute base, falling back to `$HOME/.config` with an absolute home. Missing files use defaults without writing. Invalid, unreadable or symlink files and unresolved paths use defaults with a visible warning to repair settings.conf and restart. F10 refuses to write or apply and keeps the draft and warning visible and Escape remains available.
 
-Write version 5 with at most 2048 ASCII bytes. After the version store 17 scancodes (Up, Down, Open, Parent, History, START, SELECT, Leave, seven keys, Scratch, save recovery), reserved zero, BGA flag, volume and map flag. A map contains its GUID and 18 button slots in keyboard order plus Scratch 2. Only START, SELECT, play keys and scratch buttons can be bound. Append calibration count and records, then mode (0–2), duration (1–10000 ms), cover and lift (0–1000 each), SUD+ and LIFT flags.
+Write version 5 with at most 2048 ASCII bytes. After the version store 17 scancodes (Up, Down, Open, Parent, History, START, SELECT, Leave, seven keys, Scratch, save recovery), reserved zero, BGA flag, volume and map flag. A map contains its GUID and 17 button slots in keyboard order plus Scratch 2 (18 total). Only START, SELECT, play keys and scratch buttons can be bound. Append calibration count and records, then mode (0–2), duration (1–10000 ms), cover and lift (0–1000 each), SUD+ and LIFT flags.
 
 Read versions 1–4 in their original field order. Retain device choice, lane bindings, digital scratch, keyboard navigation, media and calibration. Discard obsolete command slots. Avoid guessing system buttons on a controller. Prompt for binding in selection. Pick unused keyboard bindings if defaults or save recovery conflict. F10 or changing play options migrates the file. Older clients reject version 5.
 
