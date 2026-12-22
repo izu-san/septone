@@ -14,9 +14,15 @@ void Devices::add(SDL_JoystickID id, std::string guid, std::string name) {
   for (auto &[_, device] : connected)
     if (device.guid == guid)
       ambiguous.insert(guid);
+  bool reconnect = disconnected.erase(guid);
   connected.emplace(id, Device{std::move(guid), std::move(name)});
+  if (reconnect)
+    connected.at(id).awaitingRelease.set();
 }
-void Devices::remove(SDL_JoystickID id) { connected.erase(id); }
+void Devices::remove(SDL_JoystickID id) {
+  if (auto node = connected.extract(id))
+    disconnected.insert(node.mapped().guid);
+}
 SDL_JoystickID Devices::resolve(const std::string &guid,
                                 SDL_JoystickID choice) const {
   for (auto &[id, device] : connected)
@@ -70,10 +76,46 @@ std::string Editor::monitor() const {
   }
   return {};
 }
+bool Editor::padNavigation() const {
+  auto id = current();
+  return id && id == devices.resolve(active.pad.guid, chosen) &&
+         active.pad.buttons[Settings];
+}
 SDL_Scancode Editor::selectionKey(const SDL_Event &event, bool focused) {
   int edge = joystick(event, focused);
   int action = edge > 0 ? active.pad.action(edge, SelectionContext) : -1;
-  return action < 0 ? SDL_SCANCODE_UNKNOWN : active.keys[action];
+  if (action < 0)
+    return SDL_SCANCODE_UNKNOWN;
+  if (!open()) {
+    if (action != Settings)
+      return active.keys[action];
+    press(SDL_SCANCODE_F2);
+    press(SDL_SCANCODE_LEFT);
+    return SDL_SCANCODE_UNKNOWN;
+  }
+  switch (action) {
+  case Up:
+    return SDL_SCANCODE_UP;
+  case Down:
+    return SDL_SCANCODE_DOWN;
+  case Parent:
+    return SDL_SCANCODE_ESCAPE;
+  case Settings:
+    return SDL_SCANCODE_F3;
+  case Open:
+    if (controller || selected() >= Volume)
+      return SDL_SCANCODE_RETURN;
+    break;
+  case History:
+    for (int item :
+         {int(Up), int(Down), int(Open), int(Parent), int(History), Settings})
+      if (!draft->pad.buttons[item]) {
+        message = "Bind all selection buttons before applying.";
+        return SDL_SCANCODE_UNKNOWN;
+      }
+    return SDL_SCANCODE_F10;
+  }
+  return SDL_SCANCODE_UNKNOWN;
 }
 int Editor::joystick(const SDL_Event &event, bool focused) {
   auto before = current();
@@ -134,14 +176,19 @@ int Editor::joystick(const SDL_Event &event, bool focused) {
       device.button =
           std::format("Button {}  {}{}", b.button, down ? "down" : "up",
                       initial ? " (initial)" : "");
+    if (!down)
+      device.awaitingRelease.reset(b.button);
     if (device.held[b.button] == down)
       return 0;
     device.held[b.button] = down;
-    if (before != b.which || (down && (!focused || initial)))
+    if (before != b.which ||
+        (down && (!focused || initial || device.awaitingRelease[b.button])))
       return 0;
     int number = b.button + 1;
     if (!open())
       return down ? number : -number;
+    if (!capture && down && padNavigation())
+      return number;
     if (controller && capture && down) {
       draft->pad.buttons[selected()] = number;
       capture = false;

@@ -81,7 +81,7 @@ int run_window(Selection *skin, const char *root,
   Uint64 lastDraw = 0;
   for (;;) {
     if (monitorDirty && SDL_GetTicks() - lastDraw >= 33) {
-      if (editor.open() && editor.controller && !refresh())
+      if (editor.open() && !refresh())
         return fail("Refresh monitor");
       monitorDirty = false;
       lastDraw = SDL_GetTicks();
@@ -95,8 +95,12 @@ int run_window(Selection *skin, const char *root,
     bool joystick = event.type >= SDL_EVENT_JOYSTICK_AXIS_MOTION &&
                     event.type <= SDL_EVENT_JOYSTICK_REMOVED;
     if (joystick) {
+      bool wasOpen = editor.open();
       auto key = editor.selectionKey(event, focus.accepts(event, returnedAt));
-      if (editor.open() && editor.controller)
+      if (!wasOpen && editor.open())
+        movement = SDL_SCANCODE_UNKNOWN;
+      if (editor.open() &&
+          (editor.controller || event.type != SDL_EVENT_JOYSTICK_AXIS_MOTION))
         monitorDirty = true;
       if (key == SDL_SCANCODE_UNKNOWN)
         continue;
@@ -134,7 +138,7 @@ int run_window(Selection *skin, const char *root,
       if (editor.open() || code == SDL_SCANCODE_F2) {
         bool captured = editor.capturing();
         editor.press(code);
-        if (editor.open() &&
+        if (!joystick && editor.open() &&
             (code == SDL_SCANCODE_UP || code == SDL_SCANCODE_DOWN) && !captured)
           movement = code;
       } else if (code == keys[History]) {

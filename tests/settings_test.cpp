@@ -494,10 +494,156 @@ TEST_F(Profile, ControllerRoutesCurrentContextAndReconnects) {
   retry.type = SDL_EVENT_JOYSTICK_BUTTON_DOWN;
   retry.jbutton.which = 2;
   retry.jbutton.button = 3;
+  EXPECT_EQ(play::joystick(a, layout, rng, e, retry, true, 2), None);
+  retry.type = SDL_EVENT_JOYSTICK_BUTTON_UP;
+  EXPECT_EQ(play::joystick(a, layout, rng, e, retry, true, 2), None);
+  retry.type = SDL_EVENT_JOYSTICK_BUTTON_DOWN;
   EXPECT_EQ(play::joystick(a, layout, rng, e, retry, true, 3), Start);
   play::Attempt fresh(timeline, song, layout);
   fresh.view.options = a.view.options;
   EXPECT_EQ(play::joystick(fresh, layout, rng, e, retry, true, 4), None);
+}
+
+TEST_F(Profile, NineButtonRoute) {
+  Options o;
+  auto &pad = o.pad;
+  pad.guid = std::string(32, 'a');
+  for (int i = 0; i < 7; ++i)
+    pad.buttons[Key1 + i] = i + 1;
+  for (int i = Up; i <= History; ++i)
+    pad.buttons[i] = i + 1;
+  pad.buttons[Settings] = 6;
+  pad.buttons[Layout] = pad.buttons[Retry] = 1;
+  pad.buttons[Reroll] = 2;
+  pad.buttons[Leave] = 8;
+  pad.buttons[Bga] = 9;
+  o.calibrations[pad.guid] = {1};
+  ASSERT_TRUE(o.error().empty()) << o.error();
+  save(file, o);
+  Editor editor(file);
+  ASSERT_EQ(editor.active, o);
+  editor.devices.add(1, pad.guid, "Pad");
+  play::Timeline timeline(bms::parse("#BPM 120\n#00019:01\n", 0, true));
+  auto layout = bms::layout(bms::Mode::Random, 42);
+  auto original = layout;
+  std::mt19937 rng(40);
+  audio::Song song;
+  play::Attempt a(timeline, song, layout);
+  a.view.options = editor.active;
+  a.view.mode = 2;
+  std::array<float, 960> output{};
+  a.engine.mix(output, 0);
+  auto send = [&](int button, bool down) {
+    SDL_Event event{};
+    event.type =
+        down ? SDL_EVENT_JOYSTICK_BUTTON_DOWN : SDL_EVENT_JOYSTICK_BUTTON_UP;
+    event.jbutton.which = 1;
+    event.jbutton.button = button;
+    return play::joystick(a, layout, rng, editor, event, true, 0);
+  };
+  using enum play::Command;
+  EXPECT_EQ(send(0, true), None);
+  EXPECT_EQ(send(1, true), None);
+  EXPECT_EQ(a.view.held, 3u);
+  a.view.screen = play::Screen::Result;
+  EXPECT_EQ(send(0, true), None);
+  EXPECT_EQ(send(0, false), None);
+  EXPECT_EQ(send(1, false), None);
+  EXPECT_EQ(send(0, true), Start);
+  EXPECT_EQ(layout, original);
+  EXPECT_EQ(send(0, false), None);
+  a.view.screen = play::Screen::Result;
+  EXPECT_EQ(send(1, true), Start);
+  EXPECT_NE(layout, original);
+  pad.buttons[Settings] = 0;
+  save(file, o);
+  EXPECT_EQ(Editor(file).active, o);
+  pad.buttons[Reroll] = 1;
+  EXPECT_FALSE(o.error().empty());
+  pad.buttons[Reroll] = 2;
+  pad.buttons[settings::Leave] = 3;
+  EXPECT_FALSE(o.error().empty());
+}
+
+TEST_F(Profile, PadSettingsAfterRestart) {
+  std::string guid(32, 'a');
+  Options options;
+  options.pad.guid = guid;
+  for (int i = Up; i <= History; ++i)
+    options.pad.buttons[i] = i + 1;
+  save(file, options);
+  Editor setup(file);
+  setup.devices.add(1, guid, "Pad");
+  setup.press(SDL_SCANCODE_F2);
+  setup.press(SDL_SCANCODE_F3);
+  for (int i = 0; i < 5; ++i)
+    setup.press(SDL_SCANCODE_DOWN);
+  ASSERT_EQ(std::string(caption(setup.selected())), "Settings");
+  setup.press(SDL_SCANCODE_RETURN);
+  SDL_Event event{};
+  event.type = SDL_EVENT_JOYSTICK_BUTTON_DOWN;
+  event.jbutton.which = 1;
+  event.jbutton.button = 5;
+  setup.joystick(event, true);
+  setup.press(SDL_SCANCODE_F10);
+  ASSERT_FALSE(setup.open());
+
+  Editor e(file);
+  e.devices.add(2, guid, "Pad");
+  event.jbutton.which = 2;
+  auto tap = [&](int button) {
+    event.jbutton.button = button;
+    event.type = SDL_EVENT_JOYSTICK_BUTTON_DOWN;
+    auto key = e.selectionKey(event, true);
+    if (key != SDL_SCANCODE_UNKNOWN)
+      e.press(key);
+    EXPECT_EQ(e.selectionKey(event, true), SDL_SCANCODE_UNKNOWN);
+    event.type = SDL_EVENT_JOYSTICK_BUTTON_UP;
+    EXPECT_EQ(e.selectionKey(event, true), SDL_SCANCODE_UNKNOWN);
+  };
+  tap(5);
+  ASSERT_TRUE(e.open());
+  EXPECT_EQ(e.selected(), Volume);
+  tap(Open);
+  tap(Down);
+  tap(Open);
+  tap(History);
+  ASSERT_FALSE(e.open());
+  EXPECT_EQ(Editor(file).active.volume, 90);
+  EXPECT_FALSE(Editor(file).active.visible);
+  tap(5);
+  tap(5);
+  ASSERT_TRUE(e.controller);
+  tap(Open);
+  ASSERT_TRUE(e.capturing());
+  tap(Down);
+  EXPECT_FALSE(e.capturing());
+  EXPECT_FALSE(e.values().error().empty());
+  tap(History);
+  ASSERT_TRUE(e.open());
+  tap(Open);
+  tap(Up);
+  tap(Parent);
+  EXPECT_FALSE(e.open());
+  EXPECT_EQ(e.active.pad.buttons[Up], 1);
+}
+
+TEST_F(Profile, HeldConfirmReportedLateAfterReconnect) {
+  Editor e(file);
+  auto &pad = e.active.pad;
+  pad.guid = std::string(32, 'a');
+  pad.buttons[Open] = 1;
+  e.devices.add(1, pad.guid, "Pad");
+  e.devices.remove(1);
+  e.devices.add(2, pad.guid, "Pad");
+  SDL_Event event{};
+  event.jbutton.which = 2;
+  event.type = SDL_EVENT_JOYSTICK_BUTTON_DOWN;
+  EXPECT_EQ(e.selectionKey(event, true), SDL_SCANCODE_UNKNOWN);
+  event.type = SDL_EVENT_JOYSTICK_BUTTON_UP;
+  EXPECT_EQ(e.selectionKey(event, true), SDL_SCANCODE_UNKNOWN);
+  event.type = SDL_EVENT_JOYSTICK_BUTTON_DOWN;
+  EXPECT_EQ(e.selectionKey(event, true), SDL_SCANCODE_RETURN);
 }
 
 TEST_F(Profile, ControllerFocusAndInitialReports) {
