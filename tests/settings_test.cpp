@@ -488,4 +488,95 @@ TEST_F(Profile, ControllerRoutesCurrentContextAndReconnects) {
   a.view.screen = play::Screen::Result;
   EXPECT_EQ(send(2, down), Save);
   EXPECT_EQ(send(2, down), None);
+  send(2, up);
+  a.view.options.pad.buttons[Retry] = 4;
+  SDL_Event retry{};
+  retry.type = SDL_EVENT_JOYSTICK_BUTTON_DOWN;
+  retry.jbutton.which = 2;
+  retry.jbutton.button = 3;
+  EXPECT_EQ(play::joystick(a, layout, rng, e, retry, true, 3), Start);
+  play::Attempt fresh(timeline, song, layout);
+  fresh.view.options = a.view.options;
+  EXPECT_EQ(play::joystick(fresh, layout, rng, e, retry, true, 4), None);
+}
+
+TEST_F(Profile, ControllerFocusAndInitialReports) {
+  Editor e(file);
+  e.active.pad.guid = std::string(32, 'b');
+  e.active.pad.buttons[Open] = 1;
+  e.devices.add(1, e.active.pad.guid, "Test");
+  e.devices.connected.at(1).readyAt = 100;
+  InputFocus focus{7};
+  SDL_Event event{};
+  auto window = [&](SDL_EventType type) {
+    event = {};
+    event.type = type;
+    event.window.windowID = 7;
+    focus.observe(event);
+  };
+  auto press = [&](Uint64 t, bool down) {
+    event = {};
+    event.type =
+        down ? SDL_EVENT_JOYSTICK_BUTTON_DOWN : SDL_EVENT_JOYSTICK_BUTTON_UP;
+    event.jbutton.timestamp = t;
+    event.jbutton.which = 1;
+    return e.selectionKey(event, focus.active);
+  };
+  window(SDL_EVENT_WINDOW_FOCUS_GAINED);
+  EXPECT_EQ(press(50, true), SDL_SCANCODE_UNKNOWN);
+  press(60, false);
+  EXPECT_EQ(press(99, true), SDL_SCANCODE_UNKNOWN);
+  press(99, false);
+  EXPECT_EQ(press(100, true), SDL_SCANCODE_RETURN);
+  EXPECT_EQ(press(110, true), SDL_SCANCODE_UNKNOWN);
+  press(111, false);
+  window(SDL_EVENT_WINDOW_FOCUS_LOST);
+  EXPECT_EQ(press(112, true), SDL_SCANCODE_UNKNOWN);
+  window(SDL_EVENT_WINDOW_FOCUS_GAINED);
+  EXPECT_EQ(press(113, true), SDL_SCANCODE_UNKNOWN);
+  press(114, false);
+  EXPECT_EQ(press(115, true), SDL_SCANCODE_RETURN);
+  EXPECT_EQ(e.joystick(event, true), 0);
+}
+
+TEST_F(Profile, ControllerCaptureAndOff) {
+  Editor e(file);
+  e.devices.add(1, std::string(32, 'a'), "Test");
+  for (auto k :
+       {SDL_SCANCODE_F2, SDL_SCANCODE_F3, SDL_SCANCODE_TAB, SDL_SCANCODE_F10})
+    e.press(k);
+  e.devices.add(2, e.active.pad.guid, "Twin");
+  EXPECT_EQ(e.current(), 1u);
+  e.devices.remove(2);
+  e.press(SDL_SCANCODE_F2);
+  e.press(SDL_SCANCODE_F3);
+  e.press(SDL_SCANCODE_RETURN);
+  ASSERT_TRUE(e.capturing());
+  SDL_Event event{};
+  event.type = SDL_EVENT_JOYSTICK_REMOVED;
+  event.jdevice.which = 1;
+  e.joystick(event, true);
+  EXPECT_FALSE(e.capturing());
+  e.press(SDL_SCANCODE_RETURN);
+  EXPECT_FALSE(e.capturing());
+  e.press(SDL_SCANCODE_TAB);
+  e.press(SDL_SCANCODE_ESCAPE);
+  EXPECT_FALSE(e.active.pad.guid.empty());
+  std::string good;
+  std::getline(std::ifstream(file), good);
+  for (auto bad : {std::string(32, 'A'), std::string(32, '0')}) {
+    std::ofstream(file) << std::string(good).replace(
+        good.find(e.active.pad.guid), 32, bad);
+    EXPECT_FALSE(Editor(file).warning.empty());
+  }
+  std::ofstream(file) << good.substr(0, good.rfind(' '));
+  EXPECT_FALSE(Editor(file).warning.empty());
+  std::ofstream(file) << good;
+  for (auto k :
+       {SDL_SCANCODE_F2, SDL_SCANCODE_F3, SDL_SCANCODE_TAB, SDL_SCANCODE_F10})
+    e.press(k);
+  EXPECT_EQ(std::ifstream(file).get(), '1');
+  Editor again(file);
+  EXPECT_TRUE(again.warning.empty());
+  EXPECT_TRUE(again.active.pad.guid.empty());
 }

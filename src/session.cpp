@@ -222,6 +222,8 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
   next.hidden = !options.visible;
   std::optional<history::Record> pending;
   auto mapping = bms::layout(bms::Mode::Normal, 0);
+  settings::InputFocus focus{SDL_GetWindowID(window.get()),
+                             SDL_GetKeyboardFocus() == window.get()};
   unsigned generation = 0;
   for (;;) {
     // Each generation owns all mutable state. Renderer joins first, then
@@ -259,19 +261,18 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
         }
         if (e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED)
           return;
-        auto id = SDL_GetWindowID(window.get());
+        focus.observe(e);
         Command command;
         if (editor && e.type >= SDL_EVENT_JOYSTICK_AXIS_MOTION &&
             e.type <= SDL_EVENT_JOYSTICK_REMOVED) {
           command =
               joystick(attempt, mapping, rng, *editor, e,
-                       e.common.timestamp >= start &&
-                           SDL_GetKeyboardFocus() == window.get(),
+                       e.common.timestamp >= start && focus.active,
                        audio::capture(std::max(start, e.common.timestamp)));
         } else {
           if (e.common.timestamp < start)
             continue;
-          command = dispatch(attempt, mapping, rng, e, id,
+          command = dispatch(attempt, mapping, rng, e, focus.window,
                              audio::capture(e.common.timestamp));
         }
         switch (command) {

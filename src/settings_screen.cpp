@@ -224,7 +224,7 @@ struct Prism {
       label(568, 383, 358, 15, "Delete   Clear binding", secondary);
       label(568, 422, 358, 14, "Apply saves only the selected device.",
             secondary);
-      label(568, 445, 358, 14, "Off removes the saved controller map.",
+      label(568, 445, 358, 14, "Off removes the map. Esc restores settings.",
             secondary);
       return;
     }

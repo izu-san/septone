@@ -74,6 +74,9 @@ int run_window(Selection *skin, const char *root,
     return fail("Present initial window surface");
 
   SDL_Event event;
+  InputFocus focus{SDL_GetWindowID(window.get()),
+                   SDL_GetKeyboardFocus() == window.get()};
+  Uint64 returnedAt = 0;
   bool monitorDirty = false;
   Uint64 lastDraw = 0;
   for (;;) {
@@ -88,19 +91,19 @@ int run_window(Selection *skin, const char *root,
         continue;
     } else if (!SDL_WaitEvent(&event))
       break;
-    if (event.type >= SDL_EVENT_JOYSTICK_AXIS_MOTION &&
-        event.type <= SDL_EVENT_JOYSTICK_REMOVED) {
-      int edge = editor.joystick(event, SDL_GetKeyboardFocus() == window.get());
+    focus.observe(event);
+    bool joystick = event.type >= SDL_EVENT_JOYSTICK_AXIS_MOTION &&
+                    event.type <= SDL_EVENT_JOYSTICK_REMOVED;
+    if (joystick) {
+      auto key = editor.selectionKey(
+          event, focus.active && event.common.timestamp >= returnedAt);
       if (editor.open() && editor.controller)
         monitorDirty = true;
-      if (edge <= 0)
-        continue;
-      int action = editor.active.pad.action(edge, SelectionContext);
-      if (action < 0)
+      if (key == SDL_SCANCODE_UNKNOWN)
         continue;
       event = {};
       event.type = SDL_EVENT_KEY_DOWN;
-      event.key.scancode = keys[action];
+      event.key.scancode = key;
     }
     switch (event.type) {
     case SDL_EVENT_QUIT:
@@ -140,7 +143,8 @@ int run_window(Selection *skin, const char *root,
         historyVisible = !historyVisible;
       } else if (code == keys[Up] || code == keys[Down]) {
         problem.clear();
-        movement = code;
+        if (!joystick)
+          movement = code;
         skin->move(code == keys[Down] ? 1 : -1);
       } else if (code == keys[Open]) {
         problem.clear();
@@ -161,7 +165,9 @@ int run_window(Selection *skin, const char *root,
               problem = "Check chart, skin and audio. See log for details.";
             std::fprintf(stderr, "Play: %s\n", ex.what());
           }
+          returnedAt = SDL_GetTicksNS();
           SDL_ShowWindow(window.get());
+          focus.active = SDL_GetKeyboardFocus() == window.get();
           skin->move(0);
         }
       } else if (code == keys[Parent]) {

@@ -1,5 +1,6 @@
 #include "settings.hpp"
 #include <SDL3/SDL_stdinc.h>
+#include <SDL3/SDL_timer.h>
 #include <format>
 
 namespace settings {
@@ -54,6 +55,11 @@ std::string Editor::monitor() const {
   }
   return {};
 }
+SDL_Scancode Editor::selectionKey(const SDL_Event &event, bool focused) {
+  int edge = joystick(event, focused);
+  int action = edge > 0 ? active.pad.action(edge, SelectionContext) : -1;
+  return action < 0 ? SDL_SCANCODE_UNKNOWN : active.keys[action];
+}
 int Editor::joystick(const SDL_Event &event, bool focused) {
   auto before = current();
   switch (event.type) {
@@ -79,6 +85,8 @@ int Editor::joystick(const SDL_Event &event, bool focused) {
     devices.add(id, guid, label.empty() ? "Joystick" : label);
     auto &device = devices.connected.at(id);
     device.handle = std::move(handle);
+    // A backend may publish initial button state after open returns.
+    device.readyAt = SDL_GetTicksNS() + SDL_MS_TO_NS(100);
     int count = SDL_GetNumJoystickButtons(device.handle.get());
     for (int i = 0; i < count && i < 256; i++)
       device.held[i] = SDL_GetJoystickButton(device.handle.get(), i);
@@ -103,7 +111,8 @@ int Editor::joystick(const SDL_Event &event, bool focused) {
     if (device.held[b.button] == down)
       return 0;
     device.held[b.button] = down;
-    if (before != b.which || (down && !focused))
+    if (before != b.which ||
+        (down && (!focused || b.timestamp < device.readyAt)))
       return 0;
     int number = b.button + 1;
     if (!open())
