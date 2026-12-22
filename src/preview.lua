@@ -458,7 +458,7 @@ local function layout(destination, id)
         return 0
     end
     local blend=attribute("blend")
-    if blend~=0 and blend~=1 and blend~=2 and blend~=4 then
+    if blend~=0 and blend~=1 and blend~=2 and blend~=3 and blend~=4 and blend~=9 then
         report(entry..": unsupported blend "..blend.." for "..tostring(id))
     end
     assert(#destination.dst<=4096,"too many destination frames")
@@ -613,7 +613,7 @@ end
 
 local function sprite(item)
     local r=item.rect
-    return r.angle,item.pivot,item.blend,item.filter,r.clip_x,r.clip_y,r.clip_w,r.clip_h
+    return r.angle,item.pivot,item.blend,item.filter,r.clip_x,r.clip_y,r.clip_w,r.clip_h,r.r,r.g,r.b,r.a
 end
 
 if playing or result or deciding then
@@ -710,11 +710,14 @@ local center = assert(math.tointeger(list.center), "invalid song list center") +
 assert(list.liston[center] and list.listoff[center], "missing center row")
 
 local elements = {}
-local has_title = false
+local has_title,has_list = false,false
 for _, d in ipairs(skin.destination) do
     local ref = texts[d.id] and texts[d.id].ref
     local title = ref == 10 or ref == 12
-    if d.dst and (title or images[d.id] or selectors[d.id] or values[d.id] or d.draw or d.op) then
+    if list.id and d.id==list.id then
+        elements[#elements+1]=list
+        has_list=true
+    elseif d.dst and (title or images[d.id] or selectors[d.id] or values[d.id] or d.draw or d.op) then
         local ok, item = pcall(layout, d, d.id)
         if ok then
             item.title = title
@@ -747,7 +750,7 @@ local function label(item)
     return {font = path and resolve(path) or "", size = field(item, definition, "size", 0),
             align = field(item, definition, "align", 0),
             overflow = field(item, definition, "overflow", 0),
-            rect = item.rect}
+            rect = item.rect, filter = item.filter~=0}
 end
 for _, item in ipairs(elements) do
     if item.title then item.label = label(item) end
@@ -778,7 +781,7 @@ local function paint(item, text, selected, relative)
          selected or false, style.align or 0, style.font or "", style.size or 0,
          style.overflow or 0, x, y, box.w, box.h, field(item, box, "r", 255),
          field(item, box, "g", 255), field(item, box, "b", 255),
-         field(item, box, "a", 255), item.title or false,sprite(item))
+         field(item, box, "a", 255), style.filter or false,sprite(item))
 end
 
 local rows = {}
@@ -852,6 +855,25 @@ local function widget(item,text)
     paint(part,text)
 end
 
+local function paintRows(display,lampIndex)
+    for i, row in ipairs(rows) do
+        local n = (current - 1 + i - center) % #songs + 1
+        local item = row and row[folder(n) and 2 or 1]
+        local style = songLabel
+        if folder(n) then style = folderLabel end
+        if item and visible(item) then
+            bars[i-1]=item
+            paint(item, n == current and display or songs[n], i == center, style)
+            local lamp=n==current and not folder(n) and lamps[lampIndex+1]
+            if lamp and visible(lamp) then
+                local part=copy(lamp)
+                part.x,part.y=item.x+lamp.x,item.y+lamp.y
+                paint(part)
+            end
+        end
+    end
+end
+
 return function(f,step,action,x,y,direction)
     settings(f)
     local now,activePanel=clock,f.panel
@@ -917,31 +939,10 @@ return function(f,step,action,x,y,direction)
     end
     local display = prefix .. songs[current]
     for _, item in ipairs(elements) do
-        if not (type(item.timer) == "number" and item.timer >= 21 and item.timer <= 23) and visible(item) then
-            widget(item, item.title and display)
-        end
+        if item==list then paintRows(display,f.lamp)
+        elseif visible(item) then widget(item, item.title and display) end
     end
-    for i, row in ipairs(rows) do
-        local n = (current - 1 + i - center) % #songs + 1
-        local item = row and row[folder(n) and 2 or 1]
-        local style = songLabel
-        if folder(n) then style = folderLabel end
-        if item and visible(item) then
-            bars[i-1]=item
-            paint(item, n == current and display or songs[n], i == center, style)
-            local lamp=n==current and not folder(n) and lamps[f.lamp+1]
-            if lamp and visible(lamp) then
-                local part=copy(lamp)
-                part.x,part.y=item.x+lamp.x,item.y+lamp.y
-                paint(part)
-            end
-        end
-    end
-    if panel > 0 then
-        for _, item in ipairs(elements) do
-            if item.timer == panel + 20 and visible(item) then widget(item) end
-        end
-    end
+    if not has_list then paintRows(display,f.lamp) end
     local row = modern and not folder(current) and songs.charts[current] or nil
     local path = row and row.path
     return skin.w, skin.h, display, position(),

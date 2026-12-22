@@ -33,7 +33,10 @@ return {type=0,w=1920,h=1080,destination={
   {time=10,x=10,y=0,w=10,h=20},
   {time=0,x=0,clip_x=1,clip_y=2,clip_w=3,clip_h=4}}}}}
 )";
+    testing::internal::CaptureStderr();
     Selection skin(file);
+    EXPECT_TRUE(testing::internal::GetCapturedStderr().contains(
+        "invalid filter for background"));
     skin.sample({.us = 5000});
     ASSERT_TRUE(skin.visible("background"));
     const auto &item = skin.items().front();
@@ -180,6 +183,49 @@ text={{id="title",ref=12}},destination={
   EXPECT_TRUE(skin.visible("off"));
   skin.sample({.us = 25000}, 1);
   EXPECT_FALSE(skin.visible("off"));
+}
+
+TEST_F(SelectionTest, FutureTimerIsNotOff) {
+  std::ofstream(entry()) << R"(
+local state=require("main_state")
+local row={dst={{x=0,y=0,w=1,h=1}}}
+return {type=5,w=100,h=100,songlist={center=0,liston={row},listoff={row}},
+customTimers={{id=10001,timer=function() return 2000 end}},
+text={{id="title",ref=12}},destination={{id="title",dst=row.dst,draw=function()
+ local delta=2000-state.time()
+ return state.timer_is_on(10001) and not state.timer_is_off(10001)
+    and state.timer_elapsed(10001)==-delta
+    and state.timer_elapsed_ms(10001)==-(delta//1000)
+end}}}
+)";
+  Selection skin(entry());
+  for (int ahead : {1999, 1000, 999, 1, 0}) {
+    skin.sample({.us = 2000 - ahead});
+    EXPECT_TRUE(skin.visible("title"));
+  }
+}
+
+TEST_F(SelectionTest, OrderedPanelAndAnimatedHitBounds) {
+  std::ofstream(entry()) << R"(
+local row={id="row",dst={{x=0,y=0,w=1,h=1}}}
+local box={{x=10,y=10,w=20,h=10,angle=90},{time=10,x=30}}
+return {type=5,w=100,h=100,songlist={id="list",center=0,liston={row},listoff={row}},
+image={{id="panel",act=40},{id="front",act=42}},
+text={{id="title",ref=12}},destination={
+{id="panel",timer=21,center=1,loop=10,dst=box},
+{id="list",dst=row.dst},
+{id="title",dst=row.dst},
+{id="front",center=1,loop=10,dst=box}}}
+)";
+  Selection skin(entry());
+  skin.sample({.us = 0}, 1);
+  skin.sample({.us = 10000}, 1);
+  ASSERT_EQ(skin.items().size(), 4);
+  EXPECT_EQ(skin.items()[0].id, "panel");
+  EXPECT_EQ(skin.items()[1].id, "row");
+  EXPECT_EQ(skin.items()[3].id, "front");
+  EXPECT_EQ(skin.click(25, 25), 0);
+  EXPECT_EQ(skin.click(50, 20), 42);
 }
 
 TEST_F(SelectionTest, EventBounds) {
@@ -473,6 +519,49 @@ text={{id="title",ref=10}},destination={row}}
 } // namespace
 
 // Opt in locally with the original selection entry. Never ship the fixture.
+TEST(LocalSkin, PanelOptions) {
+  const char *entry = std::getenv("SEPTONE_LUXE_FLAT");
+  if (!entry)
+    GTEST_SKIP();
+  Selection skin(entry);
+  // Cover each enum and assist mask, plus numeric extremes. The panel
+  // clock advances past the opening animation before examining cells.
+  int64_t time = 1000000;
+  for (int panel = 1; panel <= 3; ++panel) {
+    skin.sample({.us = time}, panel);
+    time += 500000;
+    for (int i = 0; i < (panel == 2 ? 128 : 12); ++i) {
+      settings::LaneView v;
+      v.mode = i % 10;
+      v.gauge = i % 6;
+      v.shift = i % 5;
+      v.fix = (i / 2) % 5;
+      v.assist = i;
+      v.offset = i % 3 == 0 ? -500 : i % 3 == 1 ? 0 : 500;
+      v.autoTiming = i & 1;
+      v.autoBga = i % 3 == 0;
+      v.sudden = i & 1;
+      v.lifted = i & 2;
+      v.lift = v.cover = (i & 4) ? 1000 : 0;
+      v.duration = i & 1 ? 1 : 10000;
+      v.speed = i & 1 ? 2000 : 1;
+      skin.sample({.us = time}, panel, v, i % 3 != 1);
+      ASSERT_TRUE(skin.visible("chart_panel"));
+      for (const auto &e : skin.items()) {
+        if (e.path.empty())
+          continue;
+        ASSERT_GE(e.sx, 0);
+        ASSERT_GE(e.sy, 0);
+        ASSERT_TRUE(e.sw == -1 || e.sw > 0);
+        ASSERT_TRUE(e.sh == -1 || e.sh > 0);
+      }
+      time += 16000;
+    }
+    skin.sample({.us = time}, 0);
+    time += 500000;
+  }
+}
+
 TEST(LocalSkin, LuxeFlat) {
   const char *entry = std::getenv("SEPTONE_LUXE_FLAT");
   if (!entry)
@@ -511,14 +600,8 @@ TEST(LocalSkin, LuxeFlat) {
   EXPECT_EQ(skin.title(), original);
   EXPECT_FALSE(skin.visible("default_liftcover_button"));
   {
-    std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> surface(
-        SDL_CreateSurface(960, 540, SDL_PIXELFORMAT_RGBA32),
-        SDL_DestroySurface);
-    ASSERT_TRUE(surface);
-    std::unique_ptr<SDL_Renderer, decltype(&SDL_DestroyRenderer)> renderer(
-        SDL_CreateSoftwareRenderer(surface.get()), SDL_DestroyRenderer);
-    ASSERT_TRUE(renderer);
-    TextRenderer text(renderer.get());
+    std::vector<uint32_t> pixels(960 * 540);
+    TextRenderer text;
     std::string title;
     for (int i = 0; i < 10; ++i)
       title += "A1+\u65e5\u304b\u306a";
@@ -529,8 +612,9 @@ TEST(LocalSkin, LuxeFlat) {
       auto style = item.style;
       EXPECT_EQ(style.overflow, 1);
       auto draw = [&] {
-        return text.draw(title, style, 960 / skin.width(), 540 / skin.height(),
-                         540);
+        return text.draw(title, style,
+                         {pixels.data(), 960, 540, 960, 960 / skin.width(),
+                          540 / skin.height()});
       };
       EXPECT_FLOAT_EQ(draw().width, style.box.w);
       style.overflow = 0;
@@ -607,16 +691,20 @@ destination={label(7)}}
 
 TEST(Text, LayoutAndPixels) {
   std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> surface(
-      SDL_CreateSurface(400, 100, SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface);
+      SDL_CreateSurface(400, 100, SDL_PIXELFORMAT_XRGB8888),
+      SDL_DestroySurface);
   ASSERT_TRUE(surface);
-  std::unique_ptr<SDL_Renderer, decltype(&SDL_DestroyRenderer)> renderer(
-      SDL_CreateSoftwareRenderer(surface.get()), SDL_DestroyRenderer);
-  ASSERT_TRUE(renderer);
-  TextRenderer text(renderer.get());
+  TextRenderer text;
+  skin::Target target{static_cast<uint32_t *>(surface->pixels),
+                      400,
+                      100,
+                      surface->pitch / 4,
+                      1,
+                      1};
   TextStyle style{"/missing.ttf",   32, 0, 0, {255, 0, 0, 255},
                   {200, 30, 50, 40}};
   auto draw = [&](std::string s = "A1+\u65e5\u304b\u306a") {
-    return text.draw(s, style, 1, 1, 100);
+    return text.draw(s, style, target);
   };
   auto full = draw();
   if (full.boxes && !std::getenv("GITHUB_ACTIONS") &&
@@ -628,7 +716,6 @@ TEST(Text, LayoutAndPixels) {
   EXPECT_GT(full.width, 50);
   EXPECT_EQ(full.left, 200);
   EXPECT_EQ(text.cachedGlyphs(), 6);
-  ASSERT_TRUE(SDL_FlushRenderer(renderer.get()));
   int ink = 0;
   for (int y = 0; y < 100; ++y)
     for (int x = 0; x < 400; ++x) {

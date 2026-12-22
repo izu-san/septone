@@ -40,7 +40,7 @@ java -Duser.timezone=UTC -Xmx3g -Djava.awt.headless=true -Dorg.lwjgl.glfw.platfo
 """
 
 
-def capture(work, skins, jdk, xvfb, output):
+def capture(work, skins, jdk, xvfb, output, groups=None):
     output.mkdir(mode=0o700)
 
     def group(item):
@@ -131,7 +131,7 @@ def capture(work, skins, jdk, xvfb, output):
         print(i, scene, len(frames), flush=True)
 
     with ThreadPoolExecutor(max_workers=2) as pool:
-        list(pool.map(group, enumerate(route())))
+        list(pool.map(group, enumerate(route() if groups is None else groups)))
 
 
 if __name__ == "__main__":

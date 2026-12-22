@@ -107,11 +107,8 @@ struct Selection::Script {
     bool filter = coordinate(L, 29) != 0;
     SDL_FRect clip{coordinate(L, 30), coordinate(L, 31), coordinate(L, 32),
                    coordinate(L, 33)};
-    SDL_Color background{};
-    if (lua_toboolean(L, 25)) {
-      Uint8 shade = 3 * color.r + 6 * color.g + color.b > 1275 ? 12 : 245;
-      background = {shade, shade, shade, color.a};
-    }
+    SDL_Color tint{channel(34), channel(35), channel(36), channel(37)};
+    bool textFilter = lua_toboolean(L, 25);
     try {
       host.pending.push_back(
           {id,
@@ -126,12 +123,13 @@ struct Selection::Script {
            sw,
            sh,
            selected,
-           {font, size, align, overflow, color, box, background},
+           {font, size, align, overflow, color, box, textFilter},
            angle,
            center,
            blend,
            filter,
-           clip});
+           clip,
+           tint});
       return 0;
     } catch (...) {
     }

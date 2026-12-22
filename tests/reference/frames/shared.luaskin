@@ -1,0 +1,32 @@
+local hidden={id="hidden",dst={{x=0,y=0,w=1,h=1,a=0}}}
+local s={type=5,name="Probe",author="Septone",w=1920,h=1080,
+ songlist={id="list",center=0,liston={hidden},listoff={hidden}},
+ source={{id="atlas",path="atlas.png"}},
+ image={{id="tile",src="atlas",x=0,y=0,w=12,h=6},
+        {id="stripe",src="atlas",x=0,y=6,w=12,h=6}},
+ font={{id="font",path="font.ttf"}},
+ text={},destination={{id="tile",dst={{x=0,y=0,w=1920,h=1080,r=44,g=90,b=133}}}}}
+for i,mode in ipairs({0,2,3,4,9}) do
+ table.insert(s.destination,{id="tile",blend=mode,dst={{x=30+(i-1)*330,y=60,w=300,h=150,r=180,g=200,b=160,a=128}}})
+end
+for i=0,1 do
+ table.insert(s.destination,{id="stripe",filter=i,dst={{x=30+i*660,y=270,w=601,h=141,r=160,a=192}}})
+end
+table.insert(s.destination,{id="tile",center=1,loop=-1,dst={
+ {x=300,y=510,w=150,h=75,r=220,g=0,b=0,a=128,clip_x=225,clip_y=510,clip_w=30,clip_h=150},
+ {time=20,angle=180,clip_w=60}}})
+for i=0,2 do
+ local id="text"..i
+ table.insert(s.text,{id=id,font="font",size=36,ref=12,overflow=i})
+ table.insert(s.destination,{id=id,dst={{x=60+600*i,y=840,w=90,h=36}}})
+end
+s.value={{id="missing",src="atlas",x=0,y=0,w=10,h=6,divx=10,digit=2,
+          value=function() return -2147483648 end}}
+table.insert(s.destination,{id="missing",dst={{x=1500,y=300,w=40,h=60}}})
+table.insert(s.destination,{id="tile",dst={{x=500,y=500,w=60,h=60,r=0,g=0,b=0}}})
+table.insert(s.destination,{id="tile",dst={{x=500,y=500,w=60,h=60,r=128,g=0,b=0,a=128}}})
+table.insert(s.destination,{id="tile",timer=21,loop=10,dst={
+ {x=700,y=500,w=60,h=60},{time=10,x=850}}})
+table.insert(s.destination,{id="tile",center=7,dst={{x=1100,y=500,w=120,h=75,angle=-30}}})
+table.insert(s.destination,{id="stripe",dst={{x=1600,y=500,w=-120,h=75}}})
+return s

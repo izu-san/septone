@@ -31,6 +31,7 @@ struct Element {
   int angle{}, center{}, blend{};
   bool filter{};
   SDL_FRect clip{};
+  SDL_Color tint{255, 255, 255, 255}; // Independent of the optional row label.
   SDL_FPoint pivot() const {
     int key = center >= 1 && center <= 9 ? center - 1 : 4;
     return {(key % 3) * .5f, 1.f - (key / 3) * .5f};

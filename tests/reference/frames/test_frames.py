@@ -167,6 +167,113 @@ class Frames(unittest.TestCase):
                             "changed" if change == "shift" else "missing", diff
                         )
 
+    def test_shared_backbuffer_samples(self):
+        import shared
+
+        # Samples from the pinned GL backbuffer. See README for reproduction.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shared.prepare(root)
+            shared.native(capture, root, root / "native")
+            for t, x in ((0, None), (9, 700), (10, 715), (11, None), (20, 700)):
+                objects = json.loads((root / f"native/probe-{t}.json").read_text())
+                self.assertNotIn("missing", [o["id"] for o in objects])
+                self.assertEqual(objects[-1]["id"], "stripe")
+                timer = [o["box"][0] for o in objects if o["box"][1] == 500
+                         and o["box"][0] >= 700 and o["box"][2] == 60]
+                self.assertEqual(timer, [] if x is None else [x])
+            with Image.open(root / "native/probe-10.bmp") as image:
+                for x, y, expected in (
+                    (700, 750, (65, 0, 0)),
+                    (1541, 716, (44, 90, 133)),
+                    (100, 1200, (113, 145, 147)),
+                    (540, 1200, (135, 191, 214)),
+                    (980, 1200, (135, 191, 214)),
+                    (1420, 1200, (31, 71, 83)),
+                    (1860, 1200, (149, 129, 77)),
+                    (105, 1000, (44, 90, 133)),
+                    (107, 1000, (35, 124, 150)),
+                    (987, 1000, (31, 91, 118)),
+                    (1065, 1000, (34, 136, 147)),
+                    (1080, 1000, (40, 150, 161)),
+                    (76, 270, (44, 90, 133)),
+                ):
+                    with self.subTest(x=x, y=y):
+                        rgb = image.getpixel((x, y))
+                        for v, ref in zip(rgb, expected):
+                            self.assertLessEqual(abs(v - ref), 2, (rgb, expected))
+
+    def test_row_label_does_not_tint_image(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            skin = root / "Luxe_Flat"
+            skin.mkdir()
+            Image.new("RGB", (12, 12), "white").save(skin / "white.png")
+            (skin / "music_select.luaskin").write_text("""
+                local row={id="tile",dst={{x=0,y=0,w=120,h=60,r=60,g=100,b=140}}}
+                local label={id="title",dst={{x=180,y=0,w=320,h=24,r=255,g=0,b=0}}}
+                return {type=5,w=1920,h=1080,
+                    source={{id=1,path="white.png"}},
+                    image={{id="tile",src=1,w=12,h=12}},
+                    text={{id="title",ref=12}},
+                    songlist={center=0,liston={row},listoff={row},text={label}},
+                    destination={label}}
+            """)
+            subprocess.run(
+                [capture, root, "2560", "1440"],
+                cwd=root,
+                input=json.dumps([dict(scene="select", frames=[dict(name="row", ms=0)])]),
+                text=True,
+                check=True,
+            )
+            with Image.open(root / "row.bmp") as image:
+                self.assertEqual(image.getpixel((40, 1400)), (60, 100, 140))
+
+    def test_corrupt_skin_asset(self):
+        import shared
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shared.prepare(root)
+            asset = root / "Luxe_Flat/atlas.png"
+            asset.write_bytes(b"bad png")
+            run = subprocess.run(
+                [capture, root, "2560", "1440"],
+                cwd=root,
+                input=json.dumps([dict(scene="select", frames=shared.frames[:2])]),
+                text=True,
+                check=True,
+                capture_output=True,
+            )
+            self.assertEqual(run.stderr.count("Cannot load skin PNG:"), 1)
+            self.assertIn("atlas.png", run.stderr)
+            self.assertEqual(asset.read_bytes(), b"bad png")
+
+    def test_shared_text_bounds(self):
+        import shared
+        from PIL import ImageChops
+
+        fonts = [
+            Path("/usr/share/fonts/TTF/DejaVuSans.ttf"),
+            Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+        ]
+        font = next((p for p in fonts if p.exists()), None)
+        if font is None:
+            self.skipTest("DejaVu Sans is required for the GL metrics fixture")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shared.prepare(root, font)
+            shared.native(capture, root, root / "native")
+            with Image.open(root / "native/probe-10.bmp") as image:
+                background = Image.new("RGB", image.size, (44, 90, 133))
+                ink = ImageChops.difference(image, background).getchannel("R")
+                ink = ink.point(lambda n: 255 if n > 2 else 0)
+                for i, right in enumerate((312, 200, 196)):
+                    box = ink.crop((i * 800, 0, i * 800 + 780, 500)).getbbox()
+                    self.assertIsNotNone(box)
+                    for actual, expected in zip(box, (80, 271, right, 316)):
+                        self.assertLessEqual(abs(actual - expected), 1, box)
+
     def test_sprite_composition(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -271,7 +378,7 @@ class Frames(unittest.TestCase):
                     with Image.open(root / f"{name}.bmp") as image:
                         self.assertEqual(image.size, (2560, 1440))
                         if name in {"skip-700", "cancel-700"}:
-                            self.assertEqual(image.getpixel((1280, 720)), (64, 0, 0))
+                            self.assertEqual(image.getpixel((1280, 720)), (65, 0, 0))
                             self.assertEqual(image.getpixel((800, 720)), (0, 0, 0))
                     ids = [
                         o["id"] for o in json.loads((root / f"{name}.json").read_text())

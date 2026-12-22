@@ -24,7 +24,7 @@ void save(const Selection &skin, SDL_Surface *surface,
     throw std::runtime_error(SDL_GetError());
   Json objects = Json::array();
   for (const auto &e : skin.items()) {
-    auto c = e.style.color;
+    auto c = e.tint;
     objects.push_back({{"id", e.id},
                        {"box", {e.x, e.y, e.w, e.h}},
                        {"cell", {e.sx, e.sy, e.sw, e.sh}},
