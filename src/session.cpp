@@ -154,7 +154,7 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
                                    SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0);
   if (!xid)
     throw std::runtime_error("Play requires X11");
-  Snapshot next{Screen::Decide, options.mode, options};
+  Snapshot next{Screen::Decide, 0, options};
   next.hidden = !options.visible;
   std::optional<history::Record> pending;
   auto mapping = bms::layout(bms::Mode::Normal, 0);

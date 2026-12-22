@@ -44,10 +44,9 @@ int run_window(Selection *skin, const char *root,
       return present(window.get());
     history::Lines lines{};
     std::string heading;
-    if (editor.open()) {
-      heading = "PLAYER SETTINGS   /   Physical US positions";
-      lines = editor.lines();
-    } else if (!problem.empty()) {
+    if (editor.open())
+      return preview->settingsScreen(editor);
+    if (!problem.empty()) {
       heading = "Unable to play";
       lines = {problem};
     } else if (historyVisible) {

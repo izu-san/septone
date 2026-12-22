@@ -144,7 +144,7 @@ root=~/.local/share/septone/skin
   --tables ~/.local/share/septone/tables/sp/tables.tsv --play "$root"
 ```
 
-Press F2 in selection for [player settings](docs/specs/settings.md). Use Up and Down to browse and Enter to rebind a key or cycle the initial layout, BGA or volume. During key capture F2 aborts. Outside capture F5 restores draft defaults, Escape cancels and F10 saves. Fix conflicts by editing both bindings before saving. Settings use `$XDG_CONFIG_HOME/septone/settings.conf` (default `~/.config/septone/settings.conf`). If loading fails, move the damaged file aside and restart to save again.
+Press F2 in selection for [player settings](docs/specs/settings.md). Use Left and Right to switch categories and Up and Down to browse. Enter rebinds a key, toggles BGA or lowers volume by 10% (wrapping from zero to 100%). During key capture F2 aborts. Outside capture F5 restores draft defaults, Escape cancels and F10 saves. Fix conflicts by editing both bindings before saving. Settings use `$XDG_CONFIG_HOME/septone/settings.conf` (default `~/.config/septone/settings.conf`). If loading fails, move the damaged file aside and restart to save again.
 
 With default bindings, press Enter on a local chart. Right cycles NORMAL, MIRROR and RANDOM. Enter starts play. Use Z S X D C F V in US physical positions and A for scratch. B toggles BGA. During play or results, R retries the same mapping and N rerolls RANDOM while keeping the chart branch. Escape returns to the same row.
 

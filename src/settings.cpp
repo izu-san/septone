@@ -13,13 +13,13 @@ struct Field {
   const char *name;
   int contexts;
 };
-constexpr Field fields[] = {{"Up", select},
-                            {"Down", select},
+constexpr Field fields[] = {{"Move up", select},
+                            {"Move down", select},
                             {"Open / Start", select | decide},
-                            {"Parent", select},
-                            {"History", select},
-                            {"Cycle layout", decide},
-                            {"Leave", decide | game | result},
+                            {"Parent folder", select},
+                            {"Score history", select},
+                            {"Cycle layout shortcut", decide},
+                            {"Leave song", decide | game | result},
                             {"Key 1", game},
                             {"Key 2", game},
                             {"Key 3", game},
@@ -29,13 +29,20 @@ constexpr Field fields[] = {{"Up", select},
                             {"Key 7", game},
                             {"Scratch", game},
                             {"Toggle BGA", game},
-                            {"Retry", game | result},
-                            {"Reroll", game | result},
+                            {"Retry song", game | result},
+                            {"Reroll random lanes", game | result},
                             {"Retry score save", result},
-                            {"Initial layout", 0},
-                            {"Show BGA", 0},
-                            {"Volume", 0}};
-static_assert(std::size(fields) == Count + 3);
+                            {"Master volume", 0},
+                            {"Show BGA", 0}};
+static_assert(std::size(fields) == ShowBga + 1);
+constexpr int selectionItems[] = {Up, Down, Open, Parent, History};
+constexpr int playItems[] = {Key1, Key2, Key3, Key4, Key5, Key6, Key7, Scratch};
+constexpr int commands[] = {Layout, Leave, Bga, Retry, Reroll, Save};
+constexpr int media[] = {Volume, ShowBga};
+constexpr Category groups[] = {{"Song selection", selectionItems},
+                               {"Play keys", playItems},
+                               {"Commands", commands},
+                               {"Audio & video", media}};
 std::string name(SDL_Scancode code) {
   if (code >= SDL_SCANCODE_A && code <= SDL_SCANCODE_Z)
     return std::string(1, 'A' + code - SDL_SCANCODE_A);
@@ -90,18 +97,21 @@ Options read(const fs::path &file) {
       throw std::runtime_error("Invalid scancode");
     k = static_cast<SDL_Scancode>(value);
   }
-  if (!(in >> o.mode >> o.visible >> o.volume) || !(in >> std::ws).eof() ||
-      !o.error().empty())
+  int reserved;
+  if (!(in >> reserved >> o.visible >> o.volume) || reserved < 0 ||
+      reserved > 2 || !(in >> std::ws).eof() || !o.error().empty())
     throw std::runtime_error("Invalid settings");
   return o;
 }
 } // namespace
+std::span<const Category> categories() { return groups; }
+const char *caption(int item) { return fields[item].name; }
 SDL_Scancode normalize(SDL_Scancode code) {
   return code == SDL_SCANCODE_KP_ENTER ? SDL_SCANCODE_RETURN : code;
 }
 std::string Options::error() const {
-  if (mode < 0 || mode > 2 || volume < 0 || volume > 100 || volume % 10)
-    return "Invalid layout or volume";
+  if (volume < 0 || volume > 100 || volume % 10)
+    return "Invalid volume";
   for (int i = 0; i < Count; ++i) {
     if (label(i).empty())
       return "Unsupported key";
@@ -143,8 +153,8 @@ void save(const fs::path &file, const Options &o) {
   std::string data = "1";
   for (auto k : o.keys)
     data += " " + std::to_string(k);
-  data += " " + std::to_string(o.mode) + " " + std::to_string(o.visible) + " " +
-          std::to_string(o.volume) + "\n";
+  data +=
+      " 0 " + std::to_string(o.visible) + " " + std::to_string(o.volume) + "\n";
   auto temp = file.string() + ".XXXXXX";
   int fd = mkstemp(temp.data());
   if (fd < 0)
@@ -173,7 +183,7 @@ void Editor::press(SDL_Scancode code) {
   if (!draft) {
     if (code == SDL_SCANCODE_F2) {
       draft = active;
-      row = 0;
+      section = row = 0;
     }
     return;
   }
@@ -183,34 +193,44 @@ void Editor::press(SDL_Scancode code) {
     else if (name(code).empty())
       message = "Unsupported key";
     else {
-      draft->keys[row] = code;
+      draft->keys[selected()] = code;
       capture = false;
     }
     return;
   }
-  constexpr int count = std::size(fields);
+  constexpr auto n = std::size(groups);
   switch (code) {
   case SDL_SCANCODE_ESCAPE:
     draft.reset();
     break;
+  case SDL_SCANCODE_LEFT:
+  case SDL_SCANCODE_RIGHT:
+    section = (section + (code == SDL_SCANCODE_LEFT ? n - 1 : 1)) % n;
+    row = 0;
+    break;
   case SDL_SCANCODE_UP:
-    row = (row + count - 1) % count;
+    if (!row) {
+      section = (section + n - 1) % n;
+      row = groups[section].items.size();
+    }
+    --row;
     break;
   case SDL_SCANCODE_DOWN:
-    row = (row + 1) % count;
+    if (++row == groups[section].items.size()) {
+      section = (section + 1) % n;
+      row = 0;
+    }
     break;
   case SDL_SCANCODE_F5:
     draft.emplace();
     break;
   case SDL_SCANCODE_RETURN:
-    if (row < Count)
-      capture = true;
-    else if (row == Count)
-      draft->mode = (draft->mode + 1) % 3;
-    else if (row == Count + 1)
+    if (selected() == Volume)
+      draft->volume = draft->volume ? draft->volume - 10 : 100;
+    else if (selected() == ShowBga)
       draft->visible = !draft->visible;
     else
-      draft->volume = (draft->volume + 10) % 110;
+      capture = true;
     break;
   case SDL_SCANCODE_F10:
     if (!warning.empty() || !draft->error().empty())
@@ -227,29 +247,7 @@ void Editor::press(SDL_Scancode code) {
     break;
   }
 }
-std::array<std::string, 4> Editor::lines() const {
-  constexpr const char *modes[] = {"NORMAL", "MIRROR", "RANDOM"};
-  std::string value;
-  if (row < Count)
-    value = draft->label(row);
-  else if (row == Count)
-    value = modes[draft->mode];
-  else if (row == Count + 1)
-    value = draft->visible ? "Yes" : "No";
-  else
-    value = std::to_string(draft->volume) + "%";
-  return {std::to_string(row + 1) + " / " + std::to_string(std::size(fields)) +
-              "     " + fields[row].name + "     [ " + value + " ]",
-          capture ? "Press a US key (A-Z, 0-9, arrows, Enter, Esc, Space, "
-                    "Bksp)   F2 abort"
-                  : "Up/Down browse   Enter edit   F5 defaults   F10 apply   "
-                    "Esc cancel",
-          draft->error(), message.empty() ? warning : message};
-}
 std::string Editor::footer() const {
-  if (open())
-    return capture ? "F2 abort capture"
-                   : "Use physical US keys. Changes take effect after Apply.";
   if (!warning.empty())
     return "F2 Settings    " + warning;
   return "F2 Settings    " + active.label(Up) + "/" + active.label(Down) +

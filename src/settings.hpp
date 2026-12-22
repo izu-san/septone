@@ -3,6 +3,7 @@
 #include <array>
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <string>
 
 namespace settings {
@@ -38,7 +39,7 @@ struct Options {
       SDL_SCANCODE_F,         SDL_SCANCODE_V,    SDL_SCANCODE_A,
       SDL_SCANCODE_B,         SDL_SCANCODE_R,    SDL_SCANCODE_N,
       SDL_SCANCODE_S};
-  int mode = 0;
+  bool operator==(const Options &) const = default;
   bool visible = true;
   int volume = 100;
   std::string error() const;
@@ -48,10 +49,18 @@ struct Options {
 };
 std::filesystem::path profile();
 void save(const std::filesystem::path &, const Options &);
+// Display order is independent of the v1 binding slots.
+enum Media { Volume = Count, ShowBga };
+struct Category {
+  const char *name;
+  std::span<const int> items;
+};
+std::span<const Category> categories();
+const char *caption(int item);
 class Editor {
   std::filesystem::path file;
   std::optional<Options> draft;
-  int row = 0;
+  size_t section = 0, row = 0;
   bool capture = false;
   std::string message;
 
@@ -63,7 +72,12 @@ public:
   bool capturing() const { return capture; }
   void blur();
   void press(SDL_Scancode);
-  std::array<std::string, 4> lines() const;
+  size_t category() const { return section; }
+  int selected() const { return categories()[section].items[row]; }
+  const Options &values() const { return draft.value(); }
+  const std::string &status() const {
+    return message.empty() ? warning : message;
+  }
   std::string footer() const;
 };
 } // namespace settings

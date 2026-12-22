@@ -2,29 +2,49 @@
 
 ## Selection and capture
 
-F2 opens a draft over the current selection, including folders and history. The selection stays frozen. Up and Down browse, Enter edits or cycles, F5 restores draft defaults, Escape discards and F10 applies and closes. Save errors leave the draft open. The editor always uses these fixed controls.
+F2 opens an opaque settings screen in the selection window. Scale the 960 by 540 design to its output. Freeze the current selection, including folders and history. Show categories on the left, all rows and values of the current category on the right, pending changes, fixed help, conflicts and save errors.
 
-During capture F2 aborts and focus loss ends capture. Bind physical US letters, top-row digits, arrows, Enter, Backspace, Escape or Space. Ignore modifier state and logical layout. Other keys including modifiers alone, F5 and F10 show an error. Both Enter keys share one binding. Only movement repeats, following a fresh press in the same view. Reset movement on release, focus loss or a modal transition.
+| Category | Rows in order |
+| --- | --- |
+| Song selection | Move up, Move down, Open / Start, Parent folder, Score history |
+| Play keys | Keys 1 through 7, Scratch |
+| Commands | Cycle layout shortcut, Leave, Toggle BGA, Retry, Reroll, Retry score save |
+| Audio & video | Master volume, Show BGA |
+
+Left and Right jump to the first row of the adjacent category. Up and Down step across category boundaries. Both wrap. Enter starts capture, decreases volume by ten points (zero wraps to 100) or toggles BGA. F5 resets the entire draft, Escape discards and F10 applies and closes. Bindings and prompts update immediately. Media changes take effect at the next chart load. Keep the draft open on save failure. These editor controls are fixed.
+
+Only fresh key-down events bind. Ignore releases for commands. Require a fresh movement press after capture or focus loss. During capture F2 aborts and focus loss ends capture. Bind physical US letters, top-row digits, arrows, Enter, Backspace, Escape or Space. Ignore modifier state and logical layout. Other keys including modifiers alone, F5 and F10 show an error. Both Enter keys share one binding. Capture stores RETURN (40) and loading rejects KP_ENTER (88). Only movement repeats, following a fresh press in the same view. Reset movement on release, focus loss or a modal transition.
 
 | Context | Default bindings |
 | --- | --- |
 | Selection | Up/Down move, Enter opens, Backspace goes up, H shows history |
 | Decide | Right cycles layout, Enter starts, Escape leaves |
 | Game | Z S X D C F V play keys 1–7, A scratches, B toggles BGA, R retries, N rerolls, Escape leaves |
-| Results | S retries a failed save, R retries play, N rerolls, Escape leaves |
+| Results | S retries a failed score save, R retries play, N rerolls, Escape leaves |
 
-Open and start share a binding. Leave, retry and reroll each share one binding across their contexts. Only actions in the same context conflict. Name the conflicting pair and refuse F10 until the player completes the swap manually. Derive prompts from the active map. Ignore repeated lane presses, release held lanes on focus loss and start retries with no held lanes.
+Open and start share a binding. Leave, retry and reroll each share one binding across their contexts. The table above defines context membership. Actions conflict exactly when they share a context and binding. Name the conflicting pair and refuse F10 until the player completes the swap manually. Derive prompts from the active map. Ignore repeated lane presses, release held lanes on focus loss and start retries with no held lanes.
 
-Default to NORMAL layout, visible BGA and 100% volume. Layout changes during confirmation last for the session. Retry restores configured visibility. Scale fresh BGM and keysound PCM once before any attempts. Zero mutes while playback continues. Controllers and the audio probe are outside this feature.
+Default to visible BGA and 100% volume. Lane layout is a song option outside settings. Keep the existing Decide shortcut until the Luxe_Flat START-hold options flow (#41). Each new Decide starts at NORMAL. Retry and reroll preserve the chosen mode. Retry restores configured visibility. Scale fresh BGM and keysound PCM once before any attempts. Zero mutes while playback continues. Display settings, controllers and the audio probe are outside this feature.
 
 ## Local profile
 
-Use `$XDG_CONFIG_HOME/septone/settings.conf` with an absolute base, falling back to `$HOME/.config` with an absolute home. Missing files use defaults without writing. Invalid, unreadable or symlink files and unresolved paths use defaults with a warning and block saving until repair and restart.
+Use `$XDG_CONFIG_HOME/septone/settings.conf` with an absolute base, falling back to `$HOME/.config` with an absolute home. Missing files use defaults without writing. Invalid, unreadable or symlink files and unresolved paths use defaults with a visible warning to repair settings.conf and restart. F10 refuses to write or apply and keeps the draft and warning visible and Escape remains available.
 
-Load and Apply share all validation. Allow at most 512 ASCII bytes of whitespace-separated unsigned decimal tokens with optional leading zeros. Require exactly version 1, SDL3 scancodes in editor order, layout (0 NORMAL, 1 MIRROR, 2 RANDOM), BGA visibility (0 or 1) and volume (0 to 100 in steps of 10).
+Load and Apply share all validation. Allow at most 512 ASCII bytes of whitespace-separated unsigned decimal tokens with optional leading zeros. Require exactly 23 tokens independent of display order.
 
-Create missing directories with the process umask. Respect read-only files and directories. Write a private sibling with mkstemp, check write, sync and close, then atomically rename before publishing. On failure remove the temporary file and retain the old profile and active settings. Replacement publishes a new private inode (0600 subject to umask). Existing hard links keep the old contents. Concurrent writers are unsupported and the last save may win. No crash durability guarantee.
+| Positions | Contents |
+| --- | --- |
+| 1 | Version 1 |
+| 2–8 | SDL3 scancodes for Up, Down, Open, Parent, History, Layout shortcut, Leave |
+| 9–16 | Keys 1 through 7 and Scratch |
+| 17–20 | Toggle BGA, Retry, Reroll, Retry score save |
+| 21 | Reserved former layout slot. Validate 0 through 2, ignore and always write zero |
+| 22–23 | BGA visibility (0 or 1), volume (0 to 100 in steps of 10) |
+
+Create missing directories with the process umask. Check existing file writability with access(W_OK) before creating the temporary file. Refuse to save on that failure or a read-only directory. Write a private sibling with mkstemp, check write, sync and close, then atomically rename before publishing. On failure remove the temporary file and retain the old profile and active settings. Replacement publishes a new private inode (0600 subject to umask). Existing hard links keep the old contents. Use a trusted directory. Parent symlinks and concurrent path substitution are outside the protection provided here. Concurrent writers are unsupported and the last save may win. No crash durability guarantee.
 
 ## Verification
 
 Exercise temporary profile round trips and failures, modal transitions and conflicts, selection row preservation, restored controls and prompts, held keys, retries and focus loss. Exercise real assets only in isolation.
+
+Check category navigation and legacy slot compatibility. Capture each category, pending edits, capture, conflicts and failure states with isolated SDL dummy output and a temporary home. Never access the active desktop.

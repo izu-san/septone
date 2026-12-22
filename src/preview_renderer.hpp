@@ -7,11 +7,15 @@
 #include <unordered_map>
 
 class Selection;
+namespace settings {
+class Editor;
+}
 
 // Borrows a main-thread window which must outlive the renderer.
 class PreviewRenderer {
 public:
   explicit PreviewRenderer(SDL_Window *window);
+  bool settingsScreen(const settings::Editor &);
   bool present(const Selection &skin, const history::Lines &lines = {},
                const std::string &heading = {}, const std::string &footer = {});
 

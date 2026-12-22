@@ -66,7 +66,7 @@ TEST_F(Profile, Validation) {
     EXPECT_FALSE(Editor(file).warning.empty());
   }
   for (auto key : {SDL_SCANCODE_DOWN, SDL_SCANCODE_F5, SDL_SCANCODE_KP_1,
-                   SDL_SCANCODE_LSHIFT}) {
+                   SDL_SCANCODE_KP_ENTER, SDL_SCANCODE_LSHIFT}) {
     std::ofstream(file) << "1 " << int(key) << good.substr(good.find(' ', 2));
     EXPECT_FALSE(Editor(file).warning.empty());
   }
@@ -125,23 +125,24 @@ TEST_F(Profile, Capture) {
 TEST_F(Profile, RestoredPlay) {
   Editor e(file);
   e.press(SDL_SCANCODE_F2);
-  for (int i = 0; i < Count; ++i) {
+  for (auto i :
+       {Up, Down, Open, Parent, History, Key1, Key2, Key3, Key4, Key5, Key6,
+        Key7, Scratch, Layout, Leave, Bga, Retry, Reroll, Save}) {
     e.press(SDL_SCANCODE_RETURN);
-    e.press(static_cast<SDL_Scancode>(SDL_SCANCODE_A + i));
+    e.press(static_cast<SDL_Scancode>(SDL_SCANCODE_A + int(i)));
     e.press(SDL_SCANCODE_DOWN);
   }
-  for (int i = 0; i < 3; ++i) {
+  for (int i = 0; i < 2; ++i) {
     e.press(SDL_SCANCODE_RETURN);
     e.press(SDL_SCANCODE_DOWN);
   }
   e.press(SDL_SCANCODE_F10);
   ASSERT_FALSE(e.open());
   auto options = Editor(file).active;
-  EXPECT_EQ(options.mode, 1);
   EXPECT_FALSE(options.visible);
-  EXPECT_EQ(options.volume, 0);
+  EXPECT_EQ(options.volume, 90);
   EXPECT_EQ(options.lanes(), "H I J K L M N + O scratch");
-  play::Snapshot view{play::Screen::Decide, options.mode, options};
+  play::Snapshot view{play::Screen::Decide, 0, options};
   std::mt19937 rng(1);
   auto layout = bms::layout(bms::Mode::Normal, 0);
   EXPECT_FALSE(control(view, layout, rng, SDL_SCANCODE_RETURN));
@@ -232,4 +233,50 @@ TEST_F(Profile, SessionEvents) {
   EXPECT_EQ(key(SDL_SCANCODE_W), Command::Save);
   EXPECT_EQ(key(SDL_SCANCODE_ESCAPE), Command::None);
   EXPECT_EQ(key(SDL_SCANCODE_Q), Command::Leave);
+}
+
+TEST_F(Profile, CategoriesAndMedia) {
+  Editor e(file);
+  for (auto k : {SDL_SCANCODE_F2, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RETURN,
+                 SDL_SCANCODE_LEFT, SDL_SCANCODE_LEFT, SDL_SCANCODE_LEFT,
+                 SDL_SCANCODE_RETURN, SDL_SCANCODE_DOWN, SDL_SCANCODE_RETURN,
+                 SDL_SCANCODE_F10})
+    e.press(k);
+  ASSERT_FALSE(e.open());
+  auto saved = Editor(file).active;
+  EXPECT_EQ(saved.keys[Key1], SDL_SCANCODE_LEFT);
+  EXPECT_FALSE(saved.visible);
+  EXPECT_EQ(saved.volume, 90);
+}
+
+TEST_F(Profile, DropLegacyLayout) {
+  fs::create_directories(file.parent_path());
+  std::string keys = "1 82 81 40 42 11 79 41 29 22 27 7 6 9 25 4 5 21 17 22";
+  std::ofstream(file) << keys << " 2 1 100";
+  Editor e(file);
+  ASSERT_TRUE(e.warning.empty());
+  EXPECT_EQ(e.active.keys, Options{}.keys);
+  e.press(SDL_SCANCODE_F2);
+  e.press(SDL_SCANCODE_F10);
+  std::string current;
+  std::getline(std::ifstream(file), current);
+  EXPECT_EQ(current, keys + " 0 1 100");
+}
+
+TEST_F(Profile, VolumeWrap) {
+  Editor e(file);
+  for (int step = 1; step <= 11; ++step) {
+    for (auto k : {SDL_SCANCODE_F2, SDL_SCANCODE_LEFT, SDL_SCANCODE_RETURN,
+                   SDL_SCANCODE_F10})
+      e.press(k);
+    EXPECT_EQ(e.active.volume, step == 11 ? 100 : 100 - 10 * step);
+  }
+}
+
+TEST_F(Profile, CanonicalEnter) {
+  Editor e(file);
+  for (auto k : {SDL_SCANCODE_F2, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RETURN,
+                 SDL_SCANCODE_KP_ENTER, SDL_SCANCODE_F10})
+    e.press(k);
+  EXPECT_EQ(Editor(file).active.keys[Key1], SDL_SCANCODE_RETURN);
 }
