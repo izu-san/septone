@@ -499,7 +499,10 @@ void Editor::press(SDL_Scancode code) {
         apply();
       } else if (draft->pad.buttons[selected()]) {
         draft->pad.buttons[selected()] = 0;
-        apply(draft->pad.guid == active.pad.guid ? Edit::Binding : Edit::Value);
+        if (current() == devices.resolve(active.pad.guid, chosen))
+          apply(Edit::Binding);
+        else
+          message = "F10 switches controllers and applies the deletion.";
       }
     }
     break;

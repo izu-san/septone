@@ -197,6 +197,25 @@ TEST_F(Setup, DeleteOnPreselectionDoesNotEnable) {
   e.press(SDL_SCANCODE_ESCAPE);
   EXPECT_TRUE(Editor(file).active.pad.guid.empty());
 }
+TEST_F(Setup, DeleteOnTwinDoesNotSwitchInstance) {
+  Editor e(file);
+  setup(e);
+  e.press(SDL_SCANCODE_RETURN);
+  button(4);
+  button(4, false);
+  e.press(SDL_SCANCODE_ESCAPE);
+  ASSERT_EQ(e.current(), 1u);
+  e.devices.add(2, std::string(32, 'a'), "Twin");
+  for (auto key : {SDL_SCANCODE_F2, SDL_SCANCODE_F3, SDL_SCANCODE_TAB})
+    e.press(key);
+  ASSERT_EQ(e.current(), 2u);
+  e.press(SDL_SCANCODE_DELETE);
+  EXPECT_TRUE(e.dirty());
+  EXPECT_TRUE(e.status().contains("F10"));
+  e.press(SDL_SCANCODE_ESCAPE);
+  EXPECT_EQ(e.current(), 1u);
+  EXPECT_EQ(Editor(file).active.pad.buttons[Start], 5);
+}
 TEST_F(Setup, NoStaleLearning) {
   Editor e(file);
   setup(e);
