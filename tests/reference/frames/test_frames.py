@@ -72,7 +72,14 @@ class Frames(unittest.TestCase):
             )
             path = root / "song-999.rgba"
             image = Image.new("RGBA", (2560, 1440))
-            image.putpixel((2240, 30), (255, 0, 0, 255))
+            red = (255, 0, 0, 255)
+            for x in (None, 2236, 2267):
+                if x is not None:
+                    image.putpixel((x, 30), red)
+                path.write_bytes(image.tobytes())
+                with self.assertRaisesRegex(ValueError, "orientation"):
+                    load(root, state, scene)
+            image.putpixel((2240, 30), red)
             path.write_bytes(image.tobytes())
             load(root, state, scene)
             path.write_bytes(image.transpose(Image.Transpose.FLIP_TOP_BOTTOM).tobytes())
