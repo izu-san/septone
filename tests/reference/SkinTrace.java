@@ -27,5 +27,20 @@ public class SkinTrace extends SkinObject {
                     ? Math.round(obj.region.x) + " " + Math.round(255 * obj.color.a) : "hidden");
             }
         }
+        var button = new SkinTrace();
+        button.key(0, 0, 255, 0, 0);
+        button.prepare(0, null);
+        int[] value = {0};
+        button.setClickevent((state, n, ignored) -> value[0] = n);
+        for (int type = 0; type < 4; type++) {
+            button.setClickeventType(type);
+            for (int side = 0; side <= 1; side++) {
+                for (int x : new int[]{0, 5, 10, 11}) {
+                    value[0] = 0;
+                    button.mousePressed(null, side, x, 2 * x);
+                    System.out.printf("click %d %d %d %d%n", type, side, x, value[0]);
+                }
+            }
+        }
     }
 }

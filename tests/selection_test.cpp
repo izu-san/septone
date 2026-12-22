@@ -50,6 +50,28 @@ return skin
       trace << "\n";
     }
   }
+  for (int type = 0; type < 4; ++type) {
+    std::ofstream(entry()) << R"(
+local row={dst={{x=0,y=0,w=10,h=20}}}
+local value=0
+return {type=5,w=100,h=100,songlist={center=0,liston={row},listoff={row}},
+image={{id="button",act=function(n) value=n end,click=)"
+                           << type << R"(}},
+text={{id="title",ref=12}},destination={
+{id="title",dst=row.dst,draw=function() return value==1 end},
+{id="negative",dst=row.dst,draw=function() return value==-1 end},
+{id="button",dst=row.dst}}}
+)";
+    for (int side : {0, 1})
+      for (int x : {0, 5, 10, 11}) {
+        Selection sample(entry());
+        sample.click(x, 2 * x, side);
+        trace << "click " << type << " " << side << " " << x << " "
+              << (int(sample.visible("title")) -
+                  int(sample.visible("negative")))
+              << "\n";
+      }
+  }
   std::ifstream expected(fs::path(REFERENCE_DIR) / "skin.txt");
   ASSERT_TRUE(expected);
   EXPECT_EQ(trace.str(),
@@ -119,7 +141,7 @@ TEST_F(SelectionTest, DecideReload) {
   auto write = [&](int ms) {
     std::ofstream(file) << R"({
 "scene":)" << ms << R"(,
-"input":5,
+"input":)" << ms / 6 << R"(,
 "source":[{"path":"../customize/decide_bg/*.png"}],
 "destination":[{"id":"bg","timer":1,"loop":-1,"dst":[
 {"time":0,"x":0,"y":1,"w":20,"h":10,"r":50}
@@ -139,6 +161,10 @@ TEST_F(SelectionTest, DecideReload) {
   write(40);
   Selection second(file);
   EXPECT_EQ(second.timing.scene, 40000);
+  first.sample({.us = 6000});
+  second.sample({.us = 6000});
+  EXPECT_TRUE(first.visible("background"));
+  EXPECT_FALSE(second.visible("background"));
   write(-1);
   EXPECT_THROW({ Selection bad(file); }, std::runtime_error);
 }
@@ -163,18 +189,38 @@ draw=function() return s.number(101)==4 and s.number(104)==2 and s.number(107)==
   EXPECT_EQ(skin.items()[1].x, 20);
 }
 
+TEST_F(SelectionTest, RepeatedUnsupportedCalls) {
+  std::ofstream(entry()) << R"(
+local s=require("main_state")
+local row={dst={{x=0,y=0,w=10,h=10}}}
+return {type=5,w=100,h=100,songlist={center=0,liston={row},listoff={row}},
+image={{id="button",act=function() s.event_exec(330) end}},text={{id="title",ref=12}},
+destination={{id="title",dst=row.dst,draw=function() return s.absent() end},
+{id="button",dst=row.dst}}}
+)";
+  testing::internal::CaptureStderr();
+  Selection skin(entry());
+  for (int i = 0; i < 10; ++i)
+    skin.sample({.us = i * 1000});
+  int action = skin.click(0, 0);
+  auto log = testing::internal::GetCapturedStderr();
+  EXPECT_EQ(action, 0);
+  ASSERT_TRUE(log.contains("main_state.absent"));
+  EXPECT_EQ(log.find("main_state.absent"), log.rfind("main_state.absent"));
+}
+
 TEST_F(SelectionTest, TimerAndEventLimits) {
   std::ofstream(entry()) << R"(
 local s=require("main_state")
 local row={dst={{x=0,y=0,w=10,h=10}}}
-local count,auto=0,0
+local count,auto,after=0,0,0
 return {type=5,w=100,h=100,songlist={center=0,liston={row},listoff={row}},
 customTimers={{id=10001,timer=function() return 1999 end}},
-customEvents={{id=1000,action=function() count=count+1 s.event_exec(1000) end},
+customEvents={{id=1000,action=function() count=count+1 s.event_exec(1000) after=after+1 end},
 {id=1001,minInterval=2,condition=function() return true end,action=function() auto=auto+1 end}},
 image={{id="button",act=1000}},text={{id="title",ref=12}},
 destination={{id="title",dst=row.dst,draw=function()
- return count==16 and auto==2 and s.timer_elapsed(10001)==1 and s.timer_is_off(10000)
+ return after==0 and count==16 and auto==2 and s.timer_elapsed(10001)==1 and s.timer_is_off(10000)
 end},{id="future",dst=row.dst,draw=function()
  return s.timer_elapsed(10001)==-1 and s.timer_is_on(10001) and s.timer_elapsed(10000)==-1
 end},{id="edge",loop=1,timer=10001,op={2},dst={{time=1,x=0,y=0,w=10,h=10}}},
@@ -348,6 +394,11 @@ TEST(LocalSkin, LuxeFlat) {
   skin.sample({.us = 1300000}, 3, {.mode = 2});
   EXPECT_TRUE(skin.visible("default_liftcover_button"));
   EXPECT_TRUE(skin.visible("default_optionpanel_duration_green"));
+  auto button =
+      std::ranges::find(skin.items(), "default_liftcover_button", &Element::id);
+  ASSERT_NE(button, skin.items().end());
+  EXPECT_EQ(skin.click(button->x + button->w / 2, button->y + button->h / 2),
+            331);
   skin.move(0);
   EXPECT_EQ(skin.title(), original);
   EXPECT_FALSE(skin.visible("default_liftcover_button"));

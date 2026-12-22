@@ -121,18 +121,28 @@ local function option(id)
     return (id == 1 and folder(current)) or (id == 2 and not folder(current))
 end
 
+-- Repeated frame callbacks must not flood stderr or grow the cache unboundedly.
+local reported, remaining = {}, 256
+local function report(message)
+    if remaining==0 then return end
+    message=tostring(message):sub(1,2048)
+    if reported[message] then return end
+    reported[message]=true
+    remaining=remaining-1
+    io.stderr:write(message,"\n")
+end
+
 local function unsupported(name, source)
     return function()
         local message = (source or "") .. "unsupported call " .. name
-        io.stderr:write(debug.traceback(message, 2), "\n")
+        report(debug.traceback(message, 2))
         error(message, 2)
     end
 end
 
 local function api(name, fields)
     return setmetatable(fields or {}, {__index = function(_, key)
-        io.stderr:write(debug.getinfo(2, "S").source, ": unsupported call or field ",
-                        name, ".", tostring(key), "\n")
+        report(debug.getinfo(2, "S").source .. ": unsupported call or field " .. name .. "." .. tostring(key))
         return nil
     end})
 end
@@ -210,7 +220,7 @@ end
 local function invoke(fn,...)
     local ok, value = pcall(fn,...)
     if ok then return value end
-    io.stderr:write(entry, ": ", tostring(value), "\n")
+    report(entry .. ": " .. tostring(value))
 end
 local function dispatch(id,a,b)
     assert(depth<16,"skin event recursion limit")
@@ -218,9 +228,9 @@ local function dispatch(id,a,b)
     local fn = event and event.action or id
     if type(fn)=="function" then
         depth=depth+1
-        invoke(fn,a or 0,b or 0)
+        local ok,err=pcall(fn,a or 0,b or 0)
         depth=depth-1
-    elseif fn==330 or fn==331 then pending=fn
+        if not ok then error(err,0) end
     else error("unsupported skin event "..tostring(fn),2) end
     if event then event.last=clock end
     return true
@@ -251,14 +261,14 @@ local function run(config)
         skin_config = config, coroutine = api("coroutine"),
         xpcall = function(fn, handler, ...)
             return xpcall(fn, function(message)
-                io.stderr:write(tostring(message), "\n")
+                report(message)
                 return handler(message)
             end, ...)
         end,
         assert = assert, error = error, ipairs = ipairs, pairs = pairs, next = next,
         pcall = function(...)
             local result = table.pack(pcall(...))
-            if not result[1] then io.stderr:write(tostring(result[2]), "\n") end
+            if not result[1] then report(result[2]) end
             return table.unpack(result, 1, result.n)
         end, select = select, tonumber = tonumber, tostring = tostring,
         type = type, math = copy(math), string = copy(string), table = copy(table), utf8 = copy(utf8),
@@ -623,7 +633,7 @@ local function field(item, source, key, default)
     if value == nil then return default end
     local number = tonumber(value)
     if number and math.abs(number) <= 1000000 then return number end
-    io.stderr:write("Invalid text ", key, " for ", item.id, "\n")
+    report("Invalid text "..key.." for "..item.id)
     return default
 end
 
@@ -695,7 +705,9 @@ return function(f,step,action,x,y,direction)
                 if click==1 then direction=-direction
                 elseif click==2 then direction=x>=item.x+item.w/2 and 1 or -1
                 elseif click==3 then direction=y>=item.y+item.h/2 and 1 or -1 end
-                invoke(dispatch,target.act,direction)
+                -- Only a direct click binding can change stored client options.
+                if target.act==330 or target.act==331 then pending=target.act
+                else invoke(dispatch,target.act,direction) end
                 break
             end
         end
