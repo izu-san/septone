@@ -1,3 +1,4 @@
+#include "preview_renderer.hpp"
 #include "settings.hpp"
 #include "stage.hpp"
 #include <SDL3/SDL_events.h>
@@ -293,4 +294,30 @@ TEST_F(Profile, PreviousCategory) {
   e.press(SDL_SCANCODE_RIGHT);
   e.press(SDL_SCANCODE_UP);
   EXPECT_EQ(e.selected(), History);
+}
+
+TEST_F(Profile, PrismFocusFollowsDraft) {
+  Editor e(file);
+  e.press(SDL_SCANCODE_F2);
+  e.press(SDL_SCANCODE_RIGHT);
+  for (int lane = 0; lane < 8; ++lane) {
+    auto frame = settings::render(e);
+    ASSERT_TRUE(frame);
+    auto lavender = [&](int x, int y) {
+      Uint8 r, g, b, a;
+      if (!SDL_ReadSurfacePixel(frame.get(), x, y, &r, &g, &b, &a))
+        return false;
+      return r == 169 && g == 152 && b == 255;
+    };
+    for (int i = 0; i < 8; ++i) {
+      EXPECT_EQ(lavender(390, 155 + 40 * i), i == lane);
+      EXPECT_EQ(i == 7 ? lavender(641, 210)
+                       : lavender(721 + i * 43 / 2, i % 2 ? 179 : 230),
+                i == lane);
+    }
+    e.press(SDL_SCANCODE_DOWN);
+  }
+  EXPECT_EQ(e.selected(), Layout);
+  e.press(SDL_SCANCODE_UP);
+  EXPECT_EQ(e.selected(), Scratch);
 }

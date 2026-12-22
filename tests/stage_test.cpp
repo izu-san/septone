@@ -5,7 +5,6 @@
 #include <algorithm>
 #include <cairo.h>
 #include <cmath>
-#include <fontconfig/fontconfig.h>
 #include <format>
 #include <fstream>
 #include <gtest/gtest.h>
@@ -174,9 +173,6 @@ TEST(Stage, LocalPlayback) {
     EXPECT_FALSE(stage.failed);
     EXPECT_EQ(count, 12);
   }
-  // Release process-wide font caches after the last offscreen surface.
-  cairo_debug_reset_static_data();
-  FcFini();
 }
 } // namespace
 TEST(Stage, Retry) {
@@ -314,8 +310,6 @@ TEST(Stage, Composition) {
   EXPECT_TRUE(main);
   EXPECT_TRUE(poor);
   fs::remove_all(root);
-  cairo_debug_reset_static_data();
-  FcFini();
 }
 
 TEST(Stage, LiveChartRules) {
