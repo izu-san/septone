@@ -49,6 +49,36 @@ class Frames(unittest.TestCase):
             with self.assertRaises(ValueError):
                 load(root, leaving, "result", True)
 
+    def test_orientation_anchor(self):
+        from reference import load
+        from route import route
+
+        anchors = [
+            (scene, frame)
+            for scene, frames in route()
+            for frame in frames
+            if frame["name"] == "song-999"
+        ]
+        self.assertEqual(len(anchors), 1)
+        scene, state = anchors[0]
+        self.assertEqual((scene, state["ms"]), ("select", 999))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "song-999.scene").write_text(
+                "skin/Luxe_Flat/music_select.luaskin\n999000\n2560 1440"
+            )
+            (root / "song-999.tsv").write_text(
+                "clock\t160 160 320 240\t1 2 3 4\t255 255 255 255\tOQ==\n"
+            )
+            path = root / "song-999.rgba"
+            image = Image.new("RGBA", (2560, 1440))
+            image.putpixel((2240, 30), (255, 0, 0, 255))
+            path.write_bytes(image.tobytes())
+            load(root, state, scene)
+            path.write_bytes(image.transpose(Image.Transpose.FLIP_TOP_BOTTOM).tobytes())
+            with self.assertRaisesRegex(ValueError, "orientation"):
+                load(root, state, scene)
+
     def test_viewport(self):
         from route import sizes
 
