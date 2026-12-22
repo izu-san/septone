@@ -1,4 +1,6 @@
 #include "text.hpp"
+#include "bitmap_font.hpp"
+#include "selection.hpp"
 #include <algorithm>
 #include <cmath>
 #include <fontconfig/fontconfig.h>
@@ -39,6 +41,7 @@ struct Face {
                                                             FT_Done_Face};
   std::unique_ptr<hb_font_t, decltype(&hb_font_destroy)> font{nullptr,
                                                               hb_font_destroy};
+  int capHeight{};
   Face(FT_Library library, const Source &source, int size) {
     FT_Face raw = nullptr;
     if (source.first.empty() ||
@@ -49,7 +52,11 @@ struct Face {
         FT_Set_Pixel_Sizes(raw, 0, size))
       return;
     font.reset(hb_ft_font_create_referenced(raw));
-    hb_ft_font_set_load_flags(font.get(), FT_LOAD_DEFAULT);
+    hb_ft_font_set_load_flags(font.get(), FT_LOAD_FORCE_AUTOHINT);
+    capHeight = size;
+    if (FT_Get_Char_Index(raw, 'M') &&
+        !FT_Load_Char(raw, 'M', FT_LOAD_RENDER | FT_LOAD_FORCE_AUTOHINT))
+      capHeight = raw->glyph->bitmap.rows;
   }
   bool covers(Uint32 cp) const {
     return font && FT_Get_Char_Index(face.get(), cp);
@@ -131,18 +138,14 @@ std::vector<Glyph> shape(const std::string &text, Face &primary, Face &fallback,
   return line;
 }
 
-void check(bool success) {
-  if (!success)
-    throw std::runtime_error(SDL_GetError());
-}
 struct Bitmap {
-  std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> texture{
-      nullptr, SDL_DestroyTexture};
+  skin::Sheet mask{0};
   int left = 0, top = 0;
   bool missing = false;
-  Bitmap(SDL_Renderer *renderer, Face *face, unsigned id) {
+  Bitmap(Face *face, unsigned id) {
+    mask.pixels.clear();
     auto raw = face->face.get();
-    if (FT_Load_Glyph(raw, id, FT_LOAD_RENDER)) {
+    if (FT_Load_Glyph(raw, id, FT_LOAD_RENDER | FT_LOAD_FORCE_AUTOHINT)) {
       missing = true;
       return;
     }
@@ -157,30 +160,30 @@ struct Bitmap {
     }
     left = slot->bitmap_left;
     top = slot->bitmap_top;
-    auto surface = own<SDL_DestroySurface>(
-        SDL_CreateSurface(bits.width, bits.rows, SDL_PIXELFORMAT_RGBA32));
-    check(bool(surface));
+    mask.width = bits.width;
+    mask.height = bits.rows;
+    mask.pixels.resize(size_t(bits.width) * bits.rows);
     for (unsigned y = 0; y < bits.rows; ++y) {
-      auto *row = static_cast<Uint8 *>(surface->pixels) + y * surface->pitch;
       for (unsigned x = 0; x < bits.width; ++x) {
-        row[4 * x] = row[4 * x + 1] = row[4 * x + 2] = 255;
-        row[4 * x + 3] = bits.buffer[size_t(y) * bits.pitch + x];
+        auto coverage = bits.buffer[size_t(y) * bits.pitch + x] / 255.;
+        double opacity = std::pow(coverage, 1.8);
+        mask.pixels[y * bits.width + x] =
+            0xffffffu |
+            (uint32_t(std::round(255 * opacity * (2 - opacity))) << 24);
       }
     }
-    texture.reset(SDL_CreateTextureFromSurface(renderer, surface.get()));
-    check(bool(texture));
   }
 };
 } // namespace
 
 struct TextRenderer::Cache {
-  SDL_Renderer *renderer;
   std::unique_ptr<FT_LibraryRec_, decltype(&FT_Done_FreeType)> library{
       nullptr, FT_Done_FreeType};
   Source fallback = systemFont();
+  std::map<std::string, skin::BitmapFont> bitmaps;
   std::map<std::pair<Source, int>, Face> faces;
   std::map<std::pair<Face *, unsigned>, Bitmap> glyphs;
-  explicit Cache(SDL_Renderer *r) : renderer(r) {
+  Cache() {
     FT_Library raw = nullptr;
     if (FT_Init_FreeType(&raw))
       throw std::runtime_error("Cannot initialize FreeType");
@@ -192,36 +195,58 @@ struct TextRenderer::Cache {
   }
 };
 
-TextRenderer::TextRenderer(SDL_Renderer *renderer) {
-  check(renderer != nullptr);
-  cache = std::make_unique<Cache>(renderer);
-}
+TextRenderer::TextRenderer() : cache(std::make_unique<Cache>()) {}
 TextRenderer::~TextRenderer() = default;
 size_t TextRenderer::cachedGlyphs() const { return cache->glyphs.size(); }
 
 TextMetrics TextRenderer::draw(const std::string &text, const TextStyle &style,
-                               float xs, float ys, float height) {
+                               skin::Target target, SDL_FRect clip) {
+  float xs = target.scaleX, ys = target.scaleY, height = target.height;
   auto [x, y, w, h] = style.box;
   auto color = style.color;
   if (w <= 0 || h <= 0 || !color.a || text.empty())
     return {};
+  if (style.font.ends_with(".fnt")) {
+    auto &font =
+        cache->bitmaps.try_emplace(style.font, style.font).first->second;
+    if (auto result = font.draw(text, style, target, clip))
+      return *result;
+  }
   int size = style.size > 0 ? std::min(style.size, 256)
                             : int(std::round(std::clamp(h, 1.f, 256.f)));
   auto &primary = cache->get({style.font, 0}, size);
   auto &fallback = cache->get(cache->fallback, size);
   auto line = shape(text, primary, fallback, size);
   float sy = h / size, sx = sy, width = 0;
+  auto raster = [&](const Glyph &g) -> Bitmap * {
+    if (!g.id)
+      return nullptr;
+    return &cache->glyphs.try_emplace({g.face, g.id}, g.face, g.id)
+                .first->second;
+  };
+  // The first bearing and the final ink edge determine the layout width.
+  // Advance only between glyphs and truncate only at cluster boundaries.
+  float bearing = 0, cursor = 0;
   for (size_t i = 0; i < line.size();) {
     auto start = i;
-    float advance = 0;
+    float extent = width;
     do {
-      advance += line[i++].advance * sy;
+      auto &g = line[i++];
+      auto *bitmap = raster(g);
+      float end = cursor + g.advance;
+      if (bitmap && !bitmap->mask.pixels.empty()) {
+        if (i == 1)
+          bearing = bitmap->left;
+        end = cursor + g.x + bitmap->left + bitmap->mask.width;
+      }
+      extent = std::max(extent, (end - bearing) * sy);
+      cursor += g.advance;
     } while (i < line.size() && line[start].cluster == line[i].cluster);
-    if (style.overflow == 2 && width + advance > w) {
+    if (style.overflow == 2 && extent > w) {
       line.resize(start);
       break;
     }
-    width += advance;
+    width = extent;
   }
   if (style.overflow == 1 && width > w) {
     sx *= w / width;
@@ -230,41 +255,45 @@ TextMetrics TextRenderer::draw(const std::string &text, const TextStyle &style,
   float pen = x - (style.align == 2 ? width : style.align == 1 ? width / 2 : 0);
   TextMetrics result{pen, width, line.size(), 0};
   auto &base = primary.font ? primary : fallback;
-  float baseline = height - (y + h / 2) * ys;
-  if (base.font) {
-    auto metrics = base.face->size->metrics;
-    baseline += (metrics.ascender + metrics.descender) / 128.f * sy * ys;
+  float baseline = height - (y + h) * ys + base.capHeight * sy * ys;
+  // Keep the system fallback centered when a requested face is missing.
+  if (!primary.font && fallback.font) {
+    auto metrics = fallback.face->size->metrics;
+    baseline = height - (y + h / 2) * ys +
+               (metrics.ascender + metrics.descender) / 128.f * sy * ys;
   }
-  auto *renderer = cache->renderer;
-  if (style.background.a && width > 0) {
-    auto bg = style.background;
-    SDL_FRect panel{(pen - h * .1f) * xs, height - (y + h * 1.1f) * ys,
-                    (width + h * .2f) * xs, h * 1.2f * ys};
-    check(SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND));
-    check(SDL_SetRenderDrawColor(renderer, bg.r, bg.g, bg.b, bg.a));
-    check(SDL_RenderFillRect(renderer, &panel));
-  }
-  for (auto glyph : line) {
-    auto *bitmap = glyph.id ? &cache->glyphs
-                                   .try_emplace({glyph.face, glyph.id},
-                                                renderer, glyph.face, glyph.id)
-                                   .first->second
-                            : nullptr;
+  pen -= bearing * sx;
+  Element quad{};
+  quad.tint = color;
+  quad.filter = style.filter;
+  quad.sw = quad.sh = -1;
+  quad.clip = {float(clip.x * xs), float(clip.y * ys), float(clip.w * xs),
+               float(clip.h * ys)};
+  target.scaleX = target.scaleY = 1;
+  auto paint = [&](const skin::Sheet &sheet, float left, float bottom,
+                   float width, float height) {
+    quad.x = std::round(left);
+    quad.y = std::round(bottom);
+    quad.w = std::round(width);
+    quad.h = std::round(height);
+    target.draw(sheet, quad, true);
+  };
+  for (const auto &glyph : line) {
+    auto *bitmap = raster(glyph);
     if (!bitmap || bitmap->missing) {
       ++result.boxes;
-      SDL_FRect box{(pen + size * sx * .1f) * xs, height - (y + .9f * h) * ys,
-                    size * sx * .8f * xs, h * .8f * ys};
-      check(SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND));
-      check(
-          SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a));
-      check(SDL_RenderRect(renderer, &box));
-    } else if (auto *texture = bitmap->texture.get()) {
-      SDL_FRect dst{(pen + (glyph.x + bitmap->left) * sx) * xs,
-                    baseline - (glyph.y + bitmap->top) * sy * ys,
-                    texture->w * sx * xs, texture->h * sy * ys};
-      check(SDL_SetTextureColorMod(texture, color.r, color.g, color.b));
-      check(SDL_SetTextureAlphaMod(texture, color.a));
-      check(SDL_RenderTexture(renderer, texture, nullptr, &dst));
+      static const skin::Sheet white(0xffffffffu);
+      float l = (pen + size * sx * .1f) * xs, b = (y + h * .1f) * ys;
+      float bw = size * sx * .8f * xs, bh = h * .8f * ys;
+      paint(white, l, b, bw, 1);
+      paint(white, l, b + bh - 1, bw, 1);
+      paint(white, l, b, 1, bh);
+      paint(white, l + bw - 1, b, 1, bh);
+    } else if (!bitmap->mask.pixels.empty()) {
+      auto &mask = bitmap->mask;
+      float bottom = baseline + (mask.height - glyph.y - bitmap->top) * sy * ys;
+      paint(mask, (pen + (glyph.x + bitmap->left) * sx) * xs, height - bottom,
+            mask.width * sx * xs, mask.height * sy * ys);
     }
     pen += glyph.advance * sx;
   }

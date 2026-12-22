@@ -63,3 +63,51 @@ Each name has a bitmap, object array, absolute difference bitmap and diff JSON. 
 [Frames.java](Frames.java) supplies logical inputs and steps the actual judge synchronously with the original press timestamps. Honor the 500 ms upstream lead-in on both sides. Play starts at 4702 ms. Result setup advances play in 50 ms steps after the first 10 ms. Retry uses 42 and reroll injects 43. Hold skip, cancel, exit and retry inputs through the final boundary in both clients. Each group starts with fresh input state. Native play uses snapshots and the Attempt trace. The transition command and next startup are independent samples. This checks screen output, excluding device polling, audio latency, RNG distribution and continuous end-to-end play. The test fixes the calendar to 2024-01-01 UTC plus scene time, derives uptime from the same clock and seeds LuaJ and gauge animation independently. This instrumentation operates only on the disposable upstream export. It leaves the renderer, scene drawing and original skins in place.
 
 CI uses the self-authored pulse and generated scene fixtures, without Java or private assets. The analytical oracle checks a moving red rectangle at 9, 10, 11, 15, 19, 20 and 21 ms. Mutations shift its first key six units, hide the layer or delay it one millisecond. Each must change pixels and object metadata at 10 ms. The reader checks byte length, timestamp and geometry conversion. A synthetic two-row marker checks top-down row order after import. The upstream readback requests a vertical flip. For an end-to-end orientation check the importer requires more red clock pixels at the top of song-999 than in the mirrored bottom strip. A changed clock design requires reviewing this check. Validate the observed scene path and timer on every capture. Only the last sample with a matching transition command may report a new scene at zero.
+
+## Shared rendering probe (#83)
+
+Use the same disposable build, isolation and pinned upstream version described above. Run the reference command through the existing namespace launcher. Run prepare, native and compare inside the isolated native environment. Use paths visible in the corresponding namespace. PACK and both capture directories must be new. FONT refers to system DejaVu Sans Regular (2.37). The prepared pack contains a temporary copy of the font. Keep it private.
+
+```sh
+python3 -B "$D/shared.py" prepare "$PACK" "$FONT"
+python3 -B "$D/shared.py" reference "$PACK" "$WORK" "$JDK" "$XVFB" "$OUT/shared-gl"
+python3 -B "$D/shared.py" native "$PACK" build/linux/frame_capture "$OUT/shared-native"
+python3 -B "$D/shared.py" compare "$OUT/shared-gl" "$OUT/shared-native"
+```
+
+The self-authored [definition](shared.luaskin) exercises the actual selection path, with no visible bar list and a generated 12×12 atlas. Keep the same eight-tap selection as the full route. Compare all RGB pixels and ordered object records at 0, 9, 10, 11 and 20 ms. The panel opens twice. Its rectangle must move at 10 ms, disappear at 11 and restart at 20. The unset digit callback must never emit. The bottom strip tests normal, additive, mode 3, multiply and inverse-destination blending. Mode 3 produced the same pixel as addition in this batch. The additional strip at y=690 in design coordinates tests transparent and half-alpha cells with modes 4 and 9 in both sampling modes. The final mode 3 tile follows a batch flush. To reproduce the warning documented in the [audit](../../../docs/specs/skin-evaluation.md), move that tile immediately before the modes 4 and 9 loop and regenerate both captures. The middle strips check filtered and nearest sampling, rotated clips, negative rotation and mirrored source orientation. The upper strip compares overflow, horizontal shrink and truncation. The red channel for a half-alpha 128 red tile over black is 65 at (700,750) after packed vertex alpha conversion. The Decide test uses the same value.
+
+### Private evaluation trace
+
+To reproduce the [inventory](../../../docs/specs/skin-evaluation.md#shared-rendering-audit-83), export the Septone revision into a disposable directory first. Use a fresh TRACE directory. The generator creates a new file exclusively. In the disposable export only, substitute this instrumented Lua host before configuring. No external script is loaded by the installed client. Run the builds and tests with the same desktop isolation. Mount the original skins, table snapshot and song tree read-only.
+
+```sh
+umask 077
+python3 -B "$D/trace.py" "$TRACE/host.lua"
+cp "$TRACE/host.lua" src/preview.lua
+cmake --preset linux
+cmake --build --preset linux --target frame_capture selection_test
+python3 -B "$D/route.py" build/linux/frame_capture "$SKINS" "$TRACE/native" 2>"$TRACE/route.log"
+SDL_VIDEO_DRIVER=dummy SEPTONE_LUXE_FLAT="$SKINS/Luxe_Flat/music_select.luaskin" SEPTONE_SP_TABLES="$TABLES" build/linux/selection_test --gtest_filter='LocalSkin.*' 2>"$TRACE/options.log"
+diff -qr "$OUT/native" "$TRACE/native"
+```
+
+Keep logs private. Tab-separated TRACE records start with entry and category. Group section, destination, field and callback records by entry before counting distinct definitions. The Decide reader records the whole JSON before background extraction. Lua records the configured pass. Sample records include initial evaluations and navigation. Within each sample inspect condition, op, timer, custom, write, api, call, event, click, imageset, digits, text, unresolved and emit records. A registered callback need not execute. A dispatched object need not cover any pixels. Compare the uninstrumented captures before accepting the trace.
+
+### Isolating shared layers
+
+Keep the full comparison first. Use the same reference revision and the normal native and reference output directories above. Use a disposable copy of the patched WORK tree with its compiled classes and a fresh COPY directory. The following commands generate private masks and a second build. Keep both outside the checkout. Run builds and native programs in the isolated environment as above. Only the Java capture launcher needs access to the namespace tools.
+
+```sh
+python3 -B "$D/layers.py" audit "$OUT/native" "$OUT/reference"
+python3 -B "$D/layers.py" masks "$OUT/native" "$OUT/reference" "$WORK"
+python3 -B "$D/layers.py" instrument "$WORK" "$COPY"
+"$JDK/bin/javac" -encoding UTF-8 -cp "$WORK/out:$WORK/deps/*" -d "$WORK/out" \
+    "$COPY/tests/reference/frames/Frames.java" "$COPY/Skin.java"
+python3 -B "$D/beatoraja.py" "$WORK" "$SKINS" "$JDK" "$XVFB" "$OUT/layer-gl"
+(cd "$COPY" && cmake --preset linux && cmake --build --preset linux --target frame_capture)
+python3 -B "$D/route.py" "$COPY/build/linux/frame_capture" "$SKINS" "$OUT/layer-native"
+python3 -B "$D/layers.py" compare "$OUT/layer-native" "$OUT/layer-gl" "$WORK"
+```
+
+The filter uses trace IDs with image cells, text or digit arrays, including the black fill and explicit background and score aliases. It never reads pixel differences to choose layers. Java still prepares the scene. The disposable native build skips the hard-coded stage overlays after drawing skin objects. Five terminal scene changes have empty masks and are excluded from the pixel count. Check that the report covers 43 selection, 17 Decide, 25 play and 24 result pairs. Keep the ordinary comparison and its raw metadata unchanged. The [audit](../../../docs/specs/skin-evaluation.md#isolating-the-shared-draw-path) lists exclusions and scene owners.

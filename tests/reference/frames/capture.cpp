@@ -24,7 +24,7 @@ void save(const Selection &skin, SDL_Surface *surface,
     throw std::runtime_error(SDL_GetError());
   Json objects = Json::array();
   for (const auto &e : skin.items()) {
-    auto c = e.style.color;
+    auto c = e.tint;
     objects.push_back({{"id", e.id},
                        {"box", {e.x, e.y, e.w, e.h}},
                        {"cell", {e.sx, e.sy, e.sw, e.sh}},
@@ -44,12 +44,14 @@ void selection(const fs::path &root, SDL_Point size, const Json &frames) {
   if (!target)
     throw std::runtime_error(SDL_GetError());
   PreviewRenderer renderer(*target);
+  const auto &first = frames.front();
+  // Match Frames.setup. Song groups enter the track folder before the
+  // first tick. The navigation group selects its root on that tick.
+  auto start = first.at("ms").get<int64_t>() * 1000;
+  bool rootSelected = first.contains("nav");
   Selection skin(root / "Luxe_Flat/music_select.luaskin",
-                 fs::path(REFERENCE_DIR) / "frames/folders.tsv");
-  if (!frames.front().contains("nav")) {
-    for (int i = 0; i < 2; ++i)
-      skin.sample({}, 0, {.mode = 2}, true, 0, Selection::Navigation::Open);
-  }
+                 fs::path(REFERENCE_DIR) / "frames/folders.tsv", {},
+                 {start, rootSelected ? 0u : 2u, rootSelected ? start : 0});
   for (auto &f : frames) {
     auto nav = f.value("nav", "");
     using Nav = Selection::Navigation;

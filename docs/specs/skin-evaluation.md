@@ -17,7 +17,7 @@ timer_elapsed uses microseconds, timer_elapsed_ms uses milliseconds, both can le
 
 ## Default configuration inventory
 
-Collect distinct IDs after the second Lua pass, before filtering destinations. Group numeric references by field. Scan the Decide data separately. Counts are definitions, including hidden objects, and exclude other customization choices. Function-valued actions occur in selection and result. No custom event definitions were present in these passes. Selection registered six active custom timers (10002–10007). Course result loaded through the configuration pass only and is outside single-song playback.
+Collect distinct IDs after the second Lua pass, before filtering destinations. Group numeric references by field. Scan the Decide data separately. Counts are definitions, including hidden objects, and exclude other customization choices. Function-valued actions occur in selection and result. No custom event definitions were present in these passes. Selection registered six custom timers (10002–10007). Course result loaded through the configuration pass only and is outside single-song playback.
 
 | Scene | Field | IDs |
 | --- | --- | --- |
@@ -65,3 +65,68 @@ The [paired probe](../../tests/reference/README.md#skin-object-trace) matched al
 * Other inventory entries are not certified. Unsupported option predicates default false, unmapped number/index calls return zero and missing text returns empty. Unimplemented API fields such as audio playback and key polling are diagnosed locally with the script source. Stage decorations use opacity only, with a separate RGB multiply pass for the opaque Decide background. RGB modulation of transparent stage layers, rotation, clipping, alternate layouts, scene-specific sprites, audio and full screen equivalence remain unverified. Diagnostics and skin data stay local.
 
 LocalSkin and Stage.LocalPlayback exercised read-only originals with SDL dummy video and offscreen Cairo, one chart each for BMS, BME and BML, seed 42, layout 2 and simulated time. The course-result rejection left the tree listing, file hashes, modes and modification times unchanged. No physical devices or host display were used.
+
+## Shared rendering audit (#83)
+
+Use [the isolated probes](../../tests/reference/frames/README.md#shared-rendering-probe-83) with beatoraja e58f5f889784d3efd5891bb98b1e1615f5faed30. This section supersedes the #63 rendering limits above for shared primitives. The default configuration is the first choice in each property list. The client has no alternate skin customization selector. PanelOptions additionally covers every supported mode, gauge, shift, speed fix and assist mask, both timing choices, BGA choices, lift and cover toggles, and numeric limits over 152 panel samples. These are individual option checks, not the Cartesian product. Navigation covers the three panels, folder and song changes, panel release and re-entry.
+
+### Declarations and execution
+
+The numeric inventory above lists the top-level references. The recursive trace includes nested declarations before filtering and distinguishes declared callbacks, calls, active timers, writes and native dispatches. Count each destination occurrence once. Special entries include built-in and unmatched aliases.
+
+| Scene and owner | Declared destinations | Script execution and remaining bindings |
+| --- | --- | --- |
+| Selection #84 | 784 including 425 images, 179 texts, 136 numbers, 21 sets, 10 sliders, 3 graphs, one each of list, judgment graph and BPM graph, 12 special | Draw, number and timer callbacks ran. Direct clicks reached 42 and 331. Function actions are registered. Song metadata, calendar, history, panel-specific indices, row labels and background media belong here. |
+| Decide #85 | 44 including 33 images, 6 numbers, 4 texts and one special | Data only. The scene currently binds its background. Resolve the other aliases, conditions, letters and selected-chart fields here. |
+| Play #65 | 409 including 277 images, 37 numbers, 36 sets, 23 texts, 22 special, 5 BGA, 3 sliders and one each of note, two cover types, gauge, judgment and graph | Draw callbacks ran for bound decorations. Nested BPM, group, stop and time predicates, number and text callbacks belong to the lane and HUD bindings. |
+| Result #65 | 588 including 347 images, 120 graphs, 90 numbers, 17 texts, 4 special, 3 sets, 3 judgment graphs, 2 gauge graphs, one timing distribution and one slider | Draw, action, graph, text and number callbacks are declared. The current scene binds decorations and a prior/current score subset. Supply graph data, ranks, lamps, timers and retry widgets here. |
+
+Selection uses native row and panel clocks 11, 21–23 and 31–33. Script writes reached 10000–10004 and 10006. Of the six custom declarations 10002–10007, 10007 had an active function, while the others were passive. No write reached 10005 or 10008–10013. The latter six stayed off under #84. No custom event definitions occurred. The click tests distinguish direct client actions from script callbacks. No rotated clickable image was found. SkinObject.mousePressed uses the inclusive animated rectangle even when the art rotates. The synthetic hit test checks both boundaries and frontmost priority.
+
+The following IDs were observed at the Lua API boundary, independent of destination field declarations. Unavailable scene data is excluded from claims of shared-renderer parity.
+
+* Selection used native indices 42 and 301–307, options 2 and 21, the scene clock and timer reads/writes. Scores 71 and 76 returned live values or the unset sentinel. References 74 and 283–284 were unset. Unavailable calls included numbers 90–92, 271, 368 and 380–384, options 3, 51 and 180, indices 43, 54 and 350–353 and strings 3 and 201–219. Image sets 11, 43 and 54 still need scene indices. Numeric destinations additionally request date/time, counts and record data listed in the inventory.
+* Play read native offset 4 and option 41. Number 96, options 32, 33, 161 and 1080 and string 1002 need scene data. Result used the select state and unset prior BP 176. Its missing calls include number 425, options 51, 160–163, 280–283 and 289–290 and strings 1001–1002. For 170 see SkinProperty.java:412 and IntegerPropertyFactory.java:230,624–630. Lua uses zero for absent prior EX. Missing prior digit art stays omitted.
+* Native setup and sample evaluations on the route emitted 5,741 path-backed sprite occurrences including 656 additive layers. The 1,213 emitted selection labels resolved a font path. No unsupported-call or blend diagnostic occurred. The only unresolved image key was the selection movie wildcard. It contains ten MP4 choices and had no matching background dispatch in the 43 upstream selection samples. Its media lifecycle remains under #84. The Decide background is supplied by the scene outside the Lua path count.
+
+### Shared pixel and trace contract
+
+MainController clears to opaque black. SkinObject interpolates degrees and truncates toward zero. Apply offset rotation, keypad pivots (0 defaults to 5) and screen-space clip offsets. A nonpositive clip disables clipping. If a chronological neighbor lacks a clip, hold the current one. Draw bars and panel destinations at their declared positions. A row image and its text have separate tint.
+
+JsonSkinObjectLoader partitions row-major cells. SkinSourceImage and SkinSourceImageSet use elapsed whole milliseconds, returning the first frame for off or future timers. Ten-cell banks use padding, eleven-cell banks force blank cells and signed 24-cell banks use separate positive and negative halves. The tests cover sign, spacing, unset scores, timer restart and edits without rebuilding.
+
+Both backends use straight-alpha PNG sources. The reference filter uses the center alpha with premultiplied neighbors, including neighboring cells. Glyphs use cap height, first bearing and final ink extent, automatic hinting and rounded pixel geometry. The paired synthetic probe matched all five full 2560×1440 GL backbuffers within the two-byte RGB tolerance and all five object traces. The reference included normal, additive, multiply and inverse-destination layers, clipping, mirroring, positive and negative rotation, both sampling modes and three overflow modes. Mode 3 matched additive after a flush. The original entries use only default, 1 and 2. None required a shared fallback.
+
+Outside the M5 entries, mode 3 logs a warning. Skin.java changes the blend equation around setBlendFunction, then restores addition before drawing. The switch can therefore subtract the preceding pending batch. Moving the probe's second mode 3 tile directly after the last label changed 2,068 pixels per frame inside that label in GL. Septone does not simulate incidental GPU flushes.
+
+### Isolating the shared draw path
+
+Compare the four original entries against beatoraja `e58f5f889784d3efd5891bb98b1e1615f5faed30` at 2560×1440 using the #82 groups, clocks and inputs. The [second pass](../../tests/reference/frames/README.md#isolating-shared-layers) retains common sprites, titles, digit runs, the built-in black fill and corresponding Decide and result aliases. It suppresses scene overlays and unmatched layers in both engines. It keeps each side's own geometry, art, clocks, order and blend state. There were zero pixels with any RGB channel differing by more than two on all 43 selection, 17 Decide, 25 play and 24 result comparisons. Five scene changes cannot be compared as the same scene.
+
+This check exposed four causes before it passed.
+
+* The native fixture started callbacks at zero during folder setup. Pinned Frames.setup enters the track folder before the first render. In groups starting at 999 ms, the cursor timer therefore ran 999 ms too early on the native side. Root navigation also starts bar timer 11 on its first sample. Initializing the folder and bar time separately removed 58 box and all 70 color differences. The delayed-start regression runs two successive sessions with different first ticks.
+* A resolved font path did not prove FreeType could read it. The original title and rows use text-format BMFont pages. The isolated selection pass initially differed on 27 frames, including 30,134 pixels at song-999. Use the declared font size, padding, cap height, bearings and page order. SkinTextBitmap.drawRuns uses the filter dimensions of the last page, including a smaller appended page. Replaying with the actual pages exposed the effect of overlapping glyphs from different batches. The renderer diagnoses invalid pages and missing glyphs and falls back to the system face for the line. No such diagnostic occurred on the route. Packed, binary and distance-field fonts are outside this test.
+* The trace rounds channel values but packed sprite colors truncate before dropping the low alpha bit. This accounted for the remaining 324 cursor pixels at settle-1600.
+* Comparing score aliases exposed 4,119 different pixels at failed-500 and 4,376 at loop-300. SkinNumber draws the eleventh cell for unused positions. Keeping those cells removed the isolated differences. The 160 native result cells correspond to 40 upstream score objects in the same-scene samples.
+
+### Integrated differences
+
+The [unfiltered regional counts](../../tests/reference/frames/regions83.txt) include every layer. Differing pixels fell from 235,862,346 to 143,665,565. Selection went from 69.13% to 15.27%, Decide from 14.96% to 7.18%, play from 59.78% to 58.84% and result from 60.99% to 60.49%. Pixel differences remain on 40/43, 10/19, 25/25 and 18/27 frames respectively. All 114 object comparisons still differ. Full-scene sign-off remains blocked in #74.
+
+The field audit classifies all 145 changed selection occurrences. There are 92 numbers with box, value and cell differences. The reference stores one value and all slots at the origin. Septone emits individual occupied cells. Comparing each slot after applying the alignment verifies its cell, tint and box. Another 15 changes encode the same black fill as a 1×1 source or full texture. The other 38 are empty target labels for indices 201–219 in #84. No common object changed relative order. The sole changed Decide occurrence at skip-1202 matches an outgoing background against the incoming play background by name. The other transitions are cancel-1202, exit-2001, retry-1502 and reroll-1502.
+
+The table accounts for unmatched occurrences on the 109 same-scene samples. Count transparent upstream dispatches first, then multi-cell numbers, nonempty values, unspecified sources and remaining images. These categories describe trace records. A record need not contribute a pixel.
+
+| Owner | Upstream only | Native only |
+| --- | --- | --- |
+| Selection #84 | 192 transparent, 949 multi-cell numbers, 122 values, 129 search and scroll objects, 213 images for song details, stage art and network state | 1,440 bar and lamp children, 941 control rectangles, 182 additional digit cells, 43 movie placeholders, 18 folder fields, 55 chart, favorite and speed-fix indicators |
+| Decide #85 | 241 transparent, 9 multi-cell numbers, 7 values and 143 images including 17 background aliases | 17 background aliases |
+| Play #65 | 228 transparent, 591 multi-cell numbers, 53 values, 286 special objects and 1,337 images for lanes, HUD and effects | 200 lane rectangles |
+| Result #65 | 431 transparent, 748 multi-cell numbers, 60 values, 648 special objects and 1,616 images for scores, graphs and effects | 160 score cells |
+
+The two Decide transitions add 97 missing and one extra occurrence. The three result transitions add 115 missing and 39 extra. Scene owners must verify the full composite after supplying the omitted bindings. The isolated comparison cannot certify primitives absent on one side, nested row layout or interactions with excluded layers.
+
+The only higher mismatch count is failed-500 (+433). In an isolated build of base 6d9f67a, set Cairo nearest filtering on the first N skin PNG paint calls of each frame and replay group 11. For N from 0 through 4 the counts were 3,648,961, 3,649,634, 3,649,634, 3,649,627 and 3,649,402. Further cells did not change the count. The background accounts for the increase. The shared sampler ends at 3,649,394. Keep nearest for unfiltered art and revisit this frame with the missing full-screen layers in #65.
+
+Stage.StalledRendererPreservesMixAndJudgment holds an offscreen frame during snapshot publication, simulated mixing and a timestamped judgment. It checks no physical device or window presenter. The full route is a comparison of snapshots and excludes continuous media playback.

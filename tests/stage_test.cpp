@@ -9,6 +9,7 @@
 #include <format>
 #include <fstream>
 #include <gtest/gtest.h>
+#include <semaphore>
 #include <unistd.h>
 using namespace play;
 namespace fs = std::filesystem;
@@ -299,6 +300,60 @@ TEST(Stage, AudioOverflowKeepsScoreEdges) {
   EXPECT_EQ(a.view.held, 0);
   EXPECT_EQ(a.view.screen, Screen::Result);
 }
+TEST(Stage, StalledRendererPreservesMixAndJudgment) {
+  char name[] = "/tmp/septone-XXXXXX";
+  ASSERT_TRUE(mkdtemp(name));
+  fs::path root = name, dir = root / "WMII_FHD/play";
+  fs::create_directories(dir);
+  std::ofstream(dir / "play7ac.luaskin") << R"(
+ local lanes={}
+ for i=1,8 do lanes[i]={x=i*80,y=200,w=80,h=800} end
+ return {type=0,w=1920,h=1080,note={dst=lanes},destination={}}
+ )";
+  Timeline t(bms::parse("#BPM 120\n#00019:01\n", 0, true));
+  auto mapping = bms::layout(bms::Mode::Normal, 0);
+  audio::Song song;
+  std::array<float, 2> clip{.5, .5}, samples{};
+  song.keys[6][0].push_back(clip);
+  Attempt attempt(t, song, mapping);
+  Stage stage;
+  stage.state = attempt.view;
+  std::binary_semaphore entered(0), resume(0);
+  std::stop_source stop;
+  std::jthread worker([&] {
+    stage.draw(stop.get_token(), 0, root, dir, t, mapping, 0,
+               [&](auto, const Selection &) {
+                 entered.release();
+                 EXPECT_TRUE(resume.try_acquire_for(5s));
+                 stop.request_stop();
+               },
+               {2560, 1440});
+  });
+  bool stalled = entered.try_acquire_for(5s);
+  EXPECT_TRUE(stalled);
+  if (stalled) {
+    std::unique_lock lock(stage.mutex, std::try_to_lock);
+    EXPECT_TRUE(lock.owns_lock());
+    attempt.engine.mix(samples, 0);
+    attempt.input(mapping[6], true, 21);
+    attempt.engine.mix(samples, 21);
+    EXPECT_EQ(samples[0], .5);
+    attempt.tick(50000);
+    EXPECT_TRUE(attempt.view.last);
+    if (attempt.view.last) {
+      EXPECT_EQ(attempt.view.last->time, 21);
+      EXPECT_EQ(attempt.view.last->ex, 2);
+    }
+    if (lock)
+      stage.state = attempt.view;
+  }
+  stop.request_stop();
+  resume.release();
+  worker.join();
+  EXPECT_FALSE(stage.failed);
+  fs::remove_all(root);
+}
+
 TEST(Stage, Composition) {
   char name[] = "/tmp/septone-XXXXXX";
   ASSERT_TRUE(mkdtemp(name));

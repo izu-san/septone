@@ -1,9 +1,11 @@
 #include "stage.hpp"
 #include "prism.hpp"
 #include "selection.hpp"
+#include "sprite.hpp"
 #include "video.hpp"
 #include <algorithm>
 #include <cairo-xcb.h>
+#include <numbers>
 
 namespace play {
 namespace {
@@ -83,12 +85,29 @@ struct Canvas {
     if (w <= 0 || h <= 0 || e.w <= 0 || e.h <= 0)
       return;
     cairo_save(c);
+    if (e.clip.w > 0 && e.clip.h > 0) {
+      cairo_rectangle(c, e.clip.x, 1080 - e.clip.y - e.clip.h, e.clip.w,
+                      e.clip.h);
+      cairo_clip(c);
+    }
     cairo_translate(c, e.x, 1080 - e.y - e.h);
+    if (e.angle) {
+      auto pivot = e.pivot();
+      cairo_translate(c, pivot.x * e.w, pivot.y * e.h);
+      cairo_rotate(c, -e.angle * std::numbers::pi / 180);
+      cairo_translate(c, -pivot.x * e.w, -pivot.y * e.h);
+    }
     cairo_scale(c, e.w / w, e.h / h);
     cairo_rectangle(c, 0, 0, w, h);
     cairo_clip(c);
     cairo_set_source_surface(c, src, -e.sx, -e.sy);
-    cairo_paint_with_alpha(c, e.style.color.a / 255.);
+    auto filter = e.filter ? CAIRO_FILTER_BILINEAR : CAIRO_FILTER_NEAREST;
+    cairo_pattern_set_filter(cairo_get_source(c), filter);
+    if (e.blend == 2)
+      cairo_set_operator(c, CAIRO_OPERATOR_ADD);
+    if (e.blend == 4)
+      cairo_set_operator(c, CAIRO_OPERATOR_MULTIPLY);
+    cairo_paint_with_alpha(c, e.tint.a / 255.);
     cairo_restore(c);
   }
   void picture(const Image &image, const Element &e) {
@@ -145,7 +164,14 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
                                             : "WMII_FHD/result/result.luaskin"),
         {}, start.scores);
     timing = skin.timing;
-    std::map<std::string, Surface> sheets;
+    std::map<std::string, skin::Sheet> sheets;
+    skin::Target target{reinterpret_cast<uint32_t *>(
+                            cairo_image_surface_get_data(canvas.buffer.get())),
+                        size.x,
+                        size.y,
+                        cairo_image_surface_get_stride(canvas.buffer.get()) / 4,
+                        size.x / 1920.,
+                        size.y / 1080.};
     auto background = initial == Screen::Decide
                           ? decideBackground(root).string()
                           : std::string{};
@@ -180,30 +206,21 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
       const auto &view = s.options.view;
       skin.sample(frame, 0, view, !s.hidden);
       items.clear();
+      cairo_surface_flush(canvas.buffer.get());
       for (auto &e : skin.items()) {
         items[e.id] = e;
         const auto &path = initial == Screen::Decide ? background : e.path;
         if (path.empty() || e.id == "bga")
           continue;
-        auto [it, added] =
-            sheets.try_emplace(path, nullptr, cairo_surface_destroy);
-        if (added)
-          it->second.reset(cairo_image_surface_create_from_png(path.c_str()));
-        if (cairo_surface_status(it->second.get())) {
+        auto &sheet = sheets.try_emplace(path, path).first->second;
+        if (sheet.pixels.empty()) {
           if (e.id.starts_with("score:"))
             continue;
           throw std::runtime_error("missing skin image: " + e.id);
         }
-        canvas.paint(it->second.get(), e);
-        if (initial == Screen::Decide) {
-          auto color = e.style.color;
-          cairo_save(canvas.c);
-          cairo_set_operator(canvas.c, CAIRO_OPERATOR_MULTIPLY);
-          canvas.box(e.x, 1080 - e.y - e.h, e.w, e.h,
-                     (color.r << 16) | (color.g << 8) | color.b);
-          cairo_restore(canvas.c);
-        }
+        target.draw(sheet, e);
       }
+      cairo_surface_mark_dirty(canvas.buffer.get());
       if (initial == Screen::Game) {
         auto cues = t.at(s.now, s.miss);
         Image images[3];

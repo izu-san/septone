@@ -24,6 +24,73 @@ protected:
   fs::path entry() const { return root / "preview.luaskin"; }
 };
 
+TEST_F(SelectionTest, UnsortedClipFramesAndNumericAttributes) {
+  for (auto name : {"play7ac.luaskin", "result.luaskin"}) {
+    auto file = root / name;
+    std::ofstream(file) << R"(
+return {type=0,w=1920,h=1080,destination={
+ {id="background",center=5.0,filter="bad",loop=-1,dst={
+  {time=10,x=10,y=0,w=10,h=20},
+  {time=0,x=0,clip_x=1,clip_y=2,clip_w=3,clip_h=4}}}}}
+)";
+    testing::internal::CaptureStderr();
+    Selection skin(file);
+    EXPECT_TRUE(testing::internal::GetCapturedStderr().contains(
+        "invalid filter for background"));
+    skin.sample({.us = 5000});
+    ASSERT_TRUE(skin.visible("background"));
+    const auto &item = skin.items().front();
+    EXPECT_EQ(item.center, 5);
+    EXPECT_FALSE(item.filter);
+    EXPECT_EQ(item.x, 5);
+    EXPECT_EQ(item.clip.w, 3);
+    skin.sample({.us = 10000});
+    EXPECT_EQ(skin.items().front().clip.w, 0);
+  }
+}
+
+TEST_F(SelectionTest, SpriteCellsAndSignedDigits) {
+  std::ofstream(root / "sheet.png") << "metadata only";
+  std::ofstream(entry()) << R"(
+local box={{x=0,y=0,w=10,h=20}}
+local row={dst=box}
+return {type=5,w=100,h=100,songlist={center=0,liston={row},listoff={row}},
+source={{id=1,path="sheet.png"}},
+image={{id="anim",src=1,w=40,h=20,divx=2,divy=2,cycle=40,timer=21}},
+imageset={{id="set",ref=42,images={"anim"}}},
+value={{id="signed",ref=12,src=1,w=120,h=20,divx=12,divy=2,digit=4,space=1},
+       {id="absent",ref=71,src=1,w=120,h=20,divx=12,divy=2,digit=4}},
+text={{id="title",ref=12}},destination={{id="title",dst=box},
+{id="set",dst=box},{id="signed",dst=box},{id="absent",dst=box}}}
+)";
+  Selection skin(entry());
+  auto check = [&](int ms, int panel, int x, int y, int value) {
+    skin.sample({.us = ms * 1000}, panel, {.mode = 2, .offset = value});
+    auto cell = std::ranges::find(skin.items(), "set", &Element::id);
+    ASSERT_NE(cell, skin.items().end());
+    EXPECT_EQ(cell->sx, x);
+    EXPECT_EQ(cell->sy, y);
+    EXPECT_EQ(cell->sw, 20);
+    EXPECT_FALSE(skin.visible("absent"));
+    std::vector<float> digits;
+    for (auto &item : skin.items())
+      if (item.id == "signed") {
+        EXPECT_EQ(item.sy, value < 0 ? 10 : 0);
+        EXPECT_EQ(item.x, 11 * (digits.size() + 1));
+        digits.push_back(item.sx);
+      }
+    EXPECT_EQ(digits, (std::vector<float>{110, 10, 20}));
+  };
+  check(15, 0, 0, 0, -12);
+  check(20, 1, 0, 0, 12);
+  check(29, 1, 0, 0, 12);
+  check(30, 1, 20, 0, -12);
+  check(50, 1, 20, 10, 12);
+  check(60, 1, 0, 0, -12);
+  check(70, 0, 0, 0, 12);
+  check(80, 1, 0, 0, 12);
+}
+
 TEST_F(SelectionTest, SkinTrace) {
   std::ofstream(entry()) << R"(
 local row={dst={{x=0,y=0,w=1,h=1}}}
@@ -118,6 +185,101 @@ text={{id="title",ref=12}},destination={
   EXPECT_FALSE(skin.visible("off"));
 }
 
+TEST_F(SelectionTest, FutureTimerIsNotOff) {
+  std::ofstream(entry()) << R"(
+local state=require("main_state")
+local row={dst={{x=0,y=0,w=1,h=1}}}
+return {type=5,w=100,h=100,songlist={center=0,liston={row},listoff={row}},
+customTimers={{id=10001,timer=function() return 2000 end}},
+text={{id="title",ref=12}},destination={{id="title",dst=row.dst,draw=function()
+ local delta=2000-state.time()
+ return state.timer_is_on(10001) and not state.timer_is_off(10001)
+    and state.timer_elapsed(10001)==-delta
+    and state.timer_elapsed_ms(10001)==-(delta//1000)
+end}}}
+)";
+  Selection skin(entry());
+  for (int ahead : {1999, 1000, 999, 1, 0}) {
+    skin.sample({.us = 2000 - ahead});
+    EXPECT_TRUE(skin.visible("title"));
+  }
+}
+
+TEST_F(SelectionTest, OrderedPanelAndAnimatedHitBounds) {
+  std::ofstream(entry()) << R"(
+local row={id="row",dst={{x=0,y=0,w=1,h=1}}}
+local box={{x=10,y=10,w=20,h=10,angle=90},{time=10,x=30}}
+return {type=5,w=100,h=100,songlist={id="list",center=0,liston={row},listoff={row}},
+image={{id="panel",act=40},{id="front",act=42}},
+text={{id="title",ref=12}},destination={
+{id="panel",timer=21,center=1,loop=10,dst=box},
+{id="list",dst=row.dst},
+{id="title",dst=row.dst},
+{id="front",center=1,loop=10,dst=box}}}
+)";
+  Selection skin(entry());
+  skin.sample({.us = 0}, 1);
+  skin.sample({.us = 10000}, 1);
+  ASSERT_EQ(skin.items().size(), 4);
+  EXPECT_EQ(skin.items()[0].id, "panel");
+  EXPECT_EQ(skin.items()[1].id, "row");
+  EXPECT_EQ(skin.items()[3].id, "front");
+  EXPECT_EQ(skin.click(25, 25), 0);
+  EXPECT_EQ(skin.click(50, 20), 42);
+}
+
+TEST_F(SelectionTest, ListDestinationsRespectTheirConditions) {
+  std::ofstream(entry()) << R"(
+local row={id="row",dst={{x=0,y=0,w=1,h=1}}}
+return {type=5,w=100,h=100,songlist={id="list",center=0,liston={row},listoff={row}},
+text={{id="title",ref=12}},destination={
+{id="list",draw=function() return false end,dst=row.dst},
+{id="list",timer=21,dst=row.dst},
+{id="title",dst=row.dst},
+{id="list",op={22},dst=row.dst}}}
+)";
+  Selection skin(entry());
+  skin.sample({}, 0);
+  ASSERT_EQ(skin.items().size(), 1);
+  skin.sample({}, 1);
+  ASSERT_EQ(skin.items().size(), 2);
+  EXPECT_EQ(skin.items()[0].id, "row");
+}
+
+TEST_F(SelectionTest, RepeatedListDrawsEachLayerButClicksOnce) {
+  std::ofstream(entry()) << R"(
+local row={id="row",dst={{x=0,y=0,w=10,h=10}}}
+local count=0
+return {type=5,w=100,h=100,songlist={id="list",center=0,liston={row},listoff={row}},
+image={{id="row",act=function() count=count+1 end}},
+text={{id="title",ref=12}},destination={
+{id="list",dst=row.dst},
+{id="title",draw=function() return count==1 end,dst=row.dst},
+{id="list",dst=row.dst}}}
+)";
+  Selection skin(entry());
+  ASSERT_EQ(skin.items().size(), 2);
+  skin.click(5, 5);
+  ASSERT_EQ(skin.items().size(), 3);
+  EXPECT_EQ(skin.items()[1].id, "title");
+}
+
+TEST_F(SelectionTest, ImplicitRowsStayBehindPanelButtons) {
+  std::ofstream(entry()) << R"(
+local row={id="row",dst={{x=0,y=0,w=10,h=10}}}
+return {type=5,w=100,h=100,songlist={center=0,liston={row},listoff={row}},
+image={{id="row",act=40},{id="button",act=42}},
+text={{id="title",ref=12}},destination={
+{id="title",dst=row.dst},
+{id="button",timer=21,dst=row.dst}}}
+)";
+  Selection skin(entry());
+  skin.sample({}, 1);
+  ASSERT_EQ(skin.items().size(), 3);
+  EXPECT_EQ(skin.items().back().id, "button");
+  EXPECT_EQ(skin.click(5, 5), 42);
+}
+
 TEST_F(SelectionTest, EventBounds) {
   std::ofstream(entry()) << R"(
 local s=require("main_state")
@@ -145,7 +307,7 @@ TEST_F(SelectionTest, DecideReload) {
 "scene":)" << ms << R"(,
 "input":5,
 "source":[{"path":"../customize/decide_bg/*.png"}],
-"destination":[{"id":"bg","timer":1,"loop":-1,"dst":[
+"destination":[{"id":"bg","center":5.0,"blend":"bad","timer":1,"loop":-1,"dst":[
 {"time":0,"x":0,"y":1,"w":20,"h":10,"r":50}
 // ignored frame
 {"time":10,"r":150}]}]})";
@@ -409,6 +571,49 @@ text={{id="title",ref=10}},destination={row}}
 } // namespace
 
 // Opt in locally with the original selection entry. Never ship the fixture.
+TEST(LocalSkin, PanelOptions) {
+  const char *entry = std::getenv("SEPTONE_LUXE_FLAT");
+  if (!entry)
+    GTEST_SKIP();
+  Selection skin(entry);
+  // Cover each enum and assist mask, plus numeric extremes. The panel
+  // clock advances past the opening animation before examining cells.
+  int64_t time = 1000000;
+  for (int panel = 1; panel <= 3; ++panel) {
+    skin.sample({.us = time}, panel);
+    time += 500000;
+    for (int i = 0; i < (panel == 2 ? 128 : 12); ++i) {
+      settings::LaneView v;
+      v.mode = i % 10;
+      v.gauge = i % 6;
+      v.shift = i % 5;
+      v.fix = (i / 2) % 5;
+      v.assist = i;
+      v.offset = i % 3 == 0 ? -500 : i % 3 == 1 ? 0 : 500;
+      v.autoTiming = i & 1;
+      v.autoBga = i % 3 == 0;
+      v.sudden = i & 1;
+      v.lifted = i & 2;
+      v.lift = v.cover = (i & 4) ? 1000 : 0;
+      v.duration = i & 1 ? 1 : 10000;
+      v.speed = i & 1 ? 2000 : 1;
+      skin.sample({.us = time}, panel, v, i % 3 != 1);
+      ASSERT_TRUE(skin.visible("chart_panel"));
+      for (const auto &e : skin.items()) {
+        if (e.path.empty())
+          continue;
+        ASSERT_GE(e.sx, 0);
+        ASSERT_GE(e.sy, 0);
+        ASSERT_TRUE(e.sw == -1 || e.sw > 0);
+        ASSERT_TRUE(e.sh == -1 || e.sh > 0);
+      }
+      time += 16000;
+    }
+    skin.sample({.us = time}, 0);
+    time += 500000;
+  }
+}
+
 TEST(LocalSkin, LuxeFlat) {
   const char *entry = std::getenv("SEPTONE_LUXE_FLAT");
   if (!entry)
@@ -447,14 +652,8 @@ TEST(LocalSkin, LuxeFlat) {
   EXPECT_EQ(skin.title(), original);
   EXPECT_FALSE(skin.visible("default_liftcover_button"));
   {
-    std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> surface(
-        SDL_CreateSurface(960, 540, SDL_PIXELFORMAT_RGBA32),
-        SDL_DestroySurface);
-    ASSERT_TRUE(surface);
-    std::unique_ptr<SDL_Renderer, decltype(&SDL_DestroyRenderer)> renderer(
-        SDL_CreateSoftwareRenderer(surface.get()), SDL_DestroyRenderer);
-    ASSERT_TRUE(renderer);
-    TextRenderer text(renderer.get());
+    std::vector<uint32_t> pixels(960 * 540);
+    TextRenderer text;
     std::string title;
     for (int i = 0; i < 10; ++i)
       title += "A1+\u65e5\u304b\u306a";
@@ -465,8 +664,9 @@ TEST(LocalSkin, LuxeFlat) {
       auto style = item.style;
       EXPECT_EQ(style.overflow, 1);
       auto draw = [&] {
-        return text.draw(title, style, 960 / skin.width(), 540 / skin.height(),
-                         540);
+        return text.draw(title, style,
+                         {pixels.data(), 960, 540, 960, 960 / skin.width(),
+                          540 / skin.height()});
       };
       EXPECT_FLOAT_EQ(draw().width, style.box.w);
       style.overflow = 0;
@@ -541,18 +741,35 @@ destination={label(7)}}
   EXPECT_EQ(Selection(entry()).items().front().style.size, 0);
 }
 
+TEST(Text, SmallPunctuationAtHalfScale) {
+  TextRenderer text;
+  std::array<uint32_t, 64 * 32> pixels{};
+  skin::Target target{pixels.data(), 64, 32, 64, .5, .5};
+  TextStyle style{"", 36, 0, 0, {255, 255, 255, 255}, {10, 10, 90, 10}};
+  for (auto label : {"A", ".", "!"}) {
+    pixels.fill(0);
+    text.draw(label, style, target);
+    EXPECT_TRUE(std::ranges::any_of(pixels, [](auto p) { return p & 255; }))
+        << label;
+  }
+}
+
 TEST(Text, LayoutAndPixels) {
   std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> surface(
-      SDL_CreateSurface(400, 100, SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface);
+      SDL_CreateSurface(400, 100, SDL_PIXELFORMAT_XRGB8888),
+      SDL_DestroySurface);
   ASSERT_TRUE(surface);
-  std::unique_ptr<SDL_Renderer, decltype(&SDL_DestroyRenderer)> renderer(
-      SDL_CreateSoftwareRenderer(surface.get()), SDL_DestroyRenderer);
-  ASSERT_TRUE(renderer);
-  TextRenderer text(renderer.get());
+  TextRenderer text;
+  skin::Target target{static_cast<uint32_t *>(surface->pixels),
+                      400,
+                      100,
+                      surface->pitch / 4,
+                      1,
+                      1};
   TextStyle style{"/missing.ttf",   32, 0, 0, {255, 0, 0, 255},
                   {200, 30, 50, 40}};
   auto draw = [&](std::string s = "A1+\u65e5\u304b\u306a") {
-    return text.draw(s, style, 1, 1, 100);
+    return text.draw(s, style, target);
   };
   auto full = draw();
   if (full.boxes && !std::getenv("GITHUB_ACTIONS") &&
@@ -564,7 +781,6 @@ TEST(Text, LayoutAndPixels) {
   EXPECT_GT(full.width, 50);
   EXPECT_EQ(full.left, 200);
   EXPECT_EQ(text.cachedGlyphs(), 6);
-  ASSERT_TRUE(SDL_FlushRenderer(renderer.get()));
   int ink = 0;
   for (int y = 0; y < 100; ++y)
     for (int x = 0; x < 400; ++x) {
@@ -797,32 +1013,47 @@ for _,ref in ipairs({101,170,176,177}) do
 end
 return skin
 )";
+  EXPECT_THROW(Selection(file, {}, {23, 0}, {.folderDepth = 1}),
+               std::invalid_argument);
   Selection first(file, {}, {23, 0});
-  ASSERT_EQ(first.items().size(), 3u);
-  EXPECT_EQ(first.items()[0].x, 40);
-  EXPECT_EQ(first.items()[0].sx, 25);
-  EXPECT_EQ(first.items()[1].sx, 35);
+  ASSERT_EQ(first.items().size(), 8u);
+  EXPECT_EQ(first.items()[0].x, 20);
+  EXPECT_EQ(first.items()[0].sx, 105);
+  EXPECT_EQ(first.items()[1].sx, 105);
+  EXPECT_EQ(first.items()[2].x, 40);
+  EXPECT_EQ(first.items()[2].sx, 25);
+  EXPECT_EQ(first.items()[3].sx, 35);
   Selection next(file, {}, {23, 0, 0, 42});
-  ASSERT_EQ(next.items().size(), 6u);
-  EXPECT_EQ(next.items()[2].sx, 5);
-  EXPECT_EQ(next.items()[3].sx, 45);
+  ASSERT_EQ(next.items().size(), 16u);
+  EXPECT_EQ(next.items()[7].sx, 5);
+  EXPECT_EQ(next.items()[10].sx, 45);
 }
 
 TEST_F(SelectionTest, ResultSkipsUnsupportedOrMissingDigitSheets) {
   auto file = root / "result.luaskin";
   std::ofstream(root / "sheet.png") << "geometry only";
   std::ofstream(file) << R"(
-local function value(id,src,rows)
-  return {id=id,ref=101,src=src,x=0,y=0,w=110,h=12,divx=11,divy=rows,digit=4}
+local function value(id,src,rows,x)
+  return {id=id,ref=101,src=src,x=x or 0,y=0,w=110,h=12,divx=11,divy=rows,digit=4}
 end
 local rect={{x=10,y=20,w=10,h=12}}
 return {w=1920,h=1080,source={{id=1,path="sheet.png"}},
-value={value("missing",2),value("stack",1,2),value("ex",1)},
+value={value("missing",2,1,800),value("stack",1,2,600),
+{id="ten",ref=101,src=1,x=200,y=0,w=100,h=12,divx=10,digit=4},
+{id="zero",ref=101,src=1,x=400,y=0,w=110,h=12,divx=11,digit=4,zeropadding=1},
+value("ex",1)},
 destination={{id="missing",dst=rect},{id="stack",dst=rect},
-{id="ex",dst=rect,op={1}},{id="ex",dst=rect},{id="ex",dst=rect}}}
+{id="ten",dst=rect},{id="zero",dst=rect},
+{id="ex",dst={{x=80,y=20,w=10,h=12}},op={1}},
+{id="ex",dst=rect},{id="ex",dst={{x=90,y=20,w=10,h=12}}}}}
 )";
   Selection skin(file, {}, {12, 0});
-  EXPECT_EQ(skin.items().size(), 2u);
+  ASSERT_EQ(skin.items().size(), 4u);
+  EXPECT_EQ(skin.items()[0].sx, 100);
+  EXPECT_EQ(skin.items()[1].sx, 100);
+  EXPECT_EQ(skin.items()[2].sx, 10);
+  EXPECT_EQ(skin.items()[3].sx, 20);
+  EXPECT_EQ(skin.items()[3].x, 40);
 }
 
 TEST_F(SelectionTest, DirectOptionClick) {

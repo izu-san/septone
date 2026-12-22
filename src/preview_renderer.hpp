@@ -1,5 +1,6 @@
 #pragma once
 #include "history.hpp"
+#include "sprite.hpp"
 #include "text.hpp"
 #include <SDL3/SDL.h>
 #include <memory>
@@ -27,7 +28,8 @@ public:
 private:
   using Texture = std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)>;
   std::unique_ptr<SDL_Renderer, decltype(&SDL_DestroyRenderer)> renderer;
+  settings::Frame surface{nullptr, SDL_DestroySurface};
   TextRenderer text;
-  std::unordered_map<std::string, Texture> textures;
-  SDL_Texture *texture(const std::string &path);
+  Texture frame{nullptr, SDL_DestroyTexture};
+  std::unordered_map<std::string, skin::Sheet> sheets;
 };

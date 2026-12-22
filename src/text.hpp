@@ -1,4 +1,5 @@
 #pragma once
+#include "sprite.hpp"
 #include <SDL3/SDL.h>
 #include <memory>
 #include <string>
@@ -8,7 +9,7 @@ struct TextStyle {
   int size = 0, align = 0, overflow = 0;
   SDL_Color color{255, 255, 255, 255};
   SDL_FRect box{}; // Bottom-left skin coordinates.
-  SDL_Color background{};
+  bool filter{};
 };
 
 struct TextMetrics {
@@ -16,13 +17,13 @@ struct TextMetrics {
   size_t glyphs, boxes;
 };
 
-// Main thread only. The borrowed renderer must outlive all cached textures.
+// The owning render thread keeps one glyph cache per renderer.
 class TextRenderer {
 public:
-  explicit TextRenderer(SDL_Renderer *renderer);
+  TextRenderer();
   ~TextRenderer();
   TextMetrics draw(const std::string &text, const TextStyle &style,
-                   float xScale, float yScale, float outputHeight);
+                   skin::Target target, SDL_FRect clip = {});
   size_t cachedGlyphs() const;
 
 private:
