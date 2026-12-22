@@ -75,7 +75,7 @@ int run_window(Selection *skin, const char *root,
                    SDL_GetKeyboardFocus() == window.get()};
   Uint64 returnedAt = 0;
   bool monitorDirty = false;
-  Uint64 lastDraw = 0;
+  Uint64 lastDraw = 0, lastSkin = SDL_GetTicks();
   for (;;) {
     if (monitorDirty && SDL_GetTicks() - lastDraw >= 33) {
       if (editor.open() && !refresh())
@@ -83,7 +83,16 @@ int run_window(Selection *skin, const char *root,
       monitorDirty = false;
       lastDraw = SDL_GetTicks();
     }
-    if (monitorDirty) {
+    if (skin && !editor.open()) {
+      if (SDL_GetTicks() - lastSkin >= 16) {
+        lastSkin = SDL_GetTicks();
+        showPanel();
+        if (!refresh())
+          return fail("Animate selection");
+      }
+      if (!SDL_WaitEventTimeout(&event, 16))
+        continue;
+    } else if (monitorDirty) {
       if (!SDL_WaitEventTimeout(&event, 33))
         continue;
     } else if (!SDL_WaitEvent(&event))
@@ -148,6 +157,29 @@ int run_window(Selection *skin, const char *root,
         return fail("Options");
       continue;
     }
+    if (skin && !editor.open() && event.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
+        event.button.windowID == focus.window &&
+        (event.button.button == SDL_BUTTON_LEFT ||
+         event.button.button == SDL_BUTTON_RIGHT)) {
+      int w, h;
+      if (!SDL_GetWindowSize(window.get(), &w, &h) || w <= 0 || h <= 0)
+        continue;
+      int id = skin->click(event.button.x * skin->width() / w,
+                           (1 - event.button.y / h) * skin->height(),
+                           event.button.button == SDL_BUTTON_RIGHT);
+      auto v = editor.active.view;
+      if (id == 330)
+        v.sudden = !v.sudden;
+      if (id == 331)
+        v.lifted = !v.lifted;
+      if (v != editor.active.view) {
+        editor.remember(v, editor.active.visible);
+        showPanel();
+      }
+      if (!refresh())
+        return fail("Skin click");
+      continue;
+    }
     if (panel() && (joystick || event.type == SDL_EVENT_KEY_DOWN ||
                     event.type == SDL_EVENT_KEY_UP ||
                     event.type == SDL_EVENT_MOUSE_BUTTON_DOWN)) {
@@ -177,23 +209,6 @@ int run_window(Selection *skin, const char *root,
         if (down && (action == Key4 || action == Key6))
           v.duration =
               std::clamp(v.duration + (action == Key4 ? -1 : 1), 1, 10000);
-        if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
-            event.button.button == SDL_BUTTON_LEFT) {
-          int w, h;
-          SDL_GetWindowSize(window.get(), &w, &h);
-          if (w <= 0 || h <= 0)
-            continue;
-          float x = event.button.x * skin->width() / w,
-                y = (1 - event.button.y / h) * skin->height();
-          for (auto &item : skin->items())
-            if (x >= item.x && x < item.x + item.w && y >= item.y &&
-                y < item.y + item.h) {
-              if (item.id == "default_lanecover_button")
-                v.sudden = !v.sudden;
-              if (item.id == "default_liftcover_button")
-                v.lifted = !v.lifted;
-            }
-        }
       }
       if (v != editor.active.view || bga != editor.active.visible) {
         editor.remember(v, bga);

@@ -28,6 +28,7 @@ struct Snapshot {
   bool unsaved = false, ready = false, adjusting = false;
   double fade = 0;
   int graph = 2;
+  SkinFrame skin;
   using Graph = std::array<std::array<float, 6>, 500>;
   std::shared_ptr<const Graph> levels;
   scoring::Lamp lamp = scoring::Lamp::Failed;

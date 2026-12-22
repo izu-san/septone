@@ -3,8 +3,7 @@
 #include "video.hpp"
 #include <algorithm>
 #include <cairo-xcb.h>
-#include <charconv>
-#include <fstream>
+
 namespace play {
 namespace {
 using Surface =
@@ -87,15 +86,8 @@ struct Canvas {
     cairo_rectangle(c, 0, 0, w, h);
     cairo_clip(c);
     cairo_set_source_surface(c, src, -e.sx, -e.sy);
-    cairo_paint(c);
+    cairo_paint_with_alpha(c, e.style.color.a / 255.);
     cairo_restore(c);
-  }
-  void png(const Element &e) {
-    Surface src(cairo_image_surface_create_from_png(e.path.c_str()),
-                cairo_surface_destroy);
-    if (cairo_surface_status(src.get()))
-      throw std::runtime_error("missing skin image: " + e.id);
-    paint(src.get(), e);
   }
   void picture(const Image &image, const Element &e) {
     if (!image)
@@ -108,46 +100,13 @@ struct Canvas {
     paint(src.get(), e);
   }
 };
-Element decide(const fs::path &root, SkinTiming &timing) {
-  // Luxe's relaxed JSON contains legacy encoding and omitted separators.
-  // Read only its supported background source, never arbitrary paths.
-  std::ifstream file(root / "Luxe_Flat/decide/decide.json");
-  std::string line;
-  bool background = false;
-  while (std::getline(file, line)) {
-    auto read = [&](std::string_view key, int64_t &field) {
-      auto start = line.find_first_not_of(" \t");
-      if (start == line.npos ||
-          !std::string_view(line).substr(start).starts_with(key))
-        return;
-      auto colon = line.find(':', start + key.size());
-      auto pos = colon == line.npos ? line.npos
-                                    : line.find_first_not_of(" \t", colon + 1);
-      int ms{};
-      if (pos == line.npos)
-        throw std::runtime_error("missing Decide time");
-      auto [end, error] =
-          std::from_chars(line.data() + pos, line.data() + line.size(), ms);
-      if (error != std::errc{} || ms < 0 ||
-          line.find_first_not_of(", \t\r", end - line.data()) != line.npos)
-        throw std::runtime_error("invalid Decide time");
-      field = int64_t(ms) * 1000;
-    };
-    read("\"input\"", timing.input);
-    read("\"scene\"", timing.scene);
-    read("\"fadeout\"", timing.fade);
-    background |= line.contains("../customize/decide_bg/*.png");
-  }
-  if (background) {
-    fs::path path;
-    for (auto &f :
-         fs::directory_iterator(root / "Luxe_Flat/customize/decide_bg"))
-      if (f.is_regular_file() && f.path().extension() == ".png" &&
-          (path.empty() || f.path() < path))
-        path = f.path();
-    return {"decide", 0, 0, 1920, 1080, "", path.string()};
-  }
-  throw std::runtime_error("missing decide background declaration");
+fs::path decideBackground(const fs::path &root) {
+  fs::path path;
+  for (auto &f : fs::directory_iterator(root / "Luxe_Flat/customize/decide_bg"))
+    if (f.is_regular_file() && f.path().extension() == ".png" &&
+        (path.empty() || f.path() < path))
+      path = f.path();
+  return path;
 }
 std::string number(int v) { return std::to_string(v); }
 constexpr const char *modes[] = {"NORMAL",   "MIRROR",   "RANDOM",   "R-RANDOM",
@@ -174,48 +133,18 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
     auto initial = start.screen;
     const auto rules = t.rules.label();
     std::map<std::string, Element> items;
-    if (initial == Screen::Decide)
-      canvas.png(decide(root, timing));
-    else {
-      Selection skin(root / (initial == Screen::Game
-                                 ? "WMII_FHD/play/play7ac.luaskin"
-                                 : "WMII_FHD/result/result.luaskin"),
-                     {}, start.scores);
-      timing = skin.timing;
-      for (auto &e : skin.items())
-        items[e.id] = e;
-      canvas.png(items.at(initial == Screen::Game ? "background"
-                          : start.lamp == scoring::Lamp::Failed
-                              ? "bg_default_failed"
-                              : "bg_default_clear"));
-      for (auto name :
-           {"songinfobar", "songinfobar_center", "topShadow", "bottomShadow"})
-        if (items.contains(name) && !items.at(name).path.empty())
-          canvas.png(items.at(name));
-      if (initial == Screen::Result) {
-        for (auto name : {"mainFrame", "whiteBar"})
-          if (items.contains(name) && !items.at(name).path.empty())
-            canvas.png(items.at(name));
-        // Decode each digit sheet once while building the static result.
-        std::map<std::string, Surface> sheets;
-        for (auto &e : skin.items()) {
-          if (!e.id.starts_with("score:"))
-            continue;
-          auto [it, added] =
-              sheets.try_emplace(e.path, nullptr, cairo_surface_destroy);
-          if (added)
-            it->second.reset(
-                cairo_image_surface_create_from_png(e.path.c_str()));
-          if (!cairo_surface_status(it->second.get()))
-            canvas.paint(it->second.get(), e);
-        }
-      }
-    }
-    Surface base(cairo_image_surface_create(CAIRO_FORMAT_RGB24, 960, 540),
-                 cairo_surface_destroy);
-    Context copy(cairo_create(base.get()), cairo_destroy);
-    cairo_set_source_surface(copy.get(), canvas.buffer.get(), 0, 0);
-    cairo_paint(copy.get());
+    Selection skin(
+        root / (initial == Screen::Game     ? "WMII_FHD/play/play7ac.luaskin"
+                : initial == Screen::Decide ? "Luxe_Flat/decide/decide.json"
+                                            : "WMII_FHD/result/result.luaskin"),
+        {}, start.scores);
+    timing = skin.timing;
+    std::map<std::string, Surface> sheets;
+    auto background = initial == Screen::Decide
+                          ? decideBackground(root).string()
+                          : std::string{};
+    if (initial == Screen::Decide && background.empty())
+      throw std::runtime_error("missing Decide background");
     Video tracks[3];
     auto passed = t.notes.begin();
     std::array<const scoring::Note *, 8> holds{};
@@ -229,29 +158,62 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
         std::lock_guard lock(mutex);
         s = state;
       }
-      cairo_save(canvas.c);
-      cairo_identity_matrix(canvas.c);
-      cairo_set_source_surface(canvas.c, base.get(), 0, 0);
-      cairo_paint(canvas.c);
-      cairo_restore(canvas.c);
+      canvas.box(0, 0, 1920, 1080, 0);
       int ex = s.last ? s.last->ex : 0;
       int active = initial == Screen::Result ? s.graph
                    : s.last                  ? int(s.last->active)
                                              : s.options.view.gauge;
       int gauge = s.last ? int(s.last->levels[active]) : active < 3 ? 20 : 100;
+      auto frame = s.skin;
+      frame.ex = ex;
+      frame.clear = s.lamp != scoring::Lamp::Failed;
+      frame.combo = s.last ? s.last->combo : 0;
+      frame.gauge = s.last ? s.last->levels[active] : gauge;
+      frame.gaugeType = active;
+      frame.notes = t.notes.size();
+      const auto &view = s.options.view;
+      skin.sample(frame, 0, view, !s.hidden);
+      items.clear();
+      for (auto &e : skin.items()) {
+        items[e.id] = e;
+        const auto &path = initial == Screen::Decide ? background : e.path;
+        if (path.empty() || e.id == "bga")
+          continue;
+        auto [it, added] =
+            sheets.try_emplace(path, nullptr, cairo_surface_destroy);
+        if (added)
+          it->second.reset(cairo_image_surface_create_from_png(path.c_str()));
+        if (cairo_surface_status(it->second.get())) {
+          if (e.id.starts_with("score:"))
+            continue;
+          throw std::runtime_error("missing skin image: " + e.id);
+        }
+        canvas.paint(it->second.get(), e);
+        if (initial == Screen::Decide) {
+          auto color = e.style.color;
+          cairo_save(canvas.c);
+          cairo_set_operator(canvas.c, CAIRO_OPERATOR_MULTIPLY);
+          canvas.box(e.x, 1080 - e.y - e.h, e.w, e.h,
+                     (color.r << 16) | (color.g << 8) | color.b);
+          cairo_restore(canvas.c);
+        }
+      }
       if (initial == Screen::Game) {
         auto cues = t.at(s.now, s.miss);
         Image images[3];
         for (int i = 0; i < 3; i++)
           images[i] = tracks[i].sample(cues[i], s.now, t, dir, i == 1);
-        auto &screen = items.at("bga");
-        canvas.box(screen.x, 1080 - screen.y - screen.h, screen.w, screen.h, 0);
-        if (!s.hidden) {
-          if (images[2])
-            canvas.picture(images[2], screen);
-          else
-            for (int i = 0; i < 2; i++)
-              canvas.picture(images[i], screen);
+        if (items.contains("bga")) {
+          auto &screen = items.at("bga");
+          canvas.box(screen.x, 1080 - screen.y - screen.h, screen.w, screen.h,
+                     0);
+          if (!s.hidden) {
+            if (images[2])
+              canvas.picture(images[2], screen);
+            else
+              for (int i = 0; i < 2; i++)
+                canvas.picture(images[i], screen);
+          }
         }
         auto &v = s.options.view;
         double lift = v.lifted ? v.lift / 1000. : 0;

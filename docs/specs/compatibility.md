@@ -44,3 +44,5 @@ Skin support covers the installed Decide header and background, play and result 
 | Held 5 rerolls, 7 retains eligible seed at fade end. Failure START/SELECT quick retry bypasses Result | MusicResult, PlayerResource, BMSPlayer | Play.RetrySeeds, Stage.Retry. Check simultaneous holds and branch redraws | #40, #70 |
 | 5 auto, 6 next replay, 7 replay on selection, score protection | MusicSelectKeyProperty, BMSPlayerMode, ReplayData, MusicResult | Planned test. Auto then replay a seeded run. Verify unchanged standard records and reproduced seed and inputs | #72, #73 |
 | Restart, play, inspect previous best, retry and return | MusicSelector, BMSPlayer, MusicResult | History.Reopen and Stage.LocalPlayback cover parts. Repeat route with unmodified skins before sign-off | #40, #74 |
+
+See [shared skin evaluation](skin-evaluation.md) for the updated runtime coverage, property inventory and boundary traces for #63.

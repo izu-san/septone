@@ -98,7 +98,8 @@ struct Selection::Script {
     SDL_FRect box{coordinate(L, 17), coordinate(L, 18), coordinate(L, 19),
                   coordinate(L, 20)};
     auto channel = [L](int i) {
-      return static_cast<Uint8>(std::clamp(coordinate(L, i), 0.f, 255.f));
+      return static_cast<Uint8>(
+          std::lround(std::clamp(coordinate(L, i), 0.f, 255.f)));
     };
     SDL_Color color{channel(21), channel(22), channel(23), channel(24)};
     SDL_Color background{};
@@ -176,7 +177,7 @@ Selection::Selection(const fs::path &entry, const fs::path &tables,
   lua_pushinteger(L, scores.bestEx);
   lua_pushinteger(L, scores.bestBp);
   script->check(lua_pcall(L, 7, 1, 0));
-  move(0);
+  sample({});
 }
 Selection::~Selection() = default;
 
@@ -211,29 +212,88 @@ void Selection::panel(int number, const settings::LaneView &options,
   bga = visible;
   update(0, "panel", number);
 }
-void Selection::update(int step, const char *action, int panel) {
+void Selection::sample(SkinFrame next, int panel, settings::LaneView options,
+                       bool visible) {
+  if (next.us < 0)
+    throw std::invalid_argument("negative skin time");
+  frame = next;
+  view = options;
+  bga = visible;
+  update(0, "sample", panel);
+}
+int Selection::click(float x, float y, bool right) {
+  update(0, "click", activePanel, x, y, right);
+  return event;
+}
+void Selection::update(int step, const char *action, int panel, float x,
+                       float y, bool right) {
+  activePanel = panel;
+  if (std::string_view(action) != "sample" &&
+      std::string_view(action) != "click")
+    frame.us = std::chrono::duration_cast<std::chrono::microseconds>(
+                   std::chrono::steady_clock::now() - epoch)
+                   .count();
   auto *L = script->vm.get();
   script->pending.clear();
+  lua_pushcfunction(L, [](lua_State *L) {
+    const auto &skin = *static_cast<Selection *>(lua_touserdata(L, 2));
+    const auto &v = skin.view;
+    const auto &f = skin.frame;
+    lua_pushvalue(L, 1);
+    lua_createtable(L, 0, 36);
+    auto number = [L](const char *name, lua_Number n) {
+      lua_pushnumber(L, n);
+      lua_setfield(L, -2, name);
+    };
+    auto integer = [L](const char *name, lua_Integer n) {
+      lua_pushinteger(L, n);
+      lua_setfield(L, -2, name);
+    };
+    auto flag = [L](const char *name, bool value) {
+      lua_pushboolean(L, value);
+      lua_setfield(L, -2, name);
+    };
+    integer("panel", skin.activePanel);
+    integer("mode", v.mode);
+    integer("duration", v.duration);
+    flag("sudden", v.sudden);
+    flag("lifted", v.lifted);
+    flag("bga", skin.bga);
+    integer("gauge", v.gauge);
+    integer("shift", v.shift);
+    integer("fix", v.fix);
+    integer("assist", v.assist);
+    integer("offset", v.offset);
+    flag("autoTiming", v.autoTiming);
+    flag("autoBga", v.autoBga);
+    integer("speed", v.speed);
+    number("lift", v.lifted ? v.lift / 1000. : 0);
+    number("cover", v.sudden ? v.cover / 1000. : 0);
+    integer("us", f.us);
+    integer("fade", f.fade);
+    integer("ready", f.ready);
+    integer("play", f.play);
+    integer("ex", f.ex);
+    integer("combo", f.combo);
+    integer("maxCombo", f.maxCombo);
+    integer("notes", f.notes);
+    integer("gaugeType", f.gaugeType);
+    number("level", f.gauge);
+    flag("clear", f.clear);
+    for (int i = 3; i <= 7; ++i)
+      lua_pushvalue(L, i);
+    lua_call(L, 6, 17);
+    return 17;
+  });
   lua_pushvalue(L, 1);
+  lua_pushlightuserdata(L, this);
   lua_pushinteger(L, step);
   lua_pushstring(L, action);
-  lua_pushinteger(L, panel);
-  lua_pushinteger(L, view.mode);
-  lua_pushinteger(L, view.duration);
-  lua_pushboolean(L, view.sudden);
-  lua_pushboolean(L, view.lifted);
-  lua_pushboolean(L, bga);
-  lua_pushinteger(L, view.gauge);
-  lua_pushinteger(L, view.shift);
-  lua_pushinteger(L, view.fix);
-  lua_pushinteger(L, std::chrono::duration_cast<std::chrono::microseconds>(
-                         std::chrono::steady_clock::now() - epoch)
-                         .count());
-  lua_pushinteger(L, view.assist);
-  lua_pushinteger(L, view.offset);
-  lua_pushboolean(L, view.autoTiming);
-  lua_pushboolean(L, view.autoBga);
-  script->check(lua_pcall(L, 16, 16, 0));
+  lua_pushnumber(L, x);
+  lua_pushnumber(L, y);
+  lua_pushinteger(L, right ? -1 : 1);
+  script->check(lua_pcall(L, 7, 17, 0));
+  event = lua_tointeger(L, 18);
   directory = lua_toboolean(L, 17);
   timing = {lua_tointeger(L, 10), lua_tointeger(L, 11), lua_tointeger(L, 12),
             lua_tointeger(L, 13), lua_tointeger(L, 14), lua_tointeger(L, 15),

@@ -151,6 +151,7 @@ void Attempt::tick(int64_t nowUs) {
   auto &result = judge.result();
   while (seen < result.trace.size()) {
     view.last = result.trace[seen++];
+    view.skin.maxCombo = std::max(view.skin.maxCombo, view.last->combo);
     auto &v = view.options.view;
     auto offset = view.last->offset;
     if (v.autoTiming && view.last->grade <= scoring::Grade::Good &&
@@ -326,6 +327,10 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
     Stage stage;
     Attempt attempt(timeline, song, mapping, next.options.view);
     auto &s = attempt.view;
+    if (next.screen == Screen::Result)
+      next.skin = {.maxCombo = next.skin.maxCombo};
+    else
+      next.skin = {};
     s = stage.state = next;
     auto &engine = attempt.engine;
     std::optional<audio::Device> device;
@@ -391,6 +396,7 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
         continue;
       }
       auto now = audio::capture(SDL_GetTicksNS());
+      s.skin.us = now - attempt.flow.since;
       if (end >= 0) {
         auto &timing = attempt.flow.timing;
         bool failed = attempt.result().stopped;
@@ -411,6 +417,8 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
           s.screen = Screen::Result;
           break;
         }
+        if (elapsed >= 0)
+          s.skin.fade = s.skin.us - elapsed;
         s.fade = fade ? std::clamp(double(elapsed) / fade, 0., 1.) : 1.;
         {
           std::lock_guard lock(stage.mutex);
@@ -420,6 +428,10 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
         continue;
       }
       auto command = attempt.flow.advance(s, now);
+      if (attempt.flow.ready >= 0)
+        s.skin.ready = attempt.flow.ready - attempt.flow.since;
+      if (attempt.flow.fade >= 0)
+        s.skin.fade = attempt.flow.fade - attempt.flow.since;
       if (command == Command::Leave)
         return;
       if (command == Command::Play || command == Command::Retry ||
@@ -448,6 +460,8 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
           throw std::runtime_error("PipeWire playback unavailable");
         if (engine.active()) {
           attempt.tick(audio::capture(pump));
+          if (s.skin.play < 0)
+            s.skin.play = s.skin.us;
           if (s.screen == Screen::Result) {
             std::fprintf(stderr,
                          "Result after %lld frames, %lld non-silent blocks\n",

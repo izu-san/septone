@@ -70,7 +70,10 @@ bool PreviewRenderer::present(const Selection &skin,
     if (auto *tex = texture(item.path)) {
       SDL_FRect src{item.sx, item.sy, item.sw < 0 ? float(tex->w) : item.sw,
                     item.sh < 0 ? float(tex->h) : item.sh};
-      if (!SDL_RenderTexture(r, tex, &src, &dst))
+      auto color = item.style.color;
+      if (!SDL_SetTextureAlphaMod(tex, color.a) ||
+          !SDL_SetTextureColorMod(tex, color.r, color.g, color.b) ||
+          !SDL_RenderTexture(r, tex, &src, &dst))
         return false;
     }
     return true;

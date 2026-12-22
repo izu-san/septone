@@ -112,26 +112,38 @@ local function folder(n)
     return #parents < 2
 end
 
-local chosen = {}
+local chosen, flags = {}, {}
 local panel = 0
 local function option(id)
     if id >= 21 and id <= 23 then return id == panel + 20 end
+    if flags[id]~=nil then return flags[id] end
     if chosen[id] then return true end
     return (id == 1 and folder(current)) or (id == 2 and not folder(current))
+end
+
+-- Repeated frame callbacks must not flood stderr or grow the cache unboundedly.
+local reported, remaining = {}, 256
+local function report(message)
+    if remaining==0 then return end
+    message=tostring(message):sub(1,2048)
+    if reported[message] then return end
+    reported[message]=true
+    remaining=remaining-1
+    io.stderr:write(message,"\n")
+    if remaining==0 then io.stderr:write(entry, ": further diagnostics suppressed\n") end
 end
 
 local function unsupported(name, source)
     return function()
         local message = (source or "") .. "unsupported call " .. name
-        io.stderr:write(debug.traceback(message, 2), "\n")
+        report(debug.traceback(message, 2))
         error(message, 2)
     end
 end
 
 local function api(name, fields)
     return setmetatable(fields or {}, {__index = function(_, key)
-        io.stderr:write(debug.getinfo(2, "S").source, ": unsupported call or field ",
-                        name, ".", tostring(key), "\n")
+        report(debug.getinfo(2, "S").source .. ": unsupported call or field " .. name .. "." .. tostring(key))
         return nil
     end})
 end
@@ -166,23 +178,83 @@ local function copy(library)
 end
 
 -- Module caches and globals belong to one pass only.
-local refs, clock, opened = {}, 0, 0
-if entry == "result.luaskin" then
-    refs = {[101]=ex, [177]=bp, [170]=bestEx, [176]=bestBp}
+local off, unset = math.mininteger, -2147483648
+local timers, events, active, hits, shifts = {}, {}, {}, {}, {}
+local refs, indices, clock, depth, pending = {}, {}, 0, 0
+local gaugeType, gaugeLevel = 0, 0
+local result = entry == "result.luaskin"
+local playing = entry == "play7ac.luaskin"
+local deciding = entry == "decide.json"
+if result then refs = {[101]=ex,[177]=bp,[170]=bestEx,[176]=bestBp}
+elseif not playing and not deciding then timers[11] = 0 end
+
+local function settings(f)
+    clock=f.us
+    gaugeType,gaugeLevel=f.gaugeType,f.level
+    flags[41],flags[40]=f.bga,not f.bga
+    indices = {[42]=f.mode,[40]=f.gauge,[55]=f.fix,[78]=f.shift,
+               [330]=f.sudden and 1 or 0,[331]=f.lifted and 1 or 0,
+               [72]=f.autoBga and 1 or f.bga and 0 or 2,[75]=f.autoTiming and 1 or 0}
+    for i=1,7 do indices[300+i]=(f.assist >> (i-1)) & 1 end
+    refs[12],refs[310],refs[311]=f.offset,f.speed//100,f.speed%100
+    refs[312],refs[313]=f.duration,f.duration*3//5
+end
+local function number(id)
+    local n = refs[id]
+    if id == 170 then return math.max(0,n or 0) end
+    if id == 101 or id == 177 or id == 176 or id==107 or id==407 or id==74 or id==75 then return n and n >= 0 and n or unset end
+    return n or 0
+end
+local function timer(id) return timers[id] or off end
+local function elapsed(id, divisor)
+    local start = timer(id)
+    if start == off then return -1 end
+    local dt = clock - start
+    return dt < 0 and -((-dt)//divisor) or dt//divisor
+end
+local function setTimer(id, start)
+    assert(math.type(id)=="integer" and id>=10000 and id<=19999,"protected timer")
+    assert(math.type(start)=="integer" and (start==off or start>=0),"invalid timer start")
+    if not active[id] then timers[id]=start end
+    return true
+end
+local function invoke(fn,...)
+    local ok, value = pcall(fn,...)
+    if ok then return value end
+    report(entry .. ": " .. tostring(value))
+end
+local function dispatch(id,a,b)
+    assert(depth<16,"skin event recursion limit")
+    local event = events[id]
+    local fn = event and event.action or id
+    if type(fn)=="function" then
+        depth=depth+1
+        local ok,err=pcall(fn,a or 0,b or 0)
+        depth=depth-1
+        if not ok then error(err,0) end
+    else error("unsupported skin event "..tostring(fn),2) end
+    if event then event.last=clock end
+    return true
+end
+local function offset(id)
+    return shifts[id] or {x=0,y=0,w=0,h=0,r=0,a=0}
 end
 local function run(config)
     local state = api("main_state", {
-        option = option,
-        offset = function() return {x=0,y=0,w=0,h=0,a=0} end,
+        option = option, offset = function(id) return copy(offset(id)) end,
         select_pressed = function() return panel == 2 or panel == 3 end,
+        start_pressed = function() return panel == 1 or panel == 3 end,
         text = function(id) return (id == 10 or id == 12) and songs[current] or "" end,
-        number = function(id) return refs[id] or 0 end,
-        timer_off_value = math.mininteger,
-        timer = function(id)
-            if id == 11 then return 0 end
-            if panel > 0 and id == 20+panel then return opened end
-            return math.mininteger
-        end,
+        number = number, event_index = function(id) return indices[id] or 0 end,
+        exscore = function() return refs[101] or 0 end,
+        gauge = function() return playing and gaugeLevel or 0 end,
+        gauge_type = function() return playing and gaugeType or 0 end,
+        timer_off_value = off, timer = timer, set_timer = setTimer, event_exec = dispatch,
+        timer_is_on = function(id) return timer(id)~=off end,
+        timer_is_off = function(id) return timer(id)==off end,
+        timer_elapsed = function(id) return elapsed(id,1) end,
+        timer_elapsed_ms = function(id) return elapsed(id,1000) end,
+        timer_elapsed_seconds = function(id) return timer(id)==off and -1 or elapsed(id,1)/1e6 end,
         time = function() return clock end
     })
 
@@ -190,14 +262,14 @@ local function run(config)
         skin_config = config, coroutine = api("coroutine"),
         xpcall = function(fn, handler, ...)
             return xpcall(fn, function(message)
-                io.stderr:write(tostring(message), "\n")
+                report(message)
                 return handler(message)
             end, ...)
         end,
         assert = assert, error = error, ipairs = ipairs, pairs = pairs, next = next,
         pcall = function(...)
             local result = table.pack(pcall(...))
-            if not result[1] then io.stderr:write(tostring(result[2]), "\n") end
+            if not result[1] then report(result[2]) end
             return table.unpack(result, 1, result.n)
         end, select = select, tonumber = tonumber, tostring = tostring,
         type = type, math = copy(math), string = copy(string), table = copy(table), utf8 = copy(utf8),
@@ -230,7 +302,82 @@ local function run(config)
     return execute(entry)
 end
 
-local header = run()
+-- Relaxed Decide data uses legacy label bytes, line comments and adjacent
+-- objects. Parse data only. Never expose this reader to skin chunks.
+local function decide()
+    local file <close> = assert(io.open(assert(resolve(entry)),"rb"))
+    local raw=assert(file:read(4194305))
+    assert(#raw<=4194304,"oversized Decide skin")
+    local pos, budget=1,100000
+    local function peek()
+        repeat
+            pos=raw:find("%S",pos) or #raw+1
+            if raw:sub(pos,pos+1)~="//" then return raw:sub(pos,pos) end
+            pos=raw:find("\n",pos,true) or #raw+1
+        until false
+    end
+    local function quoted()
+        assert(peek()=='"',"expected Decide string at byte "..pos)
+        local start=pos+1
+        pos=start
+        while true do
+            local i=assert(raw:find('["\\]',pos),"unterminated Decide string")
+            if raw:sub(i,i)=='"' then
+                pos=i+1
+                return raw:sub(start,i-1)
+            end
+            pos=i+2
+        end
+    end
+    local function read(depth)
+        budget=budget-1
+        assert(depth<=32 and budget>=0,"Decide structure limit")
+        local c=peek()
+        if c=='"' then return quoted() end
+        if c=="{" or c=="[" then
+            local t,close={},c=="{" and "}" or "]"
+            pos=pos+1
+            while peek()~=close do
+                local key=#t+1
+                if c=="{" then
+                    key=quoted()
+                    assert(peek()==":","expected Decide colon at byte "..pos)
+                    pos=pos+1
+                end
+                t[key]=read(depth+1)
+                local next=peek()
+                if next=="," then pos=pos+1
+                elseif next~=close and next~="{" then error("expected Decide separator at byte "..pos) end
+            end
+            pos=pos+1
+            return t
+        end
+        local token=assert(raw:match("^[%w.+%-]+",pos),"invalid Decide value at byte "..pos)
+        pos=pos+#token
+        if token=="true" or token=="false" then return token=="true" end
+        return assert(tonumber(token),"invalid Decide number at byte "..pos)
+    end
+    local data=read(0)
+    assert(peek()=="","trailing Decide data")
+    for _,key in ipairs({"input","scene","fadeout"}) do
+        local n=data[key]
+        assert(n==nil or (math.type(n)=="integer" and n>=0 and n<=2147483647),"invalid Decide time "..key)
+    end
+    local found=false
+    for _,src in ipairs(data.source or {}) do
+        if src.path=="../customize/decide_bg/*.png" then found=true end
+    end
+    assert(found,"missing Decide background")
+    for _,d in ipairs(data.destination or {}) do
+        if d.id=="bg" then
+            d.id="background"
+            return {w=1920,h=1080,scene=data.scene,input=data.input,fadeout=data.fadeout,destination={d}}
+        end
+    end
+    error("missing Decide background destination")
+end
+
+local header = deciding and decide() or run()
 local choices = {}
 for _, property in ipairs(header.property or {}) do
     if property.item and property.item[1] then choices[property.name] = property.item[1].op end
@@ -241,13 +388,19 @@ for _, item in ipairs(header.offset or {}) do
     offsets[item.name] = {x=0, y=0, w=0, h=0, r=0, g=0, b=0, a=0}
 end
 local config = api("skin_config", {option = choices, offset = offsets, file_path = {}, get_path = function(path) return path end})
-local skin = run(config)
+local skin = deciding and header or run(config)
 local function index(entries, field)
     local result = {}
     for _, item in ipairs(entries or {}) do result[item.id] = field and item[field] or item end
     return result
 end
 local sources = index(skin.source, "path")
+local paths={}
+local function imagePath(source)
+    if not source then return nil end
+    if paths[source]==nil then paths[source]=resolve(source,true) or false end
+    return paths[source] or nil
+end
 local images = index(skin.image)
 local sets = index(skin.imageset, "images")
 local selectors = index(skin.imageset)
@@ -255,25 +408,119 @@ local values = index(skin.value)
 local fonts = index(skin.font, "path")
 local texts = index(skin.text)
 
-local function layout(destination, id)
-    local rect = {}
-    for _, frame in ipairs(destination.dst) do
-        for key, value in pairs(frame) do rect[key] = value end
+local custom = skin.customTimers or {}
+local order = {}
+for _,t in ipairs(custom) do
+    assert(math.type(t.id)=="integer" and t.id>=10000 and t.id<=19999,"invalid custom timer")
+    if t.timer then active[t.id]=true end
+end
+for _,e in ipairs(skin.customEvents or {}) do
+    if e.id>=1000 and e.id<=1999 then
+        if not events[e.id] then order[#order+1]=e.id end
+        events[e.id]={action=e.action,condition=e.condition,interval=e.minInterval or 0}
     end
-    assert(rect.x and rect.y and rect.w and rect.h, "incomplete destination " .. tostring(id))
-    local image = images[id]
-    local path = image and sources[image.src]
-    return {key = id, id = tostring(id), x = rect.x, y = rect.y, w = rect.w, h = rect.h,
-            path = path and resolve(path, true), image = image, op = destination.op,
-            draw = destination.draw, timer = destination.timer, alpha = rect.a, rect = rect}
+end
+table.sort(order)
+table.sort(custom,function(a,b) return a.id<b.id end)
+local function tick()
+    for _,t in ipairs(custom) do
+        if t.timer then
+            local value=invoke(t.timer)
+            timers[t.id]=math.type(value)=="integer" and value>=0 and value or off
+        end
+    end
+    for _,id in ipairs(order) do
+        local e=events[id]
+        if e.condition and invoke(e.condition) and (not e.last or clock-e.last>=1000*e.interval) then
+            invoke(dispatch,id)
+        end
+    end
 end
 
--- The single-song renderer consumes fixed geometry and static art.
-if entry == "play7ac.luaskin" or entry == "result.luaskin" then
+local channels = {"x","y","w","h","r","g","b","a"}
+local function layout(destination, id)
+    local rect = {time=0,r=255,g=255,b=255,a=255}
+    local frames, acc = {}, 0
+    assert(#destination.dst<=4096,"too many destination frames")
+    local loop=destination.loop or 0
+    assert(type(loop)=="number" and loop>=-1 and loop<=2147483647,"invalid loop")
+    for _, frame in ipairs(destination.dst) do
+        rect=copy(rect)
+        for key, value in pairs(frame) do rect[key] = value end
+        if acc==0 then acc=rect.acc or 0 end
+        assert(type(rect.time)=="number" and rect.time>=0 and rect.time<=2147483647,"invalid frame time")
+        rect.time=math.floor(rect.time)
+        local i=#frames+1
+        while i>1 and frames[i-1].time>rect.time do frames[i]=frames[i-1]; i=i-1 end
+        frames[i]=rect
+    end
+    local first=frames[1]
+    assert(first and first.x and first.y and first.w and first.h, "incomplete destination " .. tostring(id))
+    for _,frame in ipairs(frames) do
+        for _,key in ipairs(channels) do
+            assert(type(frame[key])=="number" and math.abs(frame[key])<=1000000,
+                   "invalid "..key.." for "..tostring(id))
+        end
+    end
+    local image = images[id]
+    local path = image and sources[image.src]
+    local offsets={}
+    for _,key in ipairs(destination.offsets or {}) do offsets[key]=true end
+    if destination.offset then offsets[destination.offset]=true end
+    return {key=id,id=tostring(id),frames=frames,rect=copy(rect),acc=acc,loop=math.floor(loop),
+            path=imagePath(path),image=image,op=destination.op,offsets=offsets,
+            center=destination.offsetcenter or 0,draw=destination.draw,timer=destination.timer}
+end
+
+local function visible(item)
+    local start = 0
+    if type(item.timer)=="function" then start=invoke(item.timer)
+    elseif item.timer and item.timer~=0 then start=timer(item.timer) end
+    if math.type(start)~="integer" or start==off then return false end
+    local time = clock//1000 - start//1000
+    local frames, loop = item.frames, item.loop
+    local last = frames[#frames].time
+    if loop==-1 then
+        if time>last then return false end
+    elseif last>0 and time>loop then
+        time = last==loop and loop or loop+(time-loop)%math.abs(last-loop)
+    end
+    if last==0 and loop>=0 then time=math.min(time,0) end
+    if time<frames[1].time then return false end
+    if item.op and type(item.op)~="table" then return false end
+    for _,id in ipairs(item.op or {}) do
+        if type(id)~="number" or (id~=0 and option(math.abs(id))~=(id>0)) then return false end
+    end
+    if item.draw and not invoke(item.draw) then return false end
+    local i = time>last and 1 or #frames
+    while i>1 and frames[i].time>time do i=i-1 end
+    local a,b,r = frames[i],frames[i+1],item.rect
+    local rate=0
+    if b and time<=last and item.acc~=3 then
+        rate=(time-a.time)/(b.time-a.time)
+        if item.acc==1 then rate=rate*rate elseif item.acc==2 then rate=rate*(2-rate) end
+    end
+    for _,key in ipairs(channels) do
+        r[key]=rate==0 and a[key] or a[key]+(b[key]-a[key])*rate
+    end
+    for key in pairs(item.offsets) do
+        local o,c=offset(key),item.center
+        if c<1 or c>9 then c=5 end
+        r.x=r.x+o.x-o.w*((c-1)%3)/2
+        r.y=r.y+o.y-o.h*((c-1)//3)/2
+        r.w,r.h,r.a=r.w+o.w,r.h+o.h,r.a+o.a
+    end
+    item.x,item.y,item.w,item.h=r.x,r.y,r.w,r.h
+    return r.a>0
+end
+
+-- Compile supported scene art once and sample on the render worker.
+if playing or result or deciding then
     local items, seen = {}, {}
+    local laneHeight=skin.note and skin.note.dst[1].h or 0
     local wanted = {background=true, bga=true, songinfobar=true, songinfobar_center=true,
                     bg_default_failed=true, bg_default_clear=true, topShadow=true, bottomShadow=true}
-    local result = entry == "result.luaskin"
+
     if result then wanted.mainFrame, wanted.whiteBar = true, true end
     local function scoreDigits(d, value, score)
         -- Right-aligned unsigned values in the installed result skin.
@@ -294,7 +541,7 @@ if entry == "play7ac.luaskin" or entry == "result.luaskin" then
         for i=1,#digits do
             local part = layout(d, d.id)
             part.id = "score:" .. value.ref .. ":" .. i
-            part.x = part.x + (value.digit - #digits + i - 1) * part.w
+            part.dx = value.digit - #digits + i - 1
             part.path = path
             part.image = {x=value.x + tonumber(digits:sub(i,i))*cell,
                           y=value.y,w=cell,h=value.h}
@@ -314,12 +561,34 @@ if entry == "play7ac.luaskin" or entry == "result.luaskin" then
             items[#items+1] = layout({dst={rect}}, "lane"..i)
         end
     end
-    return function()
+    return function(f)
+        settings(f)
+        flags[90],flags[91]=f.clear,not f.clear
+        refs[74],refs[75]=f.notes,f.maxCombo
+        if playing then refs[101],refs[104]=f.ex,f.combo end
+        if playing or result then
+            refs[107]=math.floor(f.level)
+            refs[407]=f.level>0 and f.level<0.1 and 1 or math.floor(f.level*10)%10
+        end
+        local input=(header.input or skin.input or 0)*1000
+        timers[1]=clock>input and input or nil
+        timers[2]=f.fade>=0 and f.fade or nil
+        timers[40]=f.ready>=0 and f.ready or nil
+        timers[41]=f.play>=0 and f.play or nil
+        if result then
+            timers[150],timers[151]=0,0
+            if (skin.ranktime or 0)==0 then timers[152]=0 end
+        end
+        shifts[3],shifts[4]=offset(nil),offset(nil)
+        shifts[3].y,shifts[4].y=laneHeight*f.lift,-laneHeight*(1-f.lift)*f.cover
+        tick()
         for _, item in ipairs(items) do
-            local src = item.image or {}
-            emit(item.id,item.x,item.y,item.w,item.h,"",item.path or "",
-                 src.x or 0,src.y or 0,src.w or -1,src.h or -1,false,0,"",0,0,
-                 0,0,0,0,255,255,255,255,false)
+            if visible(item) then
+                local src = item.image or {}
+                emit(item.id,item.x+(item.dx or 0)*item.w,item.y,item.w,item.h,"",item.path or "",
+                     src.x or 0,src.y or 0,src.w or -1,src.h or -1,false,0,"",0,0,
+                     0,0,0,0,item.rect.r,item.rect.g,item.rect.b,item.rect.a,false)
+            end
         end
         local function ms(key)
             local n = header[key] or skin[key] or 0
@@ -331,24 +600,11 @@ if entry == "play7ac.luaskin" or entry == "result.luaskin" then
     end
 end
 
+if entry=="courseResult.luaskin" then error("unsupported scene: course result") end
 assert(skin.type == 5 and skin.w > 0 and skin.h > 0, "invalid selection canvas")
 local list = assert(skin.songlist, "missing song list")
 local center = assert(math.tointeger(list.center), "invalid song list center") + 1
 assert(list.liston[center] and list.listoff[center], "missing center row")
-
-local function visible(item)
-    if item.alpha == 0 then return false end
-    if item.timer ~= nil and item.timer ~= 0 and item.timer ~= 11 and (panel == 0 or item.timer ~= 20 + panel) then return false end
-    if item.op and type(item.op) ~= "table" then return false end
-    for _, id in ipairs(item.op or {}) do
-        if type(id) ~= "number" then return false end
-        if option(math.abs(id)) ~= (id > 0) then return false end
-    end
-    if not item.draw then return true end
-    local ok, show = pcall(item.draw)
-    if not ok then io.stderr:write(tostring(show), "\n") end
-    return ok and show
-end
 
 local elements = {}
 local has_title = false
@@ -378,7 +634,7 @@ local function field(item, source, key, default)
     if value == nil then return default end
     local number = tonumber(value)
     if number and math.abs(number) <= 1000000 then return number end
-    io.stderr:write("Invalid text ", key, " for ", item.id, "\n")
+    report("Invalid text "..key.." for "..item.id)
     return default
 end
 
@@ -407,8 +663,10 @@ end
 local songLabel, folderLabel = rowLabel(3), rowLabel(5)
 
 local function paint(item, text, selected, relative)
+    local target=selectors[item.key] or item.image
+    if target and target.act then hits[#hits+1]={item=item,target=target} end
     local style = relative or item.label or {}
-    local box = style.rect or (text and item.rect) or item
+    local box = relative and style.rect or item.rect
     local x = box.x + (relative and item.x or 0)
     local y = box.y + (relative and item.y or 0)
     local src = item.image or {}
@@ -436,13 +694,32 @@ for i, row in ipairs(list.listoff) do
 end
 assert(rows[center], "sparse song list")
 
-return function(step, action, activePanel, mode, duration, sudden, lifted, bga, gauge, shift, fix, now, assist, offset, autoTiming, autoBga)
-    clock = now
-    if panel ~= activePanel then opened = now end
-    panel = activePanel
-    refs = {[43]=0,[54]=0,[42]=mode,[40]=gauge,[55]=fix,[78]=shift,[330]=sudden and 1 or 0,[331]=lifted and 1 or 0,
-            [72]=autoBga and 1 or bga and 0 or 2,[74]=offset,[75]=autoTiming and 1 or 0,[312]=duration,[313]=math.floor(duration*3/5)}
-    for i=1,7 do refs[300+i]=(assist >> (i-1)) & 1 end
+return function(f,step,action,x,y,direction)
+    settings(f)
+    local now,activePanel=clock,f.panel
+    pending=nil
+    if action=="click" then
+        for i=#hits,1,-1 do
+            local item,target=hits[i].item,hits[i].target
+            if x>=item.x and x<=item.x+item.w and y>=item.y and y<=item.y+item.h then
+                local click=target.click or 0
+                if click==1 then direction=-direction
+                elseif click==2 then direction=x>=item.x+item.w/2 and 1 or -1
+                elseif click==3 then direction=y>=item.y+item.h/2 and 1 or -1 end
+                -- Only a direct click binding can change stored client options.
+                if target.act==330 or target.act==331 then pending=target.act
+                else invoke(dispatch,target.act,direction) end
+                break
+            end
+        end
+    end
+    hits={}
+    if panel ~= activePanel then
+        if panel>0 then timers[20+panel],timers[30+panel]=nil,now end
+        if activePanel>0 then timers[20+activePanel],timers[30+activePanel]=now,nil end
+        panel=activePanel
+    end
+    local previous, index = songs,current
     local selected, prefix = nil, ""
     if snapshot ~= "" and action == "open" and folder(current) then
         descend()
@@ -457,6 +734,8 @@ return function(step, action, activePanel, mode, duration, sudden, lifted, bga, 
         songs, current = table.unpack(table.remove(parents))
     end
     current = (current - 1 + step) % #songs + 1
+    if previous~=songs or index~=current then timers[11]=now end
+    tick()
     local display = prefix .. songs[current]
     for _, item in ipairs(elements) do
         if not (type(item.timer) == "number" and item.timer >= 21 and item.timer <= 23) and visible(item) then paint(item, item.title and display) end
@@ -475,7 +754,7 @@ return function(step, action, activePanel, mode, duration, sudden, lifted, bga, 
                 local value = values[item.key]
                 local img = item.image
                 if item.key == -110 then paint(item) end
-                if set then img = refs[set.ref] and images[set.images[refs[set.ref]+1]] end
+                if set then img = indices[set.ref] and images[set.images[indices[set.ref]+1]] end
                 if value and refs[value.ref] then
                     local digits = tostring(refs[value.ref])
                     for i=1,#digits do
@@ -483,17 +762,18 @@ return function(step, action, activePanel, mode, duration, sudden, lifted, bga, 
                         local cell = value.w/value.divx
                         local digit = copy(item)
                         digit.x = item.x + (i-1)*item.w
-                        digit.image = {x=value.x + d*cell,y=value.y,w=cell,h=value.h}
-                        digit.path = resolve(sources[value.src],true)
+                        local h=value.h/(value.divy or 1)
+                        digit.image = {x=value.x + d*cell,y=value.y+(refs[value.ref]<0 and h or 0),w=cell,h=h}
+                        digit.path = imagePath(sources[value.src])
                         paint(digit)
                     end
                 elseif img and sources[img.src] then
                     local part = copy(item)
                     part.image = copy(img)
-                    if refs[img.ref] and img.divy then
-                        part.image.y = (img.y or 0) + refs[img.ref]*img.h/img.divy
+                    if indices[img.ref] and img.divy then
+                        part.image.y = (img.y or 0) + indices[img.ref]*img.h/img.divy
                     end
-                    part.path = resolve(sources[img.src],true)
+                    part.path = imagePath(sources[img.src])
                     paint(part)
                 end
             end
@@ -503,5 +783,5 @@ return function(step, action, activePanel, mode, duration, sudden, lifted, bga, 
     local path = row and row.path
     return skin.w, skin.h, display, position(),
            selected and selected.path, selected and selected.digest,
-           path and regular(path) and path, row and row.digest,nil,nil,nil,nil,nil,nil,nil,folder(current)
+           path and regular(path) and path, row and row.digest,nil,nil,nil,nil,nil,nil,nil,folder(current),pending
 end
