@@ -178,12 +178,21 @@ class Frames(unittest.TestCase):
             for t, x in ((0, None), (9, 700), (10, 715), (11, None), (20, 700)):
                 objects = json.loads((root / f"native/probe-{t}.json").read_text())
                 self.assertNotIn("missing", [o["id"] for o in objects])
-                self.assertEqual(objects[-1]["id"], "stripe")
+                self.assertEqual(objects[-1]["id"], "stripe" if x is None else "tile")
                 timer = [o["box"][0] for o in objects if o["box"][1] == 500
                          and o["box"][0] >= 700 and o["box"][2] == 60]
                 self.assertEqual(timer, [] if x is None else [x])
             with Image.open(root / "native/probe-10.bmp") as image:
                 for x, y, expected in (
+                    (80, 480, (173, 219, 255)),
+                    (300, 480, (0, 64, 94)),
+                    (340, 480, (6, 64, 94)),
+                    (820, 480, (0, 0, 0)),
+                    (860, 480, (6, 64, 90)),
+                    (1340, 480, (0, 116, 86)),
+                    (1380, 480, (27, 116, 86)),
+                    (1860, 480, (0, 0, 0)),
+                    (1900, 480, (28, 118, 83)),
                     (700, 750, (65, 0, 0)),
                     (1541, 716, (44, 90, 133)),
                     (100, 1200, (113, 145, 147)),
@@ -269,7 +278,7 @@ class Frames(unittest.TestCase):
                 ink = ImageChops.difference(image, background).getchannel("R")
                 ink = ink.point(lambda n: 255 if n > 2 else 0)
                 for i, right in enumerate((312, 200, 196)):
-                    box = ink.crop((i * 800, 0, i * 800 + 780, 500)).getbbox()
+                    box = ink.crop((i * 800, 0, i * 800 + 780, 400)).getbbox()
                     self.assertIsNotNone(box)
                     for actual, expected in zip(box, (80, 271, right, 316)):
                         self.assertLessEqual(abs(actual - expected), 1, box)

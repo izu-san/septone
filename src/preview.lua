@@ -445,8 +445,10 @@ end
 
 local channels = {"x","y","w","h","r","g","b","a","angle"}
 local clips={"clip_x","clip_y","clip_w","clip_h"}
-local function layout(destination, id)
+local function layout(destination, id, rows)
     local rect = {time=0,angle=0,r=255,g=255,b=255,a=255}
+    -- List geometry comes from its rows. The destination gates the group.
+    if rows then rect.x,rect.y,rect.w,rect.h=0,0,1,1 end
     local frames, acc = {}, 0
     local function attribute(key)
         local n=destination[key]
@@ -461,10 +463,14 @@ local function layout(destination, id)
     if blend~=0 and blend~=1 and blend~=2 and blend~=3 and blend~=4 and blend~=9 then
         report(entry..": unsupported blend "..blend.." for "..tostring(id))
     end
-    assert(#destination.dst<=4096,"too many destination frames")
+    if blend==3 then
+        report(entry..": blend 3 draws additively without subtracting the preceding batch for "..tostring(id))
+    end
+    local keys=destination.dst or (rows and {{}})
+    assert(#keys<=4096,"too many destination frames")
     local loop=destination.loop or 0
     assert(type(loop)=="number" and loop>=-1 and loop<=2147483647,"invalid loop")
-    for _, frame in ipairs(destination.dst) do
+    for _, frame in ipairs(keys) do
         rect=copy(rect)
         for key, value in pairs(frame) do rect[key] = value end
         if acc==0 then acc=rect.acc or 0 end
@@ -715,8 +721,12 @@ for _, d in ipairs(skin.destination) do
     local ref = texts[d.id] and texts[d.id].ref
     local title = ref == 10 or ref == 12
     if list.id and d.id==list.id then
-        elements[#elements+1]=list
         has_list=true
+        local ok,item=pcall(layout,d,d.id,true)
+        if ok then
+            item.rows=true
+            elements[#elements+1]=item
+        else report(tostring(item)) end
     elseif d.dst and (title or images[d.id] or selectors[d.id] or values[d.id] or d.draw or d.op) then
         local ok, item = pcall(layout, d, d.id)
         if ok then
@@ -939,10 +949,20 @@ return function(f,step,action,x,y,direction)
     end
     local display = prefix .. songs[current]
     for _, item in ipairs(elements) do
-        if item==list then paintRows(display,f.lamp)
-        elseif visible(item) then widget(item, item.title and display) end
+        local overlay=not has_list and type(item.timer)=="number" and item.timer>=21 and item.timer<=23
+        if not overlay and visible(item) then
+            if item.rows then paintRows(display,f.lamp)
+            else widget(item, item.title and display) end
+        end
     end
-    if not has_list then paintRows(display,f.lamp) end
+    if not has_list then
+        paintRows(display,f.lamp)
+        if panel>0 then
+            for _,item in ipairs(elements) do
+                if item.timer==panel+20 and visible(item) then widget(item) end
+            end
+        end
+    end
     local row = modern and not folder(current) and songs.charts[current] or nil
     local path = row and row.path
     return skin.w, skin.h, display, position(),

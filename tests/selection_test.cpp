@@ -228,6 +228,24 @@ text={{id="title",ref=12}},destination={
   EXPECT_EQ(skin.click(50, 20), 42);
 }
 
+TEST_F(SelectionTest, ListDestinationsRespectTheirConditions) {
+  std::ofstream(entry()) << R"(
+local row={id="row",dst={{x=0,y=0,w=1,h=1}}}
+return {type=5,w=100,h=100,songlist={id="list",center=0,liston={row},listoff={row}},
+text={{id="title",ref=12}},destination={
+{id="list",draw=function() return false end,dst=row.dst},
+{id="list",timer=21,dst=row.dst},
+{id="title",dst=row.dst},
+{id="list",op={22},dst=row.dst}}}
+)";
+  Selection skin(entry());
+  skin.sample({}, 0);
+  ASSERT_EQ(skin.items().size(), 1);
+  skin.sample({}, 1);
+  ASSERT_EQ(skin.items().size(), 2);
+  EXPECT_EQ(skin.items()[0].id, "row");
+}
+
 TEST_F(SelectionTest, EventBounds) {
   std::ofstream(entry()) << R"(
 local s=require("main_state")
@@ -687,6 +705,19 @@ destination={label(7)}}
   script.replace(script.find("size=24"), 7, "size=true");
   std::ofstream(entry()) << script;
   EXPECT_EQ(Selection(entry()).items().front().style.size, 0);
+}
+
+TEST(Text, SmallPunctuationAtHalfScale) {
+  TextRenderer text;
+  std::array<uint32_t, 64 * 32> pixels{};
+  skin::Target target{pixels.data(), 64, 32, 64, .5, .5};
+  TextStyle style{"", 36, 0, 0, {255, 255, 255, 255}, {10, 10, 90, 10}};
+  for (auto label : {"A", ".", "!"}) {
+    pixels.fill(0);
+    text.draw(label, style, target);
+    EXPECT_TRUE(std::ranges::any_of(pixels, [](auto p) { return p & 255; }))
+        << label;
+  }
 }
 
 TEST(Text, LayoutAndPixels) {
