@@ -18,7 +18,8 @@ public class Prepare extends SkinObject {
                 n[i] = (int)Double.parseDouble(fields[i]);
             var obj = new Prepare();
             for (int i = 10; i < n.length; i += 10)
-                obj.setDestination(n[i], n[i+1], n[i+2], n[i+3], n[i+4], n[i+5],
+                obj.setDestination(n[i], Float.parseFloat(fields[i+1]), Float.parseFloat(fields[i+2]),
+                    Float.parseFloat(fields[i+3]), Float.parseFloat(fields[i+4]), n[i+5],
                     n[i+6], n[i+7], n[i+8], n[i+9], 0, 0, 0, 0, n[9],
                     (TimerProperty)null, new int[0]);
             obj.prepare(n[8], null);

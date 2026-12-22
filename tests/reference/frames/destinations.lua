@@ -1,17 +1,20 @@
 -- Offline only. Reuse the sandbox and configuration pass, then branch
 -- BEFORE the client's destination whitelist, layout and interpolation.
-local root,entry = ...
+local root,entry,snapshot = ...
 local function resolve(name)
     name = name:gsub("^skin/[^/]+/", "")
     if name:find("..",1,true) or name:sub(1,1)=="/" then return end
     return root.."/"..name
 end
 local source = assert(io.open("src/preview.lua")):read("a")
-source = source:gsub("local data=read%(0%)", "local data=read(0)\n    do return data end")
+local source, count = source:gsub("local data=read%(0%)", "local data=read(0)\n    do return data end")
+assert(count==1,"Decide parser changed")
 source = source:sub(1,assert(source:find("local channels =",1,true))-1)
 source = source .. [=[
 return function(f)
     settings(f)
+    if f.nav=="open" then descend(); timers[11]=clock
+    elseif f.nav=="back" then songs,current=table.unpack(table.remove(parents)); timers[11]=clock end
     if f.step~=0 then
         current=(current-1+f.step)%#songs+1
         timers[11]=clock
@@ -22,7 +25,12 @@ return function(f)
         if panel>0 then timers[20+panel],timers[30+panel]=clock,nil end
     end
     flags[90],flags[91]=f.clear,not f.clear
-    if result and not f.clear then refs[177]=8 end
+    if result then refs[177]=f.bp end
+    if playing then
+        local height=skin.note.dst[1].h
+        shifts[3],shifts[4]=offset(nil),offset(nil)
+        shifts[4].y=-height*f.cover
+    end
     refs[101],refs[104],refs[74],refs[107]=f.ex,f.combo,8,math.floor(f.level)
     if clock>(header.input or 0)*1000 then timers[1]=timers[1] or (deciding and clock or (header.input or 0)*1000) end
     timers[2],timers[40],timers[41]=f.fade,f.ready,f.play
@@ -65,12 +73,13 @@ return function(f)
     end
 end
 ]=]
-local sample = assert(load(source))(entry,resolve,nil,"",nil,8,1,-1,-1)
+local sample = assert(load(source))(entry,resolve,nil,snapshot,nil,8,1,-1,-1)
 local function start(ms) if ms>=0 then return ms*1000 end end
 for row in io.lines() do
-    local name,ms,step,panel,fade,ready,play,clear,ex,combo,level,graph =
-        row:match("^(%S+) (%d+) (%S+) (%d+) (%S+) (%S+) (%S+) (%d+) (%S+) (%d+) (%S+) (%d+)$")
-    sample{name=name,us=ms*1000,step=tonumber(step),panel=tonumber(panel),
+    local name,ms,step,panel,fade,ready,play,clear,ex,combo,level,graph,adjust,cover,bp,nav =
+        row:match("^(%S+) (%d+) (%S+) (%d+) (%S+) (%S+) (%S+) (%d+) (%S+) (%d+) (%S+) (%d+) (%d+) (%d+) (%d+) (%a+)$")
+    sample{name=name,us=ms*1000,step=tonumber(step),panel=adjust=="1" and 1 or tonumber(panel),
+        adjust=adjust=="1",cover=cover/1000,bp=tonumber(bp),nav=nav,
         fade=start(tonumber(fade)),ready=start(tonumber(ready)),play=start(tonumber(play)),
         clear=clear=="1",ex=tonumber(ex),combo=tonumber(combo),level=tonumber(level),
         gaugeType=tonumber(graph),mode=2,gauge=2,fix=3,shift=0,sudden=true,bga=true,

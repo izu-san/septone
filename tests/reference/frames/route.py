@@ -33,6 +33,20 @@ def route():
             + at("settle", 1301, 1600)
         ),
     )
+    yield (
+        "select",
+        (
+            at("root", 999, nav="none", folder=True)
+            + at("open", 1000, nav="open", folder=True)
+            + at("level", 1001, 1299, folder=True)
+            + at("enter", 1300, nav="open", folder=False)
+            + at("track", 1301, 1599, folder=False)
+            + at("back", 1600, nav="back", folder=True)
+            + at("parent", 1601, 1899, folder=True)
+            + at("close", 1900, nav="back", folder=True)
+            + at("closed", 1901, folder=True)
+        ),
+    )
     for panel in range(1, 4):
         yield (
             "select",

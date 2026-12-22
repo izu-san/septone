@@ -5,9 +5,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from PIL import Image
-
 from compare import compare
+from PIL import Image
 
 
 class Frames(unittest.TestCase):
@@ -26,6 +25,17 @@ class Frames(unittest.TestCase):
                     "frames": [{"ms": t, "name": str(t)} for t in times],
                 }
             ]
+            from route import route
+
+            entry.write_text(fixture)
+            folders = next(frames for scene, frames in route() if "nav" in frames[0])
+            subprocess.run(
+                [capture, root, "2560", "1440"],
+                cwd=root,
+                input=json.dumps([{"scene": "select", "frames": folders}]),
+                text=True,
+                check=True,
+            )
             for change in ("", "shift", "hide", "timer"):
                 source = fixture
                 if change == "shift":
@@ -162,6 +172,7 @@ class Frames(unittest.TestCase):
         self.assertEqual(compare(a, layers, b, layers), {"pixels": {"2,2": 1}})
         for field, value in (
             ("box", [2, 0, 3, 3]),
+            ("box", [0]),
             ("cell", [1, 0, 1, 1]),
             ("value", 2),
         ):

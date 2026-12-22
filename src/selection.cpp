@@ -213,23 +213,26 @@ void Selection::panel(int number, const settings::LaneView &options,
   update(0, "panel", number);
 }
 void Selection::sample(SkinFrame next, int panel, settings::LaneView options,
-                       bool visible, int step) {
+                       bool visible, int step, Navigation navigation) {
   if (next.us < 0)
     throw std::invalid_argument("negative skin time");
   frame = next;
   view = options;
   bga = visible;
-  update(step, "sample", panel);
+  update(step,
+         navigation == Navigation::Open   ? "open"
+         : navigation == Navigation::Back ? "back"
+                                          : "sample",
+         panel, 0, 0, false, true);
 }
 int Selection::click(float x, float y, bool right) {
   update(0, "click", activePanel, x, y, right);
   return event;
 }
 void Selection::update(int step, const char *action, int panel, float x,
-                       float y, bool right) {
+                       float y, bool right, bool sampled) {
   activePanel = panel;
-  if (std::string_view(action) != "sample" &&
-      std::string_view(action) != "click")
+  if (!sampled && std::string_view(action) != "click")
     frame.us = std::chrono::duration_cast<std::chrono::microseconds>(
                    std::chrono::steady_clock::now() - epoch)
                    .count();

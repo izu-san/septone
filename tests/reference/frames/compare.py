@@ -47,8 +47,12 @@ def compare(a, expected, b, actual):
         changes = {}
         for field in sorted(obj.keys() | other.keys()):
             old, new = obj.get(field), other.get(field)
-            if field == "box" and all(
-                abs(x - y) <= 0.5 for x, y in zip(old, new, strict=True)
+            if (
+                field == "box"
+                and isinstance(old, list)
+                and isinstance(new, list)
+                and len(old) == len(new) == 4
+                and all(abs(x - y) <= 0.5 for x, y in zip(old, new, strict=True))
             ):
                 continue
             if old != new:

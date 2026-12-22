@@ -7,9 +7,8 @@ from collections import defaultdict
 from functools import lru_cache
 from pathlib import Path
 
-from PIL import Image, ImageChops
-
 from compare import compare
+from PIL import Image, ImageChops
 from route import entries, route, sizes
 
 here = Path(__file__).resolve().parent
@@ -41,6 +40,10 @@ def states(scene, frames):
                     combo,
                     gauge,
                     f.get("graph", 2),
+                    int(f.get("adjust", False)),
+                    300 if f.get("adjust") else 200,
+                    8 if f.get("fail") else 1,
+                    f.get("nav", "none"),
                 ],
             )
         )
@@ -48,7 +51,13 @@ def states(scene, frames):
 
 def prepare(entry, scene, frames):
     rows = subprocess.check_output(
-        ["lua", here / "destinations.lua", entry.parent, entry.name],
+        [
+            "lua",
+            here / "destinations.lua",
+            entry.parent,
+            entry.name,
+            here / "folders.tsv" if "nav" in frames[0] else "",
+        ],
         input="\n".join(states(scene, frames)) + "\n",
         text=True,
     )
@@ -88,6 +97,7 @@ def sheet(root, entry, source):
 def render(root, entry, scene, layers, size):
     canvas = Image.new("RGB", size, (24, 26, 32) if scene == "select" else "black")
     skipped = []
+    collapsed = []
     for obj, source in layers:
         image = sheet(root, entry, source) if source else None
         if image is None:
@@ -99,17 +109,20 @@ def render(root, entry, scene, layers, size):
         if max(width, height) > 16384 or width * height > 64000000:
             raise ValueError("oversized destination")
         if width <= 0 or height <= 0:
-            skipped.append(obj["id"])
+            collapsed.append(obj["id"])
             continue
         sx, sy, sw, sh = obj["cell"]
-        if sw > 0 and sh > 0:
-            image = image.crop((sx, sy, sx + sw, sy + sh))
+        sw = image.width if sw == -1 else sw
+        sh = image.height if sh == -1 else sh
+        if not (0 < sw <= 8192 and 0 < sh <= 8192):
+            raise ValueError("invalid source cell")
+        image = image.crop((sx, sy, sx + sw, sy + sh))
         image = image.resize((width, height), Image.Resampling.BILINEAR)
         if obj["rgba"] != [255] * 4:
             tint = Image.new("RGBA", image.size, tuple(obj["rgba"]))
             image = ImageChops.multiply(image, tint)
         canvas.paste(image, (left, top), image)
-    return canvas, skipped
+    return canvas, skipped, collapsed
 
 
 def main(root, native, output):
@@ -126,7 +139,9 @@ def main(root, native, output):
                 objects = [obj for obj, _ in layers[name]]
                 if not objects:
                     raise ValueError(f"empty reference at {name}")
-                image, skipped = render(root, entry, scene, layers[name], size)
+                image, skipped, collapsed = render(
+                    root, entry, scene, layers[name], size
+                )
                 image.save(dest / f"{name}.bmp")
                 (dest / f"{name}.json").write_text(json.dumps(objects))
                 actual = json.loads((native / key / f"{name}.json").read_text())
@@ -138,6 +153,7 @@ def main(root, native, output):
                     "size": size,
                     "diff": diff,
                     "unrasterized": skipped,
+                    "collapsed": collapsed,
                 }
                 (dest / f"{name}.diff.json").write_text(json.dumps(record))
         print(scene, len(frames), flush=True)

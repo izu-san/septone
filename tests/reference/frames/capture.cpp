@@ -44,10 +44,20 @@ void selection(const fs::path &root, SDL_Point size, const Json &frames) {
   if (!target)
     throw std::runtime_error(SDL_GetError());
   PreviewRenderer renderer(*target);
-  Selection skin(root / "Luxe_Flat/music_select.luaskin");
+  Selection skin(root / "Luxe_Flat/music_select.luaskin",
+                 frames.front().contains("nav")
+                     ? fs::path(REFERENCE_DIR) / "frames/folders.tsv"
+                     : fs::path{});
   for (auto &f : frames) {
+    auto nav = f.value("nav", "");
+    using Nav = Selection::Navigation;
     skin.sample({.us = f.at("ms").get<int64_t>() * 1000}, f.value("panel", 0),
-                {.mode = 2}, true, f.value("step", 0));
+                {.mode = 2}, true, f.value("step", 0),
+                nav == "open"   ? Nav::Open
+                : nav == "back" ? Nav::Back
+                                : Nav::None);
+    if (f.contains("folder") && skin.folder() != f.at("folder").get<bool>())
+      throw std::runtime_error("unexpected folder state");
     if (!renderer.present(skin))
       throw std::runtime_error(SDL_GetError());
     save(skin, target.get(), f.at("name"));
@@ -90,7 +100,11 @@ void stage(const fs::path &root, SDL_Point size, const Json &frames,
   if (screen == play::Screen::Result) {
     s.levels = graph;
     s.lamp = result.lamp;
-    s.bp = frames.front().value("fail", false) ? 8 : 1;
+    s.bp = std::ranges::count_if(
+        result.trace, [](auto &e) { return e.grade >= scoring::Grade::Bad; });
+    if (result.trace.empty() ||
+        s.bp != (frames.front().value("fail", false) ? 8 : 1))
+      throw std::runtime_error("unexpected BP");
     s.scores = {result.trace.back().ex, s.bp, -1, -1};
   }
   play::Flow flow;
@@ -127,8 +141,9 @@ void stage(const fs::path &root, SDL_Point size, const Json &frames,
       if (f.contains("press"))
         flow.edge(s, actions.at(f.at("press")), true, false, s.skin.us);
       auto command = flow.advance(s, s.skin.us);
-      if (&f == &frames.back() && f.contains("command") &&
-          command != commands.at(f.at("command")))
+      if (command != ((&f == &frames.back() && f.contains("command"))
+                          ? commands.at(f.at("command"))
+                          : play::Command::None))
         throw std::runtime_error("unexpected scene transition");
       if (s.graph != f.value("graph", 2) ||
           std::max<int64_t>(s.skin.fade, -1) != flow.fade)
@@ -160,6 +175,12 @@ void stage(const fs::path &root, SDL_Point size, const Json &frames,
 } // namespace
 
 int main(int argc, char **argv) try {
+  struct Cleanup {
+    ~Cleanup() {
+      cairo_debug_reset_static_data();
+      FcFini();
+    }
+  } cleanup;
   if (argc != 4)
     return 2;
   SDL_Point size{std::stoi(argv[2]), std::stoi(argv[3])};
@@ -171,6 +192,9 @@ int main(int argc, char **argv) try {
     if (!frames.is_array() || frames.empty())
       return 2;
     auto scene = run.at("scene");
+    if (scene != "select" && scene != "result" && scene != "decide" &&
+        scene != "play")
+      return 2;
     if (scene == "select")
       selection(argv[1], size, frames);
     else
@@ -179,8 +203,7 @@ int main(int argc, char **argv) try {
             : scene == "result" ? play::Screen::Result
                                 : play::Screen::Decide);
   }
-  cairo_debug_reset_static_data();
-  FcFini();
+
 } catch (const std::exception &e) {
   std::cerr << e.what() << '\n';
   return 1;
