@@ -49,8 +49,10 @@ if(BUILD_TESTING)
     target_link_libraries(window_test PRIVATE window GTest::gtest_main)
     include(GoogleTest)
     gtest_discover_tests(stage_test PROPERTIES ENVIRONMENT SDL_VIDEO_DRIVER=dummy TIMEOUT 60)
-    add_executable(chart_test tests/play_test.cpp tests/scoring_test.cpp tests/chart_test.cpp tests/bmson_test.cpp tests/audio_test.cpp)
-    target_compile_definitions(chart_test PRIVATE BMSON_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/seven.bmson")
+    add_executable(chart_test tests/reference_test.cpp tests/play_test.cpp tests/scoring_test.cpp tests/chart_test.cpp tests/bmson_test.cpp tests/audio_test.cpp)
+    target_compile_definitions(chart_test PRIVATE
+        REFERENCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/reference"
+        BMSON_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/seven.bmson")
     target_link_libraries(chart_test PRIVATE chart PkgConfig::SndFile GTest::gtest_main)
     gtest_discover_tests(chart_test)
     add_test(NAME prepare_chart COMMAND ${CMAKE_COMMAND}
