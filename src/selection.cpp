@@ -315,7 +315,7 @@ void Selection::update(int step, const char *action, int panel, float x,
   current = lua_tostring(L, 4);
   cursor = lua_isnil(L, 5) ? "" : lua_tostring(L, 5);
   std::optional<ConfirmedChart> nextRow;
-  if (lua_isstring(L, 8))
+  if (lua_isstring(L, 8) && lua_isstring(L, 9))
     nextRow.emplace(lua_tostring(L, 8), lua_tostring(L, 9));
   if (row != nextRow)
     record = {};
