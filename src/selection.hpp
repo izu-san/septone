@@ -28,6 +28,13 @@ struct Element {
   float sx, sy, sw, sh;
   bool selected;
   TextStyle style;
+  int angle{}, center{}, blend{};
+  bool filter{};
+  SDL_FRect clip{};
+  SDL_FPoint pivot() const {
+    int key = center >= 1 && center <= 9 ? center - 1 : 4;
+    return {(key % 3) * .5f, 1.f - (key / 3) * .5f};
+  }
 };
 
 // Negative best values indicate unavailable history. Zero is a real score.

@@ -102,6 +102,11 @@ struct Selection::Script {
           std::lround(std::clamp(coordinate(L, i), 0.f, 255.f)));
     };
     SDL_Color color{channel(21), channel(22), channel(23), channel(24)};
+    int angle = coordinate(L, 26), center = coordinate(L, 27),
+        blend = coordinate(L, 28);
+    bool filter = coordinate(L, 29) != 0;
+    SDL_FRect clip{coordinate(L, 30), coordinate(L, 31), coordinate(L, 32),
+                   coordinate(L, 33)};
     SDL_Color background{};
     if (lua_toboolean(L, 25)) {
       Uint8 shade = 3 * color.r + 6 * color.g + color.b > 1275 ? 12 : 245;
@@ -121,7 +126,12 @@ struct Selection::Script {
            sw,
            sh,
            selected,
-           {font, size, align, overflow, color, box, background}});
+           {font, size, align, overflow, color, box, background},
+           angle,
+           center,
+           blend,
+           filter,
+           clip});
       return 0;
     } catch (...) {
     }

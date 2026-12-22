@@ -4,6 +4,7 @@
 #include "video.hpp"
 #include <algorithm>
 #include <cairo-xcb.h>
+#include <numbers>
 
 namespace play {
 namespace {
@@ -83,11 +84,28 @@ struct Canvas {
     if (w <= 0 || h <= 0 || e.w <= 0 || e.h <= 0)
       return;
     cairo_save(c);
+    if (e.clip.w > 0 && e.clip.h > 0) {
+      cairo_rectangle(c, e.clip.x, 1080 - e.clip.y - e.clip.h, e.clip.w,
+                      e.clip.h);
+      cairo_clip(c);
+    }
     cairo_translate(c, e.x, 1080 - e.y - e.h);
+    if (e.angle) {
+      auto pivot = e.pivot();
+      cairo_translate(c, pivot.x * e.w, pivot.y * e.h);
+      cairo_rotate(c, -e.angle * std::numbers::pi / 180);
+      cairo_translate(c, -pivot.x * e.w, -pivot.y * e.h);
+    }
     cairo_scale(c, e.w / w, e.h / h);
     cairo_rectangle(c, 0, 0, w, h);
     cairo_clip(c);
     cairo_set_source_surface(c, src, -e.sx, -e.sy);
+    auto filter = e.filter ? CAIRO_FILTER_BILINEAR : CAIRO_FILTER_NEAREST;
+    cairo_pattern_set_filter(cairo_get_source(c), filter);
+    if (e.blend == 2)
+      cairo_set_operator(c, CAIRO_OPERATOR_ADD);
+    if (e.blend == 4)
+      cairo_set_operator(c, CAIRO_OPERATOR_MULTIPLY);
     cairo_paint_with_alpha(c, e.style.color.a / 255.);
     cairo_restore(c);
   }
@@ -102,6 +120,36 @@ struct Canvas {
     paint(src.get(), e);
   }
 };
+// Modulate premultiplied channels before compositing so transparent
+// texels cannot darken earlier layers. Keep the decoded sheet immutable.
+Surface tint(cairo_surface_t *src, SDL_Color color) {
+  int w = cairo_image_surface_get_width(src),
+      h = cairo_image_surface_get_height(src);
+  Surface out(
+      cairo_image_surface_create(cairo_image_surface_get_format(src), w, h),
+      cairo_surface_destroy);
+  if (cairo_surface_status(out.get()))
+    throw std::runtime_error("cannot tint skin image");
+  cairo_surface_flush(src);
+  for (int y = 0; y < h; ++y) {
+    auto row = [y](cairo_surface_t *s) {
+      return reinterpret_cast<uint32_t *>(
+          cairo_image_surface_get_data(s) +
+          size_t(y) * cairo_image_surface_get_stride(s));
+    };
+    auto from = row(src), to = row(out.get());
+    for (int x = 0; x < w; ++x) {
+      uint32_t p = from[x];
+      auto channel = [p](int shift, unsigned value) {
+        return ((((p >> shift) & 255) * value + 127) / 255) << shift;
+      };
+      to[x] = (p & 0xff000000u) | channel(16, color.r) | channel(8, color.g) |
+              channel(0, color.b);
+    }
+  }
+  cairo_surface_mark_dirty(out.get());
+  return out;
+}
 fs::path decideBackground(const fs::path &root) {
   fs::path path;
   for (auto &f : fs::directory_iterator(root / "Luxe_Flat/customize/decide_bg"))
@@ -146,6 +194,10 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
         {}, start.scores);
     timing = skin.timing;
     std::map<std::string, Surface> sheets;
+    // One cached tint bounds memory even across animated color ramps.
+    Surface tinted{nullptr, cairo_surface_destroy};
+    cairo_surface_t *lastSheet = nullptr;
+    SDL_Color lastColor{};
     auto background = initial == Screen::Decide
                           ? decideBackground(root).string()
                           : std::string{};
@@ -194,14 +246,17 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
             continue;
           throw std::runtime_error("missing skin image: " + e.id);
         }
-        canvas.paint(it->second.get(), e);
-        if (initial == Screen::Decide) {
-          auto color = e.style.color;
-          cairo_save(canvas.c);
-          cairo_set_operator(canvas.c, CAIRO_OPERATOR_MULTIPLY);
-          canvas.box(e.x, 1080 - e.y - e.h, e.w, e.h,
-                     (color.r << 16) | (color.g << 8) | color.b);
-          cairo_restore(canvas.c);
+        auto color = e.style.color;
+        if (color.r == 255 && color.g == 255 && color.b == 255)
+          canvas.paint(it->second.get(), e);
+        else {
+          if (lastSheet != it->second.get() || color.r != lastColor.r ||
+              color.g != lastColor.g || color.b != lastColor.b) {
+            lastSheet = it->second.get();
+            lastColor = color;
+            tinted = tint(lastSheet, color);
+          }
+          canvas.paint(tinted.get(), e);
         }
       }
       if (initial == Screen::Game) {

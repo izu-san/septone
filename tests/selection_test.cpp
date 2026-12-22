@@ -24,6 +24,48 @@ protected:
   fs::path entry() const { return root / "preview.luaskin"; }
 };
 
+TEST_F(SelectionTest, SpriteCellsAndSignedDigits) {
+  std::ofstream(root / "sheet.png") << "metadata only";
+  std::ofstream(entry()) << R"(
+local box={{x=0,y=0,w=10,h=20}}
+local row={dst=box}
+return {type=5,w=100,h=100,songlist={center=0,liston={row},listoff={row}},
+source={{id=1,path="sheet.png"}},
+image={{id="anim",src=1,w=40,h=20,divx=2,divy=2,cycle=40,timer=21}},
+imageset={{id="set",ref=42,images={"anim"}}},
+value={{id="signed",ref=12,src=1,w=120,h=20,divx=12,divy=2,digit=4,space=1},
+       {id="absent",ref=71,src=1,w=120,h=20,divx=12,divy=2,digit=4}},
+text={{id="title",ref=12}},destination={{id="title",dst=box},
+{id="set",dst=box},{id="signed",dst=box},{id="absent",dst=box}}}
+)";
+  Selection skin(entry());
+  auto check = [&](int ms, int panel, int x, int y, int value) {
+    skin.sample({.us = ms * 1000}, panel, {.mode = 2, .offset = value});
+    auto cell = std::ranges::find(skin.items(), "set", &Element::id);
+    ASSERT_NE(cell, skin.items().end());
+    EXPECT_EQ(cell->sx, x);
+    EXPECT_EQ(cell->sy, y);
+    EXPECT_EQ(cell->sw, 20);
+    EXPECT_FALSE(skin.visible("absent"));
+    std::vector<float> digits;
+    for (auto &item : skin.items())
+      if (item.id == "signed") {
+        EXPECT_EQ(item.sy, value < 0 ? 10 : 0);
+        EXPECT_EQ(item.x, 11 * (digits.size() + 1));
+        digits.push_back(item.sx);
+      }
+    EXPECT_EQ(digits, (std::vector<float>{110, 10, 20}));
+  };
+  check(15, 0, 0, 0, -12);
+  check(20, 1, 0, 0, 12);
+  check(29, 1, 0, 0, 12);
+  check(30, 1, 20, 0, -12);
+  check(50, 1, 20, 10, 12);
+  check(60, 1, 0, 0, -12);
+  check(70, 0, 0, 0, 12);
+  check(80, 1, 0, 0, 12);
+}
+
 TEST_F(SelectionTest, SkinTrace) {
   std::ofstream(entry()) << R"(
 local row={dst={{x=0,y=0,w=1,h=1}}}

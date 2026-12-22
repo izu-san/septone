@@ -136,7 +136,7 @@ class Frames(unittest.TestCase):
                     check=True,
                 )
                 for t in times:
-                    expected = Image.new("RGB", (2560, 1440), (24, 26, 32))
+                    expected = Image.new("RGB", (2560, 1440), (0, 0, 0))
                     objects = []
                     if 10 <= t <= 20:
                         x = 12 * t
@@ -167,6 +167,42 @@ class Frames(unittest.TestCase):
                             "changed" if change == "shift" else "missing", diff
                         )
 
+    def test_sprite_composition(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            skin = root / "Luxe_Flat"
+            skin.mkdir()
+            fixture = Path(__file__).with_name("pulse.luaskin").read_text()
+            Image.new("RGB", (12, 12), "white").save(skin / "red.png")
+            layers = """
+                {id="pulse",dst={{x=0,y=0,w=600,h=600,r=20,g=40,b=60}}},
+                {id="pulse",center=1,loop=-1,dst={
+                   {x=300,y=150,w=150,h=75,r=220,g=0,b=0,a=128,
+                    clip_x=225,clip_y=150,clip_w=30,clip_h=150},
+                   {time=20,angle=180,clip_w=60}}},
+                {id="pulse",blend=2,dst={{x=225,y=150,w=45,h=45,r=0,g=80,b=0,a=128}}}
+            """
+            source = fixture[: fixture.index('{id="pulse",loop')] + layers + "}}"
+            (skin / "music_select.luaskin").write_text(source)
+            subprocess.run(
+                [capture, root, "2560", "1440"],
+                cwd=root,
+                input=json.dumps(
+                    [{"scene": "select", "frames": [{"ms": 10, "name": "mix"}]}]
+                ),
+                text=True,
+                check=True,
+            )
+            with Image.open(root / "mix.bmp") as image:
+                for x, y, expected in (
+                    (350, 300, (120, 20, 30)),
+                    (350, 230, (120, 60, 30)),
+                    (370, 300, (20, 40, 60)),
+                    (410, 230, (20, 40, 60)),
+                ):
+                    for actual, target in zip(image.getpixel((x, 1440 - y)), expected):
+                        self.assertLessEqual(abs(actual - target), 2, (x, y))
+
     def test_stages(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -186,7 +222,14 @@ class Frames(unittest.TestCase):
                         "destination": [
                             {
                                 "id": "bg",
-                                "dst": [{"x": 0, "y": 0, "w": 1920, "h": 1080}],
+                                "dst": [
+                                    {
+                                        "x": 0, "y": 0, "w": 1920, "h": 1080,
+                                        "r": 128, "a": 128,
+                                        "clip_x": 900, "clip_y": 0,
+                                        "clip_w": 200, "clip_h": 1080,
+                                    }
+                                ],
                             }
                         ],
                     }
@@ -228,7 +271,8 @@ class Frames(unittest.TestCase):
                     with Image.open(root / f"{name}.bmp") as image:
                         self.assertEqual(image.size, (2560, 1440))
                         if name in {"skip-700", "cancel-700"}:
-                            self.assertEqual(image.getpixel((1280, 720)), (255, 0, 0))
+                            self.assertEqual(image.getpixel((1280, 720)), (64, 0, 0))
+                            self.assertEqual(image.getpixel((800, 720)), (0, 0, 0))
                     ids = [
                         o["id"] for o in json.loads((root / f"{name}.json").read_text())
                     ]

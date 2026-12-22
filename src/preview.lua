@@ -443,10 +443,19 @@ local function tick()
     end
 end
 
-local channels = {"x","y","w","h","r","g","b","a"}
+local channels = {"x","y","w","h","r","g","b","a","angle"}
+local clips={"clip_x","clip_y","clip_w","clip_h"}
 local function layout(destination, id)
-    local rect = {time=0,r=255,g=255,b=255,a=255}
+    local rect = {time=0,angle=0,r=255,g=255,b=255,a=255}
     local frames, acc = {}, 0
+    for _,key in ipairs({"blend","center","filter"}) do
+        local n=destination[key] or 0
+        assert(math.type(n)=="integer" and n>=-1000000 and n<=1000000,"invalid "..key.." for "..tostring(id))
+    end
+    local blend=destination.blend or 0
+    if blend~=0 and blend~=1 and blend~=2 and blend~=4 then
+        report(entry..": unsupported blend "..blend.." for "..tostring(id))
+    end
     assert(#destination.dst<=4096,"too many destination frames")
     local loop=destination.loop or 0
     assert(type(loop)=="number" and loop>=-1 and loop<=2147483647,"invalid loop")
@@ -463,8 +472,12 @@ local function layout(destination, id)
     local first=frames[1]
     assert(first and first.x and first.y and first.w and first.h, "incomplete destination " .. tostring(id))
     for _,frame in ipairs(frames) do
+        for _,key in ipairs(clips) do
+            local n=frame[key] or 0
+            assert(type(n)=="number" and n>=-1000000 and n<=1000000,"invalid "..key.." for "..tostring(id))
+        end
         for _,key in ipairs(channels) do
-            assert(type(frame[key])=="number" and math.abs(frame[key])<=1000000,
+            assert(type(frame[key])=="number" and frame[key]>=-1000000 and frame[key]<=1000000,
                    "invalid "..key.." for "..tostring(id))
         end
     end
@@ -475,6 +488,7 @@ local function layout(destination, id)
     if destination.offset then offsets[destination.offset]=true end
     return {key=id,id=tostring(id),frames=frames,rect=copy(rect),acc=acc,loop=math.floor(loop),
             path=imagePath(path),image=image,op=destination.op,offsets=offsets,
+            pivot=destination.center or 0,blend=blend,filter=destination.filter or 0,
             center=destination.offsetcenter or 0,draw=destination.draw,timer=destination.timer}
 end
 
@@ -509,18 +523,91 @@ local function visible(item)
     for _,key in ipairs(channels) do
         r[key]=rate==0 and a[key] or a[key]+(b[key]-a[key])*rate
     end
+    r.angle=math.modf(r.angle)
+    local clipped=a.clip_x and a.clip_y and a.clip_w and a.clip_h
+    for _,key in ipairs(clips) do
+        r[key]=clipped and (rate==0 and a[key] or a[key]+(b[key]-a[key])*rate) or 0
+    end
     for key in pairs(item.offsets) do
         local o,c=offset(key),item.center
         if c<1 or c>9 then c=5 end
-        r.x=r.x+o.x-o.w*((c-1)%3)/2
-        r.y=r.y+o.y-o.h*((c-1)//3)/2
+        local dx,dy=o.x-o.w*((c-1)%3)/2,o.y-o.h*((c-1)//3)/2
+        r.x,r.y=r.x+dx,r.y+dy
+        if clipped then
+            r.clip_x,r.clip_y=r.clip_x+dx,r.clip_y+dy
+            r.clip_w,r.clip_h=r.clip_w+o.w,r.clip_h+o.h
+        end
+        r.angle=r.angle+o.r
         r.w,r.h,r.a=r.w+o.w,r.h+o.h,r.a+o.a
     end
     item.x,item.y,item.w,item.h=r.x,r.y,r.w,r.h
     return r.a>0
 end
 
--- Compile supported scene art once and sample on the render worker.
+-- Sheets are indexed in row-major order before destination transforms.
+local function grid(src)
+    for _,key in ipairs({"x","y","w","h"}) do
+        local n=src[key] or 0
+        if type(n)~="number" or not (n>=-1000000 and n<=1000000) then
+            report(entry..": invalid sprite "..key.." for "..tostring(src.id))
+            return
+        end
+    end
+    local x,y=src.divx or 1,src.divy or 1
+    if math.type(x)~="integer" or math.type(y)~="integer" or
+       x<1 or y<1 or x>8192 or y>8192 then
+        report(entry..": invalid sprite grid for "..tostring(src.id))
+        return
+    end
+    return x,y
+end
+
+local function cycleIndex(src,count)
+    local cycle=src.cycle or 0
+    if count<=1 or cycle==0 then return 0 end
+    if math.type(cycle)~="integer" or cycle<0 or cycle>2147483647 then
+        report(entry..": invalid sprite cycle for "..tostring(src.id))
+        return 0
+    end
+    local start=0
+    if type(src.timer)=="function" then start=invoke(src.timer)
+    elseif src.timer and src.timer~=0 then start=timer(src.timer) end
+    if math.type(start)~="integer" or start==off or start>clock then return 0 end
+    return ((clock//1000-start//1000)%cycle)*count//cycle
+end
+
+local function cell(src,x,y,index)
+    local w=src.w and src.w>=0 and src.w//x or -1
+    local h=src.h and src.h>=0 and src.h//y or -1
+    return {x=(src.x or 0)+(index%x)*w,y=(src.y or 0)+(index//x)*h,w=w,h=h}
+end
+
+local function imageCell(img,set)
+    if set then
+        local n=type(set.value)=="function" and invoke(set.value) or indices[set.ref] or 0
+        if math.type(n)~="integer" or n<0 then return end
+        img=images[set.images[n+1] or set.images[1]]
+    end
+    if not img then return end
+    local x,y=grid(img)
+    if not x then return end
+    local groups=set and 1 or img.len or 1
+    if groups==0 then groups=1 end
+    if math.type(groups)~="integer" or groups<1 or groups>x*y then
+        report(entry..": invalid sprite groups for "..tostring(img.id))
+        return
+    end
+    local n=groups>1 and indices[img.ref] or 0
+    if n<0 then return end
+    local count=x*y//groups
+    return cell(img,x,y,(n<groups and n or 0)*count+cycleIndex(img,count)),img.src
+end
+
+local function sprite(item)
+    local r=item.rect
+    return r.angle,item.pivot,item.blend,item.filter,r.clip_x,r.clip_y,r.clip_w,r.clip_h
+end
+
 if playing or result or deciding then
     local items, seen = {}, {}
     local laneHeight=skin.note and skin.note.dst[1].h or 0
@@ -592,10 +679,10 @@ if playing or result or deciding then
         tick()
         for _, item in ipairs(items) do
             if visible(item) then
-                local src = item.image or {}
+                local src = imageCell(item.image) or {}
                 emit(item.id,item.x+(item.dx or 0)*item.w,item.y,item.w,item.h,"",item.path or "",
                      src.x or 0,src.y or 0,src.w or -1,src.h or -1,false,0,"",0,0,
-                     0,0,0,0,item.rect.r,item.rect.g,item.rect.b,item.rect.a,false)
+                     0,0,0,0,item.rect.r,item.rect.g,item.rect.b,item.rect.a,false,sprite(item))
             end
         end
         local function ms(key)
@@ -671,7 +758,7 @@ end
 local songLabel, folderLabel = rowLabel(3), rowLabel(5)
 
 local function paint(item, text, selected, relative)
-    local target=selectors[item.key] or item.image
+    local target=selectors[item.key] or images[item.key] or item.image
     if target and target.act then hits[#hits+1]={item=item,target=target} end
     local style = relative or item.label or {}
     local box = relative and style.rect or item.rect
@@ -683,7 +770,7 @@ local function paint(item, text, selected, relative)
          selected or false, style.align or 0, style.font or "", style.size or 0,
          style.overflow or 0, x, y, box.w, box.h, field(item, box, "r", 255),
          field(item, box, "g", 255), field(item, box, "b", 255),
-         field(item, box, "a", 255), item.title or false)
+         field(item, box, "a", 255), item.title or false,sprite(item))
 end
 
 local rows = {}
@@ -710,33 +797,51 @@ end
 local direct={}
 for _,id in ipairs{40,42,55,59,72,74,75,78,301,302,303,304,305,306,307,330,331} do direct[id]=true end
 
-local function widget(item)
-    local set,value=selectors[item.key],values[item.key]
-    local img=item.image
-    if set and indices[set.ref] then img=images[set.images[indices[set.ref]+1]] end
-    if value then
-        local n=refs[value.ref] or value.sample
-        if math.type(n)~="integer" or n==unset or (n<0 and value.ref~=12) or not value.divx or not sources[value.src] then return end
-        local digits=tostring(n)
-        local cell,h=value.w/value.divx,value.h/(value.divy or 1)
-        local pad=(value.align or 0)==0 and math.max(0,(value.digit or 0)-#digits) or 0
-        for i=1,#digits do
-            local d=tonumber(digits:sub(i,i)) or 11
-            local digit=copy(item)
-            digit.x=item.x+(pad+i-1)*item.w
-            digit.image={x=(value.x or 0)+d*cell,y=(value.y or 0)+(n<0 and h or 0),w=cell,h=h}
-            digit.path=imagePath(sources[value.src])
-            paint(digit)
-        end
-    elseif img and sources[img.src] then
-        local part=copy(item)
-        part.image=copy(img)
-        if indices[img.ref] and img.divy then
-            part.image.y=(img.y or 0)+indices[img.ref]*img.h/img.divy
-        end
-        part.path=imagePath(sources[img.src])
-        paint(part)
-    else paint(item) end
+local function digits(item,value)
+    local n=value.sample
+    if n==nil then n=refs[value.ref] end
+    if math.type(n)~="integer" or n<=unset or n>=2147483647 or
+       (n<0 and value.sample==nil and value.ref~=12) or not sources[value.src] then return end
+    local x,y=grid(value)
+    if not x then return end
+    local count=x*y
+    local stride=count%24==0 and 24 or count%10==0 and 10 or 11
+    local slots=value.digit or 0
+    if count%stride~=0 or math.type(slots)~="integer" or slots<1 or slots>64 then
+        report(entry..": invalid digit sheet for "..item.id)
+        return
+    end
+    local signed=stride==24
+    local base=cycleIndex(value,count//stride)*stride+(signed and n<0 and 12 or 0)
+    local padding=signed and (value.zeropadding or 0) or (stride==11 and 2 or value.padding or 0)
+    local symbols=tostring(math.abs(n))
+    if padding>0 then
+        symbols=string.rep(padding==2 and stride~=10 and "B" or "0",math.max(0,slots-#symbols))..symbols
+        if signed then symbols="S"..symbols:sub(-slots):sub(2) end
+    elseif signed then symbols="S"..symbols end
+    symbols=symbols:sub(-slots)
+    local align=value.align or 0
+    local pad=(slots-#symbols)*(align==0 and 1 or align==1 and 0 or .5)
+    for i=1,#symbols do
+        local ch=symbols:sub(i,i)
+        local digit=copy(item)
+        digit.x=item.x+(pad+i-1)*(item.w+(value.space or 0))
+        digit.image=cell(value,x,y,base+(tonumber(ch) or (ch=="S" and 11 or 10)))
+        digit.path=imagePath(sources[value.src])
+        paint(digit)
+    end
+end
+
+local function widget(item,text)
+    local value=values[item.key]
+    if value then return digits(item,value) end
+    local set=selectors[item.key]
+    if not item.image and not set then return paint(item,text) end
+    local img,src=imageCell(item.image,set)
+    if not img then return end
+    local part=copy(item)
+    part.image,part.path=img,imagePath(sources[src])
+    paint(part,text)
 end
 
 return function(f,step,action,x,y,direction)
@@ -805,8 +910,7 @@ return function(f,step,action,x,y,direction)
     local display = prefix .. songs[current]
     for _, item in ipairs(elements) do
         if not (type(item.timer) == "number" and item.timer >= 21 and item.timer <= 23) and visible(item) then
-            if selectors[item.key] or values[item.key] or (item.image and indices[item.image.ref]) then widget(item)
-            else paint(item, item.title and display) end
+            widget(item, item.title and display)
         end
     end
     for i, row in ipairs(rows) do

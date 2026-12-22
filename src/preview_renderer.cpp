@@ -60,7 +60,7 @@ bool PreviewRenderer::present(const Selection &skin,
   auto *r = renderer.get();
   int width, height;
   if (!SDL_GetRenderOutputSize(r, &width, &height) ||
-      !SDL_SetRenderDrawColor(r, 24, 26, 32, 255) || !SDL_RenderClear(r))
+      !SDL_SetRenderDrawColor(r, 0, 0, 0, 255) || !SDL_RenderClear(r))
     return false;
   float xScale = width / skin.width(), yScale = height / skin.height();
   auto layer = [&](const Element &item) {
@@ -71,37 +71,56 @@ bool PreviewRenderer::present(const Selection &skin,
              SDL_SetRenderDrawColor(r, 0, 0, 0, item.style.color.a) &&
              SDL_RenderFillRect(r, &dst);
     }
-    if (dst.w <= 0 || dst.h <= 0 || dst.x >= width || dst.x + dst.w <= 0 ||
-        dst.y >= height || dst.y + dst.h <= 0 || item.path.empty())
+    if (dst.w <= 0 || dst.h <= 0 || item.path.empty())
       return true;
     if (auto *tex = texture(item.path)) {
       SDL_FRect src{item.sx, item.sy, item.sw < 0 ? float(tex->w) : item.sw,
                     item.sh < 0 ? float(tex->h) : item.sh};
       auto color = item.style.color;
+      auto blend = item.blend == 2   ? SDL_BLENDMODE_ADD
+                   : item.blend == 4 ? SDL_BLENDMODE_MOD
+                                     : SDL_BLENDMODE_BLEND;
+      auto mode = item.filter ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST;
       if (!SDL_SetTextureAlphaMod(tex, color.a) ||
           !SDL_SetTextureColorMod(tex, color.r, color.g, color.b) ||
-          !SDL_RenderTexture(r, tex, &src, &dst))
+          !SDL_SetTextureBlendMode(tex, blend) ||
+          !SDL_SetTextureScaleMode(tex, mode))
         return false;
+      if (!item.angle)
+        return SDL_RenderTexture(r, tex, &src, &dst);
+      auto pivot = item.pivot();
+      SDL_FPoint origin{pivot.x * dst.w, pivot.y * dst.h};
+      return SDL_RenderTextureRotated(r, tex, &src, &dst, -item.angle, &origin,
+                                      SDL_FLIP_NONE);
     }
     return true;
   };
-  const auto &items = skin.items();
-  auto overlay = std::ranges::find(items, "-110", &Element::id);
-  for (auto it = items.begin(); it != overlay; ++it)
-    if (!layer(*it))
-      return false;
-  for (const auto &item : items) {
-    if (item.text.empty())
-      continue;
-    try {
-      text.draw(item.text, item.style, xScale, yScale, height);
-    } catch (const std::runtime_error &error) {
-      return SDL_SetError("%s", error.what());
+  for (const auto &item : skin.items()) {
+    auto c = item.clip;
+    bool clipped = c.w > 0 && c.h > 0;
+    if (clipped) {
+      auto pixel = [](float n) {
+        return int(std::lround(std::clamp(n, -1.e8f, 1.e8f)));
+      };
+      SDL_Rect rect{pixel(c.x * xScale),
+                    height - pixel(c.y * yScale) - pixel(c.h * yScale),
+                    pixel(c.w * xScale), pixel(c.h * yScale)};
+      if (rect.w <= 0 || rect.h <= 0)
+        continue;
+      if (!SDL_SetRenderClipRect(r, &rect))
+        return false;
     }
-  }
-  for (auto it = overlay; it != items.end(); ++it)
-    if (!layer(*it))
+    bool ok = layer(item);
+    if (ok && !item.text.empty()) {
+      try {
+        text.draw(item.text, item.style, xScale, yScale, height);
+      } catch (const std::runtime_error &error) {
+        ok = SDL_SetError("%s", error.what());
+      }
+    }
+    if ((clipped && !SDL_SetRenderClipRect(r, nullptr)) || !ok)
       return false;
+  }
   if (!lines.front().empty()) {
     SDL_FRect panel{0, 0, float(width), 92};
     if (!SDL_SetRenderDrawColor(r, 10, 17, 34, 255) ||
