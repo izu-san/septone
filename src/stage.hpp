@@ -23,6 +23,7 @@ struct Snapshot {
   std::optional<scoring::Outcome> last;
   std::optional<int64_t> miss;
   history::Lines records{};
+  ResultScores scores;
   int64_t bp = 0;
   bool unsaved = false, ready = false, adjusting = false;
   double fade = 0;
@@ -39,7 +40,9 @@ enum class Command { None, Leave, Play, Retry, Reroll, Audio };
 // session.
 struct Flow {
   SkinTiming timing;
-  bool cancelled = false;
+  bool cancelled = false, closing = false;
+  int64_t closeRequested = -1;
+  unsigned earlyResult = 0;
   unsigned held[2]{};
   int speedSteps = 0, baseDuration = 0;
   int64_t since = 0, fade = -1, ready = -1, both = -1, lastStart = -1,
@@ -49,7 +52,7 @@ struct Flow {
     return (held[0] | held[1]) & (1u << action);
   }
   void release(bool pad);
-  void begin(int64_t now);
+  void begin(int64_t now, bool confirmHeld = false);
   void adjust(settings::LaneView &, int direction);
   void edge(Snapshot &, int action, bool down, bool pad, int64_t now);
   Command advance(Snapshot &, int64_t now);

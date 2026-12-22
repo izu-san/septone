@@ -2,6 +2,7 @@
 #include "lane_view.hpp"
 #include "text.hpp"
 #include <chrono>
+#include <cstdint>
 
 #include <filesystem>
 #include <memory>
@@ -22,6 +23,11 @@ struct Element {
   TextStyle style;
 };
 
+// Negative best values indicate unavailable history. Zero is a real score.
+struct ResultScores {
+  int64_t ex = 0, bp = 0, bestEx = -1, bestBp = -1;
+};
+
 struct ConfirmedChart {
   std::filesystem::path path;
   std::string digest;
@@ -31,7 +37,8 @@ struct ConfirmedChart {
 class Selection {
 public:
   explicit Selection(const std::filesystem::path &entry,
-                     const std::filesystem::path &tables = {});
+                     const std::filesystem::path &tables = {},
+                     ResultScores = {});
   ~Selection();
   SkinTiming timing;
   // A script failure is terminal. Discard the preview if move throws.

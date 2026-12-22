@@ -175,6 +175,8 @@ void Attempt::tick(int64_t nowUs) {
                              : std::array<float, 6>{20, 20, 20, 100, 100, 100};
     }
     view.levels = std::move(samples);
+    // Gameplay still owns the window through its closing animation.
+    flow.closing = true;
     view.screen = Screen::Result;
     // The editor still tracks physical holds until release across screens.
     view.held = 0;
@@ -185,10 +187,15 @@ void persist(Snapshot &view, std::optional<history::Record> &pending,
              const fs::path &path) {
   if (!pending)
     return;
+  view.scores = {pending->ex, pending->bp};
   try {
-    view.records =
-        history::save(path.empty() ? history::database() : path, *pending)
-            .lines();
+    auto prior =
+        history::save(path.empty() ? history::database() : path, *pending);
+    view.records = prior.lines();
+    if (prior.ex)
+      view.scores.bestEx = prior.ex->ex;
+    if (prior.bp)
+      view.scores.bestBp = prior.bp->bp;
     view.unsaved = false;
     pending.reset();
   } catch (const std::exception &e) {
@@ -266,7 +273,8 @@ void applyVolume(audio::Song &song, int volume) {
 }
 void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
          const bms::Source &source, const std::string &chartId,
-         const settings::Options &options, settings::Editor *editor) {
+         const settings::Options &options, settings::Editor *editor,
+         bool confirmHeld) {
   auto seed = std::random_device{}();
   std::seed_seq lanes{seed, 0x4c414e45u};
   std::mt19937 rng(lanes);
@@ -323,7 +331,8 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
     std::optional<audio::Device> device;
     auto start = transition;
     attempt.flow = flow;
-    attempt.flow.begin(audio::capture(start));
+    attempt.flow.begin(audio::capture(start),
+                       s.screen == Screen::Decide && confirmHeld);
     attempt.flow.since = INT64_MAX;
     if (s.screen == Screen::Game) {
       std::fprintf(stderr, "Seed %u attempt %u mapping", seeds.placement,

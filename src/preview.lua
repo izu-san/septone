@@ -1,5 +1,5 @@
 -- Host privileges stay in this chunk. Skin chunks share a separate environment.
-local entry, resolve, emit, snapshot, regular = ...
+local entry, resolve, emit, snapshot, regular, ex, bp, bestEx, bestBp = ...
 local songs = {"First Light \u{671d}", "Afterglow \u{5915}", "Favorites \u{661f}"}
 local current = 1
 local parents = {}
@@ -167,6 +167,9 @@ end
 
 -- Module caches and globals belong to one pass only.
 local refs, clock, opened = {}, 0, 0
+if entry == "result.luaskin" then
+    refs = {[101]=ex, [177]=bp, [170]=bestEx, [176]=bestBp}
+end
 local function run(config)
     local state = api("main_state", {
         option = option,
@@ -270,7 +273,29 @@ if entry == "play7ac.luaskin" or entry == "result.luaskin" then
     local items, seen = {}, {}
     local wanted = {background=true, bga=true, songinfobar=true, songinfobar_center=true,
                     bg_default_failed=true, bg_default_clear=true, topShadow=true, bottomShadow=true}
+    local result = entry == "result.luaskin"
+    if result then wanted.mainFrame, wanted.whiteBar = true, true end
+    local function scoreDigits(d, value, score)
+        -- Right-aligned unsigned values in the installed result skin.
+        if score < 0 then return end
+        local digits = tostring(score)
+        if #digits > value.digit or value.divx ~= 11 then return end
+        local path = resolve(sources[value.src], true)
+        if not path then return end
+        local cell = value.w / value.divx
+        for i=1,#digits do
+            local part = layout(d, d.id)
+            part.id = "score:" .. value.ref .. ":" .. i
+            part.x = part.x + (value.digit - #digits + i - 1) * part.w
+            part.path = path
+            part.image = {x=value.x + tonumber(digits:sub(i,i))*cell,
+                          y=value.y,w=cell,h=value.h}
+            items[#items+1] = part
+        end
+    end
     for _, d in ipairs(skin.destination) do
+        local value = result and values[d.id]
+        if value and refs[value.ref] then scoreDigits(d, value, refs[value.ref]) end
         if wanted[d.id] and not seen[d.id] then
             items[#items+1] = layout(d, d.id)
             seen[d.id] = true

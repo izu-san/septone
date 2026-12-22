@@ -100,6 +100,9 @@ TEST_F(History, PendingResult) {
   std::filesystem::create_directory(path);
   play::persist(view, pending, path);
   EXPECT_TRUE(view.unsaved);
+  EXPECT_EQ(view.scores.ex, 2);
+  EXPECT_EQ(view.scores.bp, 1);
+  EXPECT_EQ(view.scores.bestBp, -1);
   EXPECT_EQ(pending, a);
   std::filesystem::remove(path);
   play::persist(view, pending, path);
@@ -226,4 +229,23 @@ TEST_F(History, GaugeAndAssistPartitions) {
   EXPECT_FALSE(save(path, record(3, 1, false)).previous);
   EXPECT_FALSE(save(path, record(2, 0, true)).previous);
   EXPECT_EQ(save(path, record(2, 0, false)).previous, standard);
+}
+
+TEST_F(History, ResultSkinComparesAgainstPriorAttempts) {
+  play::Snapshot view{play::Screen::Result};
+  auto submit = [&](int ex, int bp) {
+    std::optional<Record> pending = make(ex, bp, scoring::Lamp::Failed);
+    play::persist(view, pending, path);
+    EXPECT_EQ(view.scores.ex, ex);
+    EXPECT_EQ(view.scores.bp, bp);
+  };
+  submit(0, 0);
+  EXPECT_EQ(view.scores.bestEx, -1);
+  EXPECT_EQ(view.scores.bestBp, -1);
+  submit(2, 3);
+  EXPECT_EQ(view.scores.bestEx, 0);
+  EXPECT_EQ(view.scores.bestBp, 0);
+  submit(5, 1);
+  EXPECT_EQ(view.scores.bestEx, 2);
+  EXPECT_EQ(view.scores.bestBp, 0);
 }

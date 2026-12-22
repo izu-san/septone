@@ -6,10 +6,15 @@ using namespace settings;
 
 void Flow::release(bool pad) {
   held[pad] = 0;
+  earlyResult &= held[!pad];
+  lastStart = both = -1;
   if (pad)
     motion = {};
 }
-void Flow::begin(int64_t now) {
+void Flow::begin(int64_t now, bool confirmHeld) {
+  closing = false;
+  earlyResult = 0;
+  closeRequested = -1;
   since = now;
   cancelled = false;
   fade = ready = both = lastStart = -1;
@@ -18,6 +23,8 @@ void Flow::begin(int64_t now) {
   baseDuration = 0;
   for (auto &mask : held)
     mask &= (1u << Start) | (1u << Select);
+  if (confirmHeld)
+    held[1] |= 1u << Key1;
   motion = {};
 }
 void Flow::adjust(LaneView &v, int direction) {
@@ -45,15 +52,20 @@ void Flow::edge(Snapshot &s, int action, bool down, bool pad, int64_t now) {
   bool system = action == Start || action == Select;
   if (system)
     released = now;
-  if (!down)
+  if (!down) {
+    earlyResult &= ~bit;
     return;
+  }
   bool lane = action >= Key1 && action <= Key7;
   if (s.screen == Screen::Result) {
-    if (action == Key6 && now - since > timing.input && fade < 0)
+    if (closing || fade >= 0 || !(lane || action == Leave || action == Open))
+      return;
+    if (now - since <= timing.input)
+      earlyResult |= bit;
+    else if (action == Key6)
       s.graph = (s.graph + 1) % 6;
-    if (((lane && action != Key6) || action == Leave || action == Open) &&
-        now - since > timing.input && fade < 0)
-      fade = now;
+    else if (closeRequested < 0)
+      closeRequested = now;
   } else if (s.screen == Screen::Game) {
     auto &v = s.options.view;
     if (action == Start && !pressed(Select)) {
@@ -105,6 +117,18 @@ Command Flow::advance(Snapshot &s, int64_t now) {
     return Command::None;
   }
   bool decide = s.screen == Screen::Decide;
+  // Commit close after draining the pump so a simultaneous graph change
+  // works in either event order. Early taps must still be held at the gate.
+  if (!decide && fade < 0 && elapsed > timing.input) {
+    constexpr unsigned graph = 1u << Key6;
+    if (earlyResult & graph)
+      s.graph = (s.graph + 1) % 6;
+    if (closeRequested >= 0)
+      fade = closeRequested;
+    else if (earlyResult & ~graph)
+      fade = now;
+    earlyResult = 0;
+  }
   if (fade < 0 && decide && elapsed > timing.input) {
     cancelled = pressed(Leave) || chord;
     if (cancelled || pressed(Key1) || pressed(Key3) || pressed(Key5) ||

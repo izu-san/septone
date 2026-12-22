@@ -142,7 +142,9 @@ struct Selection::Script {
       lua_pushboolean(state, lstat(path, &info) == 0 && S_ISREG(info.st_mode));
       return 1;
     });
-    lua_call(L, 5, 1);
+    for (int i = 4; i <= 7; ++i)
+      lua_pushvalue(L, i);
+    lua_call(L, 9, 1);
     return 1;
   }
   void check(int status) {
@@ -157,7 +159,8 @@ struct Selection::Script {
   }
 };
 
-Selection::Selection(const fs::path &entry, const fs::path &tables)
+Selection::Selection(const fs::path &entry, const fs::path &tables,
+                     ResultScores scores)
     : script(std::make_unique<Script>()),
       cursorFile(tables.string() + ".cursor") {
   auto *L = script->vm.get();
@@ -168,7 +171,11 @@ Selection::Selection(const fs::path &entry, const fs::path &tables)
   lua_pushstring(L, entry.filename().c_str());
   lua_pushlightuserdata(L, script.get());
   lua_pushstring(L, tables.c_str());
-  script->check(lua_pcall(L, 3, 1, 0));
+  lua_pushinteger(L, scores.ex);
+  lua_pushinteger(L, scores.bp);
+  lua_pushinteger(L, scores.bestEx);
+  lua_pushinteger(L, scores.bestBp);
+  script->check(lua_pcall(L, 7, 1, 0));
   move(0);
 }
 Selection::~Selection() = default;
