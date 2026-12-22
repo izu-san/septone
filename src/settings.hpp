@@ -123,6 +123,16 @@ class Editor {
   SDL_JoystickID chosen = 0, pending = 0;
   std::map<std::string, Pad> cache;
   void cycle();
+  bool firstRun = false, guided = false, resetPending = false;
+  bool browsed = false;
+  std::array<Turntable, 16> learning{};
+  enum class Edit { Value, Binding, Confirm };
+  bool apply(Edit = Edit::Value);
+  void finishBinding();
+  void preselect();
+  void startCapture();
+  void close();
+
   struct {
     Turntable motion;
     int lastDirection = 0;
@@ -139,7 +149,15 @@ public:
   std::string monitor() const;
   std::string deviceName() const;
   // Positive press, negative release, zero for non-routing events.
-  int joystick(const SDL_Event &, bool focused);
+  int joystick(const SDL_Event &, bool focused, bool selection = false);
+  bool offerSetup() const;
+  bool guiding() const { return guided; }
+  bool resetting() const { return resetPending; }
+  bool learningTurn() const {
+    return controller && capture &&
+           (selected() == Scratch || selected() == SecondScratch);
+  }
+  std::string liveAction() const;
   std::string warning;
   explicit Editor(std::filesystem::path);
   bool open() const { return draft.has_value(); }

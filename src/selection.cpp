@@ -253,6 +253,15 @@ void Selection::update(int step, const char *action, int panel, float x,
       lua_pushboolean(L, value);
       lua_setfield(L, -2, name);
     };
+    integer("plays", skin.record.plays);
+    integer("clears", skin.record.clears);
+    integer("lamp", skin.record.lamp);
+    integer("best", skin.record.ex);
+    integer("minimum", skin.record.bp);
+    for (int i = 0; i < 5; i++) {
+      lua_pushinteger(L, skin.record.counts[i]);
+      lua_rawseti(L, -2, 80 + i);
+    }
     integer("panel", skin.activePanel);
     integer("mode", v.mode);
     integer("duration", v.duration);
@@ -305,9 +314,12 @@ void Selection::update(int step, const char *action, int panel, float x,
   h = height;
   current = lua_tostring(L, 4);
   cursor = lua_isnil(L, 5) ? "" : lua_tostring(L, 5);
-  row.reset();
-  if (lua_isstring(L, 8))
-    row.emplace(lua_tostring(L, 8), lua_tostring(L, 9));
+  std::optional<ConfirmedChart> nextRow;
+  if (lua_isstring(L, 8) && lua_isstring(L, 9))
+    nextRow.emplace(lua_tostring(L, 8), lua_tostring(L, 9));
+  if (row != nextRow)
+    record = {};
+  row = std::move(nextRow);
   selectedChart.reset();
   if (!lua_isnil(L, 6))
     selectedChart.emplace(lua_tostring(L, 6), lua_tostring(L, 7));

@@ -1,4 +1,5 @@
 #include "history.hpp"
+#include "menu_records.hpp"
 #include "stage.hpp"
 #include <cmath>
 #include <fstream>
@@ -248,4 +249,33 @@ TEST_F(History, ResultSkinComparesAgainstPriorAttempts) {
   submit(5, 1);
   EXPECT_EQ(view.scores.bestEx, 2);
   EXPECT_EQ(view.scores.bestBp, 0);
+}
+
+TEST_F(History, SelectionRecords) {
+  const auto chart = path.parent_path() / "song.bms";
+  std::ofstream(chart) << "abc";
+  ConfirmedChart row{chart, "900150983cd24fb0d6963f7d28e17f72"};
+  for (int mode = 0; mode < 10; ++mode) {
+    auto r = make(20 + mode, mode, scoring::Lamp::Normal);
+    r.chart = identity("abc", row.digest);
+    r.mode = mode;
+    save(path, r);
+    ASSERT_EQ(read(path, r.chart).ex->mode, mode);
+  }
+
+  MenuRecords records;
+  records.poll(row, path);
+  records.poll(std::nullopt, path);
+  EXPECT_EQ(records.current.ex, -1);
+  for (int i = 0; i < 500 && records.current.ex < 0; ++i) {
+    records.poll(row, path);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  EXPECT_EQ(records.current.plays, 10);
+  EXPECT_EQ(records.current.clears, 10);
+  EXPECT_EQ(records.current.lamp, 5);
+  EXPECT_EQ(records.current.ex, 29);
+  EXPECT_EQ(records.current.bp, 0);
+  records.reset();
+  EXPECT_EQ(records.current.lamp, 0);
 }

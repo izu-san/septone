@@ -22,6 +22,230 @@ struct Profile : testing::Test {
   }
   std::error_code ec;
 };
+struct Setup : Profile {
+  Editor *editor;
+  SDL_Event event{};
+  int button(int n, bool down = true, bool focused = true) {
+    event = {};
+    event.type =
+        down ? SDL_EVENT_JOYSTICK_BUTTON_DOWN : SDL_EVENT_JOYSTICK_BUTTON_UP;
+    event.jbutton.which = 1;
+    event.jbutton.button = n;
+    return editor->joystick(event, focused, true);
+  }
+  void turn(int value, int axis = 0, int id = 1, bool focused = true) {
+    event = {};
+    event.type = SDL_EVENT_JOYSTICK_AXIS_MOTION;
+    event.jaxis.which = id;
+    event.jaxis.axis = axis;
+    event.jaxis.value = value;
+    editor->joystick(event, focused);
+  }
+  void setup(Editor &e) {
+    editor = &e;
+    e.devices.add(1, std::string(32, 'a'), "Virtual deck");
+    e.press(SDL_SCANCODE_F2);
+    e.press(SDL_SCANCODE_F3);
+  }
+};
+TEST_F(Setup, BackKeepsBindings) {
+  Editor e(file);
+  setup(e);
+  ASSERT_EQ(e.current(), 1u);
+  e.press(SDL_SCANCODE_RETURN);
+  button(9);
+  EXPECT_EQ(e.selected(), Select);
+  e.press(SDL_SCANCODE_ESCAPE);
+  EXPECT_EQ(e.active.pad.buttons[Start], 10);
+  EXPECT_EQ(Editor(file).active, e.active);
+}
+TEST_F(Setup, TurnOnScratch) {
+  Editor e(file);
+  setup(e);
+  e.press(SDL_SCANCODE_RIGHT);
+  for (int i = 0; i < 7; i++)
+    e.press(SDL_SCANCODE_DOWN);
+  ASSERT_EQ(e.selected(), Scratch);
+  e.press(SDL_SCANCODE_RETURN);
+  ASSERT_TRUE(e.capturing());
+  turn(32700, 2);
+  turn(32710, 2);
+  turn(0, 2, 2);
+  turn(0, 2, 1, false);
+  turn(0, 4);
+  turn(18000, 4);
+  EXPECT_TRUE(e.capturing());
+  turn(-32700, 2);
+  turn(-31900, 2);
+  EXPECT_FALSE(e.capturing());
+  e.press(SDL_SCANCODE_ESCAPE);
+  EXPECT_EQ(e.active.calibration().axis, 3);
+  EXPECT_EQ(Editor(file).active, e.active);
+}
+TEST_F(Setup, MediaAndKeyboardAutoSave) {
+  Editor e(file);
+  for (auto key : {SDL_SCANCODE_F2, SDL_SCANCODE_RETURN, SDL_SCANCODE_P,
+                   SDL_SCANCODE_LEFT, SDL_SCANCODE_RETURN, SDL_SCANCODE_ESCAPE})
+    e.press(key);
+  EXPECT_EQ(e.active.keys[Up], SDL_SCANCODE_P);
+  EXPECT_EQ(e.active.volume, 90);
+  EXPECT_EQ(Editor(file).active, e.active);
+}
+
+TEST_F(Setup, GuidedTurnAndRestart) {
+  Editor e(file);
+  editor = &e;
+  const std::string guid(32, 'a');
+  e.devices.add(1, guid, "Virtual deck");
+  button(0, true, false);
+  EXPECT_FALSE(e.open());
+  button(0, false);
+  button(0);
+  ASSERT_TRUE(e.guiding());
+  EXPECT_FALSE(fs::exists(file));
+  button(0, false);
+  for (int i = 0; i < 9; i++) {
+    ASSERT_EQ(e.selected(), i == 0 ? Start : i == 1 ? Select : Key1 + i - 2);
+    button(i);
+    EXPECT_FALSE(e.liveAction().empty());
+    button(i, false);
+    if (i == 2) {
+      button(i);
+      EXPECT_TRUE(e.status().contains("Already"));
+      button(i, false);
+    }
+  }
+  ASSERT_EQ(e.selected(), Scratch);
+  turn(0);
+  turn(512);
+  EXPECT_FALSE(e.open());
+  EXPECT_FALSE(e.guiding());
+  EXPECT_EQ(e.active.calibration().axis, 1);
+  Editor again(file);
+  again.devices.add(1, guid, "Virtual deck");
+  EXPECT_EQ(again.active, e.active);
+  for (auto *instance : {&e, &again}) {
+    editor = instance;
+    EXPECT_EQ(button(2), 3);
+    EXPECT_EQ(instance->active.pad.action(3), Key1);
+    button(2, false);
+    EXPECT_FALSE(instance->open());
+  }
+}
+TEST_F(Setup, DigitalPlatter) {
+  Editor e(file);
+  editor = &e;
+  e.devices.add(1, std::string(32, 'a'), "Virtual deck");
+  for (int i = 0; i <= 10; i++) {
+    button(i);
+    button(i, false);
+  }
+  ASSERT_TRUE(e.guiding());
+  EXPECT_EQ(e.selected(), SecondScratch);
+  button(11);
+  EXPECT_FALSE(e.open());
+  EXPECT_EQ(e.active.pad.action(11), Scratch);
+  EXPECT_EQ(e.active.pad.action(12), SecondScratch);
+}
+TEST_F(Setup, EarlyReturnAndOff) {
+  Editor e(file);
+  editor = &e;
+  e.devices.add(1, std::string(32, 'a'), "Virtual deck");
+  button(1);
+  button(1, false);
+  button(9);
+  button(9, false);
+  button(9);
+  EXPECT_FALSE(e.open());
+  EXPECT_EQ(Editor(file).active.pad.buttons[Start], 10);
+  button(9, false);
+  for (auto key :
+       {SDL_SCANCODE_F2, SDL_SCANCODE_F3, SDL_SCANCODE_TAB, SDL_SCANCODE_F10})
+    e.press(key);
+  Editor again(file);
+  again.devices.add(1, std::string(32, 'a'), "Virtual deck");
+  EXPECT_FALSE(again.offerSetup());
+  EXPECT_TRUE(again.active.pad.guid.empty());
+}
+TEST_F(Setup, PreserveOffAcrossTabsAndCalibration) {
+  Editor e(file);
+  setup(e);
+  ASSERT_EQ(e.current(), 1u);
+  e.press(SDL_SCANCODE_TAB);
+  ASSERT_EQ(e.current(), 0u);
+  e.press(SDL_SCANCODE_F3);
+  e.press(SDL_SCANCODE_F3);
+  EXPECT_EQ(e.current(), 0u);
+  e.press(SDL_SCANCODE_F10);
+  EXPECT_TRUE(Editor(file).active.pad.guid.empty());
+
+  Editor again(file);
+  setup(again);
+  EXPECT_EQ(again.current(), 0u);
+  again.press(SDL_SCANCODE_TAB);
+  again.press(SDL_SCANCODE_LEFT);
+  again.press(SDL_SCANCODE_RETURN);
+  again.press(SDL_SCANCODE_ESCAPE);
+  auto saved = Editor(file).active;
+  EXPECT_TRUE(saved.pad.guid.empty());
+  EXPECT_EQ(saved.calibrations.size(), 1u);
+}
+TEST_F(Setup, DeleteOnPreselectionDoesNotEnable) {
+  Editor e(file);
+  setup(e);
+  e.press(SDL_SCANCODE_DELETE);
+  e.press(SDL_SCANCODE_ESCAPE);
+  EXPECT_TRUE(Editor(file).active.pad.guid.empty());
+}
+TEST_F(Setup, DeleteOnTwinDoesNotSwitchInstance) {
+  Editor e(file);
+  setup(e);
+  e.press(SDL_SCANCODE_RETURN);
+  button(4);
+  button(4, false);
+  e.press(SDL_SCANCODE_ESCAPE);
+  ASSERT_EQ(e.current(), 1u);
+  e.devices.add(2, std::string(32, 'a'), "Twin");
+  for (auto key : {SDL_SCANCODE_F2, SDL_SCANCODE_F3, SDL_SCANCODE_TAB})
+    e.press(key);
+  ASSERT_EQ(e.current(), 2u);
+  e.press(SDL_SCANCODE_DELETE);
+  EXPECT_TRUE(e.dirty());
+  EXPECT_TRUE(e.status().contains("F10"));
+  e.press(SDL_SCANCODE_ESCAPE);
+  EXPECT_EQ(e.current(), 1u);
+  EXPECT_EQ(Editor(file).active.pad.buttons[Start], 5);
+}
+TEST_F(Setup, NoStaleLearning) {
+  Editor e(file);
+  setup(e);
+  for (auto k : {SDL_SCANCODE_LEFT, SDL_SCANCODE_UP, SDL_SCANCODE_RETURN})
+    e.press(k);
+  ASSERT_EQ(e.selected(), SecondScratch);
+  turn(0);
+  e.blur();
+  e.press(SDL_SCANCODE_RETURN);
+  turn(700);
+  EXPECT_TRUE(e.capturing());
+  turn(1500);
+  EXPECT_EQ(e.active.calibration().axis, 1);
+  EXPECT_EQ(e.selected(), Axis);
+}
+TEST_F(Setup, SaveFailureRetainsDraft) {
+  Editor e(file);
+  setup(e);
+  fs::create_directories(file);
+  e.press(SDL_SCANCODE_RETURN);
+  button(4);
+  EXPECT_TRUE(e.dirty());
+  EXPECT_TRUE(e.status().contains("failed"));
+  EXPECT_TRUE(e.active.pad.guid.empty());
+  fs::remove(file);
+  e.press(SDL_SCANCODE_F10);
+  EXPECT_FALSE(e.open());
+  EXPECT_EQ(Editor(file).active.pad.buttons[Start], 5);
+}
+
 TEST_F(Profile, ApplyAndRestart) {
   Editor e(file);
   EXPECT_FALSE(fs::exists(file));
@@ -118,7 +342,8 @@ TEST_F(Profile, Capture) {
                  SDL_SCANCODE_ESCAPE, SDL_SCANCODE_F10})
     e.press(k);
   EXPECT_EQ(e.active.keys[Up], SDL_SCANCODE_ESCAPE);
-  EXPECT_TRUE(e.footer().contains("Esc/Down"));
+  EXPECT_EQ(e.active.label(Up), "Esc");
+  EXPECT_TRUE(e.footer().empty());
   for (auto k : {SDL_SCANCODE_F2, SDL_SCANCODE_F5, SDL_SCANCODE_F10})
     e.press(k);
   EXPECT_EQ(Editor(file).active.keys[Up], SDL_SCANCODE_UP);
@@ -594,8 +819,7 @@ TEST_F(Profile, ControllerFocusAndInitialReports) {
 TEST_F(Profile, ControllerCaptureAndOff) {
   Editor e(file);
   e.devices.add(1, std::string(32, 'a'), "Test");
-  for (auto k :
-       {SDL_SCANCODE_F2, SDL_SCANCODE_F3, SDL_SCANCODE_TAB, SDL_SCANCODE_F10})
+  for (auto k : {SDL_SCANCODE_F2, SDL_SCANCODE_F3, SDL_SCANCODE_F10})
     e.press(k);
   e.devices.add(2, e.active.pad.guid, "Twin");
   EXPECT_EQ(e.current(), 1u);
@@ -638,8 +862,7 @@ TEST_F(Profile, ControllerStartupMonitorAndSessionGate) {
   e.devices.add(1, std::string(32, 'a'), "Test");
   auto &device = e.devices.connected.at(1);
   device.opened(1000);
-  for (auto k : {SDL_SCANCODE_F2, SDL_SCANCODE_F3, SDL_SCANCODE_TAB,
-                 SDL_SCANCODE_RETURN})
+  for (auto k : {SDL_SCANCODE_F2, SDL_SCANCODE_F3, SDL_SCANCODE_RETURN})
     e.press(k);
   SDL_Event b{};
   b.type = SDL_EVENT_JOYSTICK_BUTTON_DOWN;
@@ -754,7 +977,11 @@ TEST_F(Profile, TurntableDraftRoutingAndPersistence) {
   for (auto key : {SDL_SCANCODE_F2, SDL_SCANCODE_F3, SDL_SCANCODE_TAB,
                    SDL_SCANCODE_LEFT, SDL_SCANCODE_DELETE, SDL_SCANCODE_ESCAPE})
     again.press(key);
-  EXPECT_EQ(again.active, e.active);
+  EXPECT_TRUE(again.active.pad.guid.empty());
+  EXPECT_FALSE(again.active.calibrations.contains(id));
+  EXPECT_EQ(again.active.calibrations.at(other),
+            e.active.calibrations.at(other));
+  EXPECT_EQ(Editor(file).active, again.active);
   again.active.pad.guid = id;
   save(file, again.active);
   EXPECT_EQ(Editor(file).active, again.active);
@@ -937,6 +1164,8 @@ TEST_F(Profile, LegacyMapKeepsLanesWithoutGuessingSystemButtons) {
     EXPECT_EQ(o.pad.buttons[Key1 + i], i + 1);
   EXPECT_EQ(o.pad.buttons[Start], 0);
   EXPECT_EQ(o.pad.buttons[Select], 0);
+  EXPECT_TRUE(editor.footer().contains("unavailable"));
+  editor.devices.add(1, guid, "Test");
   EXPECT_TRUE(editor.footer().contains("Bind START"));
   save(file, o);
   EXPECT_EQ(Editor(file).active, o);
@@ -993,7 +1222,8 @@ TEST_F(Profile, ControllerBoundariesAndLiveAdjustment) {
   };
   a.view.screen = play::Screen::Decide;
   send(0, true, true);
-  a.flow.begin(0, true);
+  a.flow.begin(0);
+  a.flow.edge(a.view, settings::Key1, true, true, 0);
   send(0, false, false);
   EXPECT_FALSE(a.flow.pressed(Key1));
   send(0, true, false);

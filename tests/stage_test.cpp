@@ -1,4 +1,5 @@
 #include "audio.hpp"
+#include "menu.hpp"
 #include "selection.hpp"
 #include "stage.hpp"
 #include "video.hpp"
@@ -245,12 +246,14 @@ TEST(Stage, SceneAndResultTiming) {
   flow.timing = {700000, 3000000, 500000};
   flow.begin(0);
   EXPECT_EQ(flow.advance(view, 3500000), Command::None);
-  EXPECT_EQ(flow.advance(view, 3500001), Command::Play);
+  EXPECT_EQ(flow.advance(view, 4000999), Command::None);
+  EXPECT_EQ(flow.advance(view, 4001000), Command::Play);
   flow.begin(0);
   flow.edge(view, Key1, true, true, 100);
   EXPECT_EQ(flow.advance(view, 700000), Command::None);
   EXPECT_EQ(flow.advance(view, 700001), Command::None);
-  EXPECT_EQ(flow.advance(view, 1200002), Command::Play);
+  EXPECT_EQ(flow.advance(view, 701000), Command::None);
+  EXPECT_EQ(flow.advance(view, 1202000), Command::Play);
   flow.timing = {500000, 4000000, 1000000};
   flow.begin(0);
   view = Snapshot{Screen::Result};
@@ -520,13 +523,13 @@ TEST(Stage, CustomJudgeAndLegacy) {
 TEST(Stage, SkinTimesAndCancel) {
   Flow f;
   Snapshot s;
-  f.timing = {13, 100, 9};
+  f.timing = {13000, 100000, 9000};
   f.begin(0);
   f.edge(s, settings::Leave, true, false, 3);
-  EXPECT_EQ(f.advance(s, 12), Command::None);
-  EXPECT_EQ(f.advance(s, 14), Command::None);
-  EXPECT_EQ(f.advance(s, 23), Command::None);
-  EXPECT_EQ(f.advance(s, 24), Command::Leave);
+  EXPECT_EQ(f.advance(s, 12000), Command::None);
+  EXPECT_EQ(f.advance(s, 14000), Command::None);
+  EXPECT_EQ(f.advance(s, 23000), Command::None);
+  EXPECT_EQ(f.advance(s, 24000), Command::Leave);
   s = Snapshot{Screen::Game};
   f.timing = {0, 0, 0, 2000000, 123};
   f.begin(0);
@@ -587,15 +590,135 @@ TEST(Stage, HeldSelectionConfirmationOnlySkipsDecide) {
   Flow f;
   Snapshot s;
   f.timing = {100, 5000, 200};
-  f.begin(0, true);
-  f.advance(s, 101);
-  EXPECT_EQ(f.advance(s, 302), Command::Play);
+  f.begin(0);
+  f.edge(s, Key1, true, true, 0);
+  f.advance(s, 1000);
+  EXPECT_EQ(f.advance(s, 2000), Command::Play);
   f.begin(303);
   EXPECT_FALSE(f.pressed(Key1));
-  f.begin(400, true);
+  f.begin(400);
+  f.edge(s, Key1, true, true, 400);
   f.edge(s, Key1, false, true, 401);
   EXPECT_EQ(f.advance(s, 1000), Command::None);
-  f.begin(1100, true);
+  f.begin(1100);
+  f.edge(s, Key1, true, true, 1100);
   f.release(true);
   EXPECT_EQ(f.advance(s, 1500), Command::None);
+}
+
+TEST(Stage, MenuActions) {
+  using namespace settings;
+  for (int lane : {Key1, Key3, Key5, Key7}) {
+    EXPECT_EQ(navigation(lane, true), Open);
+    EXPECT_EQ(navigation(lane, false), lane == Key1 ? Open : -1);
+  }
+  for (bool folder : {true, false}) {
+    EXPECT_EQ(navigation(Key2, folder), Parent);
+    EXPECT_EQ(navigation(Key4, folder), Parent);
+    EXPECT_EQ(navigation(Key6, folder), -1);
+    EXPECT_EQ(navigation(Scratch, folder), Down);
+    EXPECT_EQ(navigation(SecondScratch, folder), Up);
+  }
+  LaneView v{.mode = 9, .gauge = 5, .shift = 4, .fix = 4};
+  bool bga = true;
+  auto press = [&](unsigned panel, int lane) {
+    optionEvent(v, bga, panelEvent(panel, lane));
+  };
+  press(1, Key1);
+  EXPECT_EQ(v.mode, 0);
+  press(1, Key2);
+  EXPECT_EQ(v.mode, 9);
+  press(1, Key3);
+  EXPECT_EQ(v.gauge, 0);
+  press(1, Key5);
+  EXPECT_EQ(v.fix, 0);
+  for (int i = 0; i < 7; ++i) {
+    press(2, Key1 + i);
+    EXPECT_EQ(v.assist, 1 << i);
+    optionEvent(v, bga, -301 - i);
+    EXPECT_EQ(v.assist, 0);
+  }
+  press(3, Key1);
+  EXPECT_TRUE(v.autoBga);
+  press(3, Key1);
+  EXPECT_FALSE(v.autoBga);
+  EXPECT_FALSE(bga);
+  press(3, Key1);
+  EXPECT_TRUE(bga);
+  press(3, Key2);
+  EXPECT_EQ(v.shift, 0);
+  press(3, Key3);
+  EXPECT_TRUE(v.autoTiming);
+  v.duration = 1;
+  v.offset = -500;
+  press(3, Key4);
+  press(3, Key5);
+  EXPECT_EQ(v.duration, 1);
+  EXPECT_EQ(v.offset, -500);
+  press(3, Key6);
+  press(3, Key7);
+  EXPECT_EQ(v.duration, 2);
+  EXPECT_EQ(v.offset, -499);
+  v.duration = 10000;
+  v.offset = 500;
+  press(3, Key6);
+  press(3, Key7);
+  EXPECT_EQ(v.duration, 10000);
+  EXPECT_EQ(v.offset, 500);
+}
+TEST(Stage, DigitalRepeat) {
+  settings::MenuRepeat repeat;
+  repeat.press(1, -1, 0);
+  EXPECT_EQ(repeat.poll(300, false), 0);
+  EXPECT_EQ(repeat.poll(301, false), -1);
+  EXPECT_EQ(repeat.poll(351, false), 0);
+  EXPECT_EQ(repeat.poll(2000, false), -1);
+  EXPECT_EQ(repeat.poll(2001, false), 0);
+  repeat.press(-1, 1, 2100);
+  repeat.release(1);
+  for (int i = 0; i < 50; ++i)
+    EXPECT_EQ(repeat.poll(2401 + i * 51, true), 1);
+  EXPECT_EQ(repeat.poll(4951, true), 10);
+  repeat.release(-1);
+  EXPECT_EQ(repeat.poll(6000, true), 0);
+}
+TEST(Stage, DecideSources) {
+  using namespace settings;
+  for (bool pad : {true, false}) {
+    Flow f;
+    Snapshot s;
+    f.timing = {1000, 5000, 2000};
+    f.begin(0);
+    f.edge(s, Key1, true, pad, 0);
+    f.advance(s, 1999);
+    EXPECT_EQ(f.fade, -1);
+    f.edge(s, Key1, false, pad, 1999);
+    f.advance(s, 2000);
+    EXPECT_EQ(f.fade, -1);
+    f.edge(s, Key1, true, pad, 2100);
+    f.edge(s, Start, true, pad, 2100);
+    f.advance(s, 2100);
+    EXPECT_EQ(f.fade, 2100);
+    f.edge(s, Leave, true, false, 3100);
+    EXPECT_EQ(f.advance(s, 5099), Command::None);
+    EXPECT_EQ(f.advance(s, 5100), Command::Play);
+    f.begin(5100);
+    s.screen = Screen::Game;
+    f.advance(s, 2000000);
+    EXPECT_TRUE(s.adjusting);
+    EXPECT_FALSE(s.ready);
+    f.release(pad);
+    f.advance(s, 3000000);
+    EXPECT_TRUE(s.ready);
+    s.screen = Screen::Decide;
+    f.begin(0);
+    f.edge(s, Start, true, pad, 0);
+    f.edge(s, Select, true, !pad, 0);
+    f.edge(s, Key3, true, pad, 0);
+    f.advance(s, 2000);
+    EXPECT_EQ(f.advance(s, 5000), Command::Leave);
+    f.begin(0);
+    f.advance(s, 6000);
+    EXPECT_EQ(f.advance(s, 9000), Command::Play);
+  }
 }

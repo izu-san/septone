@@ -195,6 +195,12 @@ local function settings(f)
     indices = {[42]=f.mode,[40]=f.gauge,[55]=f.fix,[78]=f.shift,
                [330]=f.sudden and 1 or 0,[331]=f.lifted and 1 or 0,
                [72]=f.autoBga and 1 or f.bga and 0 or 2,[75]=f.autoTiming and 1 or 0}
+    if not (playing or result or deciding) then
+        refs[77],refs[78],refs[79]=f.plays,f.clears,f.plays-f.clears
+        indices[370],refs[370]=f.lamp,f.lamp
+        refs[71],refs[101],refs[76],refs[177]=f.best,f.best,f.minimum,f.minimum
+        for id=80,84 do refs[id]=f.best>=0 and f[id] or -1 end
+    end
     for i=1,7 do indices[300+i]=(f.assist >> (i-1)) & 1 end
     refs[12],refs[310],refs[311]=f.offset,f.speed//100,f.speed%100
     refs[312],refs[313]=f.duration,f.duration*3//5
@@ -202,7 +208,7 @@ end
 local function number(id)
     local n = refs[id]
     if id == 170 then return math.max(0,n or 0) end
-    if id == 101 or id == 177 or id == 176 or id==107 or id==407 or id==74 or id==75 then return n and n >= 0 and n or unset end
+    if id==283 or id==284 or id==71 or id==76 or (id>=80 and id<=84) or id == 101 or id == 177 or id == 176 or id==107 or id==407 or id==74 or id==75 then return n and n >= 0 and n or unset end
     return n or 0
 end
 local function timer(id) return timers[id] or off end
@@ -246,7 +252,7 @@ local function run(config)
         start_pressed = function() return panel == 1 or panel == 3 end,
         text = function(id) return (id == 10 or id == 12) and songs[current] or "" end,
         number = number, event_index = function(id) return indices[id] or 0 end,
-        exscore = function() return refs[101] or 0 end,
+        exscore = function() return math.max(0,refs[101] or 0) end,
         gauge = function() return playing and gaugeLevel or 0 end,
         gauge_type = function() return playing and gaugeType or 0 end,
         timer_off_value = off, timer = timer, set_timer = setTimer, event_exec = dispatch,
@@ -571,7 +577,9 @@ if playing or result or deciding then
             refs[407]=f.level>0 and f.level<0.1 and 1 or math.floor(f.level*10)%10
         end
         local input=(header.input or skin.input or 0)*1000
-        timers[1]=clock>input and input or nil
+        if deciding then
+            timers[1]=clock//1000>input//1000 and (timers[1] or clock) or nil
+        else timers[1]=clock>input and input or nil end
         timers[2]=f.fade>=0 and f.fade or nil
         timers[40]=f.ready>=0 and f.ready or nil
         timers[41]=f.play>=0 and f.play or nil
@@ -611,7 +619,7 @@ local has_title = false
 for _, d in ipairs(skin.destination) do
     local ref = texts[d.id] and texts[d.id].ref
     local title = ref == 10 or ref == 12
-    if d.dst and (title or images[d.id] or d.draw or d.op) then
+    if d.dst and (title or images[d.id] or selectors[d.id] or values[d.id] or d.draw or d.op) then
         local ok, item = pcall(layout, d, d.id)
         if ok then
             item.title = title
@@ -694,26 +702,76 @@ for i, row in ipairs(list.listoff) do
 end
 assert(rows[center], "sparse song list")
 
+local bars,lamps={},{}
+for i,d in ipairs(list.lamp or {}) do
+    local ok,item=pcall(layout,d,d.id)
+    if ok then lamps[i]=item end
+end
+local direct={}
+for _,id in ipairs{40,42,55,59,72,74,75,78,301,302,303,304,305,306,307,330,331} do direct[id]=true end
+
+local function widget(item)
+    local set,value=selectors[item.key],values[item.key]
+    local img=item.image
+    if set and indices[set.ref] then img=images[set.images[indices[set.ref]+1]] end
+    if value then
+        local n=refs[value.ref] or value.sample
+        if math.type(n)~="integer" or n==unset or (n<0 and value.ref~=12) or not value.divx or not sources[value.src] then return end
+        local digits=tostring(n)
+        local cell,h=value.w/value.divx,value.h/(value.divy or 1)
+        local pad=(value.align or 0)==0 and math.max(0,(value.digit or 0)-#digits) or 0
+        for i=1,#digits do
+            local d=tonumber(digits:sub(i,i)) or 11
+            local digit=copy(item)
+            digit.x=item.x+(pad+i-1)*item.w
+            digit.image={x=(value.x or 0)+d*cell,y=(value.y or 0)+(n<0 and h or 0),w=cell,h=h}
+            digit.path=imagePath(sources[value.src])
+            paint(digit)
+        end
+    elseif img and sources[img.src] then
+        local part=copy(item)
+        part.image=copy(img)
+        if indices[img.ref] and img.divy then
+            part.image.y=(img.y or 0)+indices[img.ref]*img.h/img.divy
+        end
+        part.path=imagePath(sources[img.src])
+        paint(part)
+    else paint(item) end
+end
+
 return function(f,step,action,x,y,direction)
     settings(f)
     local now,activePanel=clock,f.panel
     pending=nil
     if action=="click" then
+        local handled=false
         for i=#hits,1,-1 do
             local item,target=hits[i].item,hits[i].target
             if x>=item.x and x<=item.x+item.w and y>=item.y and y<=item.y+item.h then
+                handled=true
                 local click=target.click or 0
                 if click==1 then direction=-direction
                 elseif click==2 then direction=x>=item.x+item.w/2 and 1 or -1
                 elseif click==3 then direction=y>=item.y+item.h/2 and 1 or -1 end
                 -- Only a direct click binding can change stored client options.
-                if target.act==330 or target.act==331 then pending=target.act
+                if direct[target.act] then pending=target.act*direction
                 else invoke(dispatch,target.act,direction) end
                 break
             end
         end
+        if not handled and panel==0 then
+            for _,index in ipairs(list.clickable or {}) do
+                local item=bars[index]
+                if item and x>=item.x and x<=item.x+item.w and y>=item.y and y<=item.y+item.h then
+                    if direction>0 then
+                        step,pending=index+1-center,1
+                    else pending=2 end
+                    break
+                end
+            end
+        end
     end
-    hits={}
+    hits,bars={},{}
     if panel ~= activePanel then
         if panel>0 then timers[20+panel],timers[30+panel]=nil,now end
         if activePanel>0 then timers[20+activePanel],timers[30+activePanel]=now,nil end
@@ -726,7 +784,7 @@ return function(f,step,action,x,y,direction)
     elseif modern and action == "open" then
         local chart = songs.charts[current]
         if chart.path and regular(chart.path) then
-            selected, prefix = chart, "[Selected] "
+            selected = chart
         elseif chart.path then
             prefix = "[Missing] "
         end
@@ -734,49 +792,42 @@ return function(f,step,action,x,y,direction)
         songs, current = table.unpack(table.remove(parents))
     end
     current = (current - 1 + step) % #songs + 1
-    if previous~=songs or index~=current then timers[11]=now end
+    if previous~=songs or index~=current then
+        timers[11]=now
+        f.lamp,f.best,f.minimum,f.plays,f.clears=0,-1,-1,0,0
+        settings(f)
+    end
     tick()
+    -- Value callbacks can set flags used by earlier draw predicates.
+    for _,v in ipairs(skin.value or {}) do
+        if type(v.value)=="function" then v.sample=invoke(v.value) end
+    end
     local display = prefix .. songs[current]
     for _, item in ipairs(elements) do
-        if not (type(item.timer) == "number" and item.timer >= 21 and item.timer <= 23) and visible(item) then paint(item, item.title and display) end
+        if not (type(item.timer) == "number" and item.timer >= 21 and item.timer <= 23) and visible(item) then
+            if selectors[item.key] or values[item.key] or (item.image and indices[item.image.ref]) then widget(item)
+            else paint(item, item.title and display) end
+        end
     end
     for i, row in ipairs(rows) do
         local n = (current - 1 + i - center) % #songs + 1
         local item = row and row[folder(n) and 2 or 1]
         local style = songLabel
         if folder(n) then style = folderLabel end
-        if item and visible(item) then paint(item, n == current and display or songs[n], i == center, style) end
+        if item and visible(item) then
+            bars[i-1]=item
+            paint(item, n == current and display or songs[n], i == center, style)
+            local lamp=n==current and not folder(n) and lamps[f.lamp+1]
+            if lamp and visible(lamp) then
+                local part=copy(lamp)
+                part.x,part.y=item.x+lamp.x,item.y+lamp.y
+                paint(part)
+            end
+        end
     end
     if panel > 0 then
         for _, item in ipairs(elements) do
-            if item.timer == panel + 20 and visible(item) then
-                local set = selectors[item.key]
-                local value = values[item.key]
-                local img = item.image
-                if item.key == -110 then paint(item) end
-                if set then img = indices[set.ref] and images[set.images[indices[set.ref]+1]] end
-                if value and refs[value.ref] then
-                    local digits = tostring(refs[value.ref])
-                    for i=1,#digits do
-                        local d = tonumber(digits:sub(i,i)) or 11
-                        local cell = value.w/value.divx
-                        local digit = copy(item)
-                        digit.x = item.x + (i-1)*item.w
-                        local h=value.h/(value.divy or 1)
-                        digit.image = {x=value.x + d*cell,y=value.y+(refs[value.ref]<0 and h or 0),w=cell,h=h}
-                        digit.path = imagePath(sources[value.src])
-                        paint(digit)
-                    end
-                elseif img and sources[img.src] then
-                    local part = copy(item)
-                    part.image = copy(img)
-                    if indices[img.ref] and img.divy then
-                        part.image.y = (img.y or 0) + indices[img.ref]*img.h/img.divy
-                    end
-                    part.path = imagePath(sources[img.src])
-                    paint(part)
-                end
-            end
+            if item.timer == panel + 20 and visible(item) then widget(item) end
         end
     end
     local row = modern and not folder(current) and songs.charts[current] or nil

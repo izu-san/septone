@@ -155,10 +155,11 @@ TEST_F(SelectionTest, DecideReload) {
   EXPECT_EQ(first.timing.scene, 30000);
   first.sample({.us = 5000});
   EXPECT_FALSE(first.visible("background"));
-  first.sample({.us = 10000});
+  first.sample({.us = 6000});
+  first.sample({.us = 11000});
   ASSERT_TRUE(first.visible("background"));
   EXPECT_EQ(first.items()[0].style.color.r, 100);
-  first.sample({.us = 16000});
+  first.sample({.us = 17000});
   EXPECT_FALSE(first.visible("background"));
   write(40);
   Selection second(file);
@@ -168,13 +169,14 @@ TEST_F(SelectionTest, DecideReload) {
     play::Flow flow;
     flow.begin(0);
     flow.timing = timing;
-    return flow.advance(state, us);
+    flow.advance(state, us);
+    return flow.advance(state, us + 1000);
   };
   EXPECT_EQ(command(first.timing, 30000), play::Command::None);
-  EXPECT_EQ(command(first.timing, 30001), play::Command::Play);
-  EXPECT_EQ(command(second.timing, 30001), play::Command::None);
+  EXPECT_EQ(command(first.timing, 31000), play::Command::Play);
+  EXPECT_EQ(command(second.timing, 31000), play::Command::None);
   EXPECT_EQ(command(second.timing, 40000), play::Command::None);
-  EXPECT_EQ(command(second.timing, 40001), play::Command::Play);
+  EXPECT_EQ(command(second.timing, 41000), play::Command::Play);
   write(-1);
   EXPECT_THROW({ Selection bad(file); }, std::runtime_error);
 }
@@ -414,9 +416,23 @@ TEST(LocalSkin, LuxeFlat) {
   Selection skin(entry);
   EXPECT_TRUE(skin.visible("chart_panel"));
   auto original = skin.title();
+  skin.record = {5, 123, 0};
+  skin.sample({.us = 1000000});
+  EXPECT_TRUE(skin.visible("default_playerdata_state_clear"));
+  EXPECT_TRUE(skin.visible("default_playerdata_miss_count"));
+  EXPECT_TRUE(skin.visible("default_playerdata_score_count"));
+  auto random = std::ranges::find(
+      skin.items(), "default_stateplayoption_option_random", &Element::id);
+  ASSERT_NE(random, skin.items().end());
+  EXPECT_EQ(std::abs(skin.click(random->x + random->w / 2,
+                                random->y + random->h / 2)),
+            42);
   skin.sample({.us = 0}, 1, {.mode = 2});
   skin.sample({.us = 1000000}, 1, {.mode = 2});
   EXPECT_TRUE(skin.visible("default_optionpanel_option_random"));
+  skin.sample({.us = 1000000}, 2, {.assist = 1});
+  skin.sample({.us = 1300000}, 2, {.assist = 1});
+  EXPECT_TRUE(skin.visible("default_optionpanel_option_exjudge"));
   skin.sample({.us = 1000000}, 3, {.mode = 2});
   EXPECT_FALSE(skin.visible("default_liftcover_button"));
   skin.sample({.us = 1300000}, 3, {.mode = 2});
@@ -636,6 +652,15 @@ TEST(LocalSkin, SpTables) {
   if (!entry || !tables)
     GTEST_SKIP();
   Selection skin(entry, tables);
+  // Resume may start at a chart or level. Navigate to the table list without
+  // touching the player's cursor and verify a full cycle from that table.
+  skin.back();
+  skin.back();
+  const auto firstTable = skin.title();
+  auto center = std::ranges::find(skin.items(), true, &Element::selected);
+  ASSERT_NE(center, skin.items().end());
+  ASSERT_EQ(skin.click(center->x + center->w / 2, center->y + center->h / 2),
+            1);
   for (int i = 0; i < 16; ++i) {
     auto table = skin.title();
     EXPECT_FALSE(skin.visible("chart_panel"));
@@ -649,13 +674,13 @@ TEST(LocalSkin, SpTables) {
     EXPECT_EQ(skin.title(), table);
     skin.move(1);
   }
-  EXPECT_EQ(skin.title(), "Insane BMS");
+  EXPECT_EQ(skin.title(), firstTable);
 }
 
 TEST_F(SelectionTest, ConfirmAndRestore) {
   std::ofstream(entry()) << R"(
 local row={dst={{x=0,y=0,w=40,h=10}}}
-return {type=5,w=100,h=100,songlist={center=0,liston={row},listoff={row}},
+return {type=5,w=100,h=100,songlist={center=0,clickable={0,1},liston={row},listoff={row,{dst={{x=0,y=20,w=40,h=10}}}}},
 text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
 )";
   const auto file = root / "tables.tsv";
@@ -673,7 +698,11 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
   const auto track = "Second\t2\tExample\t" + hash + "\t" + path + "\n";
   std::ofstream(file) << first << missing << track;
   Selection skin(entry(), file);
-  skin.move(1);
+  skin.panel(1, {}, true);
+  EXPECT_EQ(skin.click(40, 30), 0);
+  skin.panel(0, {}, true);
+  EXPECT_EQ(skin.click(40, 30), 1);
+  EXPECT_EQ(skin.title(), "Second");
   skin.open();
   skin.open();
   skin.open();
@@ -685,12 +714,22 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
   ASSERT_TRUE(skin.confirmed());
   EXPECT_EQ(skin.confirmed()->path, chart);
   EXPECT_EQ(skin.confirmed()->digest, hash);
-  EXPECT_EQ(skin.title(), "[Selected] Example");
+  EXPECT_EQ(skin.title(), "Example");
+  skin.record = {5, 123, 0, 2, 1};
+  skin.panel(0, {}, true);
+  EXPECT_EQ(skin.record.ex, 123);
   skin.move(1);
+  EXPECT_EQ(skin.record.ex, -1);
+  EXPECT_EQ(skin.record.lamp, 0);
+  EXPECT_EQ(skin.record.plays, 0);
   EXPECT_FALSE(skin.confirmed());
   skin.move(-1);
   skin.open();
+  skin.record = {5, 123, 0, 2, 1};
+  EXPECT_EQ(skin.click(1, 1, true), 2);
   skin.back();
+  EXPECT_EQ(skin.record.bp, -1);
+  EXPECT_EQ(skin.record.clears, 0);
   EXPECT_FALSE(skin.confirmed());
   std::ofstream(file) << track << missing << first;
   Selection restored(entry(), file);
@@ -784,4 +823,16 @@ destination={{id="missing",dst=rect},{id="stack",dst=rect},
 )";
   Selection skin(file, {}, {12, 0});
   EXPECT_EQ(skin.items().size(), 2u);
+}
+
+TEST_F(SelectionTest, DirectOptionClick) {
+  std::ofstream(entry()) << R"(
+local row={dst={{x=0,y=0,w=10,h=10}}}
+return {type=5,w=100,h=100,songlist={center=0,liston={row},listoff={row}},
+image={{id="button",act=42}},text={{id="title",ref=12}},
+destination={{id="title",dst=row.dst},{id="button",dst=row.dst}}}
+)";
+  Selection skin(entry());
+  EXPECT_EQ(skin.click(5, 5), 42);
+  EXPECT_EQ(skin.click(5, 5, true), -42);
 }
