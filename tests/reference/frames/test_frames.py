@@ -23,10 +23,15 @@ class Frames(unittest.TestCase):
                 "skin/Luxe_Flat/music_select.luaskin\n10000\n2560 1440"
             )
             path = root / "sample.rgba"
-            path.write_bytes(bytes([255, 0, 0, 255]) + bytes(2560 * 1440 * 4 - 4))
+            pixels = bytearray(2560 * 1440 * 4)
+            pixels[:4] = bytes([255, 0, 0, 255])
+            bottom = 2560 * 1439 * 4
+            pixels[bottom : bottom + 4] = bytes([0, 0, 255, 255])
+            path.write_bytes(pixels)
             scene, image, layers = load(root, state)
             self.assertEqual(scene, "select")
             self.assertEqual(image.getpixel((0, 0)), (255, 0, 0))
+            self.assertEqual(image.getpixel((0, 1439)), (0, 0, 255))
             self.assertEqual(layers[0]["box"], [120, 120, 240, 180])
             self.assertEqual(layers[0]["value"], "9")
             with self.assertRaises(ValueError):
