@@ -227,17 +227,23 @@ class Frames(unittest.TestCase):
                     image={{id="tile",src=1,w=12,h=12}},
                     text={{id="title",ref=12}},
                     songlist={center=0,liston={row},listoff={row},text={label}},
-                    destination={label}}
+                    destination={label,{id="tile",timer=21,
+                        dst={{x=0,y=0,w=120,h=60,r=0,b=0}}}}}
             """)
             subprocess.run(
                 [capture, root, "2560", "1440"],
                 cwd=root,
-                input=json.dumps([dict(scene="select", frames=[dict(name="row", ms=0)])]),
+                input=json.dumps([dict(scene="select", frames=[
+                    dict(name="row", ms=0), dict(name="panel", ms=10, panel=1)
+                ])]),
                 text=True,
                 check=True,
             )
             with Image.open(root / "row.bmp") as image:
                 self.assertEqual(image.getpixel((40, 1400)), (60, 100, 140))
+
+            with Image.open(root / "panel.bmp") as image:
+                self.assertEqual(image.getpixel((40, 1400)), (0, 255, 0))
 
     def test_corrupt_skin_asset(self):
         import shared

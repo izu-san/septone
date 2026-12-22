@@ -948,13 +948,20 @@ return function(f,step,action,x,y,direction)
         if type(v.value)=="function" then v.sample=invoke(v.value) end
     end
     local display = prefix .. songs[current]
+    -- Legacy definitions omit the list destination. Insert their rows
+    -- beneath the active panel without reordering any declared layers.
+    local implicit=not has_list
     for _, item in ipairs(elements) do
         if visible(item) then
+            if implicit and panel>0 and item.timer==panel+20 then
+                paintRows(display,f.lamp)
+                implicit=false
+            end
             if item.rows then paintRows(display,f.lamp)
             else widget(item, item.title and display) end
         end
     end
-    if not has_list then paintRows(display,f.lamp) end
+    if implicit then paintRows(display,f.lamp) end
     local row = modern and not folder(current) and songs.charts[current] or nil
     local path = row and row.path
     return skin.w, skin.h, display, position(),

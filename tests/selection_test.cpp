@@ -264,6 +264,22 @@ text={{id="title",ref=12}},destination={
   EXPECT_EQ(skin.items()[1].id, "title");
 }
 
+TEST_F(SelectionTest, ImplicitRowsStayBehindPanelButtons) {
+  std::ofstream(entry()) << R"(
+local row={id="row",dst={{x=0,y=0,w=10,h=10}}}
+return {type=5,w=100,h=100,songlist={center=0,liston={row},listoff={row}},
+image={{id="row",act=40},{id="button",act=42}},
+text={{id="title",ref=12}},destination={
+{id="title",dst=row.dst},
+{id="button",timer=21,dst=row.dst}}}
+)";
+  Selection skin(entry());
+  skin.sample({}, 1);
+  ASSERT_EQ(skin.items().size(), 3);
+  EXPECT_EQ(skin.items().back().id, "button");
+  EXPECT_EQ(skin.click(5, 5), 42);
+}
+
 TEST_F(SelectionTest, EventBounds) {
   std::ofstream(entry()) << R"(
 local s=require("main_state")
