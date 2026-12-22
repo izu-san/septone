@@ -124,8 +124,10 @@ class Editor {
   std::map<std::string, Pad> cache;
   void cycle();
   bool firstRun = false, guided = false, resetPending = false;
+  bool browsed = false;
   std::array<Turntable, 16> learning{};
-  bool apply(bool explicitSave = false);
+  enum class Edit { Value, Binding, Confirm };
+  bool apply(Edit = Edit::Value);
   void finishBinding();
   void preselect();
   void startCapture();

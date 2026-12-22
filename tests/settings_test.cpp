@@ -167,6 +167,36 @@ TEST_F(Setup, EarlyReturnAndOff) {
   EXPECT_FALSE(again.offerSetup());
   EXPECT_TRUE(again.active.pad.guid.empty());
 }
+TEST_F(Setup, PreserveOffAcrossTabsAndCalibration) {
+  Editor e(file);
+  setup(e);
+  ASSERT_EQ(e.current(), 1u);
+  e.press(SDL_SCANCODE_TAB);
+  ASSERT_EQ(e.current(), 0u);
+  e.press(SDL_SCANCODE_F3);
+  e.press(SDL_SCANCODE_F3);
+  EXPECT_EQ(e.current(), 0u);
+  e.press(SDL_SCANCODE_F10);
+  EXPECT_TRUE(Editor(file).active.pad.guid.empty());
+
+  Editor again(file);
+  setup(again);
+  EXPECT_EQ(again.current(), 0u);
+  again.press(SDL_SCANCODE_TAB);
+  again.press(SDL_SCANCODE_LEFT);
+  again.press(SDL_SCANCODE_RETURN);
+  again.press(SDL_SCANCODE_ESCAPE);
+  auto saved = Editor(file).active;
+  EXPECT_TRUE(saved.pad.guid.empty());
+  EXPECT_EQ(saved.calibrations.size(), 1u);
+}
+TEST_F(Setup, DeleteOnPreselectionDoesNotEnable) {
+  Editor e(file);
+  setup(e);
+  e.press(SDL_SCANCODE_DELETE);
+  e.press(SDL_SCANCODE_ESCAPE);
+  EXPECT_TRUE(Editor(file).active.pad.guid.empty());
+}
 TEST_F(Setup, NoStaleLearning) {
   Editor e(file);
   setup(e);
@@ -928,7 +958,11 @@ TEST_F(Profile, TurntableDraftRoutingAndPersistence) {
   for (auto key : {SDL_SCANCODE_F2, SDL_SCANCODE_F3, SDL_SCANCODE_TAB,
                    SDL_SCANCODE_LEFT, SDL_SCANCODE_DELETE, SDL_SCANCODE_ESCAPE})
     again.press(key);
-  EXPECT_EQ(again.active, e.active);
+  EXPECT_TRUE(again.active.pad.guid.empty());
+  EXPECT_FALSE(again.active.calibrations.contains(id));
+  EXPECT_EQ(again.active.calibrations.at(other),
+            e.active.calibrations.at(other));
+  EXPECT_EQ(Editor(file).active, again.active);
   again.active.pad.guid = id;
   save(file, again.active);
   EXPECT_EQ(Editor(file).active, again.active);

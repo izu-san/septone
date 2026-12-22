@@ -363,14 +363,14 @@ void Editor::calibrate() {
   else
     draft->calibrations[id] = c;
 }
-bool Editor::apply(bool explicitSave) {
+bool Editor::apply(Edit edit) {
   if (!warning.empty() || !draft->error().empty())
     return false;
-  if (!explicitSave && resetPending)
+  if (edit != Edit::Confirm && resetPending)
     return false;
-  // Browsing another device must not replace the active pad on keyboard edits.
+  // Calibration belongs to a model. Editing it does not enable that device.
   Options candidate = *draft;
-  bool includePad = explicitSave || (controller && current());
+  bool includePad = edit != Edit::Value;
   if (!includePad)
     candidate.pad = active.pad;
   try {
@@ -397,7 +397,7 @@ void Editor::startCapture() {
 }
 void Editor::finishBinding() {
   capture = false;
-  if (!apply()) {
+  if (!apply(Edit::Binding)) {
     guided = false;
     return;
   }
@@ -428,6 +428,7 @@ void Editor::press(SDL_Scancode code) {
       preview = {};
       draft = active;
       pending = chosen;
+      browsed = false;
       cache.clear();
       controller = false;
       for (auto &[_, device] : devices.connected) {
@@ -485,17 +486,21 @@ void Editor::press(SDL_Scancode code) {
     section = row = 0;
     break;
   case SDL_SCANCODE_TAB:
-    if (controller)
+    if (controller) {
+      browsed = true;
       cycle();
+    }
     break;
   case SDL_SCANCODE_DELETE:
     if (controller && current()) {
       if (selected() >= Axis) {
         draft->calibrations.erase(draft->pad.guid);
         preview = {};
-      } else
+        apply();
+      } else if (draft->pad.buttons[selected()]) {
         draft->pad.buttons[selected()] = 0;
-      apply();
+        apply(draft->pad.guid == active.pad.guid ? Edit::Binding : Edit::Value);
+      }
     }
     break;
   case SDL_SCANCODE_F5:
@@ -504,6 +509,7 @@ void Editor::press(SDL_Scancode code) {
     preview = {};
     draft.emplace();
     resetPending = true;
+    browsed = true;
     break;
   case SDL_SCANCODE_RETURN:
     if (controller && !current())
@@ -522,7 +528,7 @@ void Editor::press(SDL_Scancode code) {
       startCapture();
     break;
   case SDL_SCANCODE_F10:
-    if (apply(true))
+    if (apply(Edit::Confirm))
       close();
     break;
   default:

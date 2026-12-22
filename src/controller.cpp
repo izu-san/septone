@@ -83,7 +83,8 @@ bool Editor::offerSetup() const {
   return !devices.ambiguous.contains(guid);
 }
 void Editor::preselect() {
-  if (draft->pad.guid.empty() && devices.connected.size() == 1 &&
+  if (firstRun && !browsed && draft->pad.guid.empty() &&
+      devices.connected.size() == 1 &&
       !devices.ambiguous.contains(devices.connected.begin()->second.guid))
     cycle();
 }
