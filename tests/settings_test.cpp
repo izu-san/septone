@@ -670,6 +670,10 @@ TEST_F(Profile, TurntableDraftRoutingAndPersistence) {
   event.jaxis.value = 512;
   e.joystick(event, true);
   EXPECT_EQ(e.lastDirection(), 1);
+  event.jaxis.timestamp = 200000000;
+  event.jaxis.value = 513;
+  e.joystick(event, true);
+  EXPECT_EQ(e.lastDirection(), 1);
   ASSERT_TRUE(settings::render(e));
   for (int i = 0; i < 4; i++) {
     e.press(SDL_SCANCODE_DOWN);
@@ -813,4 +817,31 @@ TEST(Controller, AxisAttacksAndMixedSources) {
       ++heard;
   }
   EXPECT_EQ(heard, 4);
+}
+
+TEST(Controller, OrdinaryScratchReleaseComparedWithContinuousReversal) {
+  play::Timeline t(bms::parse("#BPM 120\n#00056:0101\n#00119:01\n", 0, true));
+  // Model a direction key going up one update before the next press.
+  std::array<scoring::Edge, 2> edges{{{7, 0, true}, {7, 20000, false}}};
+  auto released =
+      scoring::evaluate(t.notes, edges, {t.rules.total, t.rules.rank});
+  ASSERT_FALSE(released.trace.empty());
+  EXPECT_EQ(released.trace.front().grade, scoring::Grade::Bad);
+  EXPECT_EQ(released.trace.front().time, 20000);
+
+  audio::Song song;
+  for (auto mode : {bms::Mode::Normal, bms::Mode::Mirror, bms::Mode::Random}) {
+    auto layout = bms::layout(mode, 42);
+    ASSERT_EQ(layout[7], 7);
+    play::Attempt a(t, song, layout);
+    std::array<float, 960> out{};
+    a.engine.mix(out, 0);
+    a.button(settings::Scratch, true, 0);
+    a.button(settings::SecondScratch, true, 20000);
+    a.button(settings::Scratch, false, 20000);
+    a.tick(1020001);
+    ASSERT_EQ(a.result().trace.size(), 1u);
+    EXPECT_EQ(a.result().trace.front().time, 1000001);
+    EXPECT_EQ(a.result().trace.front().grade, scoring::Grade::PG);
+  }
 }

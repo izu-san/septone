@@ -130,7 +130,10 @@ class Editor {
   SDL_JoystickID chosen = 0, pending = 0;
   std::map<std::string, Pad> cache;
   void cycle();
-  Turntable preview;
+  struct {
+    Turntable motion;
+    int lastDirection = 0;
+  } preview;
   void calibrate();
 
 public:
@@ -138,7 +141,7 @@ public:
   Devices devices;
   bool controller = false;
   SDL_JoystickID current() const;
-  int lastDirection() const { return preview.direction; }
+  int lastDirection() const { return preview.lastDirection; }
   bool acceptsAxis(const SDL_JoyAxisEvent &, bool focused) const;
   std::string monitor() const;
   std::string deviceName() const;

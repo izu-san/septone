@@ -112,8 +112,10 @@ int Editor::joystick(const SDL_Event &event, bool focused) {
   case SDL_EVENT_JOYSTICK_AXIS_MOTION:
     if (open() && controller && acceptsAxis(event.jaxis, focused)) {
       auto us = event.jaxis.timestamp / 1000;
-      preview.expire(us);
-      preview.sample(values().calibration(), event.jaxis.value, us);
+      preview.motion.expire(us);
+      if (int direction = preview.motion.sample(values().calibration(),
+                                                event.jaxis.value, us))
+        preview.lastDirection = direction;
     }
     if (before && event.jaxis.which == before && open() && controller)
       devices.connected.at(before).axis =
