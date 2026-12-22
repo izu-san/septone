@@ -1033,18 +1033,19 @@ TEST_F(SelectionTest, ResultSkipsUnsupportedOrMissingDigitSheets) {
   auto file = root / "result.luaskin";
   std::ofstream(root / "sheet.png") << "geometry only";
   std::ofstream(file) << R"(
-local function value(id,src,rows)
-  return {id=id,ref=101,src=src,x=0,y=0,w=110,h=12,divx=11,divy=rows,digit=4}
+local function value(id,src,rows,x)
+  return {id=id,ref=101,src=src,x=x or 0,y=0,w=110,h=12,divx=11,divy=rows,digit=4}
 end
 local rect={{x=10,y=20,w=10,h=12}}
 return {w=1920,h=1080,source={{id=1,path="sheet.png"}},
-value={value("missing",2),value("stack",1,2),
+value={value("missing",2,1,800),value("stack",1,2,600),
 {id="ten",ref=101,src=1,x=200,y=0,w=100,h=12,divx=10,digit=4},
 {id="zero",ref=101,src=1,x=400,y=0,w=110,h=12,divx=11,digit=4,zeropadding=1},
 value("ex",1)},
 destination={{id="missing",dst=rect},{id="stack",dst=rect},
 {id="ten",dst=rect},{id="zero",dst=rect},
-{id="ex",dst=rect,op={1}},{id="ex",dst=rect},{id="ex",dst=rect}}}
+{id="ex",dst={{x=80,y=20,w=10,h=12}},op={1}},
+{id="ex",dst=rect},{id="ex",dst={{x=90,y=20,w=10,h=12}}}}}
 )";
   Selection skin(file, {}, {12, 0});
   ASSERT_EQ(skin.items().size(), 4u);

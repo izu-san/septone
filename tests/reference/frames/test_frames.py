@@ -154,7 +154,9 @@ page id=1 file="last.png"
                 )
                 if name in ("corrupt", "lazy"):
                     self.assertIn("Cannot decode bitmap page", run.stderr)
-                if name == "invalid":
+                if name == "lazy":
+                    self.assertNotIn("Cannot load bitmap font", run.stderr)
+                if name in ("invalid", "corrupt"):
                     self.assertIn("Cannot load bitmap font", run.stderr)
             with Image.open(root / "valid.bmp") as image:
                 # The higher page wins the overlap even though E comes first.
