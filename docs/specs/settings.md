@@ -58,9 +58,25 @@ Tab retains draft assignments per GUID until the editor closes or resets. Escape
 
 The GUID identifies a model in a particular mode. It can change with mode or driver. A unique match follows enumeration changes. Once identical devices appear, automatic matching for that GUID stops for the session. Select an instance with Tab and apply. An explicit selection lasts until that instance disconnects or the client exits. A different unit of the same model connected alone at startup cannot be distinguished. Loss of routing releases controller holds while preserving keyboard holds. Focus loss and retry clear all lanes. A held button must be released before it triggers again.
 
-Tested with simulated events and SDL's virtual joystick on Linux. No physical connection mode has been verified. Keyboard-emulating modes use keyboard bindings. Hats and analog scratch conversion are outside this feature. Before adding hardware presets, verify each mode on an isolated test system, including the scratch signal type, simultaneous presses and unplug during a long note. Report only aggregate results.
+On opening a joystick, treat the first 100 ms of button reports as initial state. Release held buttons and press again at or after the cutoff. A backend that first reports a held button later can still look like a fresh press. On reconnect in the same session, each button must report a release before its next press can register. This can consume the first tap of each button. Use SDL event timestamps in nanoseconds, track focus in queue order and ignore presses from before the return to selection.
 
-On opening a joystick, treat the first 100 ms of button reports as initial state. Release held buttons and press again at or after the cutoff. A backend that first reports a held button later can still look like a fresh press. Check this during isolated hardware verification. Use SDL event timestamps in nanoseconds, track focus in queue order and ignore presses from before the return to selection. Tab lists connected devices and Off. Escape closes settings and discards all edits, including Off and device choice. During hardware verification compare the SDL event clock with the open timestamp and report aggregate early and accepted presses only.
+### Physical observations
+
+In the [isolated Linux USB check](https://github.com/izu-san/septone/issues/38#issuecomment-7934760496), the joystick interface reported seven independent keys, a simultaneous seven-key hold of about three seconds, release and two menu buttons. Turning the platter moved one absolute axis. No digital scratch button appeared during that step. For this signal use the turntable calibration below. Bind Scratch and Scratch 2 only to actual buttons. Keyboard-emulating modes use keyboard bindings. Hats are unsupported.
+
+The check covered one USB mode. Other modes, physical SDL numbering, startup timing and end-to-end hardware play remain unverified. Assign START and SELECT manually using the monitor. Before adding a preset, verify the mode, scratch signal, simultaneous presses and disconnect during a long note on an isolated test system. For a separately authorized hardware check, follow the [desktop protection rules](../../AGENTS.md#mandatory-desktop-protection). Compare the SDL event clock with the open timestamp and report aggregate early and accepted presses only. Follow [#40](https://github.com/izu-san/septone/issues/40) for the full physical route.
+
+### Virtual restart check
+
+At `51e216b` on Linux with SDL 3.4.22, four fresh processes passed the following check. Run only in an isolated namespace with no host devices, displays or session bus. Share one initially absent temporary profile across processes. In each process initialize SDL joystick support, verify zero devices and construct a settings editor from that profile. Attach virtual arcade pads with 16 buttons, two axes and distinct product IDs for models A and B. Drain SDL events through `Editor::joystick` with simulated focus after each operation. Wait 120 ms after attachment before pressing buttons.
+
+1. Attach A then B. Select A with F2, F3 and Tab. Capture buttons 9 and 10 for START and SELECT, 0–6 for the keys and 7–8 for the two scratch rows. Check button activity and axis 0 at 4000 in the monitor. Apply with F10.
+2. Attach B then A. Verify that A resolves automatically with all eleven bindings intact.
+3. Attach B then two copies of A. Verify that neither copy is selected and a press is ignored. Open F2 and F3, press Tab three times to select the second copy and apply with F10.
+4. Repeat step 3 after restart. The previous instance choice must have expired.
+
+In every process verify that only the selected device routes presses, hold all eleven buttons together and check each press and release against the saved map. In steps 3 and 4 detach the selected copy last and verify that routing stays blocked. These checks exercise the editor and SDL event queue. They do not measure physical latency or exercise both application windows.
+
 ## Turntable (#39)
 
 Open F2 → F3 → Turntable. Tab selects the device. Enter cycles the selected value. Delete resets that model's calibration. F5 resets the whole draft, Escape cancels and F10 applies. Keep the #38 single active button map. Save calibrations independently by model and mode GUID, including across Off. Identical units share calibration and still require explicit routing when ambiguous.
