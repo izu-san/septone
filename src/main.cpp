@@ -104,6 +104,8 @@ int main(int argc, char **argv) {
     return 1;
   }
   try {
+    if (!SDL_InitSubSystem(SDL_INIT_JOYSTICK))
+      std::fprintf(stderr, "Controller input unavailable.\n");
     Selection skin(argv[2], tables ? argv[4] : "");
     return run_window(&skin, play ? argv[6] : nullptr);
   } catch (const std::exception &error) {

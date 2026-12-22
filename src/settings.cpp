@@ -1,4 +1,5 @@
 #include "settings.hpp"
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -8,7 +9,8 @@
 namespace settings {
 namespace fs = std::filesystem;
 namespace {
-constexpr int select = 1, decide = 2, game = 4, result = 8;
+constexpr int select = SelectionContext, decide = DecideContext,
+              game = GameContext, result = ResultContext;
 struct Field {
   const char *name;
   int contexts;
@@ -32,6 +34,7 @@ constexpr Field fields[] = {{"Move up", select},
                             {"Retry song", game | result},
                             {"Reroll random lanes", game | result},
                             {"Retry score save", result},
+                            {"Scratch 2", game},
                             {"Master volume", 0},
                             {"Show BGA", 0}};
 static_assert(std::size(fields) == ShowBga + 1);
@@ -43,6 +46,10 @@ constexpr Category groups[] = {{"Song selection", selectionItems},
                                {"Play keys", playItems},
                                {"Commands", commands},
                                {"Audio & video", media}};
+constexpr int padItems[] = {Key1, Key2, Key3,    Key4,         Key5,
+                            Key6, Key7, Scratch, SecondScratch};
+constexpr Category padGroups[] = {
+    groups[0], {"Play keys", padItems}, groups[2]};
 std::string name(SDL_Scancode code) {
   if (code >= SDL_SCANCODE_A && code <= SDL_SCANCODE_Z)
     return std::string(1, 'A' + code - SDL_SCANCODE_A);
@@ -82,14 +89,15 @@ Options read(const fs::path &file) {
   input.read(bytes, sizeof bytes);
   if (!input.eof() || input.bad())
     throw std::runtime_error("Cannot read settings");
-  if (std::string_view(bytes, input.gcount())
-          .find_first_not_of("0123456789 \t\n\r\v\f") != std::string_view::npos)
+  auto raw = std::string_view(bytes, input.gcount());
+  if (raw.find_first_not_of("0123456789abcdef \t\n\r\v\f") !=
+      std::string_view::npos)
     throw std::runtime_error("Expected decimal fields");
   std::istringstream in(std::string(bytes, input.gcount()));
   in.imbue(std::locale::classic());
   Options o;
   int version;
-  if (!(in >> version) || version != 1)
+  if (!(in >> version) || (version != 1 && version != 2))
     throw std::runtime_error("Unknown settings version");
   for (auto &k : o.keys) {
     int value;
@@ -99,17 +107,52 @@ Options read(const fs::path &file) {
   }
   int reserved;
   if (!(in >> reserved >> o.visible >> o.volume) || reserved < 0 ||
-      reserved > 2 || !(in >> std::ws).eof() || !o.error().empty())
+      reserved > 2)
+    throw std::runtime_error("Invalid settings");
+  if (version == 2) {
+    if (!std::isspace(in.peek()) || !(in >> o.pad.guid))
+      throw std::runtime_error("Missing device");
+    for (auto &b : o.pad.buttons)
+      if (!(in >> b))
+        throw std::runtime_error("Missing button");
+  }
+  if (!(in >> std::ws).eof() || !o.error().empty())
     throw std::runtime_error("Invalid settings");
   return o;
 }
 } // namespace
-std::span<const Category> categories() { return groups; }
+std::span<const Category> categories(bool controller) {
+  if (controller)
+    return padGroups;
+  return groups;
+}
+int Pad::action(int button, Context context) const {
+  for (int i = 0; i <= SecondScratch; i++)
+    if (button && buttons[i] == button && (fields[i].contexts & context))
+      return i;
+  return -1;
+}
 const char *caption(int item) { return fields[item].name; }
 SDL_Scancode normalize(SDL_Scancode code) {
   return code == SDL_SCANCODE_KP_ENTER ? SDL_SCANCODE_RETURN : code;
 }
 std::string Options::error() const {
+  if (!pad.guid.empty() &&
+      (pad.guid.size() != 32 ||
+       pad.guid.find_first_not_of("0123456789abcdef") != std::string::npos ||
+       pad.guid == std::string(32, '0')))
+    return "Invalid device";
+  for (int i = 0; i <= SecondScratch; i++) {
+    int b = pad.buttons[i];
+    if (!b)
+      continue;
+    if (pad.guid.empty() || b < 1 || b > 256)
+      return "Invalid button";
+    for (int j = 0; j < i; j++)
+      if (pad.buttons[j] == b && (fields[i].contexts & fields[j].contexts))
+        return std::string("Button conflict - ") + caption(j) + " and " +
+               caption(i);
+  }
   if (volume < 0 || volume > 100 || volume % 10)
     return "Invalid volume";
   for (int i = 0; i < Count; ++i) {
@@ -150,11 +193,16 @@ void save(const fs::path &file, const Options &o) {
   if (fs::exists(file) && access(file.c_str(), W_OK) != 0)
     throw std::runtime_error("Read-only settings");
   fs::create_directories(file.parent_path());
-  std::string data = "1";
+  std::string data = o.pad.guid.empty() ? "1" : "2";
   for (auto k : o.keys)
     data += " " + std::to_string(k);
-  data +=
-      " 0 " + std::to_string(o.visible) + " " + std::to_string(o.volume) + "\n";
+  data += " 0 " + std::to_string(o.visible) + " " + std::to_string(o.volume);
+  if (!o.pad.guid.empty()) {
+    data += " " + o.pad.guid;
+    for (int b : o.pad.buttons)
+      data += " " + std::to_string(b);
+  }
+  data += "\n";
   auto temp = file.string() + ".XXXXXX";
   int fd = mkstemp(temp.data());
   if (fd < 0)
@@ -183,6 +231,13 @@ void Editor::press(SDL_Scancode code) {
   if (!draft) {
     if (code == SDL_SCANCODE_F2) {
       draft = active;
+      pending = chosen;
+      cache.clear();
+      controller = false;
+      for (auto &[_, device] : devices.connected) {
+        device.button.clear();
+        device.axis.clear();
+      }
       section = row = 0;
     }
     return;
@@ -190,6 +245,8 @@ void Editor::press(SDL_Scancode code) {
   if (capture) {
     if (code == SDL_SCANCODE_F2)
       capture = false;
+    else if (controller)
+      return;
     else if (name(code).empty())
       message = "Unsupported key";
     else {
@@ -198,7 +255,8 @@ void Editor::press(SDL_Scancode code) {
     }
     return;
   }
-  constexpr auto n = std::size(groups);
+  auto sections = categories(controller);
+  auto n = sections.size();
   switch (code) {
   case SDL_SCANCODE_ESCAPE:
     draft.reset();
@@ -211,21 +269,37 @@ void Editor::press(SDL_Scancode code) {
   case SDL_SCANCODE_UP:
     if (!row) {
       section = (section + n - 1) % n;
-      row = groups[section].items.size();
+      row = sections[section].items.size();
     }
     --row;
     break;
   case SDL_SCANCODE_DOWN:
-    if (++row == groups[section].items.size()) {
+    if (++row == sections[section].items.size()) {
       section = (section + 1) % n;
       row = 0;
     }
     break;
+  case SDL_SCANCODE_F3:
+    controller = !controller;
+    section = row = 0;
+    break;
+  case SDL_SCANCODE_TAB:
+    if (controller)
+      cycle();
+    break;
+  case SDL_SCANCODE_DELETE:
+    if (controller && current())
+      draft->pad.buttons[selected()] = 0;
+    break;
   case SDL_SCANCODE_F5:
+    cache.clear();
+    pending = 0;
     draft.emplace();
     break;
   case SDL_SCANCODE_RETURN:
-    if (selected() == Volume)
+    if (controller && !current())
+      message = "Use Tab to choose a connected device.";
+    else if (selected() == Volume)
       draft->volume = draft->volume ? draft->volume - 10 : 100;
     else if (selected() == ShowBga)
       draft->visible = !draft->visible;
@@ -238,6 +312,7 @@ void Editor::press(SDL_Scancode code) {
     try {
       save(file, *draft);
       active = *draft;
+      chosen = pending;
       draft.reset();
     } catch (const std::exception &) {
       message = "Save failed. Check profile permissions and disk space.";
