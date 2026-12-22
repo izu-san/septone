@@ -65,7 +65,7 @@ struct SongRecord {
   int64_t ex = -1, bp = -1, plays = 0, clears = 0;
   std::array<int64_t, 6> counts{};
   std::optional<SongDetails> details;
-  bool verified{};
+  bool available{};
 };
 
 struct ConfirmedChart {

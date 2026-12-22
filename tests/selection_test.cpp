@@ -1148,7 +1148,8 @@ image={{id="hover"}},destination={{id="list",dst=row.dst},{id="title",dst=row.ds
   poll();
   EXPECT_FALSE(skin.highlighted());
   ASSERT_EQ(skin.neighbors.size(), 1);
-  for (int i = 0; i < 500 && skin.summaries.empty(); i++) {
+  for (auto until = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+       skin.summaries.empty() && std::chrono::steady_clock::now() < until;) {
     poll();
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
@@ -1157,7 +1158,8 @@ image={{id="hover"}},destination={{id="list",dst=row.dst},{id="title",dst=row.ds
   EXPECT_FALSE(skin.record.details);
   EXPECT_FALSE(skin.visible("-100"));
   skin.move(-1);
-  for (int i = 0; i < 500 && !skin.record.details; i++) {
+  for (auto until = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+       !skin.record.details && std::chrono::steady_clock::now() < until;) {
     poll();
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
@@ -1256,4 +1258,48 @@ destination={{id="list",dst=row.dst},{id="title",dst=row.dst},{id="artist",dst=r
   skin.open();
   skin.open();
   EXPECT_EQ(std::ranges::count(skin.items(), "Single", &Element::text), 4);
+}
+
+TEST_F(SelectionTest, PresentChartWithChangedDigestKeepsSongStyle) {
+  std::ofstream(entry()) << R"(
+local row={id="bars",dst={{x=0,y=0,w=40,h=10}}}
+return {type=5,w=100,h=100,songlist={id="list",center=0,liston={row},listoff={row,row}},
+imageset={{id="bars",images={"song","folder","table","grade","missing"}}},
+text={{id="title",ref=12}},destination={{id="list",dst=row.dst},{id="title",dst=row.dst}}}
+)";
+  auto chart = root / "changed.bms";
+  std::ofstream(chart) << "changed";
+  std::string encoded;
+  for (unsigned char c : chart.string())
+    encoded += std::format("{:02x}", c);
+  auto file = root / "table";
+  std::ofstream(file) << "Set\tLevel\tAbsent\t" << std::string(64, 'a')
+                      << "\t-\n"
+                      << "Set\tLevel\tPresent\t" << std::string(64, 'b') << "\t"
+                      << encoded << "\n";
+  Selection skin(entry(), file, {}, {.folderDepth = 2});
+  MenuRecords records;
+  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+  while (skin.summaries.empty() &&
+         std::chrono::steady_clock::now() < deadline) {
+    records.updateBars(skin, root / "db");
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  ASSERT_EQ(skin.summaries.size(), 1);
+  EXPECT_EQ(skin.summaries.front().level, -1);
+  skin.move(0);
+  EXPECT_EQ(std::ranges::count(skin.items(), "song", &Element::id), 1);
+  skin.move(1);
+  EXPECT_EQ(std::ranges::count(skin.items(), "song", &Element::id), 1);
+  EXPECT_FALSE(skin.media());
+}
+
+TEST(Details, RejectInvalidTempoBeforeGraphGeneration) {
+  auto chart = bms::parse("#BPM 120\n#00019:01\n", 0, true);
+  for (double bpm : {0., -1., std::numeric_limits<double>::quiet_NaN()}) {
+    chart.tempo.front().bpm = bpm;
+    EXPECT_THROW(SongDetails{chart}, std::runtime_error);
+  }
+  chart.tempo.clear();
+  EXPECT_THROW(SongDetails{chart}, std::runtime_error);
 }

@@ -4,11 +4,16 @@
 
 SongRecord MenuRecords::load(const ConfirmedChart &chart,
                              const std::filesystem::path &database, bool full) {
+  SongRecord data;
   try {
+    // Match the focused row's lstat check. A changed digest invalidates
+    // history and details, but the file is still present.
+    data.available = std::filesystem::is_regular_file(
+        std::filesystem::symlink_status(chart.path));
+    if (!data.available)
+      return data;
     auto source = bms::source(chart.path);
     auto id = history::identity(source.bytes, chart.digest);
-    SongRecord data;
-    data.verified = true;
     history::Summary best;
     try {
       best =
@@ -47,7 +52,7 @@ SongRecord MenuRecords::load(const ConfirmedChart &chart,
       data.bp = best.bp->bp;
     return data;
   } catch (const std::exception &) {
-    return SongRecord{};
+    return data;
   }
 }
 
@@ -73,7 +78,7 @@ void MenuRecords::updateBars(Selection &skin,
       nearby = std::async(std::launch::async, [row, database]() mutable {
         auto data = load(row, database, false);
         BarSummary bar{std::move(row), data.lamp};
-        bar.available = data.verified;
+        bar.available = data.available;
         if (data.details) {
           bar.level = data.details->level;
           bar.difficulty = data.details->difficulty;

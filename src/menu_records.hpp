@@ -3,8 +3,9 @@
 #include "selection.hpp"
 #include <future>
 
-// Poll on the selection thread. One worker per request class owns a copied path and
-// digest. Drop superseded results and join the last read at window shutdown.
+// Poll on the selection thread. One worker per request class owns a copied path
+// and digest. Drop superseded results and join the last read at window
+// shutdown.
 class MenuRecords {
   std::future<SongRecord> pending;
   std::optional<ConfirmedChart> requested;
@@ -44,7 +45,6 @@ public:
         totals = result;
     }
     if (refresh && !summary.valid()) {
-      refresh = false;
       try {
         summary = std::async(
             std::launch::async, [database]() -> std::optional<history::Totals> {
@@ -55,6 +55,7 @@ public:
                 return std::nullopt;
               }
             });
+        refresh = false;
       } catch (const std::system_error &) {
       }
     }
@@ -73,11 +74,11 @@ public:
     }
     if (!dirty || !row)
       return;
-    dirty = false;
     try {
       pending = std::async(std::launch::async, [chart = *row, database] {
         return load(chart, database, true);
       });
+      dirty = false;
     } catch (const std::system_error &) {
     }
   }

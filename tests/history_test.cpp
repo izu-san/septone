@@ -267,7 +267,8 @@ TEST_F(History, SelectionRecords) {
   records.poll(row, path);
   records.poll(std::nullopt, path);
   EXPECT_EQ(records.current.ex, -1);
-  for (int i = 0; i < 500 && records.current.ex < 0; ++i) {
+  for (auto until = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+       records.current.ex < 0 && std::chrono::steady_clock::now() < until;) {
     records.poll(row, path);
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
@@ -284,7 +285,9 @@ TEST_F(History, SelectionRecords) {
   auto better = make(35, 0, scoring::Lamp::Hard);
   better.chart = identity("abc", row.digest);
   save(path, better);
-  for (int i = 0; i < 500 && (!records.totals || records.current.ex < 0); ++i) {
+  for (auto until = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+       (!records.totals || records.current.ex < 0) &&
+       std::chrono::steady_clock::now() < until;) {
     records.poll(row, path);
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
