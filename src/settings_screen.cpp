@@ -244,6 +244,15 @@ struct Prism {
     label(x + w / 2., 515, w - 6, 14, key, bright, true, Center);
     label(x + w + 10, 516, 104, 15, action);
   }
+  void arrow(double x, double y, double angle) {
+    cairo_save(c);
+    cairo_translate(c, x, y);
+    cairo_rotate(c, angle);
+    line(-6, 0, 12, 0, bright, 1.6);
+    line(6, 0, -4, 4, bright, 1.6);
+    line(6, 0, -4, -4, bright, 1.6);
+    cairo_restore(c);
+  }
   void footer() {
     box(0, 480, 960, 60, panel);
     box(0, 480, 960, 1, edge);
@@ -254,8 +263,12 @@ struct Prism {
             Right);
       return;
     }
-    hint(23, 59, "←   →", "Category");
-    hint(190, 53, "↑   ↓", "Move");
+    hint(23, 59, "", "Category");
+    arrow(41, 510, pi);
+    arrow(64, 510, 0);
+    hint(190, 53, "", "Move");
+    arrow(207, 510, -pi / 2);
+    arrow(226, 510, pi / 2);
     hint(318, 58, "Enter", item >= Count ? "Edit" : "Rebind");
     hint(488, 38, "F5", "Reset all");
     hint(686, 45, "Esc", "Cancel");
@@ -265,18 +278,27 @@ struct Prism {
 };
 } // namespace
 
-Frame render(const Editor &editor) {
-  Frame frame(SDL_CreateSurface(960, 540, SDL_PIXELFORMAT_ARGB8888),
+Frame render(const Editor &editor, double scale) {
+  // Bound the transient bitmap to 4K and downsample for smaller windows.
+  if (!std::isfinite(scale) || scale <= 0) {
+    SDL_SetError("Invalid settings scale");
+    return Frame(nullptr, SDL_DestroySurface);
+  }
+  scale = std::clamp(scale, 1., 4.);
+  Frame frame(SDL_CreateSurface(int(std::ceil(960 * scale)),
+                                int(std::ceil(540 * scale)),
+                                SDL_PIXELFORMAT_ARGB8888),
               SDL_DestroySurface);
   if (!frame)
     return frame;
   std::unique_ptr<cairo_surface_t, decltype(&cairo_surface_destroy)> surface(
       cairo_image_surface_create_for_data(
-          static_cast<unsigned char *>(frame->pixels), CAIRO_FORMAT_ARGB32, 960,
-          540, frame->pitch),
+          static_cast<unsigned char *>(frame->pixels), CAIRO_FORMAT_ARGB32,
+          frame->w, frame->h, frame->pitch),
       cairo_surface_destroy);
   std::unique_ptr<cairo_t, decltype(&cairo_destroy)> context(
       cairo_create(surface.get()), cairo_destroy);
+  cairo_scale(context.get(), frame->w / 960., frame->h / 540.);
   cairo_set_line_cap(context.get(), CAIRO_LINE_CAP_ROUND);
   Prism ui{context.get(), editor, editor.values(), editor.selected()};
   ui.header();
@@ -295,16 +317,21 @@ Frame render(const Editor &editor) {
 } // namespace settings
 
 bool PreviewRenderer::settingsScreen(const settings::Editor &editor) {
-  auto frame = settings::render(editor);
+  auto *r = renderer.get();
+  int w, h;
+  if (!SDL_GetRenderOutputSize(r, &w, &h))
+    return false;
+  if (w <= 0 || h <= 0)
+    return true;
+  double factor = std::min(w / 960., h / 540.);
+  auto frame = settings::render(editor, factor);
   if (!frame)
     return false;
-  auto *r = renderer.get();
   Texture texture(SDL_CreateTextureFromSurface(r, frame.get()),
                   SDL_DestroyTexture);
-  int w, h;
-  if (!texture || !SDL_GetRenderOutputSize(r, &w, &h))
+  if (!texture)
     return false;
-  float scale = std::min(w / 960.f, h / 540.f);
+  float scale = static_cast<float>(factor);
   SDL_FRect dst{(w - 960 * scale) / 2, (h - 540 * scale) / 2, 960 * scale,
                 540 * scale};
   return SDL_SetRenderDrawColor(r, 16, 16, 29, 255) && SDL_RenderClear(r) &&

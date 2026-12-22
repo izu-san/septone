@@ -321,3 +321,33 @@ TEST_F(Profile, PrismFocusFollowsDraft) {
   e.press(SDL_SCANCODE_UP);
   EXPECT_EQ(e.selected(), Scratch);
 }
+
+TEST_F(Profile, PrismGeometryAtDoubleScale) {
+  Editor e(file);
+  e.press(SDL_SCANCODE_F2);
+  auto frame = settings::render(e, 2);
+  ASSERT_TRUE(frame);
+  EXPECT_EQ(frame->w, 1920);
+  EXPECT_EQ(frame->h, 1080);
+  auto color = [&](int x, int y) {
+    Uint8 r = 0, g = 0, b = 0, a = 0;
+    EXPECT_TRUE(
+        SDL_ReadSurfacePixel(frame.get(), 2 * x, 2 * y, &r, &g, &b, &a));
+    return (r << 16) | (g << 8) | b;
+  };
+  EXPECT_EQ(color(210, 200), 0x313144);
+  EXPECT_EQ(color(544, 200), 0x313144);
+  EXPECT_EQ(color(400, 66), 0x313144);
+  EXPECT_EQ(color(400, 480), 0x313144);
+  EXPECT_EQ(color(430, 470), 0x10101d);
+}
+
+TEST_F(Profile, PrismAt1440p) {
+  Editor e(file);
+  e.press(SDL_SCANCODE_F2);
+  e.press(SDL_SCANCODE_RIGHT);
+  auto frame = settings::render(e, 2560.0 / 960);
+  ASSERT_TRUE(frame);
+  EXPECT_EQ(frame->w, 2560);
+  EXPECT_EQ(frame->h, 1440);
+}

@@ -10,8 +10,8 @@ class Selection;
 namespace settings {
 class Editor;
 using Frame = std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)>;
-// Render the open editor to an owned, opaque 960 by 540 frame.
-Frame render(const Editor &);
+// Render the open editor to an opaque frame at the requested design scale.
+Frame render(const Editor &, double scale = 1);
 } // namespace settings
 
 // Borrows a main-thread window which must outlive the renderer.
