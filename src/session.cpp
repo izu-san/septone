@@ -265,10 +265,9 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
         Command command;
         if (editor && e.type >= SDL_EVENT_JOYSTICK_AXIS_MOTION &&
             e.type <= SDL_EVENT_JOYSTICK_REMOVED) {
-          command =
-              joystick(attempt, mapping, rng, *editor, e,
-                       e.common.timestamp >= start && focus.active,
-                       audio::capture(std::max(start, e.common.timestamp)));
+          command = joystick(
+              attempt, mapping, rng, *editor, e, focus.accepts(e, start),
+              audio::capture(std::max(start, e.common.timestamp)));
         } else {
           if (e.common.timestamp < start)
             continue;

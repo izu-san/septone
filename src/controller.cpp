@@ -4,6 +4,10 @@
 #include <format>
 
 namespace settings {
+void Device::opened(Uint64 nowNs) {
+  // A backend may publish initial button state after open returns.
+  readyAt = nowNs + SDL_MS_TO_NS(100);
+}
 void Devices::add(SDL_JoystickID id, std::string guid, std::string name) {
   if (connected.contains(id))
     return;
@@ -85,8 +89,7 @@ int Editor::joystick(const SDL_Event &event, bool focused) {
     devices.add(id, guid, label.empty() ? "Joystick" : label);
     auto &device = devices.connected.at(id);
     device.handle = std::move(handle);
-    // A backend may publish initial button state after open returns.
-    device.readyAt = SDL_GetTicksNS() + SDL_MS_TO_NS(100);
+    device.opened(SDL_GetTicksNS());
     int count = SDL_GetNumJoystickButtons(device.handle.get());
     for (int i = 0; i < count && i < 256; i++)
       device.held[i] = SDL_GetJoystickButton(device.handle.get(), i);
@@ -108,22 +111,22 @@ int Editor::joystick(const SDL_Event &event, bool focused) {
       return 0;
     auto &device = it->second;
     bool down = event.type == SDL_EVENT_JOYSTICK_BUTTON_DOWN;
+    bool initial = b.timestamp < device.readyAt;
+    if (before == b.which && open() && controller)
+      device.button =
+          std::format("Button {}  {}{}", b.button, down ? "down" : "up",
+                      initial ? " (initial)" : "");
     if (device.held[b.button] == down)
       return 0;
     device.held[b.button] = down;
-    if (before != b.which ||
-        (down && (!focused || b.timestamp < device.readyAt)))
+    if (before != b.which || (down && (!focused || initial)))
       return 0;
     int number = b.button + 1;
     if (!open())
       return down ? number : -number;
-    if (controller) {
-      device.button =
-          std::format("Button {}  {}", b.button, down ? "down" : "up");
-      if (capture && down) {
-        draft->pad.buttons[selected()] = number;
-        capture = false;
-      }
+    if (controller && capture && down) {
+      draft->pad.buttons[selected()] = number;
+      capture = false;
     }
     return 0;
   }

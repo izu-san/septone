@@ -52,6 +52,9 @@ struct Pad {
 struct InputFocus {
   SDL_WindowID window;
   bool active = false;
+  bool accepts(const SDL_Event &event, Uint64 since) const {
+    return active && event.common.timestamp >= since;
+  }
   void observe(const SDL_Event &event) {
     if ((event.type == SDL_EVENT_WINDOW_FOCUS_LOST ||
          event.type == SDL_EVENT_WINDOW_FOCUS_GAINED) &&
@@ -63,6 +66,7 @@ struct Device {
   std::string guid, name;
   std::unique_ptr<SDL_Joystick, decltype(&SDL_CloseJoystick)> handle{
       nullptr, SDL_CloseJoystick};
+  void opened(Uint64 nowNs);
   Uint64 readyAt = 0; // SDL event time in nanoseconds.
   std::bitset<256> held;
   std::string button, axis;
@@ -120,8 +124,8 @@ public:
   SDL_JoystickID current() const;
   std::string monitor() const;
   std::string deviceName() const;
-  // Positive press, negative release, zero for non-routing events.
   SDL_Scancode selectionKey(const SDL_Event &, bool focused);
+  // Positive press, negative release, zero for non-routing events.
   int joystick(const SDL_Event &, bool focused);
   std::string warning;
   explicit Editor(std::filesystem::path);

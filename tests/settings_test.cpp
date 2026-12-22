@@ -580,3 +580,38 @@ TEST_F(Profile, ControllerCaptureAndOff) {
   EXPECT_TRUE(again.warning.empty());
   EXPECT_TRUE(again.active.pad.guid.empty());
 }
+
+TEST_F(Profile, ControllerStartupMonitorAndSessionGate) {
+  Editor e(file);
+  e.devices.add(1, std::string(32, 'a'), "Test");
+  auto &device = e.devices.connected.at(1);
+  device.opened(1000);
+  for (auto k : {SDL_SCANCODE_F2, SDL_SCANCODE_F3, SDL_SCANCODE_TAB,
+                 SDL_SCANCODE_RETURN})
+    e.press(k);
+  SDL_Event b{};
+  b.type = SDL_EVENT_JOYSTICK_BUTTON_DOWN;
+  b.jbutton.which = 1;
+  b.jbutton.timestamp = 1000 + 50000000;
+  e.joystick(b, true);
+  EXPECT_TRUE(e.monitor().contains("initial"));
+  EXPECT_TRUE(e.capturing());
+  b.type = SDL_EVENT_JOYSTICK_BUTTON_UP;
+  e.joystick(b, true);
+  b.type = SDL_EVENT_JOYSTICK_BUTTON_DOWN;
+  b.jbutton.timestamp = 1000 + 100000000;
+  e.joystick(b, true);
+  EXPECT_FALSE(e.capturing());
+  InputFocus focus{7, true};
+  EXPECT_FALSE(focus.accepts(b, b.common.timestamp + 1));
+  EXPECT_TRUE(focus.accepts(b, b.common.timestamp));
+  SDL_Event loss{};
+  loss.type = SDL_EVENT_WINDOW_FOCUS_LOST;
+  loss.window.windowID = 7;
+  focus.observe(loss);
+  b.jbutton.timestamp += 100;
+  EXPECT_FALSE(focus.accepts(b, b.common.timestamp - 1));
+  loss.type = SDL_EVENT_WINDOW_FOCUS_GAINED;
+  focus.observe(loss);
+  EXPECT_TRUE(focus.accepts(b, b.common.timestamp - 1));
+}

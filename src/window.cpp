@@ -95,8 +95,7 @@ int run_window(Selection *skin, const char *root,
     bool joystick = event.type >= SDL_EVENT_JOYSTICK_AXIS_MOTION &&
                     event.type <= SDL_EVENT_JOYSTICK_REMOVED;
     if (joystick) {
-      auto key = editor.selectionKey(
-          event, focus.active && event.common.timestamp >= returnedAt);
+      auto key = editor.selectionKey(event, focus.accepts(event, returnedAt));
       if (editor.open() && editor.controller)
         monitorDirty = true;
       if (key == SDL_SCANCODE_UNKNOWN)
