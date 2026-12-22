@@ -4,18 +4,18 @@
 
 ## The play loop
 
-Open a difficulty table and choose the next song based on the previous result and the gap to a rival. Pick a lane layout and gauge, then play with BGA. From the results screen, immediately retry with the same layout, reroll it, or return to the same position in the table. Grade courses use the same selection, gameplay, and recording systems.
+Open a difficulty table and choose the next song based on the previous result. Pick a lane layout and gauge, then play with BGA. From the results screen, request a retry, reroll the layout or return to the same position in the table. Grade courses use the same selection, gameplay, and recording systems.
 
 ## Feature inventory
 
 **Confirmed play conditions** — Seven keys plus scratch on the 1P side only. Judgments, gauges, and LN handling follow upstream beatoraja. Double play, other key counts, switching to LR2-style or DX rules, and migration of old databases are out of scope.
 
-All eight features below are required. The initial implementation scope is provisional.
+The [roadmap](../README.md#development-roadmap) sets the implementation order. Match beatoraja for local seven-key play first. Complete practice qualification and grade courses before introducing personal bot rivals. Rival fields below describe the later M8 extension.
 
 | Feature | Initial capabilities | Lower priority |
 |---|---|---|
-| Difficulty tables | Browse by table and level, show clear lamps, personal bests and rival gaps, mark missing charts, restore position | Automatic downloads, recommendations |
-| Randomization | Preserve upstream seven-key layouts, focusing on normal, MIRROR and RANDOM. Separate same-layout retry from reroll | New layout modes and practice tools for editing layouts |
+| Difficulty tables | Browse by table and level, show clear lamps, personal bests, mark missing charts, restore position | Automatic downloads, recommendations |
+| Randomization | Preserve upstream seven-key layouts, focusing on normal, MIRROR and RANDOM. At result fade completion, key 7 keeps the placement seed when score updates are enabled. Key 5 requests a new seed. Assisted plays with score updates disabled draw a new seed on either key | New layout modes and practice tools for editing layouts |
 | Gauges | Preserve upstream types and auto-shift. Record selection, changes, mid-song failure and actual clear type | Additional gauge systems unlikely to see use |
 | Judgments | Regular keys, scratch, LN, FAST/SLOW, independent display position and input offsets | Simultaneous scoring under multiple rulesets |
 | BGA | Synchronized video and still images, layers, miss effects, visibility toggle | Video output for streaming |
@@ -25,14 +25,14 @@ All eight features below are required. The initial implementation scope is provi
 
 **Shared requirements** — Use original beatoraja skins unchanged. These features also require song registration, input mapping, keysounds and BGM, speed and lane adjustments, song selection, results and settings screens, and persistent storage.
 
-**Deferred for now** — IR, OBS, Discord, stream requests, practice, replay video export, shops, text-to-speech, multiple users and other operating systems. Features omitted here may still be useful later. Preserve upstream behavior when a skin references an unset value.
+**Deferred for now** — IR, OBS, Discord, stream requests, replay video export, shops, text-to-speech, multiple users and other operating systems. Features omitted here may still be useful later. Preserve upstream behavior when a skin references an unset value.
 
 ## Lessons from existing clients
 
 - LR2 lets players select songs, change options and retry without switching away from their controller or keyboard.
 - Draw on beatoraja's per-screen skins, difficulty tables, courses, keysounds, BGA and integration of song selection with scores.
 - LR2oraja illustrates how combining different judgment windows and gauges changes the meaning of a record. Compare personal records using the effective play conditions.
-- Adopt shorter confirmation delays and same-layout retries from Endless Dream, plus difficulty filters and protection of original files during database recovery from the rian fork.
+- Follow beatoraja and the active skin for scene timing and retry behavior. Protect original files during database recovery.
 - Follow BMZ in keeping distinct records separate, reporting the number of charts that failed registration and separating display and input adjustments.
 
 See the [client comparison](bms-client-comparison.md) for supporting evidence.
@@ -44,23 +44,23 @@ Build a new native Linux client in C++23. Use upstream beatoraja as the referenc
 ### Screens and data flow
 
 1. **Song selection** — Match table entries to local charts by hash. Share records across tables for the same chart and restore the cursor by table, level and chart. Keep the last valid table available if a refresh fails.
-2. **Confirmation** — Lock in the chart, chart branch, actual lane layout, gauge, effective rank and TOTAL, LN category, pre-play personal best and opponent. Rerolling lanes must preserve the chart branch.
+2. **Confirmation** — Choose play options in selection. Let Decide advance on the skin timer. Track the chart branch and placement seed separately. Follow the reference when reloading branches and deciding whether a retry can reuse a placement.
 3. **Gameplay** — Convert input timestamps to song time on the audio clock. Judge notes and trigger sounds independently of rendering. Keep table updates, history aggregation and rival generation outside gameplay. Report BGA loading errors and omit only the visuals. Warn about missing required keysounds before play.
 4. **Results** — Update personal bests and the corresponding table row only after a successful save. Reset held inputs, gauge, audio and video time on retry. Carry only course-defined state between songs. Quitting early or retrying an individual song cannot award a course pass.
-5. **Skins** — Convert JSON and Lua into shared rendering data and reproduce upstream properties and events. Read originals without modifying them and store settings and caches separately. Add a keyboard-accessible history overlay only when the existing skin lacks a field for Septone's history. Skin authors should need no custom changes.
+5. **Skins** — Convert JSON and Lua into shared rendering data and reproduce upstream properties and events. Read originals without modifying them and store settings and caches separately. Expose saved results through the reference skin properties. Skin authors should need no custom changes.
 
 ## Judgment and record keeping
 
-Upstream 0.8.9 is the proposed compatibility baseline. Inspect the implementation to understand how chart RANK, extended judgments, TOTAL and LN definitions interact with client settings. Check empty hits, presses and releases, scratches, note selection order and gauge corrections. Use identical input sequences in tests to pin down judgments and gauge progression. Published timing windows alone are insufficient. Preserve upstream categories when the handling of undefined LN types changes. Course gauge and layout constraints take precedence. If any song uses an unsupported key count, explain why the course cannot start. Skipping that song must never yield a pass.
+Use the revision pinned in [#62](https://github.com/izu-san/septone/issues/62) for comparisons. Record the reference revision with each trace and recheck older fixtures before relying on them. Inspect the implementation to understand how chart RANK, extended judgments, TOTAL and LN definitions interact with client settings. Check empty hits, presses and releases, scratches, note selection order and gauge corrections. Use identical input sequences in tests to pin down judgments and gauge progression. Published timing windows alone are insufficient. Preserve upstream categories when the handling of undefined LN types changes. Course gauge and layout constraints take precedence. If any song uses an unsupported key count, explain why the course cannot start. Skipping that song must never yield a pass.
 
 Store attempts in SQLite and derive previous and best records from completed attempts with the same chart hash and effective conditions. Save each match result in the same transaction as its attempt. Keep the rebuildable chart index separate. See [score history](specs/history.md).
 
-- **Song selection** — Display highest EX score, lowest BP and best clear lamp separately. H shows dated records for the latest completed play’s conditions. Distinguish unplayed charts from zero scores.
-- **Results** — Clearly show the current result, pre-play best, previous result and gap to the bot. Never combine a highest EX and lowest BP from different days into a fictional play.
+- **Song selection** — Display highest EX score, lowest BP and best clear lamp separately. Distinguish unplayed charts from zero scores.
+- **Results** — Show the current result, pre-play best and previous result. Add the gap to the bot in M8. Never combine a highest EX and lowest BP from different days into a fictional play.
 - **History** — Track timestamp, chart ID, effective rank and TOTAL, LN category, layout and seed, gauge, clear type, EX, BP, judgment counts, completion status, opponent and target. Store courses separately with song order, restrictions and grade version. Exclude bot scores from player statistics.
-- **Protection** — Reuse the attempt ID on save retries to avoid double counting. Report save failures and allow retry without resetting the database.
+- **Protection** — Reuse the attempt ID on save retries to avoid double counting. Report save failures and preserve the database.
 
-## Personal bot rivals
+## Personal bot rivals (M8)
 
 **Design goal** — Offer an opponent just above the player's recent skill level alongside multiple opponents with individually configurable strengths and weaknesses. Generate all rivals locally. The numbers and update schedule below are provisional.
 

@@ -1,6 +1,6 @@
 # Septone
 
-Septone is a personal BMS client for Linux written in C++23. It focuses on 1P seven-key play, with quick song selection from difficulty tables, retries, score history, and matches against local bot rivals.
+Septone is a personal BMS client for Linux written in C++23. Its first goal is to reproduce beatoraja’s local 1P seven-key play in C++ with unmodified skins.
 
 The development client can preview a local Lua song selection skin with sample entries. Use the opt-in single-song loop for gameplay.
 
@@ -8,9 +8,9 @@ The development client can preview a local Lua song selection skin with sample e
 
 Existing beatoraja skins must work without manual edits or conversion.
 
-Septone supports only 1P seven-key play and follows upstream beatoraja for judgments, gauges, and long notes (LN). Score history starts fresh.
+The compatibility target covers 1P seven-key play, including judgments, gauges and long notes (LN). Score history starts fresh.
 
-Required features include difficulty tables, randomization, gauges, judgments, background animations (BGA), grade courses, score history, and personal bot rivals. The [client design](docs/client-design.md) describes the scope and deferred features.
+Required features include difficulty tables, randomization, gauges, judgments, background animations (BGA), score history and grade courses. Personal bot rivals follow the compatibility and practice milestones. The [client design](docs/client-design.md) describes the scope and deferred features.
 
 ## Development environment
 
@@ -62,14 +62,26 @@ Third-party libraries, skins, charts, music, and videos remain subject to their 
 
 ## Development roadmap
 
-The first goal is a complete local practice session on Linux. A player should be able to select a chart with an unchanged beatoraja skin, play it, compare results with a bot, retry, and attempt a grade course without losing or mixing records.
+Use beatoraja as the reference for player controls, scene transitions, skins and rules. Preserve device configuration and saved records. Native optimizations should improve measured performance while keeping player-visible behavior consistent. Start original features after the seven-key client and grade courses pass their checks.
 
 | Milestone | Completion check |
 |---|---|
 | [M1 · Song selection](https://github.com/izu-san/septone/milestone/1) | Select a local chart from a difficulty table through an unmodified skin. |
-| [M2 · Play, save and retry](https://github.com/izu-san/septone/milestone/2) | Finish a seven-key song with BGA, recover scores after restart and retry with the same or a new layout. |
-| [M3 · Personal bot rivals](https://github.com/izu-san/septone/milestone/3) | Keep targets stable across retries and preserve past match outcomes after skill updates. |
-| [M4 · Grade courses](https://github.com/izu-san/septone/milestone/4) | Enforce course rules and keep course results separate from regular play. |
+| [M2 · Play, save and retry](https://github.com/izu-san/septone/milestone/2) | Finish a single song with BGA, retry and recover saved results after restart. |
+| [M3 · Settings and IIDX controllers](https://github.com/izu-san/septone/milestone/5) | Restore bindings and calibration, then complete the controller-only route with isolated hardware evidence in [#40](https://github.com/izu-san/septone/issues/40). |
+| [M4 · Chart rules and practice options](https://github.com/izu-san/septone/milestone/6) | Verify chart rules, gauges, speed, cover, lift and timing adjustments across retries and restarts. |
+| [M5 · Beatoraja compatibility](https://github.com/izu-san/septone/milestone/8) | Resolve seven-key differences and verify the complete route in [#74](https://github.com/izu-san/septone/issues/74). |
+| [M6 · Low-latency audio and practice readiness](https://github.com/izu-san/septone/milestone/7) | Verify memory, audio latency, 144 Hz presentation and a sustained practice session in [#48](https://github.com/izu-san/septone/issues/48). |
+| [M7 · Grade courses](https://github.com/izu-san/septone/milestone/4) | Enforce course constraints and verify separate records and course results in [#12](https://github.com/izu-san/septone/issues/12). |
+| [M8 · Personal bot rivals](https://github.com/izu-san/septone/milestone/3) | Generate stable targets in [#9](https://github.com/izu-san/septone/issues/9) and preserve past match outcomes in [#10](https://github.com/izu-san/septone/issues/10). |
+
+### Seven-key compatibility work
+
+Start with [reference traces](https://github.com/izu-san/septone/issues/62) for the pinned beatoraja revision. Compare observable results across identical charts, inputs and settings. Keep the JVM out of the installed client.
+
+- **Skins and sound** — [JSON and Lua evaluation](https://github.com/izu-san/septone/issues/63), [selection and Decide](https://github.com/izu-san/septone/issues/64), [play and results](https://github.com/izu-san/septone/issues/65) and [scene audio](https://github.com/izu-san/septone/issues/66).
+- **Charts and rules** — [CN, HCN and backspin](https://github.com/izu-san/septone/issues/67), [mines, invisible notes and scroll](https://github.com/izu-san/septone/issues/68), [judgments and gauges](https://github.com/izu-san/septone/issues/69) and [placement, assists and retries](https://github.com/izu-san/septone/issues/70).
+- **Modes** — [Practice](https://github.com/izu-san/septone/issues/71), [autoplay](https://github.com/izu-san/septone/issues/72) and [replay](https://github.com/izu-san/septone/issues/73).
 
 See the [development workflow](CONTRIBUTING.md) for how issues and pull requests track progress.
 
