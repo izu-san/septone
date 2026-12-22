@@ -37,4 +37,5 @@ table.insert(s.destination,{id="tile",center=7,dst={{x=1100,y=500,w=120,h=75,ang
 table.insert(s.destination,{id="stripe",dst={{x=1600,y=500,w=-120,h=75}}})
 table.insert(s.destination,{id="tile",timer=21,loop=10,dst={
  {x=700,y=500,w=60,h=60},{time=10,x=850}}})
+table.insert(s.destination,{id="tile",dst={{x=730,y=500,w=60,h=60,r=0,b=0}}})
 return s

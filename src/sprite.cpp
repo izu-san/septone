@@ -143,13 +143,15 @@ void Target::draw(const Sheet &sheet, const Element &e, bool glyph) const {
   const bool filter = e.filter && (w != sw || h != sh);
   // Most screen-sized layers use nearest sampling. A column map keeps
   // coordinate conversion outside the hot loop even during a tint ramp.
-  if (!filter && !e.angle && !glyph && e.blend <= 1 && x1 - x0 >= 64) {
+  if (!filter && !e.angle && !glyph && e.blend <= 2 && x1 - x0 >= 64) {
     std::vector<int> columns(x1 - x0);
     for (int x = x0; x < x1; ++x) {
       double u = e.sx + (x + .5 - xStart) * sw / w;
       columns[x - x0] = int(std::clamp(u, 0., double(sheet.width - 1)));
     }
     auto tint = e.tint;
+    if (tint.a < 2)
+      return;
     bool copy = tint.r == 255 && tint.g == 255 && tint.b == 255;
     for (int y = y0; y < y1; ++y) {
       double v = e.sy + (y + .5 - yStart) * sh / h;
@@ -160,16 +162,25 @@ void Target::draw(const Sheet &sheet, const Element &e, bool glyph) const {
         uint32_t p = src[columns[i]];
         if (!(p >> 24))
           continue;
-        if ((p >> 24) != 255 || tint.a < 254) {
-          dst[i] = composite(dst[i], Color(p), tint, e.blend, false);
+        // Keep the packed 7-bit vertex alpha exact. Even the additive
+        // numerator fits uint32_t (2 * 255^3 * 127 plus rounding).
+        constexpr unsigned full = 255 * 127;
+        unsigned alpha = (p >> 24) * (tint.a >> 1);
+        if (copy && alpha == full && e.blend != 2) {
+          dst[i] = p;
           continue;
         }
-        auto mod = [&](int bit, unsigned scale) {
-          return (((p >> bit & 255) * scale + 127) / 255) << bit;
+        unsigned keep = e.blend == 2 ? full : full - alpha;
+        uint32_t background = dst[i];
+        auto mix = [&](int bit, unsigned scale) {
+          constexpr unsigned denominator = full * 255;
+          unsigned sum = (p >> bit & 255) * scale * alpha +
+                         (background >> bit & 255) * keep * 255;
+          unsigned value = (sum + denominator / 2) / denominator;
+          return std::min(255u, value) << bit;
         };
-        dst[i] = copy ? p
-                      : 0xff000000u | mod(16, tint.r) | mod(8, tint.g) |
-                            mod(0, tint.b);
+        dst[i] =
+            0xff000000u | mix(16, tint.r) | mix(8, tint.g) | mix(0, tint.b);
       }
     }
     return;

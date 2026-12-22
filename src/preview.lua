@@ -949,20 +949,12 @@ return function(f,step,action,x,y,direction)
     end
     local display = prefix .. songs[current]
     for _, item in ipairs(elements) do
-        local overlay=not has_list and type(item.timer)=="number" and item.timer>=21 and item.timer<=23
-        if not overlay and visible(item) then
+        if visible(item) then
             if item.rows then paintRows(display,f.lamp)
             else widget(item, item.title and display) end
         end
     end
-    if not has_list then
-        paintRows(display,f.lamp)
-        if panel>0 then
-            for _,item in ipairs(elements) do
-                if item.timer==panel+20 and visible(item) then widget(item) end
-            end
-        end
-    end
+    if not has_list then paintRows(display,f.lamp) end
     local row = modern and not folder(current) and songs.charts[current] or nil
     local path = row and row.path
     return skin.w, skin.h, display, position(),

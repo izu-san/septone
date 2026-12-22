@@ -246,6 +246,24 @@ text={{id="title",ref=12}},destination={
   EXPECT_EQ(skin.items()[0].id, "row");
 }
 
+TEST_F(SelectionTest, RepeatedListDrawsEachLayerButClicksOnce) {
+  std::ofstream(entry()) << R"(
+local row={id="row",dst={{x=0,y=0,w=10,h=10}}}
+local count=0
+return {type=5,w=100,h=100,songlist={id="list",center=0,liston={row},listoff={row}},
+image={{id="row",act=function() count=count+1 end}},
+text={{id="title",ref=12}},destination={
+{id="list",dst=row.dst},
+{id="title",draw=function() return count==1 end,dst=row.dst},
+{id="list",dst=row.dst}}}
+)";
+  Selection skin(entry());
+  ASSERT_EQ(skin.items().size(), 2);
+  skin.click(5, 5);
+  ASSERT_EQ(skin.items().size(), 3);
+  EXPECT_EQ(skin.items()[1].id, "title");
+}
+
 TEST_F(SelectionTest, EventBounds) {
   std::ofstream(entry()) << R"(
 local s=require("main_state")
