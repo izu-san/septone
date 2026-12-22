@@ -29,6 +29,8 @@ public:
   ~Selection();
   // A script failure is terminal. Discard the preview if move throws.
   void move(int step);
+  void panel(int number, int mode, int duration, bool sudden, bool lifted,
+             bool bga);
   void open();
   void back();
   void save() const;
@@ -41,7 +43,9 @@ public:
   float height() const { return h; }
 
 private:
-  void update(int step, const char *action);
+  void update(int step, const char *action, int panel = 0, int mode = 0,
+              int duration = 0, bool sudden = false, bool lifted = false,
+              bool bga = false);
   struct Script;
   std::unique_ptr<Script> script;
   std::vector<Element> elements;

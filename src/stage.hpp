@@ -23,14 +23,31 @@ struct Snapshot {
   std::optional<int64_t> miss;
   history::Lines records{};
   int64_t bp = 0;
-  bool unsaved = false;
+  bool unsaved = false, ready = false, adjusting = false;
+  double fade = 0;
   scoring::Lamp lamp = scoring::Lamp::Failed;
 };
 // Main thread only. Keep the frozen record until a successful save.
 void persist(Snapshot &, std::optional<history::Record> &,
              const std::filesystem::path &path = {});
-// True requests a fresh stream and renderer for the next attempt.
-bool control(Snapshot &, bms::Mapping &, std::mt19937 &, SDL_Scancode);
+enum class Command { None, Leave, Save, Play, Retry, Reroll, Audio };
+// Event and frame times are monotonic microseconds. One instance per play
+// session.
+struct Flow {
+  unsigned held[2]{};
+  int speedSteps = 0, baseDuration = 0;
+  int64_t since = 0, fade = -1, ready = -1, both = -1, lastStart = -1,
+          released = 0;
+  settings::Turntable motion;
+  bool pressed(int action) const {
+    return (held[0] | held[1]) & (1u << action);
+  }
+  void release(bool pad);
+  void begin(int64_t now);
+  void adjust(settings::LaneView &, int direction);
+  void edge(Snapshot &, int action, bool down, bool pad, int64_t now);
+  Command advance(Snapshot &, int64_t now);
+};
 // Main thread owns each attempt. Song and timeline outlive it.
 class Attempt {
   const Timeline &timeline;
@@ -45,6 +62,7 @@ class Attempt {
   size_t seen = 0;
 
 public:
+  Flow flow;
   Snapshot view{Screen::Game};
   audio::Engine engine;
   Attempt(const Timeline &, const audio::Song &, bms::Mapping);
@@ -58,11 +76,10 @@ public:
   const auto &result() const { return judge.result(); }
   void tick(int64_t nowUs);
 };
-enum class Command { None, Leave, Save, Start };
-Command joystick(Attempt &, bms::Mapping &, std::mt19937 &, settings::Editor &,
-                 const SDL_Event &, bool focused, int64_t captureUs);
-Command dispatch(Attempt &, bms::Mapping &, std::mt19937 &, const SDL_Event &,
-                 SDL_WindowID, int64_t captureUs);
+
+Command joystick(Attempt &, settings::Editor &, const SDL_Event &, bool focused,
+                 int64_t captureUs);
+Command dispatch(Attempt &, const SDL_Event &, SDL_WindowID, int64_t captureUs);
 using Sink = std::function<void(std::span<const uint32_t>)>;
 struct Stage {
   // Main thread replaces one complete snapshot. Rendering never holds

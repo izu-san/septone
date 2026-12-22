@@ -152,32 +152,6 @@ void Attempt::tick(int64_t nowUs) {
     view.lamp = result.lamp;
   }
 }
-bool control(Snapshot &s, bms::Mapping &mapping, std::mt19937 &rng,
-             SDL_Scancode code) {
-  using namespace settings;
-  const auto &keys = s.options.keys;
-  code = normalize(code);
-  if (s.screen == Screen::Decide) {
-    if (code == keys[Layout])
-      s.mode = (s.mode + 1) % 3;
-    if (code == keys[Open]) {
-      mapping = bms::layout(bms::Mode(s.mode), rng());
-      s.screen = Screen::Game;
-      return true;
-    }
-    return false;
-  }
-  if (code == keys[Retry] || (code == keys[Reroll] && s.mode == 2)) {
-    if (code == keys[Reroll])
-      mapping = reroll(mapping, rng);
-    s = Snapshot{Screen::Game, s.mode, s.options};
-    s.hidden = !s.options.visible;
-    return true;
-  }
-  if (s.screen == Screen::Game && code == keys[Bga])
-    s.hidden = !s.hidden;
-  return false;
-}
 void persist(Snapshot &view, std::optional<history::Record> &pending,
              const fs::path &path) {
   if (!pending)
@@ -194,62 +168,69 @@ void persist(Snapshot &view, std::optional<history::Record> &pending,
     view.records = {"History unavailable"};
   }
 }
-Command dispatch(Attempt &attempt, bms::Mapping &mapping, std::mt19937 &rng,
-                 const SDL_Event &e, SDL_WindowID window, int64_t captureUs) {
+Command dispatch(Attempt &attempt, const SDL_Event &e, SDL_WindowID window,
+                 int64_t captureUs) {
   auto &s = attempt.view;
-  if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST && e.window.windowID == window &&
-      s.screen == Screen::Game)
-    attempt.blur(captureUs);
-  if ((e.type != SDL_EVENT_KEY_DOWN && e.type != SDL_EVENT_KEY_UP) ||
-      e.key.windowID != window)
-    return Command::None;
-  if (e.key.down && !e.key.repeat) {
-    auto code = settings::normalize(e.key.scancode);
-    const auto &keys = s.options.keys;
-    if (code == keys[settings::Leave])
-      return Command::Leave;
-    if (s.screen == Screen::Result && code == keys[settings::Save])
-      return Command::Save;
-    if (control(s, mapping, rng, code))
-      return Command::Start;
+  if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST && e.window.windowID == window) {
+    attempt.flow.release(false);
+    attempt.flow.release(true);
+    if (s.screen == Screen::Game)
+      attempt.blur(captureUs);
   }
-  if (s.screen == Screen::Game)
-    attempt.key(e.key.scancode, e.key.down, captureUs, e.key.repeat);
+  if ((e.type != SDL_EVENT_KEY_DOWN && e.type != SDL_EVENT_KEY_UP) ||
+      e.key.windowID != window || e.key.repeat)
+    return Command::None;
+  using namespace settings;
+  auto code = normalize(e.key.scancode);
+  auto &keys = s.options.keys;
+  if (e.key.down && code == keys[Leave])
+    return Command::Leave;
+  if (s.screen == Screen::Result && s.unsaved && e.key.down &&
+      code == keys[Save])
+    return Command::Save;
+  int action = -1;
+  for (int i = Start; i <= Scratch; i++)
+    if (keys[i] == code)
+      action = i;
+  if (s.screen == Screen::Result && code == SDL_SCANCODE_RETURN && action < 0)
+    action = Key1;
+  attempt.flow.edge(s, action, e.key.down, false, captureUs);
+  if (s.screen == Screen::Game && attempt.engine.active())
+    attempt.key(e.key.scancode, e.key.down, captureUs);
   return Command::None;
 }
-Command joystick(Attempt &attempt, bms::Mapping &mapping, std::mt19937 &rng,
-                 settings::Editor &editor, const SDL_Event &event, bool focused,
-                 int64_t time) {
+Command joystick(Attempt &attempt, settings::Editor &editor,
+                 const SDL_Event &event, bool focused, int64_t time) {
   using namespace settings;
   attempt.expireMotion(time);
   if (event.type == SDL_EVENT_JOYSTICK_AXIS_MOTION &&
-      editor.acceptsAxis(event.jaxis, focused))
+      editor.acceptsAxis(event.jaxis, focused)) {
+    auto &flow = attempt.flow;
+    if (attempt.view.screen == Screen::Game &&
+        (flow.pressed(Start) || flow.pressed(Select))) {
+      flow.motion.expire(time);
+      int direction = flow.motion.sample(attempt.view.options.calibration(),
+                                         event.jaxis.value, time);
+      if (direction)
+        flow.adjust(attempt.view.options.view, direction);
+      flow.motion.direction = 0;
+    }
     attempt.axis(event.jaxis.value, time);
+  }
   auto previous = editor.current();
   int edge = editor.joystick(event, focused);
-  if (previous && previous != editor.current())
+  if (previous && previous != editor.current()) {
+    attempt.flow.release(true);
     attempt.disconnect(time);
-  if (!edge)
-    return Command::None;
-  auto &s = attempt.view;
-  auto context = s.screen == Screen::Game     ? GameContext
-                 : s.screen == Screen::Decide ? DecideContext
-                                              : ResultContext;
-  int action = s.options.pad.action(std::abs(edge), context);
-  if (action < 0)
-    return Command::None;
-  if ((action >= Key1 && action <= Scratch) || action == SecondScratch) {
-    attempt.button(action, edge > 0, time);
-    return Command::None;
   }
-  if (edge < 0)
-    return Command::None;
-  if (action == Leave)
-    return Command::Leave;
-  if (action == Save)
-    return Command::Save;
-  return control(s, mapping, rng, s.options.keys[action]) ? Command::Start
-                                                          : Command::None;
+  if (edge) {
+    int action = attempt.view.options.pad.action(std::abs(edge));
+    attempt.flow.edge(attempt.view, action, edge > 0, true, time);
+    if (attempt.view.screen == Screen::Game && attempt.engine.active() &&
+        ((action >= Key1 && action <= Scratch) || action == SecondScratch))
+      attempt.button(action, edge > 0, time);
+  }
+  return Command::None;
 }
 void applyVolume(audio::Song &song, int volume) {
   if (volume != 100)
@@ -278,7 +259,8 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
                                    SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0);
   if (!xid)
     throw std::runtime_error("Play requires X11");
-  Snapshot next{Screen::Decide, 0, options};
+  Snapshot next{Screen::Decide, options.view.mode, options};
+  Flow flow;
   next.hidden = !options.visible;
   std::optional<history::Record> pending;
   auto mapping = bms::layout(bms::Mode::Normal, 0);
@@ -295,6 +277,9 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
     auto &engine = attempt.engine;
     std::optional<audio::Device> device;
     auto start = SDL_GetTicksNS();
+    attempt.flow = flow;
+    attempt.flow.begin(audio::capture(start));
+    attempt.flow.since = INT64_MAX;
     if (s.screen == Screen::Game) {
       std::fprintf(stderr, "Seed %u attempt %u mapping", seed, ++generation);
       for (auto v : mapping)
@@ -308,13 +293,17 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
     });
     int64_t frames = 0;
     auto last = SDL_GetTicks();
-    bool transition = false;
-    while (!transition) {
+    bool visible = false;
+    for (;;) {
       if (stage.failed)
         throw std::runtime_error("Cannot render play stage");
       SDL_Event e;
       auto pump = SDL_GetTicksNS();
-      while (!transition && SDL_PollEvent(&e)) {
+      if (!visible && stage.ready) {
+        visible = true;
+        attempt.flow.since = audio::capture(pump);
+      }
+      while (SDL_PollEvent(&e)) {
         if (e.type == SDL_EVENT_QUIT) {
           SDL_PushEvent(&e);
           return;
@@ -325,32 +314,44 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
         Command command;
         if (editor && e.type >= SDL_EVENT_JOYSTICK_AXIS_MOTION &&
             e.type <= SDL_EVENT_JOYSTICK_REMOVED) {
-          command = joystick(
-              attempt, mapping, rng, *editor, e, focus.accepts(e, start),
-              audio::capture(std::max(start, e.common.timestamp)));
+          command =
+              joystick(attempt, *editor, e, focus.accepts(e, start),
+                       audio::capture(std::max(start, e.common.timestamp)));
         } else {
-          if (e.common.timestamp < start)
+          if (e.type == SDL_EVENT_KEY_DOWN && !focus.active)
             continue;
-          command = dispatch(attempt, mapping, rng, e, focus.window,
+          if (e.common.timestamp < start && e.type != SDL_EVENT_KEY_UP &&
+              e.type != SDL_EVENT_WINDOW_FOCUS_LOST)
+            continue;
+          command = dispatch(attempt, e, focus.window,
                              audio::capture(e.common.timestamp));
         }
-        switch (command) {
-        case Command::Leave:
+        if (command == Command::Leave)
           return;
-        case Command::Save:
+        if (command == Command::Save)
           persist(s, pending);
-          break;
-        case Command::Start:
-          pending.reset();
-          transition = true;
-          break;
-        case Command::None:
-          break;
-        }
       }
-      if (transition)
+      if (!visible) {
+        SDL_Delay(2);
+        continue;
+      }
+      auto command = attempt.flow.advance(s, audio::capture(SDL_GetTicksNS()));
+      if (command == Command::Leave)
+        return;
+      if (command == Command::Play || command == Command::Retry ||
+          command == Command::Reroll) {
+        if (command == Command::Play)
+          mapping = bms::layout(bms::Mode(s.mode), rng());
+        if (command == Command::Reroll && s.mode == 2)
+          mapping = reroll(mapping, rng);
+        s = Snapshot{Screen::Game, s.mode, s.options};
+        s.hidden = !s.options.visible;
+        pending.reset();
         break;
-      if (!device && s.screen == Screen::Game && stage.ready) {
+      }
+      if (!device && command == Command::Audio) {
+        if (editor)
+          editor->remember(s.options.view, s.options.visible);
         device.emplace(engine);
         device->open();
         last = SDL_GetTicks();
@@ -385,6 +386,7 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
       s.bp = pending->bp;
       persist(s, pending);
     }
+    flow = attempt.flow;
     next = s;
   }
 }

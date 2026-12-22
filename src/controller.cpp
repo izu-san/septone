@@ -76,47 +76,6 @@ std::string Editor::monitor() const {
   }
   return {};
 }
-bool Editor::padNavigation() const {
-  auto id = current();
-  return id && id == devices.resolve(active.pad.guid, chosen) &&
-         active.pad.buttons[Settings];
-}
-SDL_Scancode Editor::selectionKey(const SDL_Event &event, bool focused) {
-  int edge = joystick(event, focused);
-  int action = edge > 0 ? active.pad.action(edge, SelectionContext) : -1;
-  if (action < 0)
-    return SDL_SCANCODE_UNKNOWN;
-  if (!open()) {
-    if (action != Settings)
-      return active.keys[action];
-    press(SDL_SCANCODE_F2);
-    press(SDL_SCANCODE_LEFT);
-    return SDL_SCANCODE_UNKNOWN;
-  }
-  switch (action) {
-  case Up:
-    return SDL_SCANCODE_UP;
-  case Down:
-    return SDL_SCANCODE_DOWN;
-  case Parent:
-    return SDL_SCANCODE_ESCAPE;
-  case Settings:
-    return SDL_SCANCODE_F3;
-  case Open:
-    if (controller || selected() >= Volume)
-      return SDL_SCANCODE_RETURN;
-    break;
-  case History:
-    for (int item :
-         {int(Up), int(Down), int(Open), int(Parent), int(History), Settings})
-      if (!draft->pad.buttons[item]) {
-        message = "Bind all selection buttons before applying.";
-        return SDL_SCANCODE_UNKNOWN;
-      }
-    return SDL_SCANCODE_F10;
-  }
-  return SDL_SCANCODE_UNKNOWN;
-}
 int Editor::joystick(const SDL_Event &event, bool focused) {
   auto before = current();
   switch (event.type) {
@@ -187,8 +146,6 @@ int Editor::joystick(const SDL_Event &event, bool focused) {
     int number = b.button + 1;
     if (!open())
       return down ? number : -number;
-    if (!capture && down && padNavigation())
-      return number;
     if (controller && capture && down) {
       draft->pad.buttons[selected()] = number;
       capture = false;

@@ -250,11 +250,7 @@ struct Prism {
               "increases sensitivity. Saved per device model.", secondary);
         return;
       }
-      label(586, 293, 320, 14,
-            draft.pad.resultOnly(item)
-                ? "Result only. Plays a key during songs."
-                : "Set up cyclic axes in Turntable.",
-            secondary);
+      label(586, 293, 320, 14, "Set up cyclic axes in Turntable.", secondary);
       label(568, 354, 358, 17,
             editor.capturing() ? "Press a button to bind"
                                : "Tab   Next device or Off",
@@ -327,20 +323,6 @@ struct Prism {
                 ? "Press a controller button"
                 : "A-Z, 0-9, arrows, Enter, Esc, Space or Backspace",
             secondary, false, Right);
-      return;
-    }
-    if (editor.padNavigation()) {
-      auto button = [&](int action) {
-        int value = editor.active.pad.buttons[action];
-        return value ? "B" + std::to_string(value - 1) : std::string("—");
-      };
-      hint(23, 93, button(Up) + "/" + button(Down), "Move");
-      hint(196, 52, button(Settings), "Page");
-      hint(340, 52, button(Open),
-           editor.controller || item >= Volume ? "Edit" : "Media only");
-      hint(518, 52, button(Parent), "Cancel");
-      hint(683, 52, button(History), "Apply");
-      label(936, 516, 130, 14, "F10   Apply", secondary, false, Right);
       return;
     }
     hint(23, 59, "", "Category");

@@ -4,6 +4,7 @@
 #include "selection.hpp"
 #include "settings.hpp"
 #include <SDL3/SDL.h>
+#include <algorithm>
 #include <cstdio>
 #include <memory>
 #include <optional>
@@ -39,6 +40,14 @@ int run_window(Selection *skin, const char *root,
   const auto &keys = editor.active.keys;
   SDL_Scancode movement = SDL_SCANCODE_UNKNOWN;
   bool historyVisible = false;
+  unsigned modifiers[2]{};
+  auto panel = [&] { return modifiers[0] | modifiers[1]; };
+  auto showPanel = [&] {
+    auto &v = editor.active.view;
+    skin->panel(panel(), v.mode, v.duration, v.sudden, v.lifted,
+                editor.active.visible);
+  };
+  Turntable wheel;
   std::string problem;
   auto refresh = [&] {
     if (!skin)
@@ -47,6 +56,8 @@ int run_window(Selection *skin, const char *root,
     std::string heading;
     if (editor.open())
       return preview->settingsScreen(editor);
+    if (panel())
+      return preview->present(*skin);
     if (!problem.empty()) {
       heading = "Unable to play";
       lines = {problem};
@@ -94,19 +105,125 @@ int run_window(Selection *skin, const char *root,
     focus.observe(event);
     bool joystick = event.type >= SDL_EVENT_JOYSTICK_AXIS_MOTION &&
                     event.type <= SDL_EVENT_JOYSTICK_REMOVED;
+    int action = -1;
+    bool down = event.type == SDL_EVENT_KEY_DOWN;
+    auto oldPanel = panel();
     if (joystick) {
-      bool wasOpen = editor.open();
-      auto key = editor.selectionKey(event, focus.accepts(event, returnedAt));
-      if (!wasOpen && editor.open())
-        movement = SDL_SCANCODE_UNKNOWN;
-      if (editor.open() &&
-          (editor.controller || event.type != SDL_EVENT_JOYSTICK_AXIS_MOTION))
+      bool accepted = focus.accepts(event, returnedAt);
+      auto before = editor.current();
+      int edge = editor.joystick(event, accepted);
+      if (before != editor.current()) {
+        modifiers[1] = 0;
+        wheel = {};
+      }
+      if (editor.open() && editor.controller)
         monitorDirty = true;
-      if (key == SDL_SCANCODE_UNKNOWN)
+      if (!skin || editor.open())
         continue;
-      event = {};
-      event.type = SDL_EVENT_KEY_DOWN;
-      event.key.scancode = key;
+      if (event.type == SDL_EVENT_JOYSTICK_AXIS_MOTION &&
+          editor.acceptsAxis(event.jaxis, accepted)) {
+        auto time = event.jaxis.timestamp / 1000;
+        wheel.expire(time);
+        int direction =
+            wheel.sample(editor.active.calibration(), event.jaxis.value, time);
+        wheel.direction = 0;
+        if (direction) {
+          action = direction > 0 ? Scratch : SecondScratch;
+          down = true;
+        }
+      } else if (edge) {
+        action = editor.active.pad.action(std::abs(edge));
+        down = edge > 0;
+      }
+    } else if (skin && !editor.open() &&
+               (event.type == SDL_EVENT_KEY_DOWN ||
+                event.type == SDL_EVENT_KEY_UP) &&
+               (!event.key.windowID || event.key.windowID == focus.window) &&
+               !event.key.repeat) {
+      auto code = normalize(event.key.scancode);
+      if (code == keys[Start])
+        action = Start;
+      else if (code == keys[Select])
+        action = Select;
+      else if (int lane = editor.active.lane(code); lane >= 0)
+        action = Key1 + lane;
+    }
+    if (action == Start || action == Select) {
+      unsigned bit = action == Start ? 1 : 2;
+      if (down)
+        modifiers[joystick] |= bit;
+      else
+        modifiers[joystick] &= ~bit;
+    }
+    if (panel() != oldPanel) {
+      movement = SDL_SCANCODE_UNKNOWN;
+      showPanel();
+      if (!refresh())
+        return fail("Options");
+      continue;
+    }
+    if (panel() && (joystick || event.type == SDL_EVENT_KEY_DOWN ||
+                    event.type == SDL_EVENT_KEY_UP ||
+                    event.type == SDL_EVENT_MOUSE_BUTTON_DOWN)) {
+      auto v = editor.active.view;
+      bool bga = editor.active.visible;
+      if (down && panel() == 1 && (action == Key1 || action == Key2))
+        v.mode = (v.mode + (action == Key1 ? 2 : 1)) % 3;
+      if (panel() == 3) {
+        if (down && action == Key1)
+          bga = !bga;
+        if (down && (action == Key4 || action == Key6))
+          v.duration =
+              std::clamp(v.duration + (action == Key4 ? -1 : 1), 1, 10000);
+        if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
+            event.button.button == SDL_BUTTON_LEFT) {
+          int w, h;
+          SDL_GetWindowSize(window.get(), &w, &h);
+          if (w <= 0 || h <= 0)
+            continue;
+          float x = event.button.x * skin->width() / w,
+                y = (1 - event.button.y / h) * skin->height();
+          for (auto &item : skin->items())
+            if (x >= item.x && x < item.x + item.w && y >= item.y &&
+                y < item.y + item.h) {
+              if (item.id == "default_lanecover_button")
+                v.sudden = !v.sudden;
+              if (item.id == "default_liftcover_button")
+                v.lifted = !v.lifted;
+            }
+        }
+      }
+      if (v != editor.active.view || bga != editor.active.visible) {
+        editor.remember(v, bga);
+        showPanel();
+        if (!refresh())
+          return fail("Options");
+      }
+      continue;
+    }
+    if (joystick || (down && action >= Key1 &&
+                     std::find(keys.begin(), keys.begin() + History + 1,
+                               normalize(event.key.scancode)) ==
+                         keys.begin() + History + 1)) {
+      if (!down)
+        continue;
+      int menu = -1;
+      if (action == Key1)
+        menu = Open;
+      if (action == Key2 || action == Key4)
+        menu = Parent;
+      if (action == Scratch)
+        menu = Up;
+      if (action == SecondScratch)
+        menu = Down;
+      if (menu < 0) {
+        if (joystick)
+          continue;
+      } else {
+        event = {};
+        event.type = SDL_EVENT_KEY_DOWN;
+        event.key.scancode = keys[menu];
+      }
     }
     switch (event.type) {
     case SDL_EVENT_QUIT:
@@ -122,6 +239,11 @@ int run_window(Selection *skin, const char *root,
       break;
     case SDL_EVENT_WINDOW_FOCUS_LOST:
       movement = SDL_SCANCODE_UNKNOWN;
+      wheel = {};
+      if (panel()) {
+        modifiers[0] = modifiers[1] = 0;
+        showPanel();
+      }
       editor.blur();
       if (!refresh())
         return fail("Refresh");
@@ -168,6 +290,7 @@ int run_window(Selection *skin, const char *root,
               problem = "Check chart, skin and audio. See log for details.";
             std::fprintf(stderr, "Play: %s\n", ex.what());
           }
+          wheel = {};
           returnedAt = SDL_GetTicksNS();
           SDL_ShowWindow(window.get());
           focus.active = SDL_GetKeyboardFocus() == window.get();

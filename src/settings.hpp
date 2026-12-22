@@ -19,7 +19,8 @@ enum Action {
   Open,
   Parent,
   History,
-  Layout,
+  Start,
+  Select,
   Leave,
   Key1,
   Key2,
@@ -29,31 +30,17 @@ enum Action {
   Key6,
   Key7,
   Scratch,
-  Bga,
-  Retry,
-  Reroll,
   Save,
   Count
 };
 SDL_Scancode normalize(SDL_Scancode);
-constexpr int SecondScratch = Count, Settings = Count + 1;
-enum Context {
-  SelectionContext = 1,
-  DecideContext = 2,
-  GameContext = 4,
-  ResultContext = 8
-};
+constexpr int SecondScratch = Count;
 struct Pad {
   std::string guid;
   // Zero is unbound. SDL button indices are zero-based.
-  std::array<int, Settings + 1> buttons{};
+  std::array<int, SecondScratch + 1> buttons{};
   bool operator==(const Pad &) const = default;
-  bool resultOnly(int action) const;
-  bool extended() const {
-    return buttons[Settings] || resultOnly(Retry) || resultOnly(Reroll);
-  }
-  int contexts(int action) const;
-  int action(int button, Context) const;
+  int action(int button) const;
 };
 struct InputFocus {
   SDL_WindowID window;
@@ -85,7 +72,13 @@ struct Devices {
   void remove(SDL_JoystickID);
   SDL_JoystickID resolve(const std::string &, SDL_JoystickID) const;
 };
+struct LaneView {
+  int mode = 0, duration = 500, cover = 200, lift = 100;
+  bool sudden = true, lifted = false;
+  bool operator==(const LaneView &) const = default;
+};
 struct Options {
+  LaneView view;
   Pad pad;
   std::map<std::string, Calibration> calibrations;
   Calibration calibration() const {
@@ -93,13 +86,12 @@ struct Options {
     return it == calibrations.end() ? Calibration{} : it->second;
   }
   std::array<SDL_Scancode, Count> keys{
-      SDL_SCANCODE_UP,        SDL_SCANCODE_DOWN, SDL_SCANCODE_RETURN,
-      SDL_SCANCODE_BACKSPACE, SDL_SCANCODE_H,    SDL_SCANCODE_RIGHT,
-      SDL_SCANCODE_ESCAPE,    SDL_SCANCODE_Z,    SDL_SCANCODE_S,
-      SDL_SCANCODE_X,         SDL_SCANCODE_D,    SDL_SCANCODE_C,
-      SDL_SCANCODE_F,         SDL_SCANCODE_V,    SDL_SCANCODE_A,
-      SDL_SCANCODE_B,         SDL_SCANCODE_R,    SDL_SCANCODE_N,
-      SDL_SCANCODE_S};
+      SDL_SCANCODE_UP,        SDL_SCANCODE_DOWN,   SDL_SCANCODE_RETURN,
+      SDL_SCANCODE_BACKSPACE, SDL_SCANCODE_H,      SDL_SCANCODE_Q,
+      SDL_SCANCODE_W,         SDL_SCANCODE_ESCAPE, SDL_SCANCODE_Z,
+      SDL_SCANCODE_S,         SDL_SCANCODE_X,      SDL_SCANCODE_D,
+      SDL_SCANCODE_C,         SDL_SCANCODE_F,      SDL_SCANCODE_V,
+      SDL_SCANCODE_A,         SDL_SCANCODE_0};
   bool operator==(const Options &) const = default;
   bool visible = true;
   int volume = 100;
@@ -112,7 +104,7 @@ std::filesystem::path profile();
 void save(const std::filesystem::path &, const Options &);
 // Display order is independent of the v1 binding slots.
 enum Media {
-  Volume = Settings + 1,
+  Volume = SecondScratch + 1,
   ShowBga,
   Axis,
   Direction,
@@ -150,8 +142,6 @@ public:
   bool acceptsAxis(const SDL_JoyAxisEvent &, bool focused) const;
   std::string monitor() const;
   std::string deviceName() const;
-  bool padNavigation() const;
-  SDL_Scancode selectionKey(const SDL_Event &, bool focused);
   // Positive press, negative release, zero for non-routing events.
   int joystick(const SDL_Event &, bool focused);
   std::string warning;
@@ -161,6 +151,7 @@ public:
     return draft && (*draft != active || pending != chosen);
   }
   bool capturing() const { return capture; }
+  void remember(LaneView, bool bga);
   void blur();
   void press(SDL_Scancode);
   size_t category() const { return section; }

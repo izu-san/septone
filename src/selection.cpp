@@ -198,13 +198,24 @@ void Selection::save() const {
 }
 void Selection::back() { update(0, "back"); }
 
-void Selection::update(int step, const char *action) {
+void Selection::panel(int number, int mode, int duration, bool sudden,
+                      bool lifted, bool bga) {
+  update(0, "panel", number, mode, duration, sudden, lifted, bga);
+}
+void Selection::update(int step, const char *action, int panel, int mode,
+                       int duration, bool sudden, bool lifted, bool bga) {
   auto *L = script->vm.get();
   script->pending.clear();
   lua_pushvalue(L, 1);
   lua_pushinteger(L, step);
   lua_pushstring(L, action);
-  script->check(lua_pcall(L, 2, 8, 0));
+  lua_pushinteger(L, panel);
+  lua_pushinteger(L, mode);
+  lua_pushinteger(L, duration);
+  lua_pushboolean(L, sudden);
+  lua_pushboolean(L, lifted);
+  lua_pushboolean(L, bga);
+  script->check(lua_pcall(L, 8, 8, 0));
   double width = lua_tonumber(L, 2), height = lua_tonumber(L, 3);
   if (!(width >= 1 && width <= 65536 && height >= 1 && height <= 65536))
     throw std::runtime_error("invalid skin dimensions");

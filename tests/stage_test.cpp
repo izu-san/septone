@@ -211,29 +211,32 @@ TEST(Stage, Retry) {
   a.input(layout[6], true, 210000);
   EXPECT_TRUE(a.view.loss);
 }
-TEST(Stage, Commands) {
-  std::mt19937 rng(21);
+TEST(Stage, SceneAndResultTiming) {
+  using namespace settings;
+  Flow flow;
   Snapshot view;
-  auto m = bms::layout(bms::Mode::Normal, 0);
-  EXPECT_FALSE(control(view, m, rng, SDL_SCANCODE_RIGHT));
-  EXPECT_FALSE(control(view, m, rng, SDL_SCANCODE_RIGHT));
-  EXPECT_TRUE(control(view, m, rng, SDL_SCANCODE_RETURN));
-  auto original = m;
-  view.screen = Screen::Result;
-  view.miss = 45;
-  view.held = 127;
-  EXPECT_TRUE(control(view, m, rng, SDL_SCANCODE_R));
-  EXPECT_EQ(m, original);
-  EXPECT_EQ(view.held, 0);
-  EXPECT_FALSE(view.miss);
-  EXPECT_EQ(view.screen, Screen::Game);
-  EXPECT_FALSE(control(view, m, rng, SDL_SCANCODE_V));
-  EXPECT_FALSE(view.hidden);
-  EXPECT_FALSE(control(view, m, rng, SDL_SCANCODE_B));
-  EXPECT_TRUE(view.hidden);
-  EXPECT_TRUE(control(view, m, rng, SDL_SCANCODE_N));
-  EXPECT_NE(m, original);
-  EXPECT_FALSE(view.hidden);
+  flow.begin(0);
+  flow.edge(view, Key1, true, true, 100);
+  EXPECT_EQ(flow.advance(view, 3499999), Command::None);
+  EXPECT_EQ(flow.advance(view, 3500000), Command::Play);
+  flow.begin(0);
+  flow.edge(view, Key3, true, false, 700000);
+  EXPECT_EQ(flow.advance(view, 1200000), Command::Play);
+  for (int mode : {0, 1, 2})
+    for (int key : {Key1, Key5, Key7}) {
+      view = Snapshot{Screen::Result, mode};
+      flow.begin(0);
+      flow.edge(view, key, true, false, 499999);
+      EXPECT_EQ(flow.advance(view, 500000), Command::None);
+      flow.edge(view, key, false, false, 500000);
+      flow.edge(view, key, true, false, 600000);
+      EXPECT_EQ(flow.advance(view, 1599999), Command::None);
+      EXPECT_EQ(flow.advance(view, 1600000), key == Key5   ? Command::Reroll
+                                             : key == Key7 ? Command::Retry
+                                                           : Command::Leave);
+      flow.edge(view, key, false, false, 1600001);
+      EXPECT_EQ(flow.advance(view, 1600002), Command::Leave);
+    }
 }
 TEST(Stage, AudioOverflowKeepsScoreEdges) {
   Timeline t(bms::parse("#BPM 120\n#00059:0101\n", 0, true));
@@ -333,9 +336,9 @@ TEST(Stage, LiveChartRules) {
   EXPECT_EQ(narrow.rules.label(), "Rank 75%   TOTAL 132");
   std::mt19937 rng(35);
   auto mapping = bms::layout(bms::Mode::Random, 42);
-  Snapshot s{Screen::Result, 2};
-  for (auto key : {SDL_SCANCODE_R, SDL_SCANCODE_N}) {
-    ASSERT_TRUE(control(s, mapping, rng, key));
+  for (int i = 0; i < 2; i++) {
+    if (i)
+      mapping = reroll(mapping, rng);
     auto at = run(narrow, mapping, 15000);
     auto beyond = run(narrow, mapping, 15001);
     auto clear = run(wide, mapping, 15001);
@@ -383,4 +386,60 @@ TEST(Stage, BmsonRulesAndBounds) {
     c.rules.total = total;
     EXPECT_THROW((void)Timeline(c), play::UnsupportedRules);
   }
+}
+TEST(Stage, NoManualTransitions) {
+  Timeline t(bms::parse("#BPM 120\n#00019:01\n", 0, true));
+  audio::Song song;
+  auto layout = bms::layout(bms::Mode::Normal, 0);
+  std::mt19937 rng;
+  Attempt a(t, song, layout);
+  auto press = [&](SDL_Scancode code) {
+    SDL_Event e{};
+    e.type = SDL_EVENT_KEY_DOWN;
+    e.key.down = true;
+    e.key.scancode = code;
+    return dispatch(a, e, 0, 0);
+  };
+  a.view.screen = Screen::Decide;
+  press(SDL_SCANCODE_RIGHT);
+  EXPECT_EQ(a.view.mode, 0);
+  EXPECT_EQ(press(SDL_SCANCODE_RETURN), Command::None);
+  a.view.screen = Screen::Game;
+  EXPECT_EQ(press(SDL_SCANCODE_R), Command::None);
+  a.view.screen = Screen::Result;
+  EXPECT_EQ(press(SDL_SCANCODE_N), Command::None);
+}
+
+TEST(Stage, PreparationAndResultHolds) {
+  using namespace settings;
+  Flow f;
+  Snapshot s{Screen::Game};
+  f.begin(0);
+  f.edge(s, Start, true, true, 10);
+  f.edge(s, Start, false, true, 10000);
+  f.edge(s, Start, true, true, 100000);
+  EXPECT_FALSE(s.options.view.sudden);
+  s.options.view.lifted = true;
+  f.adjust(s.options.view, 1);
+  EXPECT_EQ(s.options.view.lift, 99);
+  f.edge(s, Start, false, true, 200000);
+  f.edge(s, Select, true, false, 400000);
+  f.edge(s, Key2, true, false, 500000);
+  EXPECT_EQ(s.options.view.duration, 501);
+  EXPECT_EQ(f.advance(s, 100000000), Command::None);
+  f.edge(s, Select, false, false, 100000001);
+  EXPECT_EQ(f.advance(s, 101000002), Command::None);
+  EXPECT_TRUE(s.ready);
+  EXPECT_EQ(f.advance(s, 102200002), Command::Audio);
+  s.screen = Screen::Result;
+  f.begin(0);
+  f.edge(s, Key6, true, true, 600000);
+  EXPECT_EQ(f.advance(s, 2000000), Command::None);
+  f.edge(s, Key7, true, true, 2100000);
+  f.edge(s, Key5, true, false, 2200000);
+  EXPECT_EQ(f.advance(s, 3100000), Command::Reroll);
+  f.release(false);
+  EXPECT_EQ(f.advance(s, 3100000), Command::Retry);
+  f.release(true);
+  EXPECT_EQ(f.advance(s, 3100000), Command::Leave);
 }
