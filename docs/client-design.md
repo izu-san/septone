@@ -4,7 +4,7 @@
 
 ## The play loop
 
-Open a difficulty table and choose the next song based on the previous result. Pick a lane layout and gauge, then play with BGA. From the results screen, immediately retry with the same layout, reroll it, or return to the same position in the table. Grade courses use the same selection, gameplay, and recording systems.
+Open a difficulty table and choose the next song based on the previous result. Pick a lane layout and gauge, then play with BGA. From the results screen, request a retry, reroll the layout or return to the same position in the table. Grade courses use the same selection, gameplay, and recording systems.
 
 ## Feature inventory
 
@@ -15,7 +15,7 @@ The [roadmap](../README.md#development-roadmap) sets the implementation order. M
 | Feature | Initial capabilities | Lower priority |
 |---|---|---|
 | Difficulty tables | Browse by table and level, show clear lamps, personal bests, mark missing charts, restore position | Automatic downloads, recommendations |
-| Randomization | Preserve upstream seven-key layouts, focusing on normal, MIRROR and RANDOM. Separate same-layout retry from reroll | New layout modes and practice tools for editing layouts |
+| Randomization | Preserve upstream seven-key layouts, focusing on normal, MIRROR and RANDOM. At result fade completion, key 7 keeps the placement seed when score updates are enabled. Key 5 requests a new seed. Assisted plays with score updates disabled draw a new seed on either key | New layout modes and practice tools for editing layouts |
 | Gauges | Preserve upstream types and auto-shift. Record selection, changes, mid-song failure and actual clear type | Additional gauge systems unlikely to see use |
 | Judgments | Regular keys, scratch, LN, FAST/SLOW, independent display position and input offsets | Simultaneous scoring under multiple rulesets |
 | BGA | Synchronized video and still images, layers, miss effects, visibility toggle | Video output for streaming |
@@ -56,7 +56,7 @@ Use the revision pinned in [#62](https://github.com/izu-san/septone/issues/62) f
 Store attempts in SQLite and derive previous and best records from completed attempts with the same chart hash and effective conditions. Save each match result in the same transaction as its attempt. Keep the rebuildable chart index separate. See [score history](specs/history.md).
 
 - **Song selection** — Display highest EX score, lowest BP and best clear lamp separately. Distinguish unplayed charts from zero scores.
-- **Results** — Clearly show the current result, pre-play best, previous result and gap to the bot. Never combine a highest EX and lowest BP from different days into a fictional play.
+- **Results** — Show the current result, pre-play best and previous result. Add the gap to the bot in M8. Never combine a highest EX and lowest BP from different days into a fictional play.
 - **History** — Track timestamp, chart ID, effective rank and TOTAL, LN category, layout and seed, gauge, clear type, EX, BP, judgment counts, completion status, opponent and target. Store courses separately with song order, restrictions and grade version. Exclude bot scores from player statistics.
 - **Protection** — Reuse the attempt ID on save retries to avoid double counting. Report save failures and preserve the database.
 
