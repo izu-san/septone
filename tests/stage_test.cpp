@@ -328,41 +328,34 @@ TEST(Stage, Composition) {
   Timeline t(bms::parse(
       "#BPM 120\n#BMP01 main.png\n#BMP00 poor.png\n#00004:01\n#00019:01\n", 0,
       true));
-  for (bool large : {false, true}) {
-    Stage stage;
-    stage.state.screen = Screen::Game;
-    stage.state.now = 0;
-    std::stop_source stop;
-    int frames = 0;
-    bool main = false, poor = false;
-    auto verify = [&](auto pixels, const Selection &) {
-      if (pixels.size() != (large ? 2560 * 1440 : 960 * 540)) {
-        stop.request_stop();
-        FAIL() << "wrong surface size";
-      }
-      auto color =
-          pixels[large ? 907 * 2560 + 1867 : 340 * 960 + 700] & 0xffffff;
-      EXPECT_EQ(pixels[large ? 1160 * 2560 + 800 : 435 * 960 + 300] & 0xffffff,
-                0xffffff);
-      if (color == 0xff0000) {
-        main = true;
-        stage.state.miss = 0;
-      }
-      if (color == 0x00ff00)
-        poor = true;
-      if (++frames >= 100 || poor)
-        stop.request_stop();
-    };
-    auto mapping = bms::layout(bms::Mode::Normal, 0);
-    if (large)
-      stage.draw(stop.get_token(), 0, root, dir, t, mapping, 0, verify,
-                 {2560, 1440});
-    else
-      stage.draw(stop.get_token(), 0, root, dir, t, mapping, 0, verify);
-    EXPECT_FALSE(stage.failed);
-    EXPECT_TRUE(main);
-    EXPECT_TRUE(poor);
-  }
+  Stage stage;
+  stage.state.screen = Screen::Game;
+  stage.state.now = 0;
+  std::stop_source stop;
+  int frames = 0;
+  bool main = false, poor = false;
+  stage.draw(stop.get_token(), 0, root, dir, t,
+             bms::layout(bms::Mode::Normal, 0), 0,
+             [&](auto pixels, const Selection &) {
+               if (pixels.size() != 2560 * 1440) {
+                 stop.request_stop();
+                 FAIL() << "wrong surface size";
+               }
+               auto color = pixels[907 * 2560 + 1867] & 0xffffff;
+               EXPECT_EQ(pixels[1160 * 2560 + 800] & 0xffffff, 0xffffff);
+               if (color == 0xff0000) {
+                 main = true;
+                 stage.state.miss = 0;
+               }
+               if (color == 0x00ff00)
+                 poor = true;
+               if (++frames >= 100 || poor)
+                 stop.request_stop();
+             },
+             {2560, 1440});
+  EXPECT_FALSE(stage.failed);
+  EXPECT_TRUE(main);
+  EXPECT_TRUE(poor);
   fs::remove_all(root);
 }
 

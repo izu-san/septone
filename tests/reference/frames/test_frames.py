@@ -10,6 +10,36 @@ from PIL import Image
 
 
 class Frames(unittest.TestCase):
+    def test_framebuffer(self):
+        from reference import load
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            state = {"name": "sample", "ms": 10}
+            (root / "sample.tsv").write_text(
+                "pulse\t160 160 320 240\t1 2 3 4\t255 255 255 255\tOQ==\n"
+            )
+            (root / "sample.scene").write_text(
+                "skin/Luxe_Flat/music_select.luaskin\n10000\n2560 1440"
+            )
+            path = root / "sample.rgba"
+            path.write_bytes(bytes([255, 0, 0, 255]) + bytes(2560 * 1440 * 4 - 4))
+            scene, image, layers = load(root, state)
+            self.assertEqual(scene, "select")
+            self.assertEqual(image.getpixel((0, 0)), (255, 0, 0))
+            self.assertEqual(layers[0]["box"], [120, 120, 240, 180])
+            self.assertEqual(layers[0]["value"], "9")
+            with self.assertRaises(ValueError):
+                load(root, dict(state, ms=11))
+            path.write_bytes(b"")
+            with self.assertRaises(ValueError):
+                load(root, state)
+
+    def test_viewport(self):
+        from route import sizes
+
+        self.assertEqual(sizes, [(2560, 1440)])
+
     def test_renderer(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

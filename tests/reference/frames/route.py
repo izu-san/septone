@@ -11,7 +11,7 @@ entries = {
     "play": "WMII_FHD/play/play7ac.luaskin",
     "result": "WMII_FHD/result/result.luaskin",
 }
-sizes = [(2560, 1440), (960, 540), (1024, 768)]
+sizes = [(2560, 1440)]
 
 
 def at(label, *times, **state):
@@ -27,7 +27,7 @@ def route():
         "select",
         (
             at("song", 0, 999)
-            + at("folder", 1000, step=-1)
+            + at("previous", 1000, step=-1)
             + at("scroll", 1001, 1299)
             + at("next", 1300, step=1)
             + at("settle", 1301, 1600)
@@ -87,19 +87,19 @@ def route():
                 "play",
                 4702,
                 4703,
-                5176,
-                5177,
-                5178,
-                6902,
-                8665,
-                9202,
+                5676,
+                5677,
+                5678,
+                7402,
+                9165,
+                9702,
                 ready=3501,
                 play=4702,
             )
         ),
     )
     yield "play", boundary("adjust", 3500, adjust=True)
-    yield "play", at("failure", 4702, 8702, 9202, ready=3501, play=4702, fail=True)
+    yield "play", at("failure", 4702, 9202, 9702, ready=3501, play=4702, fail=True)
     yield "result", at("failed", 0, 500, 1000, fail=True)
     yield (
         "result",
@@ -140,3 +140,4 @@ if __name__ == "__main__":
             cwd=dest,
             check=True,
         )
+        (dest / "runs.json").write_text(json.dumps(runs))

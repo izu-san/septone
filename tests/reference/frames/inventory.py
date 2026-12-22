@@ -10,7 +10,7 @@ from route import entries, route, sizes
 
 def inventory(root):
     print(
-        "size scene frames different missing extra changed order unrasterized pixels (row-major)"
+        "size scene frames different missing extra changed order transitions pixels (row-major)"
     )
     for size in sizes:
         key = f"{size[0]}x{size[1]}"
@@ -32,7 +32,7 @@ def inventory(root):
                 diff = record["diff"]
                 count["frames"] += 1
                 count["different"] += bool(diff)
-                count["unrasterized"] += len(record["unrasterized"])
+                count["transitions"] += int("transition" in diff)
                 count["order"] += bool(diff.get("order"))
                 for field in ("missing", "extra", "changed"):
                     count[field] += len(diff.get(field, []))
@@ -45,7 +45,7 @@ def inventory(root):
                 "extra",
                 "changed",
                 "order",
-                "unrasterized",
+                "transitions",
             ]
             print(
                 key,

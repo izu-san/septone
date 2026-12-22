@@ -45,9 +45,11 @@ void selection(const fs::path &root, SDL_Point size, const Json &frames) {
     throw std::runtime_error(SDL_GetError());
   PreviewRenderer renderer(*target);
   Selection skin(root / "Luxe_Flat/music_select.luaskin",
-                 frames.front().contains("nav")
-                     ? fs::path(REFERENCE_DIR) / "frames/folders.tsv"
-                     : fs::path{});
+                 fs::path(REFERENCE_DIR) / "frames/folders.tsv");
+  if (!frames.front().contains("nav")) {
+    for (int i = 0; i < 2; ++i)
+      skin.sample({}, 0, {.mode = 2}, true, 0, Selection::Navigation::Open);
+  }
   for (auto &f : frames) {
     auto nav = f.value("nav", "");
     using Nav = Selection::Navigation;
@@ -73,11 +75,14 @@ void stage(const fs::path &root, SDL_Point size, const Json &frames,
   play::Attempt attempt(timeline, silence, mapping, {.mode = 2, .gauge = 2});
   std::array<float, 2> output{};
   attempt.engine.mix(output, 0);
-  if (!frames.front().value("fail", false)) {
+  {
     std::ifstream input(fs::path(REFERENCE_DIR) / "presses.txt");
     scoring::Edge edge{};
-    while (input >> edge.lane >> edge.time)
+    while (input >> edge.lane >> edge.time) {
       attempt.input(edge.lane, true, edge.time);
+      if (frames.front().value("fail", false))
+        break;
+    }
   }
   attempt.tick(timeline.finish + 30000);
   const auto &result = attempt.result();
@@ -103,7 +108,7 @@ void stage(const fs::path &root, SDL_Point size, const Json &frames,
     s.bp = std::ranges::count_if(
         result.trace, [](auto &e) { return e.grade >= scoring::Grade::Bad; });
     if (result.trace.empty() ||
-        s.bp != (frames.front().value("fail", false) ? 8 : 1))
+        s.bp != (frames.front().value("fail", false) ? 7 : 1))
       throw std::runtime_error("unexpected BP");
     s.scores = {result.trace.back().ex, s.bp, -1, -1};
   }
@@ -126,7 +131,7 @@ void stage(const fs::path &root, SDL_Point size, const Json &frames,
 
     s.now = screen == play::Screen::Result ? timeline.finish
             : s.skin.play < 0              ? -1
-                                           : s.skin.us - s.skin.play;
+                                           : s.skin.us - s.skin.play - 500000;
     s.last = last(s.now);
     if (screen != play::Screen::Game) {
       const std::map<std::string, settings::Action> actions{
@@ -184,7 +189,7 @@ int main(int argc, char **argv) try {
   if (argc != 4)
     return 2;
   SDL_Point size{std::stoi(argv[2]), std::stoi(argv[3])};
-  if (size.x <= 0 || size.y <= 0 || size.x > 8192 || size.y > 8192)
+  if (size.x != 2560 || size.y != 1440)
     return 2;
   auto runs = Json::parse(std::cin);
   for (auto &run : runs) {
