@@ -74,10 +74,13 @@ int run_window(Selection *skin, const char *root,
       heading = "Unable to play";
       lines = {problem};
     }
+    const auto &pad = editor.active.pad;
+    bool hint =
+        !editor.warning.empty() ||
+        (!pad.guid.empty() && (!pad.buttons[Start] || !pad.buttons[Select]));
     return SDL_SetWindowTitle(window.get(),
                               ("Septone - " + skin->title()).c_str()) &&
-           preview->present(*skin, lines, heading,
-                            editor.warning.empty() ? "" : editor.footer());
+           preview->present(*skin, lines, heading, hint ? editor.footer() : "");
   };
   if (skin)
     showPanel();

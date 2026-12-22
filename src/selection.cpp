@@ -314,9 +314,12 @@ void Selection::update(int step, const char *action, int panel, float x,
   h = height;
   current = lua_tostring(L, 4);
   cursor = lua_isnil(L, 5) ? "" : lua_tostring(L, 5);
-  row.reset();
+  std::optional<ConfirmedChart> nextRow;
   if (lua_isstring(L, 8))
-    row.emplace(lua_tostring(L, 8), lua_tostring(L, 9));
+    nextRow.emplace(lua_tostring(L, 8), lua_tostring(L, 9));
+  if (row != nextRow)
+    record = {};
+  row = std::move(nextRow);
   selectedChart.reset();
   if (!lua_isnil(L, 6))
     selectedChart.emplace(lua_tostring(L, 6), lua_tostring(L, 7));

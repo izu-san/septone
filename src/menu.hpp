@@ -15,9 +15,9 @@ inline int navigation(int action, bool folder) {
   case Key7:
     return folder ? Open : -1;
   case Scratch:
-    return Up;
-  case SecondScratch:
     return Down;
+  case SecondScratch:
+    return Up;
   default:
     return -1;
   }

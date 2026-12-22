@@ -616,8 +616,8 @@ TEST(Stage, MenuActions) {
     EXPECT_EQ(navigation(Key2, folder), Parent);
     EXPECT_EQ(navigation(Key4, folder), Parent);
     EXPECT_EQ(navigation(Key6, folder), -1);
-    EXPECT_EQ(navigation(Scratch, folder), Up);
-    EXPECT_EQ(navigation(SecondScratch, folder), Down);
+    EXPECT_EQ(navigation(Scratch, folder), Down);
+    EXPECT_EQ(navigation(SecondScratch, folder), Up);
   }
   LaneView v{.mode = 9, .gauge = 5, .shift = 4, .fix = 4};
   bool bga = true;

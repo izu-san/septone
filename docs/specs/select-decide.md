@@ -27,3 +27,7 @@ Floor elapsed time since entry and since fade start separately. Use Decide JSON 
 For song bars compare select/BarRenderer.mousePressed and skin/json/JsonSelectSkinObjectLoader. When no panel is active, use the skin's zero-based clickable entries in declaration order and inclusive visible bounds. A left click moves to that bar and opens it with no carried key, a right click backs out. Direct buttons take precedence. Test off-center rows, missing songs, panel blocking, parent return and a real table. Check all ten layout IDs can round-trip through history. Expose play, clear and fail counts with the best EX judgment breakdown for the same rule partition. Hide unavailable records.
 
 Absent input, absent scene and absent fadeout each use zero. Profile duration bounds are 1–10000. The signed events in lane order for START are +42, -42, +40, none, +55, none, none. Both uses +72, +78, 75, -59, -74, +59, +74. Layout means random index 0 through 9. Without history keep 77–79 (plays, clears, fails) zero and 80–84 (PG through miss) unset. Lamp index zero denotes no play. Cancel leaves the same row as retry.
+
+BarRenderer.input maps BEAT_7K slot 7 (Scratch, UP) to the same positive movement as cursor Down. BarManager.move(true) increments the row index. Slot 8 (Scratch 2, DOWN) matches cursor Up.
+
+Remove the confirmation label. Keep the missing-file status required by [SP browsing](sp-tables.md), including when a chart disappears after scanning. The F2 hint remains for invalid profiles or missing controller system bindings.
