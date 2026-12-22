@@ -10,7 +10,7 @@ Existing beatoraja skins must work without manual edits or conversion.
 
 The compatibility target covers 1P seven-key play, including judgments, gauges and long notes (LN). Score history starts fresh.
 
-Required features include difficulty tables, randomization, gauges, judgments, background animations (BGA), score history and grade courses. Personal bot rivals follow the compatibility and practice milestones. The [client design](docs/client-design.md) describes the scope and deferred features.
+Required features include difficulty tables, randomization, gauges, judgments, background animations (BGA), score history and grade courses. Personal bot rivals follow seven-key compatibility, daily play testing and grade courses. The [client design](docs/client-design.md) describes the scope and deferred features.
 
 ## Development environment
 
@@ -71,7 +71,7 @@ Use beatoraja as the reference for player controls, scene transitions, skins and
 | [M3 · Settings and IIDX controllers](https://github.com/izu-san/septone/milestone/5) | Restore bindings and calibration, then complete the controller-only route with isolated hardware evidence in [#40](https://github.com/izu-san/septone/issues/40). |
 | [M4 · Chart rules and practice options](https://github.com/izu-san/septone/milestone/6) | Verify chart rules, gauges, speed, cover, lift and timing adjustments across retries and restarts. |
 | [M5 · Beatoraja compatibility](https://github.com/izu-san/septone/milestone/8) | Resolve seven-key differences and verify the complete route in [#74](https://github.com/izu-san/septone/issues/74). |
-| [M6 · Low-latency audio and practice readiness](https://github.com/izu-san/septone/milestone/7) | Verify memory, audio latency, 144 Hz presentation and a sustained practice session in [#48](https://github.com/izu-san/septone/issues/48). |
+| [M6 · Low-latency audio and sustained play](https://github.com/izu-san/septone/milestone/7) | Measure memory use, audio latency and 144 Hz presentation during sustained play with ordinary songs and retries in [#48](https://github.com/izu-san/septone/issues/48). |
 | [M7 · Grade courses](https://github.com/izu-san/septone/milestone/4) | Enforce course constraints and verify separate records and course results in [#12](https://github.com/izu-san/septone/issues/12). |
 | [M8 · Personal bot rivals](https://github.com/izu-san/septone/milestone/3) | Generate stable targets in [#9](https://github.com/izu-san/septone/issues/9) and preserve past match outcomes in [#10](https://github.com/izu-san/septone/issues/10). |
 
@@ -81,7 +81,7 @@ Start with [reference traces](https://github.com/izu-san/septone/issues/62) for 
 
 - **Skins and sound** — [JSON and Lua evaluation](https://github.com/izu-san/septone/issues/63), [selection and Decide](https://github.com/izu-san/septone/issues/64), [play and results](https://github.com/izu-san/septone/issues/65) and [scene audio](https://github.com/izu-san/septone/issues/66).
 - **Charts and rules** — [CN, HCN and backspin](https://github.com/izu-san/septone/issues/67), [mines, invisible notes and scroll](https://github.com/izu-san/septone/issues/68), [judgments and gauges](https://github.com/izu-san/septone/issues/69) and [placement, assists and retries](https://github.com/izu-san/septone/issues/70).
-- **Modes** — [Practice](https://github.com/izu-san/septone/issues/71), [autoplay](https://github.com/izu-san/septone/issues/72) and [replay](https://github.com/izu-san/septone/issues/73).
+- **Modes** — [Autoplay](https://github.com/izu-san/septone/issues/72) and [replay](https://github.com/izu-san/septone/issues/73). The dedicated Practice mode is out of scope. M6 tests sustained play using ordinary songs and retries.
 
 See the [development workflow](CONTRIBUTING.md) for how issues and pull requests track progress.
 

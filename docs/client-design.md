@@ -10,12 +10,12 @@ Open a difficulty table and choose the next song based on the previous result. P
 
 **Confirmed play conditions** — Seven keys plus scratch on the 1P side only. Judgments, gauges, and LN handling follow upstream beatoraja. Double play, other key counts, switching to LR2-style or DX rules, and migration of old databases are out of scope.
 
-The [roadmap](../README.md#development-roadmap) sets the implementation order. Match beatoraja for local seven-key play first. Complete practice qualification and grade courses before introducing personal bot rivals. Rival fields below describe the later M8 extension.
+The [roadmap](../README.md#development-roadmap) sets the implementation order. Match beatoraja for local seven-key play first. Verify sustained daily play and complete grade courses before introducing personal bot rivals. Rival fields below describe the later M8 extension.
 
 | Feature | Initial capabilities | Lower priority |
 |---|---|---|
 | Difficulty tables | Browse by table and level, show clear lamps, personal bests, mark missing charts, restore position | Automatic downloads, recommendations |
-| Randomization | Preserve upstream seven-key layouts, focusing on normal, MIRROR and RANDOM. At result fade completion, key 7 keeps the placement seed when score updates are enabled. Key 5 requests a new seed. Assisted plays with score updates disabled draw a new seed on either key | New layout modes and practice tools for editing layouts |
+| Randomization | Preserve upstream seven-key layouts, focusing on normal, MIRROR and RANDOM. At result fade completion, key 7 keeps the placement seed when score updates are enabled. Key 5 requests a new seed. Assisted plays with score updates disabled draw a new seed on either key | New layout modes |
 | Gauges | Preserve upstream types and auto-shift. Record selection, changes, mid-song failure and actual clear type | Additional gauge systems unlikely to see use |
 | Judgments | Regular keys, scratch, LN, FAST/SLOW, independent display position and input offsets | Simultaneous scoring under multiple rulesets |
 | BGA | Synchronized video and still images, layers, miss effects, visibility toggle | Video output for streaming |
@@ -100,8 +100,9 @@ A bot tracks recent skill and may fall below the personal best. Beating a bot an
 | 2 | Play a single 1P seven-key song with BGA | Save results with upstream judgments and gauges, access history after restart and choose between same-layout retry and reroll |
 | 3 | Configure settings and IIDX controllers | Validate settings, save atomically and restore bindings after restart. Keep a single settings format during development. Verify controller-only play and retry. |
 | 4 | Apply chart rules and practice options | Verify chart conditions, gauges, speed, lane adjustments and timing offsets across retries and restarts |
-| 5 | Verify daily practice readiness | Measure latency and stability during sustained play and verify saved options and scores after restart |
-| 6 | Register multiple bots and connect selection to results | Play with empty history, keep targets stable on retry and preserve past outcomes when skill updates at next launch |
+| 5 | Verify seven-key compatibility | Check skins, charts, judgments, placement, autoplay and replay against the reference in [#74](https://github.com/izu-san/septone/issues/74). The dedicated Practice mode is out of scope. |
+| 6 | Verify sustained play with ordinary songs and retries | Measure latency and stability during sustained play and verify saved options and scores after restart |
 | 7 | Verify grade courses and record consistency | Handle passes, mid-song failures, quits, missing songs and unsupported key counts correctly. Exclude course data from single-song estimates |
+| 8 | Register multiple bots and connect selection to results | Play with empty history, keep targets stable on retry and preserve past outcomes when skill updates at next launch |
 
 Track remaining work and verification in the [project milestones](https://github.com/izu-san/septone/milestones).
