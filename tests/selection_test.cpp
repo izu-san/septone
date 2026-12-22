@@ -123,6 +123,20 @@ text={{id="title",ref=10}},destination={row}}
 )";
   Selection skin(entry());
   ASSERT_TRUE(SDL_Init(SDL_INIT_VIDEO));
+  auto original = skin.title();
+  for (auto exit : {SDL_SCANCODE_ESCAPE, SDL_SCANCODE_F10}) {
+    SDL_Event action{};
+    for (auto code : {SDL_SCANCODE_F2, SDL_SCANCODE_DOWN, exit}) {
+      action.type = SDL_EVENT_KEY_DOWN;
+      action.key.scancode = code;
+      ASSERT_TRUE(SDL_PushEvent(&action));
+    }
+    action.type = SDL_EVENT_QUIT;
+    ASSERT_TRUE(SDL_PushEvent(&action));
+    EXPECT_EQ(run_window(&skin, nullptr, root / "profile"), 0);
+    EXPECT_EQ(skin.title(), original);
+    EXPECT_EQ(fs::exists(root / "profile"), exit == SDL_SCANCODE_F10);
+  }
   SDL_Event event{};
   event.type = SDL_EVENT_KEY_DOWN;
   for (auto code : {SDL_SCANCODE_F2, SDL_SCANCODE_DOWN, SDL_SCANCODE_ESCAPE}) {
@@ -140,7 +154,7 @@ text={{id="title",ref=10}},destination={row}}
   EXPECT_TRUE(SDL_PushEvent(&event));
   event.type = SDL_EVENT_QUIT;
   EXPECT_TRUE(SDL_PushEvent(&event));
-  EXPECT_EQ(run_window(&skin), 0);
+  EXPECT_EQ(run_window(&skin, nullptr, root / "profile"), 0);
   SDL_Quit();
   EXPECT_EQ(skin.title(), "Favorites \u661f");
 }
@@ -199,7 +213,7 @@ TEST(LocalSkin, LuxeFlat) {
     EXPECT_TRUE(SDL_PushEvent(&event));
     event.type = SDL_EVENT_QUIT;
     EXPECT_TRUE(SDL_PushEvent(&event));
-    EXPECT_EQ(run_window(&skin), 0);
+    EXPECT_EQ(run_window(&skin, nullptr, {}), 0);
     EXPECT_EQ(skin.title(), title);
     bool folder = skin.title() == "Favorites \u661f";
     EXPECT_EQ(skin.visible("chart_panel"), !folder);

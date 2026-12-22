@@ -3,7 +3,7 @@
 #include "history.hpp"
 #include "play.hpp"
 #include "settings.hpp"
-#include <SDL3/SDL_scancode.h>
+#include <SDL3/SDL_events.h>
 #include <atomic>
 #include <functional>
 #include <mutex>
@@ -50,6 +50,9 @@ public:
   const auto &result() const { return judge.result(); }
   void tick(int64_t nowUs);
 };
+enum class Command { None, Leave, Save, Start };
+Command dispatch(Attempt &, bms::Mapping &, std::mt19937 &, const SDL_Event &,
+                 SDL_WindowID, int64_t captureUs);
 using Sink = std::function<void(std::span<const uint32_t>)>;
 struct Stage {
   // Main thread replaces one complete snapshot. Rendering never holds

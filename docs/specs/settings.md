@@ -23,7 +23,7 @@ Use `$XDG_CONFIG_HOME/septone/settings.conf` with an absolute base, falling back
 
 Load and Apply share all validation. Allow at most 512 ASCII bytes of whitespace-separated unsigned decimal tokens with optional leading zeros. Require exactly version 1, SDL3 scancodes in editor order, layout (0 NORMAL, 1 MIRROR, 2 RANDOM), BGA visibility (0 or 1) and volume (0 to 100 in steps of 10).
 
-Create missing directories with the process umask. Respect read-only files and directories. Write a private sibling with mkstemp, check write, sync and close, then atomically rename before publishing. On failure remove the temporary file and retain the old profile and active settings. Concurrent writers are unsupported and the last save may win. No crash durability guarantee.
+Create missing directories with the process umask. Respect read-only files and directories. Write a private sibling with mkstemp, check write, sync and close, then atomically rename before publishing. On failure remove the temporary file and retain the old profile and active settings. Replacement publishes a new private inode (0600 subject to umask). Existing hard links keep the old contents. Concurrent writers are unsupported and the last save may win. No crash durability guarantee.
 
 ## Verification
 

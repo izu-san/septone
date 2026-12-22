@@ -24,7 +24,8 @@ bool present(SDL_Window *window) {
 }
 } // namespace
 
-int run_window(Selection *skin, const char *root) {
+int run_window(Selection *skin, const char *root,
+               const std::filesystem::path &file) {
   std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window(
       SDL_CreateWindow("Septone", 960, 540, 0), SDL_DestroyWindow);
   if (!window)
@@ -33,7 +34,7 @@ int run_window(Selection *skin, const char *root) {
   if (skin)
     preview.emplace(window.get());
   using namespace settings;
-  Editor editor(profile());
+  Editor editor(skin ? file : std::filesystem::path{});
   const auto &keys = editor.active.keys;
   SDL_Scancode movement = SDL_SCANCODE_UNKNOWN;
   bool historyVisible = false;
@@ -81,7 +82,9 @@ int run_window(Selection *skin, const char *root) {
         skin->save();
       return 0;
     case SDL_EVENT_KEY_UP:
-      if (normalize(event.key.scancode) == movement)
+      if ((!event.key.windowID ||
+           event.key.windowID == SDL_GetWindowID(window.get())) &&
+          normalize(event.key.scancode) == movement)
         movement = SDL_SCANCODE_UNKNOWN;
       break;
     case SDL_EVENT_WINDOW_FOCUS_LOST:

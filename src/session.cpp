@@ -104,6 +104,29 @@ void persist(Snapshot &view, std::optional<history::Record> &pending,
     view.records = {"History unavailable"};
   }
 }
+Command dispatch(Attempt &attempt, bms::Mapping &mapping, std::mt19937 &rng,
+                 const SDL_Event &e, SDL_WindowID window, int64_t captureUs) {
+  auto &s = attempt.view;
+  if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST && e.window.windowID == window &&
+      s.screen == Screen::Game)
+    attempt.blur(captureUs);
+  if ((e.type != SDL_EVENT_KEY_DOWN && e.type != SDL_EVENT_KEY_UP) ||
+      e.key.windowID != window)
+    return Command::None;
+  if (e.key.down && !e.key.repeat) {
+    auto code = settings::normalize(e.key.scancode);
+    const auto &keys = s.options.keys;
+    if (code == keys[settings::Leave])
+      return Command::Leave;
+    if (s.screen == Screen::Result && code == keys[settings::Save])
+      return Command::Save;
+    if (control(s, mapping, rng, code))
+      return Command::Start;
+  }
+  if (s.screen == Screen::Game)
+    attempt.key(e.key.scancode, e.key.down, captureUs, e.key.repeat);
+  return Command::None;
+}
 void applyVolume(audio::Song &song, int volume) {
   if (volume != 100)
     for (auto &[_, pcm] : song.pcm)
@@ -123,7 +146,6 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
   for (auto &warning : song.warnings)
     std::fprintf(stderr, "Warning: %s\n", warning.c_str());
   applyVolume(song, options.volume);
-  const auto &keys = options.keys;
   std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window(
       SDL_CreateWindow("Septone Play", 960, 540, 0), SDL_DestroyWindow);
   if (!window)
@@ -175,30 +197,21 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
           return;
         if (e.common.timestamp < start)
           continue;
-        if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST &&
-            e.window.windowID == SDL_GetWindowID(window.get()) &&
-            s.screen == Screen::Game) {
-          attempt.blur(audio::capture(e.common.timestamp));
+        switch (dispatch(attempt, mapping, rng, e,
+                         SDL_GetWindowID(window.get()),
+                         audio::capture(e.common.timestamp))) {
+        case Command::Leave:
+          return;
+        case Command::Save:
+          persist(s, pending);
+          break;
+        case Command::Start:
+          pending.reset();
+          transition = true;
+          break;
+        case Command::None:
+          break;
         }
-        if ((e.type != SDL_EVENT_KEY_DOWN && e.type != SDL_EVENT_KEY_UP) ||
-            e.key.windowID != SDL_GetWindowID(window.get()))
-          continue;
-        auto code = settings::normalize(e.key.scancode);
-        if (e.key.down && !e.key.repeat) {
-          if (code == keys[settings::Leave])
-            return;
-          if (s.screen == Screen::Result && code == keys[settings::Save] &&
-              pending)
-            persist(s, pending);
-          if (control(s, mapping, rng, code)) {
-            pending.reset();
-            transition = true;
-            continue;
-          }
-        }
-        if (s.screen == Screen::Game)
-          attempt.key(e.key.scancode, e.key.down,
-                      audio::capture(e.key.timestamp), e.key.repeat);
       }
       if (transition)
         break;

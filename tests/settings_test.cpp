@@ -1,5 +1,6 @@
 #include "settings.hpp"
 #include "stage.hpp"
+#include <SDL3/SDL_events.h>
 #include <fstream>
 #include <gtest/gtest.h>
 namespace {
@@ -150,12 +151,14 @@ TEST_F(Profile, RestoredPlay) {
   auto &pcm = song.pcm["sample"];
   pcm = {.5, .5};
   song.keys[layout[0]][0].push_back(pcm);
+  song.bgm.emplace_back(0, pcm);
   play::applyVolume(song, 50);
   for (int i = 0; i < 2; ++i) {
     play::Attempt a(timeline, song, layout);
     a.view = view;
     std::array<float, 2> output{};
     a.engine.mix(output, 0);
+    EXPECT_EQ(output[0], .25f);
     a.key(SDL_SCANCODE_H, true, 0, true);
     EXPECT_EQ(a.view.held, 0u);
     for (int j = 0; j < 8; ++j)
@@ -188,4 +191,45 @@ TEST(Settings, BothEnterKeysHoldOneLane) {
   EXPECT_EQ(a.view.held, 128u);
   a.key(SDL_SCANCODE_KP_ENTER, false, 30);
   EXPECT_EQ(a.view.held, 0u);
+}
+
+TEST_F(Profile, SessionEvents) {
+  Options options;
+  options.keys[Open] = SDL_SCANCODE_J;
+  options.keys[Scratch] = SDL_SCANCODE_RETURN;
+  options.keys[Leave] = SDL_SCANCODE_Q;
+  options.keys[Save] = SDL_SCANCODE_W;
+  save(file, options);
+  play::Timeline timeline(bms::parse("#BPM 120\n#00019:01\n", 0, true));
+  audio::Song song;
+  auto layout = bms::layout(bms::Mode::Normal, 0);
+  play::Attempt a(timeline, song, layout);
+  a.view = {play::Screen::Decide, 0, Editor(file).active};
+  std::mt19937 rng(1);
+  SDL_Event event{};
+  event.type = SDL_EVENT_KEY_DOWN;
+  event.key.windowID = 7;
+  event.key.down = true;
+  auto key = [&](SDL_Scancode code) {
+    event.key.scancode = code;
+    return play::dispatch(a, layout, rng, event, 7, 0);
+  };
+  using play::Command;
+  EXPECT_EQ(key(SDL_SCANCODE_RETURN), Command::None);
+  EXPECT_EQ(key(SDL_SCANCODE_J), Command::Start);
+  std::array<float, 2> out{};
+  a.engine.mix(out, 0);
+  EXPECT_EQ(key(SDL_SCANCODE_KP_ENTER), Command::None);
+  EXPECT_EQ(a.view.held, 128u);
+  SDL_Event lost{};
+  lost.type = SDL_EVENT_WINDOW_FOCUS_LOST;
+  lost.window.windowID = 7;
+  play::dispatch(a, layout, rng, lost, 7, 1);
+  EXPECT_EQ(a.view.held, 0u);
+  EXPECT_EQ(key(SDL_SCANCODE_W), Command::None);
+  a.view.screen = play::Screen::Result;
+  EXPECT_EQ(key(SDL_SCANCODE_S), Command::None);
+  EXPECT_EQ(key(SDL_SCANCODE_W), Command::Save);
+  EXPECT_EQ(key(SDL_SCANCODE_ESCAPE), Command::None);
+  EXPECT_EQ(key(SDL_SCANCODE_Q), Command::Leave);
 }
