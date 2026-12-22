@@ -468,7 +468,17 @@ Chart parse(View text, uint32_t branchSeed, bool playback) {
     auto arg = split == View::npos ? View{} : trim(s.substr(split));
     if (branches.control(cmd, arg, line, chart.choices) || !branches.active())
       continue;
-    if (cmd == "STAGEFILE")
+    if (cmd == "TITLE")
+      chart.title = arg;
+    else if (cmd == "SUBTITLE")
+      chart.subtitle = arg;
+    else if (cmd == "ARTIST")
+      chart.artist = arg;
+    else if (cmd == "SUBARTIST")
+      chart.subartist = arg;
+    else if (cmd == "GENRE")
+      chart.genre = arg;
+    else if (cmd == "STAGEFILE")
       chart.stageFile = arg;
     else if (cmd == "PLAYLEVEL" || cmd == "DIFFICULTY") {
       if (auto n = decimal<int>(arg); n && *n >= 0 && *n <= 999)

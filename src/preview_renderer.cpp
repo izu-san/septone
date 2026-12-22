@@ -1,5 +1,6 @@
 #include "preview_renderer.hpp"
 #include "selection.hpp"
+#include <cmath>
 #include <cstdio>
 #include <stdexcept>
 
@@ -44,18 +45,39 @@ bool PreviewRenderer::present(const Selection &skin,
                       surface->pitch / 4,
                       xs,
                       ys};
+  auto image = [&](const skin::Sheet &sheet, const Element &item) {
+    if (item.range) {
+      // Slider travel is quantized in viewport pixels before interpolation.
+      auto cursor = item;
+      cursor.y -= std::trunc(item.range * ys) * item.position / ys;
+      return target.draw(sheet, cursor);
+    }
+    if (!item.fit || !sheet.width || !sheet.height || item.w <= 0 ||
+        item.h <= 0)
+      return target.draw(sheet, item);
+    auto fitted = item;
+    double w = item.sw < 0 ? sheet.width : item.sw,
+           h = item.sh < 0 ? sheet.height : item.sh;
+    if (w <= 0 || h <= 0)
+      return;
+    auto scale = std::min(item.w * xs / w, item.h * ys / h);
+    fitted.w = w * scale / xs;
+    fitted.h = h * scale / ys;
+    fitted.x += (item.w - fitted.w) / 2;
+    fitted.y += (item.h - fitted.h) / 2;
+    target.draw(sheet, fitted);
+  };
   for (const auto &item : skin.items()) {
     if (item.graph == 3) {
       static const skin::Sheet empty(0xff000000u);
       target.draw(empty, item);
-    } else if (item.graph && skin.record.details) {
-      const auto &sheet = item.graph == 1 ? skin.record.details->distribution
-                                          : skin.record.details->tempo;
+    } else if (item.graph && skin.media()) {
+      const auto &sheet =
+          item.graph == 1 ? skin.media()->distribution : skin.media()->tempo;
       if (sheet)
         target.draw(*sheet, item);
-    } else if (item.id == "-100" && skin.record.details &&
-               skin.record.details->stage) {
-      target.draw(*skin.record.details->stage, item);
+    } else if (item.id == "-100" && skin.media() && skin.media()->stage) {
+      image(*skin.media()->stage, item);
     } else if (item.id == "-110") {
       static const skin::Sheet black(0xff000000u);
       target.draw(black, item);
@@ -63,7 +85,7 @@ bool PreviewRenderer::present(const Selection &skin,
       auto [it, added] = sheets.try_emplace(item.path, item.path);
       if (added && it->second.pixels.empty())
         std::fprintf(stderr, "Cannot load skin PNG: %s\n", item.path.c_str());
-      target.draw(it->second, item);
+      image(it->second, item);
     }
     if (item.text.empty())
       continue;

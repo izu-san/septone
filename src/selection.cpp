@@ -113,6 +113,8 @@ struct Selection::Script {
     };
     SDL_Color vertex{packed(34), packed(35), packed(36), packed(37)};
     int graph = lua_tointeger(L, 38);
+    bool fit = lua_toboolean(L, 39);
+    float range = coordinate(L, 40), position = coordinate(L, 41);
     bool textFilter = lua_toboolean(L, 25);
     try {
       host.pending.push_back(
@@ -136,7 +138,10 @@ struct Selection::Script {
            clip,
            tint,
            vertex,
-           graph});
+           graph,
+           fit,
+           range,
+           position});
       return 0;
     } catch (...) {
     }
@@ -177,8 +182,9 @@ struct Selection::Script {
 
 Selection::Selection(const fs::path &entry, const fs::path &tables,
                      ResultScores scores, SelectionStart start)
-    : utcEpoch(start.utcEpoch), containers(start.containers),
-      freshlyIndexed(start.freshlyIndexed), script(std::make_unique<Script>()),
+    : utcEpoch(start.utcEpoch), catalog(std::move(start.catalog)),
+      containerPaths(std::move(start.containerPaths)),
+      script(std::make_unique<Script>()),
       cursorFile(tables.string() + ".cursor") {
   auto *L = script->vm.get();
   if (!L)
@@ -198,7 +204,6 @@ Selection::Selection(const fs::path &entry, const fs::path &tables,
   lua_pushinteger(L, start.folderDepth);
   lua_pushinteger(L, start.barMovedUs);
   script->check(lua_pcall(L, 9, 1, 0));
-  record.details = start.initialDetails;
   sample({.us = start.us});
 }
 Selection::~Selection() = default;
@@ -278,12 +283,15 @@ void Selection::update(int step, const char *action, int panel, float x,
       lua_pushboolean(L, value);
       lua_setfield(L, -2, name);
     };
-    flag("containers", skin.containers);
-    flag("fresh", skin.freshlyIndexed);
+    lua_newtable(L);
+    for (const auto &path : skin.containerPaths)
+      flag(path.c_str(), true);
+    lua_setfield(L, -2, "containers");
     lua_newtable(L);
     for (const auto &summary : skin.summaries) {
       lua_newtable(L);
       integer("lamp", summary.lamp);
+      flag("available", summary.available);
       integer("difficulty", summary.difficulty);
       integer("level", summary.level);
       lua_pushstring(L, summary.row.digest.c_str());
@@ -324,24 +332,41 @@ void Selection::update(int step, const char *action, int panel, float x,
       integer("totalClears", skin.totals->clears);
       integer("totalNotes", skin.totals->notes);
     }
-    if (const auto &details = skin.record.details) {
+    auto pushDetails = [&](const SongDetails &details) {
       lua_newtable(L);
-      integer("rank", details->rank);
-      integer("level", details->level);
-      integer("difficulty", details->difficulty);
-      flag("stage", bool(details->stage));
-      indexed(74, details->notes);
-      indexed(90, details->maximum);
-      indexed(91, details->minimum);
-      indexed(92, details->mainBpm);
+      lua_pushstring(L, details.artist.c_str());
+      lua_setfield(L, -2, "artist");
+      lua_pushstring(L, details.subartist.c_str());
+      lua_setfield(L, -2, "subartist");
+      lua_pushstring(L, details.genre.c_str());
+      lua_setfield(L, -2, "genre");
+      integer("rank", details.rank);
+      integer("level", details.level);
+      integer("difficulty", details.difficulty);
+      flag("stage", bool(details.stage));
+      indexed(74, details.notes);
+      indexed(90, details.maximum);
+      indexed(91, details.minimum);
+      indexed(92, details.mainBpm);
       for (int i = 0; i < 4; i++)
-        indexed(350 + i, details->types[i]);
-      indexed(360, details->peak);
-      indexed(362, details->ending);
-      indexed(364, details->average);
-      indexed(368, details->total);
-      indexed(1163, details->seconds / 60);
-      indexed(1164, details->seconds % 60);
+        indexed(350 + i, details.types[i]);
+      indexed(360, details.peak);
+      indexed(362, details.ending);
+      indexed(364, details.average);
+      indexed(368, details.total);
+      indexed(1163, details.seconds / 60);
+      indexed(1164, details.seconds % 60);
+    };
+    lua_newtable(L);
+    int id = 0;
+    for (const auto &entry : skin.catalog) {
+      pushDetails(entry.details);
+      flag("fresh", entry.fresh);
+      lua_rawseti(L, -2, ++id);
+    }
+    lua_setfield(L, -2, "catalog");
+    if (skin.record.details) {
+      pushDetails(*skin.record.details);
       lua_setfield(L, -2, "chart");
     }
     integer("plays", skin.record.plays);
@@ -382,8 +407,8 @@ void Selection::update(int step, const char *action, int panel, float x,
     flag("clear", f.clear);
     for (int i = 3; i <= 7; ++i)
       lua_pushvalue(L, i);
-    lua_call(L, 6, 18);
-    return 18;
+    lua_call(L, 6, 19);
+    return 19;
   });
   lua_pushvalue(L, 1);
   lua_pushlightuserdata(L, this);
@@ -392,14 +417,15 @@ void Selection::update(int step, const char *action, int panel, float x,
   lua_pushnumber(L, x);
   lua_pushnumber(L, y);
   lua_pushinteger(L, right ? -1 : 1);
-  script->check(lua_pcall(L, 7, 18, 0));
+  script->check(lua_pcall(L, 7, 19, 0));
   neighbors.clear();
   if (lua_istable(L, 19)) {
     auto length = lua_rawlen(L, 19);
     for (size_t i = 1; i < length && i < 128; i += 2) {
       lua_rawgeti(L, 19, i);
       lua_rawgeti(L, 19, i + 1);
-      neighbors.emplace_back(lua_tostring(L, -2), lua_tostring(L, -1));
+      if (lua_type(L, -2) == LUA_TSTRING && lua_type(L, -1) == LUA_TSTRING)
+        neighbors.emplace_back(lua_tostring(L, -2), lua_tostring(L, -1));
       lua_pop(L, 2);
     }
   }
@@ -421,6 +447,11 @@ void Selection::update(int step, const char *action, int panel, float x,
   if (row != nextRow)
     record = {};
   row = std::move(nextRow);
+  auto ordinal = lua_tointeger(L, 20);
+  if (ordinal > 0 && static_cast<size_t>(ordinal) <= catalog.size())
+    displayed = catalog[ordinal - 1].details;
+  else
+    displayed = record.details;
   selectedChart.reset();
   if (!lua_isnil(L, 6))
     selectedChart.emplace(lua_tostring(L, 6), lua_tostring(L, 7));

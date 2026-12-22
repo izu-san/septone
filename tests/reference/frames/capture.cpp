@@ -49,12 +49,21 @@ void selection(const fs::path &root, SDL_Point size, const Json &frames) {
   // first tick. The navigation group selects its root on that tick.
   auto start = first.at("ms").get<int64_t>() * 1000;
   bool rootSelected = first.contains("nav");
-  Selection skin(
-      root / "Luxe_Flat/music_select.luaskin",
-      fs::path(REFERENCE_DIR) / "frames/folders.tsv", {},
-      {start, rootSelected ? 0u : 2u, rootSelected ? start : 0, 1704067200,
-       SongDetails(bms::load(fs::path(REFERENCE_DIR) / "taps.bms", 42, true)),
-       true, true});
+  // Match beatoraja.py's two separately decoded, freshly indexed charts
+  // and the explicit ContainerBar tree in Frames.setup.
+  auto firstSource = bms::source(fs::path(REFERENCE_DIR) / "taps.bms");
+  auto secondSource = firstSource;
+  secondSource.bytes.replace(secondSource.bytes.find("Eight taps"), 10,
+                             "Second song");
+  Selection skin(root / "Luxe_Flat/music_select.luaskin",
+                 fs::path(REFERENCE_DIR) / "frames/folders.tsv", {},
+                 {start,
+                  rootSelected ? 0u : 2u,
+                  rootSelected ? start : 0,
+                  1704067200,
+                  {{SongDetails(firstSource.decode(42, true)), true},
+                   {SongDetails(secondSource.decode(42, true)), true}},
+                  {"Folder", "Folder\tSeven"}});
   skin.totals = history::Totals{};
   for (auto &f : frames) {
     auto nav = f.value("nav", "");

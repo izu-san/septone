@@ -93,6 +93,14 @@ text={{id="title",ref=12}},destination={{id="title",dst=box},
   check(60, 1, 0, 0, -12);
   check(70, 0, 0, 0, 12);
   check(80, 1, 0, 0, 12);
+  for (int panel : {1, 2, 3}) {
+    skin.sample({.us = 100000}, panel);
+    std::vector<float> cells;
+    for (auto &item : skin.items())
+      if (item.id == "signed")
+        cells.push_back(item.sx);
+    EXPECT_EQ(cells, (std::vector<float>{110, 0}));
+  }
 }
 
 TEST_F(SelectionTest, SkinTrace) {
@@ -1108,7 +1116,7 @@ lamp={{id="empty",dst=row.dst},{id="failed",dst=row.dst}}},
 text={{id="title",ref=10}},judgegraph={{id="graph",type=0}},
 image={{id="hover"}},destination={{id="list",dst=row.dst},{id="title",dst=row.dst},
 {id=-100,dst=row.dst},{id="graph",op={2},dst=row.dst},
-{id="hover",mouseRect={x=1,y=1,w=9,h=9},dst=row.dst}}}
+{id="hover",mouseRect={x=1,y=72,w=9,h=9},dst=row.dst}}}
 )";
   auto file = root / "songs";
   auto chart = root / "example.bms";
@@ -1162,7 +1170,7 @@ image={{id="hover"}},destination={{id="list",dst=row.dst},{id="title",dst=row.ds
   ASSERT_TRUE(info.stage);
   ASSERT_TRUE(info.distribution);
   ASSERT_TRUE(info.tempo);
-  skin.pointer = SDL_FPoint{5, 5};
+  skin.pointer = SDL_FPoint{5, 77};
   skin.sample({.us = 2000000});
   EXPECT_TRUE(skin.visible("-100"));
   EXPECT_TRUE(skin.visible("hover"));
@@ -1201,4 +1209,51 @@ TEST(LocalSkin, SelectedChartDetails) {
   ASSERT_TRUE(frame);
   PreviewRenderer renderer(*frame);
   EXPECT_TRUE(renderer.present(skin));
+}
+
+TEST_F(SelectionTest, IndexedRowsKeepIndependentMetadata) {
+  std::ofstream(entry()) << R"(
+local row={id="bars",dst={{x=0,y=0,w=40,h=10}}}
+local normal={id="old",dst=row.dst}
+local fresh={id="fresh",dst={{x=0,y=0,w=40,h=10,b=99}}}
+return {type=5,w=100,h=100,songlist={id="list",center=0,liston={row},listoff={row,row,row},
+text={normal,normal,normal,fresh}},
+imageset={{id="bars",images={"song","folder","table","grade","missing","command"}}},
+text={{id="title",ref=10},{id="artist",ref=16},{id="old"},{id="fresh"}},
+destination={{id="list",dst=row.dst},{id="title",dst=row.dst},{id="artist",dst=row.dst}}}
+)";
+  std::ofstream(root / "songs")
+      << "Group\tLevel\tOne\nGroup\tLevel\tTwo\nTable\tSolo\tSingle\n";
+  auto details = [](std::string fields) {
+    return SongDetails(bms::parse("#BPM 120\n#00019:01\n" + fields, 0, true));
+  };
+  for (int rank = 0; rank < 5; ++rank)
+    EXPECT_EQ(details("#RANK " + std::to_string(rank) + "\n").rank, rank);
+  EXPECT_EQ(details("#DEFEXRANK 100\n").rank, 2);
+  auto first = details("#PLAYLEVEL 3\n#ARTIST One\n");
+  auto second = details("#PLAYLEVEL 9\n#ARTIST Two\n#SUBTITLE [ANOTHER]\n");
+  EXPECT_EQ(second.difficulty, 4);
+  Selection skin(entry(), root / "songs", {},
+                 {.catalog = {{first, true}, {second, false}, {first, false}},
+                  .containerPaths = {"Group"}});
+  EXPECT_TRUE(skin.visible("command"));
+  EXPECT_TRUE(skin.visible("table"));
+  skin.open();
+  EXPECT_FALSE(skin.visible("command"));
+  skin.open();
+  ASSERT_TRUE(skin.media());
+  EXPECT_EQ(skin.media()->level, 3);
+  EXPECT_EQ(skin.items().back().text, "One");
+  EXPECT_EQ(skin.items()[0].style.color.b, 99);
+  EXPECT_EQ(skin.items()[1].style.color.b, 255);
+  skin.move(1);
+  ASSERT_TRUE(skin.media());
+  EXPECT_EQ(skin.media()->level, 9);
+  EXPECT_EQ(skin.items().back().text, "Two");
+  skin.back();
+  skin.back();
+  skin.move(1);
+  skin.open();
+  skin.open();
+  EXPECT_EQ(std::ranges::count(skin.items(), "Single", &Element::text), 4);
 }

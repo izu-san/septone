@@ -7,9 +7,15 @@ SongRecord MenuRecords::load(const ConfirmedChart &chart,
   try {
     auto source = bms::source(chart.path);
     auto id = history::identity(source.bytes, chart.digest);
-    auto best =
-        history::read(database.empty() ? history::database() : database, id);
     SongRecord data;
+    data.verified = true;
+    history::Summary best;
+    try {
+      best =
+          history::read(database.empty() ? history::database() : database, id);
+    } catch (const std::exception &) {
+      // A broken history database must not hide chart metadata.
+    }
     try {
       auto decoded = source.decode(0, true);
       data.details.emplace(decoded, full);
@@ -67,6 +73,7 @@ void MenuRecords::updateBars(Selection &skin,
       nearby = std::async(std::launch::async, [row, database]() mutable {
         auto data = load(row, database, false);
         BarSummary bar{std::move(row), data.lamp};
+        bar.available = data.verified;
         if (data.details) {
           bar.level = data.details->level;
           bar.difficulty = data.details->difficulty;

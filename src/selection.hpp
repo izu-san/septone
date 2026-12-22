@@ -38,6 +38,8 @@ struct Element {
   // Skin traces round the interpolated color. Vertex packing truncates it.
   std::optional<SDL_Color> vertex;
   int graph{};
+  bool fit{};
+  float range{}, position{};
   SDL_FPoint pivot() const {
     int key = center >= 1 && center <= 9 ? center - 1 : 4;
     return {(key % 3) * .5f, 1.f - (key / 3) * .5f};
@@ -54,6 +56,7 @@ struct SongDetails {
   int level{}, difficulty{}, peak{}, average{}, ending{};
   int notes{}, seconds{}, rank{}, minimum{}, maximum{}, mainBpm{}, total{};
   std::array<int, 4> types{};
+  std::string artist, subartist, genre;
   explicit SongDetails(const bms::Chart &, bool graphs = true);
 };
 
@@ -62,6 +65,7 @@ struct SongRecord {
   int64_t ex = -1, bp = -1, plays = 0, clears = 0;
   std::array<int64_t, 6> counts{};
   std::optional<SongDetails> details;
+  bool verified{};
 };
 
 struct ConfirmedChart {
@@ -73,6 +77,7 @@ struct ConfirmedChart {
 struct BarSummary {
   ConfirmedChart row;
   int lamp{}, level = -1, difficulty{};
+  bool available{};
 };
 
 // Initialize a snapshot without evaluating intermediate folders at time zero.
@@ -81,9 +86,13 @@ struct SelectionStart {
   unsigned folderDepth{};
   int64_t barMovedUs{};
   std::optional<std::time_t> utcEpoch;
-  std::optional<SongDetails> initialDetails;
-  bool containers = false;
-  bool freshlyIndexed = false;
+  // In-memory index for snapshots without filesystem identities, in TSV order.
+  struct Entry {
+    SongDetails details;
+    bool fresh{};
+  };
+  std::vector<Entry> catalog;
+  std::vector<std::string> containerPaths;
 };
 
 // One owner thread per VM. Items live until the next evaluation.
@@ -95,6 +104,7 @@ public:
   ~Selection();
   SkinTiming timing;
   SongRecord record;
+  const auto &media() const { return displayed; }
   std::vector<ConfirmedChart> neighbors;
   std::vector<BarSummary> summaries;
   std::optional<history::Totals> totals;
@@ -126,7 +136,9 @@ private:
               float y = 0, bool right = false, bool sampled = false);
   SkinFrame frame;
   std::optional<std::time_t> utcEpoch;
-  bool containers, freshlyIndexed;
+  std::vector<SelectionStart::Entry> catalog;
+  std::vector<std::string> containerPaths;
+  std::optional<SongDetails> displayed;
   int activePanel{}, event{};
   settings::LaneView view;
   bool bga = true;

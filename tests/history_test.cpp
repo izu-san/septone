@@ -281,4 +281,15 @@ TEST_F(History, SelectionRecords) {
   EXPECT_EQ(records.current.bp, 0);
   records.reset();
   EXPECT_EQ(records.current.lamp, 0);
+  auto better = make(35, 0, scoring::Lamp::Hard);
+  better.chart = identity("abc", row.digest);
+  save(path, better);
+  for (int i = 0; i < 500 && (!records.totals || records.current.ex < 0); ++i) {
+    records.poll(row, path);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  ASSERT_TRUE(records.totals);
+  EXPECT_EQ(records.totals->plays, 11);
+  EXPECT_EQ(records.current.lamp, 6);
+  EXPECT_EQ(records.current.ex, 35);
 }
