@@ -98,8 +98,11 @@ struct Prism {
             Center);
     box(204, 22, 1, 23, divider);
     label(228, 40, 92, 19, "Settings", text, true);
-    bool dirty = editor.active != draft;
-    label(928, 39, 158, 15, dirty ? "Unsaved changes" : "Keyboard   /   US",
+    bool dirty = editor.dirty();
+    label(928, 39, 158, 15,
+          dirty               ? "Unsaved changes"
+          : editor.controller ? "Controller"
+                              : "Keyboard   /   US",
           dirty ? focus : secondary, false, Right);
     auto conflict = draft.error();
     auto &status = editor.status();
@@ -112,9 +115,11 @@ struct Prism {
     box(0, 67, 210, 413, panel);
     box(210, 67, 1, 413, divider);
     label(27, 106, 162, 12, "CATEGORIES", secondary, true);
+    label(28, 442, 158, 15,
+          editor.controller ? "F3   Keyboard" : "F3   Controller", focus, true);
     int y = 145;
     size_t index = 0;
-    for (auto category : categories()) {
+    for (auto category : categories(editor.controller)) {
       bool current = index == editor.category();
       if (current) {
         box(14, y - 23, 182, 44, section, 6);
@@ -134,14 +139,19 @@ struct Prism {
       return draft.visible ? "On" : "Off";
     if (id == item && editor.capturing())
       return "...";
+    if (editor.controller) {
+      int b = draft.pad.buttons[id];
+      return b ? "B" + std::to_string(b - 1) : "—";
+    }
     return draft.label(id);
   }
   void list() {
-    auto group = categories()[editor.category()];
+    auto group = categories(editor.controller)[editor.category()];
     label(239, 115, 208, 28, group.name, text, true);
     box(544, 94, 1, 360, divider);
     for (size_t i = 0; i < group.items.size(); ++i) {
-      int id = group.items[i], y = 155 + 40 * int(i);
+      int id = group.items[i],
+          y = 155 + (group.items.size() == 9 ? 38 : 40) * int(i);
       bool current = id == item;
       if (current) {
         label(519, 113, 72, 13,
@@ -153,7 +163,7 @@ struct Prism {
       } else if (i + 1 < group.items.size() && group.items[i + 1] != item)
         box(240, y + 19, 276, 1, divider);
       auto key = value(id);
-      double w = key.size() > 2 ? 68 : 40;
+      double w = key != "—" && key.size() > 2 ? 68 : 40;
       label(259, y + 6, 240 - w, 17, caption(id), current ? onFocus : text,
             current);
       box(509 - w, y - 13, w, 26, current ? onFocus : keycap, 4,
@@ -198,6 +208,26 @@ struct Prism {
   }
   void preview() {
     box(567, 137, 359, 181, panel, 10, divider);
+    if (editor.controller) {
+      label(568, 111, 354, 13,
+            std::format("CONTROLLER   /   {} CONNECTED",
+                        editor.devices.connected.size()),
+            secondary, true);
+      label(586, 179, 320, 19, editor.deviceName(), text, true);
+      label(586, 221, 320, 15, "LIVE INPUT", secondary, true);
+      label(586, 258, 320, 18, editor.monitor(), focus, true);
+      label(586, 293, 320, 14, "Axes are monitor only.", secondary);
+      label(568, 354, 358, 17,
+            editor.capturing() ? "Press a button to bind"
+                               : "Tab   Next device or Off",
+            text, true);
+      label(568, 383, 358, 15, "Delete   Clear binding", secondary);
+      label(568, 422, 358, 14, "Apply saves only the selected device.",
+            secondary);
+      label(568, 445, 358, 14, "Off removes the saved controller map.",
+            secondary);
+      return;
+    }
     if (item >= Key1 && item <= Scratch)
       controller();
     else if (item == Volume || item == ShowBga) {
@@ -255,8 +285,10 @@ struct Prism {
     if (editor.capturing()) {
       hint(23, 42, "F2", "Cancel");
       label(927, 516, 740, 15,
-            "A-Z, 0-9, arrows, Enter, Esc, Space or Backspace", secondary,
-            false, Right);
+            editor.controller
+                ? "Press a controller button"
+                : "A-Z, 0-9, arrows, Enter, Esc, Space or Backspace",
+            secondary, false, Right);
       return;
     }
     hint(23, 59, "", "Category");
@@ -265,7 +297,7 @@ struct Prism {
     hint(190, 53, "", "Move");
     arrow(207, 510, -pi / 2);
     arrow(226, 510, pi / 2);
-    hint(318, 58, "Enter", item >= Count ? "Edit" : "Rebind");
+    hint(318, 58, "Enter", item >= Volume ? "Edit" : "Rebind");
     hint(488, 38, "F5", "Reset all");
     hint(686, 45, "Esc", "Cancel");
     hint(824, 46, "F10",

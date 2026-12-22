@@ -5,7 +5,8 @@
 #include <stdexcept>
 namespace settings {
 struct Options;
-}
+class Editor;
+} // namespace settings
 struct SDL_Window;
 namespace play {
 struct Cue {
@@ -29,5 +30,6 @@ struct Timeline {
 bms::Mapping reroll(bms::Mapping, std::mt19937 &);
 void run(SDL_Window *selection, const std::filesystem::path &,
          const std::filesystem::path &, const bms::Source &,
-         const std::string &, const settings::Options &);
+         const std::string &, const settings::Options &,
+         settings::Editor * = nullptr);
 } // namespace play

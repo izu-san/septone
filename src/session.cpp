@@ -23,6 +23,12 @@ void Attempt::input(int lane, bool down, int64_t captureUs, bool focus) {
   }
 }
 
+namespace {
+constexpr unsigned alternateScratch = 1u << 8;
+constexpr unsigned controllerMask(int lane) {
+  return (1u << lane) | (lane == 7 ? alternateScratch : 0u);
+}
+} // namespace
 void Attempt::key(SDL_Scancode code, bool down, int64_t captureUs,
                   bool repeat) {
   if (repeat)
@@ -36,10 +42,38 @@ void Attempt::key(SDL_Scancode code, bool down, int64_t captureUs,
       enterHeld &= ~bit;
     down = enterHeld != 0;
   }
-  input(view.options.lane(code), down, captureUs);
+  int lane = view.options.lane(code);
+  if (lane < 0)
+    return;
+  unsigned bit = 1u << lane;
+  if (down)
+    keyboardHeld |= bit;
+  else
+    keyboardHeld &= ~bit;
+  input(lane, down || (buttonHeld & controllerMask(lane)), captureUs);
+}
+void Attempt::button(int action, bool down, int64_t captureUs) {
+  int lane = action == settings::SecondScratch ? 7 : action - settings::Key1;
+  if (lane < 0 || lane >= 8)
+    return;
+  unsigned bit = 1u << lane;
+  unsigned sourceBit =
+      action == settings::SecondScratch ? alternateScratch : bit;
+  if (down)
+    buttonHeld |= sourceBit;
+  else
+    buttonHeld &= ~sourceBit;
+  bool held = (keyboardHeld & bit) || (buttonHeld & controllerMask(lane));
+  input(lane, held, captureUs);
+}
+void Attempt::disconnect(int64_t captureUs) {
+  buttonHeld = 0;
+  for (int i = 0; i < 8; i++)
+    if (!(keyboardHeld & (1u << i)))
+      input(i, false, captureUs, true);
 }
 void Attempt::blur(int64_t captureUs) {
-  enterHeld = 0;
+  buttonHeld = keyboardHeld = enterHeld = 0;
   for (int i = 0; i < 8; i++)
     input(i, false, captureUs, true);
 }
@@ -127,6 +161,36 @@ Command dispatch(Attempt &attempt, bms::Mapping &mapping, std::mt19937 &rng,
     attempt.key(e.key.scancode, e.key.down, captureUs, e.key.repeat);
   return Command::None;
 }
+Command joystick(Attempt &attempt, bms::Mapping &mapping, std::mt19937 &rng,
+                 settings::Editor &editor, const SDL_Event &event, bool focused,
+                 int64_t time) {
+  using namespace settings;
+  auto previous = editor.current();
+  int edge = editor.joystick(event, focused);
+  if (previous && previous != editor.current())
+    attempt.disconnect(time);
+  if (!edge)
+    return Command::None;
+  auto &s = attempt.view;
+  auto context = s.screen == Screen::Game     ? GameContext
+                 : s.screen == Screen::Decide ? DecideContext
+                                              : ResultContext;
+  int action = s.options.pad.action(std::abs(edge), context);
+  if (action < 0)
+    return Command::None;
+  if ((action >= Key1 && action <= Scratch) || action == SecondScratch) {
+    attempt.button(action, edge > 0, time);
+    return Command::None;
+  }
+  if (edge < 0)
+    return Command::None;
+  if (action == Leave)
+    return Command::Leave;
+  if (action == Save)
+    return Command::Save;
+  return control(s, mapping, rng, s.options.keys[action]) ? Command::Start
+                                                          : Command::None;
+}
 void applyVolume(audio::Song &song, int volume) {
   if (volume != 100)
     for (auto &[_, pcm] : song.pcm)
@@ -135,7 +199,7 @@ void applyVolume(audio::Song &song, int volume) {
 }
 void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
          const bms::Source &source, const std::string &chartId,
-         const settings::Options &options) {
+         const settings::Options &options, settings::Editor *editor) {
   auto seed = std::random_device{}();
   std::seed_seq lanes{seed, 0x4c414e45u};
   std::mt19937 rng(lanes);
@@ -195,11 +259,22 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
         }
         if (e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED)
           return;
-        if (e.common.timestamp < start)
-          continue;
-        switch (dispatch(attempt, mapping, rng, e,
-                         SDL_GetWindowID(window.get()),
-                         audio::capture(e.common.timestamp))) {
+        auto id = SDL_GetWindowID(window.get());
+        Command command;
+        if (editor && e.type >= SDL_EVENT_JOYSTICK_AXIS_MOTION &&
+            e.type <= SDL_EVENT_JOYSTICK_REMOVED) {
+          command =
+              joystick(attempt, mapping, rng, *editor, e,
+                       e.common.timestamp >= start &&
+                           SDL_GetKeyboardFocus() == window.get(),
+                       audio::capture(std::max(start, e.common.timestamp)));
+        } else {
+          if (e.common.timestamp < start)
+            continue;
+          command = dispatch(attempt, mapping, rng, e, id,
+                             audio::capture(e.common.timestamp));
+        }
+        switch (command) {
         case Command::Leave:
           return;
         case Command::Save:

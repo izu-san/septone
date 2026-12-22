@@ -37,6 +37,7 @@ class Attempt {
   scoring::Live judge;
   std::array<int, 8> source{};
   int64_t watermark = -1000000000000LL;
+  unsigned keyboardHeld = 0, buttonHeld = 0;
   unsigned enterHeld = 0;
   size_t seen = 0;
 
@@ -45,12 +46,16 @@ public:
   audio::Engine engine;
   Attempt(const Timeline &, const audio::Song &, bms::Mapping);
   void key(SDL_Scancode, bool, int64_t captureUs, bool repeat = false);
+  void button(int action, bool down, int64_t captureUs);
+  void disconnect(int64_t captureUs);
   void blur(int64_t captureUs);
   void input(int lane, bool down, int64_t captureUs, bool focus = false);
   const auto &result() const { return judge.result(); }
   void tick(int64_t nowUs);
 };
 enum class Command { None, Leave, Save, Start };
+Command joystick(Attempt &, bms::Mapping &, std::mt19937 &, settings::Editor &,
+                 const SDL_Event &, bool focused, int64_t captureUs);
 Command dispatch(Attempt &, bms::Mapping &, std::mt19937 &, const SDL_Event &,
                  SDL_WindowID, int64_t captureUs);
 using Sink = std::function<void(std::span<const uint32_t>)>;

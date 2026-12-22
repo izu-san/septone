@@ -351,3 +351,141 @@ TEST_F(Profile, PrismAt1440p) {
   EXPECT_EQ(frame->w, 2560);
   EXPECT_EQ(frame->h, 1440);
 }
+
+TEST_F(Profile, ControllerProfile) {
+  Editor e(file);
+  std::string guid(32, '1'), other(32, '2');
+  e.devices.add(1, guid, "Test");
+  e.devices.add(2, other, "Other");
+  for (auto k : {SDL_SCANCODE_F2, SDL_SCANCODE_F3, SDL_SCANCODE_TAB,
+                 SDL_SCANCODE_RIGHT, SDL_SCANCODE_RETURN})
+    e.press(k);
+  SDL_Event event{};
+  event.type = SDL_EVENT_JOYSTICK_BUTTON_DOWN;
+  event.jbutton.which = 1;
+  event.jbutton.button = 0;
+  e.joystick(event, true);
+  EXPECT_FALSE(e.capturing());
+  e.press(SDL_SCANCODE_DOWN);
+  e.press(SDL_SCANCODE_RETURN);
+  e.joystick(event, true);
+  EXPECT_TRUE(e.capturing());
+  event.type = SDL_EVENT_JOYSTICK_BUTTON_UP;
+  e.joystick(event, true);
+  event.type = SDL_EVENT_JOYSTICK_BUTTON_DOWN;
+  e.joystick(event, true);
+  EXPECT_FALSE(e.values().error().empty());
+  e.press(SDL_SCANCODE_DELETE);
+  for (int i = 0; i < 3; i++)
+    e.press(SDL_SCANCODE_TAB);
+  EXPECT_EQ(e.values().pad.buttons[Key1], 1);
+  event.type = SDL_EVENT_JOYSTICK_AXIS_MOTION;
+  event.jaxis.value = -123;
+  e.joystick(event, true);
+  EXPECT_NE(e.monitor().find("-123"), std::string::npos);
+  EXPECT_TRUE(settings::render(e, 2560. / 960));
+  e.press(SDL_SCANCODE_F10);
+  Editor again(file);
+  EXPECT_EQ(again.active.pad.buttons[Key1], 1);
+  again.devices.add(3, other, "Other");
+  again.devices.add(4, guid, "Test");
+  EXPECT_EQ(again.current(), 4u);
+  again.devices.add(5, guid, "Twin");
+  EXPECT_EQ(again.current(), 0u);
+  again.devices.remove(4);
+  EXPECT_EQ(again.current(), 0u);
+  for (auto k : {SDL_SCANCODE_F2, SDL_SCANCODE_F3, SDL_SCANCODE_TAB,
+                 SDL_SCANCODE_TAB, SDL_SCANCODE_F10})
+    again.press(k);
+  EXPECT_EQ(again.current(), 5u);
+  again.devices.remove(5);
+  again.devices.add(6, guid, "Twin");
+  EXPECT_EQ(again.current(), 0u);
+}
+
+TEST(Controller, ChordLongNoteDisconnect) {
+  play::Timeline timeline(
+      bms::parse("#BPM 120\n#00051:0101\n#00119:01\n", 0, true));
+  audio::Song song;
+  auto layout = bms::layout(bms::Mode::Normal, 0);
+  play::Attempt a(timeline, song, layout);
+  std::array<float, 960> output{};
+  a.engine.mix(output, 0);
+  for (int i = Key1; i <= Scratch; i++)
+    a.button(i, true, 0);
+  a.button(SecondScratch, true, 0);
+  a.button(Scratch, false, 1);
+  a.key(SDL_SCANCODE_S, true, 2);
+  EXPECT_EQ(a.view.held, 255u);
+  for (int t = 10000; t <= 500000; t += 10000) {
+    a.engine.mix(output, t);
+    a.tick(t);
+  }
+  EXPECT_EQ(a.view.held, 255u);
+  a.disconnect(500001);
+  EXPECT_EQ(a.view.held, 2u);
+  a.key(SDL_SCANCODE_S, false, 500002);
+  EXPECT_EQ(a.view.held, 0u);
+  a.button(Key1, true, 500003);
+  a.blur(500004);
+  EXPECT_EQ(a.view.held, 0u);
+}
+
+TEST_F(Profile, ControllerRoutesCurrentContextAndReconnects) {
+  Editor e(file);
+  auto &pad = e.active.pad;
+  pad.guid = std::string(32, 'a');
+  pad.buttons[Open] = pad.buttons[Key1] = pad.buttons[Save] = 1;
+  pad.buttons[Scratch] = pad.buttons[SecondScratch] = 2;
+  EXPECT_FALSE(e.active.error().empty());
+  pad.buttons[SecondScratch] = 3;
+  EXPECT_TRUE(e.active.error().empty());
+  EXPECT_EQ(pad.action(1, SelectionContext), Open);
+  play::Timeline timeline(
+      bms::parse("#BPM 120\n#00051:0101\n#00119:01\n", 0, true));
+  audio::Song song;
+  auto layout = bms::layout(bms::Mode::Normal, 0);
+  play::Attempt a(timeline, song, layout);
+  a.view.options = e.active;
+  a.view.screen = play::Screen::Decide;
+  std::mt19937 rng;
+  using enum play::Command;
+  auto send = [&](SDL_JoystickID id, SDL_EventType type, bool focused = true) {
+    SDL_Event event{};
+    event.type = type;
+    if (type == SDL_EVENT_JOYSTICK_REMOVED)
+      event.jdevice.which = id;
+    else
+      event.jbutton.which = id;
+    return play::joystick(a, layout, rng, e, event, focused, 0);
+  };
+  constexpr auto down = SDL_EVENT_JOYSTICK_BUTTON_DOWN,
+                 up = SDL_EVENT_JOYSTICK_BUTTON_UP;
+  e.devices.add(1, pad.guid, "Test");
+  ASSERT_EQ(send(1, down), Start);
+  std::array<float, 960> output{};
+  a.engine.mix(output, 0);
+  send(1, down);
+  EXPECT_EQ(a.view.held, 0u);
+  send(1, up);
+  send(1, down);
+  EXPECT_EQ(a.view.held, 1u);
+  send(1, SDL_EVENT_JOYSTICK_REMOVED, false);
+  EXPECT_EQ(a.view.held, 0u);
+  e.devices.add(2, pad.guid, "Reconnected");
+  send(1, down);
+  send(2, down, false);
+  send(2, down);
+  EXPECT_EQ(a.view.held, 0u);
+  send(2, up);
+  send(2, down);
+  EXPECT_EQ(a.view.held, 1u);
+  a.key(SDL_SCANCODE_Z, true, 1);
+  send(2, up);
+  EXPECT_EQ(a.view.held, 1u);
+  a.key(SDL_SCANCODE_Z, false, 2);
+  EXPECT_EQ(a.view.held, 0u);
+  a.view.screen = play::Screen::Result;
+  EXPECT_EQ(send(2, down), Save);
+  EXPECT_EQ(send(2, down), None);
+}

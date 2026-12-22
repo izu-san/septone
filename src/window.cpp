@@ -35,6 +35,7 @@ int run_window(Selection *skin, const char *root,
     preview.emplace(window.get());
   using namespace settings;
   Editor editor(skin ? file : std::filesystem::path{});
+
   const auto &keys = editor.active.keys;
   SDL_Scancode movement = SDL_SCANCODE_UNKNOWN;
   bool historyVisible = false;
@@ -73,7 +74,34 @@ int run_window(Selection *skin, const char *root,
     return fail("Present initial window surface");
 
   SDL_Event event;
-  while (SDL_WaitEvent(&event)) {
+  bool monitorDirty = false;
+  Uint64 lastDraw = 0;
+  for (;;) {
+    if (monitorDirty && SDL_GetTicks() - lastDraw >= 33) {
+      if (editor.open() && editor.controller && !refresh())
+        return fail("Refresh monitor");
+      monitorDirty = false;
+      lastDraw = SDL_GetTicks();
+    }
+    if (monitorDirty) {
+      if (!SDL_WaitEventTimeout(&event, 33))
+        continue;
+    } else if (!SDL_WaitEvent(&event))
+      break;
+    if (event.type >= SDL_EVENT_JOYSTICK_AXIS_MOTION &&
+        event.type <= SDL_EVENT_JOYSTICK_REMOVED) {
+      int edge = editor.joystick(event, SDL_GetKeyboardFocus() == window.get());
+      if (editor.open() && editor.controller)
+        monitorDirty = true;
+      if (edge <= 0)
+        continue;
+      int action = editor.active.pad.action(edge, SelectionContext);
+      if (action < 0)
+        continue;
+      event = {};
+      event.type = SDL_EVENT_KEY_DOWN;
+      event.key.scancode = keys[action];
+    }
     switch (event.type) {
     case SDL_EVENT_QUIT:
     case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
@@ -124,7 +152,8 @@ int run_window(Selection *skin, const char *root,
             auto source = bms::source(row.path);
             auto id = history::identity(source.bytes, row.digest);
             problem.clear();
-            play::run(window.get(), row.path, root, source, id, editor.active);
+            play::run(window.get(), row.path, root, source, id, editor.active,
+                      &editor);
           } catch (const play::UnsupportedRules &ex) {
             problem = ex.what();
           } catch (const std::exception &ex) {

@@ -24,13 +24,13 @@ Only fresh key-down events bind. Ignore releases for commands. Require a fresh m
 
 Open and start share a binding. Leave, retry and reroll each share one binding across their contexts. The table above defines context membership. Actions conflict exactly when they share a context and binding. Name the conflicting pair and refuse F10 until the player completes the swap manually. Derive prompts from the active map. Ignore repeated lane presses, release held lanes on focus loss and start retries with no held lanes.
 
-Default to visible BGA and 100% volume. Lane layout is a song option outside settings. Keep the existing Decide shortcut until the Luxe_Flat START-hold options flow (#41). Each new Decide starts at NORMAL. Retry and reroll preserve the chosen mode. Retry restores configured visibility. Scale fresh BGM and keysound PCM once before any attempts. Zero mutes while playback continues. Display settings, controllers and the audio probe are outside this feature.
+Default to visible BGA and 100% volume. Lane layout is a song option outside settings. Keep the existing Decide shortcut until the Luxe_Flat START-hold options flow (#41). Each new Decide starts at NORMAL. Retry and reroll preserve the chosen mode. Retry restores configured visibility. Scale fresh BGM and keysound PCM once before any attempts. Zero mutes while playback continues. Display settings and the audio probe are outside this feature.
 
 ## Local profile
 
 Use `$XDG_CONFIG_HOME/septone/settings.conf` with an absolute base, falling back to `$HOME/.config` with an absolute home. Missing files use defaults without writing. Invalid, unreadable or symlink files and unresolved paths use defaults with a visible warning to repair settings.conf and restart. F10 refuses to write or apply and keeps the draft and warning visible and Escape remains available.
 
-Load and Apply share all validation. Allow at most 512 ASCII bytes of whitespace-separated unsigned decimal tokens with optional leading zeros. Require exactly 23 tokens independent of display order.
+Load and Apply share all validation. Allow at most 512 ASCII bytes. Version 1 requires exactly 23 whitespace-separated unsigned decimal tokens with optional leading zeros independent of display order.
 
 | Positions | Contents |
 | --- | --- |
@@ -58,3 +58,13 @@ For Play keys show the 1P turntable on the left and seven staggered buttons with
 At design size place the header above y=67, footer from y=480 and column dividers at x=210 and 544. The 1P diagram occupies (567,137) to (926,318), with scratch centered at (641,223), odd keys below even keys, and a static spectrum below the help text. Use system sans fonts with bounded widths. Fit the frame proportionally with opaque indigo margins. Verify geometry independently of font rasterization.
 
 The diagram has no independent focus. It mirrors the selected row and draft values, including after reset or cancel. During capture use "..." on the key and show the request in the help area. Compact labels use the existing US names (Esc, Bksp, Enter, Space and direction names), fitting each cap. Reserve the header center for two single-line notices in the warning color, shrinking to fit. Name the first conflicting pair in profile order and show the current error or profile warning beneath it. Transient capture errors take priority over the profile warning. Indicate pending changes separately on the right. Show when Apply is blocked. Keep the diagram static and independent of skin assets, hardware state and chart mapping.
+
+## Controller bindings (#38)
+
+Open settings with F2 and switch editors with F3. Tab cycles through connected SDL joysticks and Off. Use the instance number, device name and last raw button and axis events to identify a controller. Enter waits for a fresh button press. F2 cancels capture and Delete clears the row. Both require a connected device to bind or clear. The two scratch buttons share one lane. Assign distinct buttons within each context, including the two scratch rows. Keyboard input stays available.
+
+Tab retains draft assignments per GUID until the editor closes or resets. Escape discards the entire draft. F10 saves only the selected map and the keyboard and media settings. Off deletes the controller map on apply. With a map, write version 2 using the version 1 fields followed by a nonzero 32-character lowercase hexadecimal SDL GUID and 20 decimal button values in the original action order plus Scratch 2. Zero means unbound and 1–256 represent SDL buttons 0–255. Without a map write version 1. Older clients reject version 2.
+
+The GUID identifies a model in a particular mode. It can change with mode or driver. A unique match follows enumeration changes. Once identical devices appear, automatic matching for that GUID stops for the session. Select an instance with Tab and apply. An explicit selection lasts until that instance disconnects or the client exits. A different unit of the same model connected alone at startup cannot be distinguished. Loss of routing releases controller holds while preserving keyboard holds. Focus loss and retry clear all lanes. A held button must be released before it triggers again.
+
+Tested with simulated events and SDL's virtual joystick on Linux. No physical connection mode has been verified. Keyboard-emulating modes use keyboard bindings. Hats and analog scratch conversion are outside this feature. Before adding hardware presets, verify each mode on an isolated test system, including the scratch signal type, simultaneous presses and unplug during a long note. Report only aggregate results.
