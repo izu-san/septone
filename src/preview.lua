@@ -277,11 +277,19 @@ if entry == "play7ac.luaskin" or entry == "result.luaskin" then
     if result then wanted.mainFrame, wanted.whiteBar = true, true end
     local function scoreDigits(d, value, score)
         -- Right-aligned unsigned values in the installed result skin.
-        if score < 0 then return end
+        if score < 0 or seen[value.ref] or d.op or d.draw or d.timer then return end
         local digits = tostring(score)
-        if #digits > value.digit or value.divx ~= 11 then return end
-        local path = resolve(sources[value.src], true)
-        if not path then return end
+        if value.divx ~= 11 or (value.divy or 1) ~= 1 or value.cycle
+            or (value.align or 0) ~= 0 or (value.zeropadding or 0) ~= 0
+            or math.type(value.digit) ~= "integer" or value.digit > 19
+            or #digits > value.digit then return end
+        local source = sources[value.src]
+        local path = source and resolve(source, true)
+        if not path then
+            io.stderr:write("Missing result digit sheet for field ", value.ref, "\n")
+            return
+        end
+        seen[value.ref] = true
         local cell = value.w / value.divx
         for i=1,#digits do
             local part = layout(d, d.id)

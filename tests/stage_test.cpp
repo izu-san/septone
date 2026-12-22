@@ -147,6 +147,10 @@ TEST(Stage, LocalPlayback) {
     EXPECT_EQ(*summary.previous, attempt);
     EXPECT_EQ(summary.previous->bp, t.notes.size());
     EXPECT_TRUE(summary.heading().contains(t.rules.label()));
+    Selection first(fs::path(root) / "WMII_FHD/result/result.luaskin", {},
+                    {attempt.ex, attempt.bp});
+    EXPECT_TRUE(first.visible("whiteBar"));
+    EXPECT_FALSE(first.visible("score:176:1"));
     play::Snapshot replay{Screen::Result};
     std::optional<history::Record> pending =
         history::finish(id, 0, 2, mapping, false, live.result(), t.rules);
@@ -156,6 +160,7 @@ TEST(Stage, LocalPlayback) {
     scores = replay.scores;
     Selection result(fs::path(root) / "WMII_FHD/result/result.luaskin", {},
                      scores);
+    EXPECT_FALSE(result.visible("whiteBar"));
     for (auto ref : {101, 170, 176, 177}) {
       auto value = ref == 101 || ref == 170 ? attempt.ex : attempt.bp;
       EXPECT_EQ(result.visible(std::format("score:{}:1", ref)), value < 10000);
@@ -564,6 +569,7 @@ TEST(Stage, FocusBreaksAdjustmentChords) {
   Flow f;
   Snapshot s{Screen::Game};
   f.begin(0);
+  ASSERT_TRUE(s.options.view.sudden);
   f.edge(s, Start, true, true, 10);
   f.edge(s, Select, true, true, 20);
   f.advance(s, 30);

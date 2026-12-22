@@ -513,3 +513,20 @@ return skin
   EXPECT_EQ(next.items()[2].sx, 5);
   EXPECT_EQ(next.items()[3].sx, 45);
 }
+
+TEST_F(SelectionTest, ResultSkipsUnsupportedOrMissingDigitSheets) {
+  auto file = root / "result.luaskin";
+  std::ofstream(root / "sheet.png") << "geometry only";
+  std::ofstream(file) << R"(
+local function value(id,src,rows)
+  return {id=id,ref=101,src=src,x=0,y=0,w=110,h=12,divx=11,divy=rows,digit=4}
+end
+local rect={{x=10,y=20,w=10,h=12}}
+return {w=1920,h=1080,source={{id=1,path="sheet.png"}},
+value={value("missing",2),value("stack",1,2),value("ex",1)},
+destination={{id="missing",dst=rect},{id="stack",dst=rect},
+{id="ex",dst=rect,op={1}},{id="ex",dst=rect},{id="ex",dst=rect}}}
+)";
+  Selection skin(file, {}, {12, 0});
+  EXPECT_EQ(skin.items().size(), 2u);
+}
