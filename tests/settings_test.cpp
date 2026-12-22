@@ -675,10 +675,17 @@ TEST_F(Profile, TurntableDraftRoutingAndPersistence) {
   e.joystick(event, true);
   EXPECT_EQ(e.lastDirection(), 1);
   ASSERT_TRUE(settings::render(e));
+  e.blur();
+  event.jaxis.value = 5000;
+  e.joystick(event, true);
+  EXPECT_EQ(e.lastDirection(), 0);
   for (int i = 0; i < 4; i++) {
     e.press(SDL_SCANCODE_DOWN);
     e.press(SDL_SCANCODE_RETURN);
   }
+  event.jaxis.value = -5000;
+  e.joystick(event, true);
+  EXPECT_EQ(e.lastDirection(), 0);
   EXPECT_EQ(e.values().calibration(), (Calibration{1, true, 1024, 64, 150}));
   e.press(SDL_SCANCODE_TAB);
   EXPECT_EQ(e.values().calibration(), Calibration{});
@@ -843,5 +850,35 @@ TEST(Controller, OrdinaryScratchReleaseComparedWithContinuousReversal) {
     ASSERT_EQ(a.result().trace.size(), 1u);
     EXPECT_EQ(a.result().trace.front().time, 1000001);
     EXPECT_EQ(a.result().trace.front().grade, scoring::Grade::PG);
+  }
+}
+
+TEST(Controller, AxisReversalAtStopBoundary) {
+  play::Timeline t(
+      bms::parse("#BPM 120\n#00056:0101\n#00119:01\n", 0, true));
+  audio::Song song;
+  for (int us : {99999, 100000, 100001}) {
+    play::Attempt a(t, song, bms::layout(bms::Mode::Normal, 0));
+    a.view.options.pad.guid = "test";
+    a.view.options.calibrations["test"] = {1};
+    std::array<float, 960> out{};
+    a.engine.mix(out, 0);
+    a.axis(0, 0);
+    a.axis(512, 0);
+    a.axis(0, us);
+    EXPECT_EQ(a.view.held, 128u);
+    if (us < 100000) {
+      EXPECT_TRUE(a.result().trace.empty());
+      for (int i = 1; i <= 10; ++i)
+        a.axis(-512 * i, us + 95000 * i);
+      a.tick(1070000);
+      ASSERT_EQ(a.result().trace.size(), 1u);
+      EXPECT_EQ(a.result().trace.front().grade, scoring::Grade::PG);
+      EXPECT_EQ(a.result().trace.front().time, 1000001);
+    } else {
+      ASSERT_FALSE(a.result().trace.empty());
+      EXPECT_EQ(a.result().trace.front().grade, scoring::Grade::Bad);
+      EXPECT_EQ(a.result().trace.front().time, 100000);
+    }
   }
 }
