@@ -280,3 +280,17 @@ TEST_F(Profile, CanonicalEnter) {
     e.press(k);
   EXPECT_EQ(Editor(file).active.keys[Key1], SDL_SCANCODE_RETURN);
 }
+
+TEST_F(Profile, PreviousCategory) {
+  Editor e(file);
+  e.press(SDL_SCANCODE_F2);
+  e.press(SDL_SCANCODE_UP);
+  EXPECT_EQ(e.selected(), ShowBga);
+  e.press(SDL_SCANCODE_UP);
+  EXPECT_EQ(e.selected(), Volume);
+  e.press(SDL_SCANCODE_RIGHT);
+  EXPECT_EQ(e.selected(), Up);
+  e.press(SDL_SCANCODE_RIGHT);
+  e.press(SDL_SCANCODE_UP);
+  EXPECT_EQ(e.selected(), History);
+}

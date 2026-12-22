@@ -108,7 +108,7 @@ struct Canvas {
     if (!editor.status().empty()) {
       label(274, 453, 660, 15, editor.status(), warning);
       if (!problem.empty())
-        label(28, 390, 192, 14, problem, warning);
+        label(480, 34, 490, 15, problem, warning, 1);
     } else if (!problem.empty())
       label(274, 453, 660, 15, problem, warning);
     else if (capture)

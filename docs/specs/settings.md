@@ -8,12 +8,12 @@ F2 opens an opaque settings screen in the selection window. Scale the 960 by 540
 | --- | --- |
 | Song selection | Move up, Move down, Open / Start, Parent folder, Score history |
 | Play keys | Keys 1 through 7, Scratch |
-| Commands | Cycle layout shortcut, Leave, Toggle BGA, Retry, Reroll, Retry score save |
+| Commands | Cycle layout shortcut, Leave song, Toggle BGA, Retry song, Reroll random lanes, Retry score save |
 | Audio & video | Master volume, Show BGA |
 
 Left and Right jump to the first row of the adjacent category. Up and Down step across category boundaries. Both wrap. Enter starts capture, decreases volume by ten points (zero wraps to 100) or toggles BGA. F5 resets the entire draft, Escape discards and F10 applies and closes. Bindings and prompts update immediately. Media changes take effect at the next chart load. Keep the draft open on save failure. These editor controls are fixed.
 
-Only fresh key-down events bind. Ignore releases for commands. Require a fresh movement press after capture or focus loss. During capture F2 aborts and focus loss ends capture. Bind physical US letters, top-row digits, arrows, Enter, Backspace, Escape or Space. Ignore modifier state and logical layout. Other keys including modifiers alone, F5 and F10 show an error. Both Enter keys share one binding. Capture stores RETURN (40) and loading rejects KP_ENTER (88). Only movement repeats, following a fresh press in the same view. Reset movement on release, focus loss or a modal transition.
+Only fresh key-down events bind. Ignore releases for commands. Require a fresh movement press after capture or focus loss. During capture F2 aborts and focus loss ends capture. Bind physical US letters, top-row digits, arrows, Enter, Backspace, Escape or Space. Ignore modifier state and logical layout. Other keys including modifiers alone, F5 and F10 show an error. Both Enter keys share one binding. Capture stores RETURN (40) and loading rejects KP_ENTER (88). Only Up and Down repeat in the editor, following a fresh press in the same view. Category jumps require a new press. Reset movement on release, focus loss or a modal transition.
 
 | Context | Default bindings |
 | --- | --- |
