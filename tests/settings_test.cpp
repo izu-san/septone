@@ -615,3 +615,202 @@ TEST_F(Profile, ControllerStartupMonitorAndSessionGate) {
   focus.observe(loss);
   EXPECT_TRUE(focus.accepts(b, b.common.timestamp - 1));
 }
+
+TEST(Controller, DigitalReversalAttacksWithoutRelease) {
+  play::Timeline t(bms::parse("#BPM 120\n#00016:0102\n#00119:01\n", 0, true));
+  audio::Song song;
+  play::Attempt a(t, song, bms::layout(bms::Mode::Normal, 0));
+  std::array<float, 960> out{};
+  a.engine.mix(out, 0);
+  a.button(settings::Scratch, true, 0);
+  a.button(settings::SecondScratch, true, 1000000);
+  ASSERT_EQ(a.result().trace.size(), 2u);
+  EXPECT_EQ(a.result().trace.back().ex, 4);
+}
+
+TEST(Controller, ModularTravelDriftAndDiscontinuities) {
+  settings::Turntable t;
+  settings::Calibration c{1};
+  EXPECT_EQ(t.sample(c, 32767, 0), 0);
+  EXPECT_EQ(t.sample(c, -32768, 1), 0);
+  EXPECT_EQ(t.sample(c, 32760, 2), 0);
+  EXPECT_EQ(t.sample(c, -32512, 20000), 0);
+  EXPECT_EQ(t.sample(c, -32256, 80000), 1);
+  EXPECT_EQ(t.sample(c, -31744, 150000), 0);
+  EXPECT_FALSE(t.expire(249999));
+  EXPECT_EQ(t.sample(c, -32256, 249999), -1);
+  EXPECT_TRUE(t.expire(349999));
+  EXPECT_FALSE(t.expire(350000));
+  c.inverted = true;
+  EXPECT_EQ(t.sample(c, 0, 350000), 0);
+  EXPECT_EQ(t.sample(c, 16384, 350001), -1);
+  EXPECT_EQ(t.sample(c, -1, 350002), 0);
+  EXPECT_EQ(t.sample(c, -513, 350003), 1);
+  EXPECT_EQ(t.sample(c, 32255, 350004), 0);
+  EXPECT_TRUE(t.expire(450003));
+  t = {};
+  for (int i = 0; i <= 1000; i++)
+    EXPECT_EQ(t.sample(c, i * 50 - 25000, i * 10000), 0);
+}
+
+TEST_F(Profile, TurntableDraftRoutingAndPersistence) {
+  Editor e(file);
+  std::string id(32, 'b'), other(32, 'c');
+  e.devices.add(1, id, "Test");
+  e.devices.add(2, other, "Other");
+  for (auto key : {SDL_SCANCODE_F2, SDL_SCANCODE_F3, SDL_SCANCODE_TAB,
+                   SDL_SCANCODE_LEFT, SDL_SCANCODE_RETURN})
+    e.press(key);
+  ASSERT_EQ(e.selected(), Axis);
+  EXPECT_FALSE(e.capturing());
+  SDL_Event event{};
+  event.type = SDL_EVENT_JOYSTICK_AXIS_MOTION;
+  event.jaxis.which = 1;
+  e.joystick(event, true);
+  event.jaxis.value = 512;
+  e.joystick(event, true);
+  EXPECT_EQ(e.lastDirection(), 1);
+  ASSERT_TRUE(settings::render(e));
+  for (int i = 0; i < 4; i++) {
+    e.press(SDL_SCANCODE_DOWN);
+    e.press(SDL_SCANCODE_RETURN);
+  }
+  EXPECT_EQ(e.values().calibration(), (Calibration{1, true, 1024, 64, 150}));
+  e.press(SDL_SCANCODE_TAB);
+  EXPECT_EQ(e.values().calibration(), Calibration{});
+  e.press(SDL_SCANCODE_RETURN);
+  e.press(SDL_SCANCODE_TAB);
+  e.press(SDL_SCANCODE_F10);
+  Editor again(file);
+  ASSERT_TRUE(again.warning.empty());
+  EXPECT_TRUE(again.active.pad.guid.empty());
+  ASSERT_EQ(again.active.calibrations.size(), 2u);
+  EXPECT_EQ(again.active.calibrations.at(id).axis, 1);
+  EXPECT_EQ(again.active.calibrations.at(other).stopMs, 150);
+  again.devices.add(3, id, "Reconnected");
+  for (auto key : {SDL_SCANCODE_F2, SDL_SCANCODE_F3, SDL_SCANCODE_TAB,
+                   SDL_SCANCODE_LEFT, SDL_SCANCODE_DELETE, SDL_SCANCODE_ESCAPE})
+    again.press(key);
+  EXPECT_EQ(again.active, e.active);
+  again.active.pad.guid = id;
+  save(file, again.active);
+  EXPECT_EQ(Editor(file).active, again.active);
+}
+TEST_F(Profile, CalibrationLimitsAndCorruption) {
+  Options o;
+  o.pad.guid = std::string(32, 'f');
+  for (int i = 0; i < 16; i++)
+    o.calibrations[std::string(31, '1') + "0123456789abcdef"[i]] = {
+        16, true, 2048, 64, 200};
+  save(file, o);
+  EXPECT_LT(fs::file_size(file), 1200u);
+  EXPECT_EQ(Editor(file).active, o);
+  auto old = o;
+  o.calibrations[o.pad.guid] = {1};
+  EXPECT_THROW(save(file, o), std::runtime_error);
+  EXPECT_EQ(Editor(file).active, old);
+  std::string good;
+  std::getline(std::ifstream(file), good);
+  for (auto bad : {"17 1 2048 64 200", "16 0 0 64 200", "16 0 128 65 200",
+                   "16 0 128 64", "16 0 128 64 0"}) {
+    std::ofstream(file) << good.substr(0, good.rfind("16 1 2048")) << bad;
+    EXPECT_FALSE(Editor(file).warning.empty());
+  }
+}
+TEST_F(Profile, AxisGuardReversalHoldStopAndLoss) {
+  Editor e(file);
+  auto &id = e.active.pad.guid;
+  id = std::string(32, 'a');
+  e.active.calibrations[id] = {1};
+  e.devices.add(1, id, "Test");
+  e.devices.connected.at(1).opened(0);
+  auto layout = bms::layout(bms::Mode::Normal, 0);
+  std::mt19937 rng;
+  play::Timeline t(bms::parse("#BPM 120\n#00056:0101\n#00119:01\n", 0, true));
+  audio::Song song;
+  std::array<float, 2> sound{.5, .5};
+  song.keys[7][0].push_back(sound);
+  song.keys[15][0].push_back(sound);
+  for (int mode = 0; mode < 4; mode++) {
+    play::Attempt a(t, song, layout);
+    a.view.options = e.active;
+    std::array<float, 960> out{};
+    a.engine.mix(out, 0);
+    auto axis = [&](int value, int us, bool focused = true) {
+      SDL_Event ev{};
+      ev.type = SDL_EVENT_JOYSTICK_AXIS_MOTION;
+      ev.jaxis.which = 1;
+      ev.jaxis.value = value;
+      ev.jaxis.timestamp = 100000000 + us * 1000;
+      play::joystick(a, layout, rng, e, ev, focused, us);
+    };
+    axis(-1000, -1);
+    axis(-500, 0, false);
+    axis(0, 0);
+    EXPECT_EQ(a.view.held, 0u);
+    axis(512, 0);
+    ASSERT_EQ(a.view.held, 128u);
+    a.engine.mix(out, 10000);
+    EXPECT_EQ(out[0], .5f);
+    axis(0, 20000);
+    a.engine.mix(out, 20000);
+    EXPECT_EQ(out[0], 0);
+    EXPECT_TRUE(a.result().trace.empty());
+    int end = mode == 0 ? 900000 : mode == 1 ? 990000 : 100000;
+    for (int us = 60000; us <= end; us += 30000)
+      axis((us / 30000) % 2 ? 512 : 0, us);
+    if (mode < 2) {
+      a.tick(end + 99999);
+      EXPECT_EQ(a.view.held, 128u);
+      a.tick(end + 100000);
+    } else if (mode == 2)
+      a.disconnect(end);
+    else
+      a.blur(end);
+    EXPECT_EQ(a.view.held, 0u);
+    ASSERT_EQ(a.result().trace.size(), 1u);
+    EXPECT_EQ(a.result().trace.front().time, mode == 0   ? 1000000
+                                             : mode == 1 ? 1000001
+                                                         : end);
+    EXPECT_EQ(a.result().trace.front().ex, mode < 2 ? 2 : 0);
+    axis(2000, end + 200000);
+    if (mode >= 2)
+      EXPECT_EQ(a.view.held, 0u);
+  }
+}
+
+TEST(Controller, AxisAttacksAndMixedSources) {
+  play::Timeline t(
+      bms::parse("#BPM 600\n#00016:01020304\n#00119:01\n", 0, true));
+  audio::Song song;
+  std::array<float, 2> sound{.5, .5};
+  song.keys[7][0].push_back(sound);
+  play::Attempt a(t, song, bms::layout(bms::Mode::Normal, 0));
+  a.view.options.calibrations["test"] = {1};
+  a.view.options.pad.guid = "test";
+  std::array<float, 960> out{};
+  a.engine.mix(out, 0);
+  a.axis(0, 0);
+  a.axis(512, 0);
+  a.axis(1024, 50000);
+  a.key(SDL_SCANCODE_A, true, 60000);
+  ASSERT_EQ(a.result().trace.size(), 1u);
+  a.axis(512, 100000);
+  a.expireMotion(200000);
+  EXPECT_EQ(a.view.held, 128u);
+  a.button(settings::Scratch, true, 200000);
+  a.button(settings::SecondScratch, true, 300000);
+  a.disconnect(300001);
+  EXPECT_EQ(a.view.held, 128u);
+  a.key(SDL_SCANCODE_A, false, 300002);
+  EXPECT_EQ(a.view.held, 0u);
+  ASSERT_EQ(a.result().trace.size(), 4u);
+  EXPECT_EQ(a.result().trace.back().ex, 8);
+  int heard = 0;
+  for (int us = 10000; us <= 320000; us += 10000) {
+    a.engine.mix(out, us);
+    if (out[0] != 0)
+      ++heard;
+  }
+  EXPECT_EQ(heard, 4);
+}

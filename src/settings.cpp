@@ -1,4 +1,5 @@
 #include "settings.hpp"
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -36,8 +37,21 @@ constexpr Field fields[] = {{"Move up", select},
                             {"Retry score save", result},
                             {"Scratch 2", game},
                             {"Master volume", 0},
-                            {"Show BGA", 0}};
-static_assert(std::size(fields) == ShowBga + 1);
+                            {"Show BGA", 0},
+                            {"Axis", 0},
+                            {"Direction", 0},
+                            {"Travel (counts)", 0},
+                            {"Noise (counts)", 0},
+                            {"Stop (ms)", 0}};
+constexpr std::array travels{128, 256, 512, 1024, 2048};
+constexpr std::array noises{0, 16, 32, 64};
+constexpr std::array stops{50, 100, 150, 200};
+bool validGuid(const std::string &id) {
+  return id.size() == 32 &&
+         id.find_first_not_of("0123456789abcdef") == std::string::npos &&
+         id.find_first_not_of('0') != std::string::npos;
+}
+static_assert(std::size(fields) == Stop + 1);
 constexpr int selectionItems[] = {Up, Down, Open, Parent, History};
 constexpr int playItems[] = {Key1, Key2, Key3, Key4, Key5, Key6, Key7, Scratch};
 constexpr int commands[] = {Layout, Leave, Bga, Retry, Reroll, Save};
@@ -48,8 +62,9 @@ constexpr Category groups[] = {{"Song selection", selectionItems},
                                {"Audio & video", media}};
 constexpr int padItems[] = {Key1, Key2, Key3,    Key4,         Key5,
                             Key6, Key7, Scratch, SecondScratch};
+constexpr int turntable[] = {Axis, Direction, Travel, Noise, Stop};
 constexpr Category padGroups[] = {
-    groups[0], {"Play keys", padItems}, groups[2]};
+    groups[0], {"Play keys", padItems}, groups[2], {"Turntable", turntable}};
 std::string name(SDL_Scancode code) {
   if (code >= SDL_SCANCODE_A && code <= SDL_SCANCODE_Z)
     return std::string(1, 'A' + code - SDL_SCANCODE_A);
@@ -85,7 +100,7 @@ Options read(const fs::path &file) {
   if (!fs::is_regular_file(status))
     throw std::runtime_error("Expected a regular profile");
   std::ifstream input(file);
-  char bytes[513];
+  char bytes[2049];
   input.read(bytes, sizeof bytes);
   if (!input.eof() || input.bad())
     throw std::runtime_error("Cannot read settings");
@@ -97,7 +112,8 @@ Options read(const fs::path &file) {
   in.imbue(std::locale::classic());
   Options o;
   int version;
-  if (!(in >> version) || (version != 1 && version != 2))
+  if (!(in >> version) || version < 1 || version > 3 ||
+      (version < 3 && raw.size() > 512))
     throw std::runtime_error("Unknown settings version");
   for (auto &k : o.keys) {
     int value;
@@ -109,12 +125,29 @@ Options read(const fs::path &file) {
   if (!(in >> reserved >> o.visible >> o.volume) || reserved < 0 ||
       reserved > 2)
     throw std::runtime_error("Invalid settings");
-  if (version == 2) {
+  bool mapped = version == 2;
+  if (version == 3 && !(in >> mapped))
+    throw std::runtime_error("Missing controller flag");
+  if (mapped) {
     if (!std::isspace(in.peek()) || !(in >> o.pad.guid))
       throw std::runtime_error("Missing device");
     for (auto &b : o.pad.buttons)
       if (!(in >> b))
         throw std::runtime_error("Missing button");
+  }
+  if (version == 3) {
+    int count;
+    if (!(in >> count) || count < 1 || count > 16)
+      throw std::runtime_error("Invalid calibration count");
+    for (int i = 0; i < count; ++i) {
+      std::string guid;
+      Calibration c;
+      if (!std::isspace(in.peek()) ||
+          !(in >> guid >> c.axis >> c.inverted >> c.travel >> c.noise >>
+            c.stopMs) ||
+          !o.calibrations.emplace(guid, c).second)
+        throw std::runtime_error("Invalid calibration record");
+    }
   }
   if (!(in >> std::ws).eof() || !o.error().empty())
     throw std::runtime_error("Invalid settings");
@@ -137,10 +170,15 @@ SDL_Scancode normalize(SDL_Scancode code) {
   return code == SDL_SCANCODE_KP_ENTER ? SDL_SCANCODE_RETURN : code;
 }
 std::string Options::error() const {
-  if (!pad.guid.empty() &&
-      (pad.guid.size() != 32 ||
-       pad.guid.find_first_not_of("0123456789abcdef") != std::string::npos ||
-       pad.guid == std::string(32, '0')))
+  if (calibrations.size() > 16)
+    return "Limit of 16 devices. Reset a calibration.";
+  for (auto &[guid, c] : calibrations)
+    if (!validGuid(guid) || c.axis < 0 || c.axis > 16 ||
+        !std::ranges::contains(travels, c.travel) ||
+        !std::ranges::contains(noises, c.noise) ||
+        !std::ranges::contains(stops, c.stopMs))
+      return "Invalid calibration";
+  if (!pad.guid.empty() && !validGuid(pad.guid))
     return "Invalid device";
   for (int i = 0; i <= SecondScratch; i++) {
     int b = pad.buttons[i];
@@ -193,14 +231,25 @@ void save(const fs::path &file, const Options &o) {
   if (fs::exists(file) && access(file.c_str(), W_OK) != 0)
     throw std::runtime_error("Read-only settings");
   fs::create_directories(file.parent_path());
-  std::string data = o.pad.guid.empty() ? "1" : "2";
+  std::string data = !o.calibrations.empty() ? "3"
+                     : o.pad.guid.empty()    ? "1"
+                                             : "2";
   for (auto k : o.keys)
     data += " " + std::to_string(k);
   data += " 0 " + std::to_string(o.visible) + " " + std::to_string(o.volume);
+  if (!o.calibrations.empty())
+    data += o.pad.guid.empty() ? " 0" : " 1";
   if (!o.pad.guid.empty()) {
     data += " " + o.pad.guid;
     for (int b : o.pad.buttons)
       data += " " + std::to_string(b);
+  }
+  if (!o.calibrations.empty()) {
+    data += " " + std::to_string(o.calibrations.size());
+    for (auto &[id, c] : o.calibrations)
+      data += " " + id + " " + std::to_string(c.axis) + " " +
+              std::to_string(c.inverted) + " " + std::to_string(c.travel) +
+              " " + std::to_string(c.noise) + " " + std::to_string(c.stopMs);
   }
   data += "\n";
   auto temp = file.string() + ".XXXXXX";
@@ -221,7 +270,38 @@ Editor::Editor(fs::path path) : file(std::move(path)) {
     warning = "Using defaults. Repair settings.conf and restart before saving.";
   }
 }
+void Editor::calibrate() {
+  preview = {};
+  auto &id = draft->pad.guid;
+  auto c = draft->calibration();
+  auto next = [](auto &choices, int value) {
+    auto it = std::ranges::find(choices, value);
+    return it == choices.end() - 1 ? choices.front() : *std::next(it);
+  };
+  switch (selected()) {
+  case Axis:
+    c.axis = (c.axis + 1) % 17;
+    break;
+  case Direction:
+    c.inverted = !c.inverted;
+    break;
+  case Travel:
+    c.travel = next(travels, c.travel);
+    break;
+  case Noise:
+    c.noise = next(noises, c.noise);
+    break;
+  case Stop:
+    c.stopMs = next(stops, c.stopMs);
+    break;
+  }
+  if (c == Calibration{})
+    draft->calibrations.erase(id);
+  else
+    draft->calibrations[id] = c;
+}
 void Editor::blur() {
+  preview = {};
   capture = false;
   message.clear();
 }
@@ -230,6 +310,7 @@ void Editor::press(SDL_Scancode code) {
   message.clear();
   if (!draft) {
     if (code == SDL_SCANCODE_F2) {
+      preview = {};
       draft = active;
       pending = chosen;
       cache.clear();
@@ -288,17 +369,25 @@ void Editor::press(SDL_Scancode code) {
       cycle();
     break;
   case SDL_SCANCODE_DELETE:
-    if (controller && current())
-      draft->pad.buttons[selected()] = 0;
+    if (controller && current()) {
+      if (selected() >= Axis) {
+        draft->calibrations.erase(draft->pad.guid);
+        preview = {};
+      } else
+        draft->pad.buttons[selected()] = 0;
+    }
     break;
   case SDL_SCANCODE_F5:
     cache.clear();
     pending = 0;
+    preview = {};
     draft.emplace();
     break;
   case SDL_SCANCODE_RETURN:
     if (controller && !current())
       message = "Use Tab to choose a connected device.";
+    else if (selected() >= Axis)
+      calibrate();
     else if (selected() == Volume)
       draft->volume = draft->volume ? draft->volume - 10 : 100;
     else if (selected() == ShowBga)

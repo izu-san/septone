@@ -1,4 +1,5 @@
 #pragma once
+#include "turntable.hpp"
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_scancode.h>
 #include <array>
@@ -81,6 +82,11 @@ struct Devices {
 };
 struct Options {
   Pad pad;
+  std::map<std::string, Calibration> calibrations;
+  Calibration calibration() const {
+    auto it = calibrations.find(pad.guid);
+    return it == calibrations.end() ? Calibration{} : it->second;
+  }
   std::array<SDL_Scancode, Count> keys{
       SDL_SCANCODE_UP,        SDL_SCANCODE_DOWN, SDL_SCANCODE_RETURN,
       SDL_SCANCODE_BACKSPACE, SDL_SCANCODE_H,    SDL_SCANCODE_RIGHT,
@@ -100,7 +106,15 @@ struct Options {
 std::filesystem::path profile();
 void save(const std::filesystem::path &, const Options &);
 // Display order is independent of the v1 binding slots.
-enum Media { Volume = Count + 1, ShowBga };
+enum Media {
+  Volume = Count + 1,
+  ShowBga,
+  Axis,
+  Direction,
+  Travel,
+  Noise,
+  Stop
+};
 struct Category {
   const char *name;
   std::span<const int> items;
@@ -116,12 +130,16 @@ class Editor {
   SDL_JoystickID chosen = 0, pending = 0;
   std::map<std::string, Pad> cache;
   void cycle();
+  Turntable preview;
+  void calibrate();
 
 public:
   Options active;
   Devices devices;
   bool controller = false;
   SDL_JoystickID current() const;
+  int lastDirection() const { return preview.direction; }
+  bool acceptsAxis(const SDL_JoyAxisEvent &, bool focused) const;
   std::string monitor() const;
   std::string deviceName() const;
   SDL_Scancode selectionKey(const SDL_Event &, bool focused);

@@ -70,3 +70,40 @@ The GUID identifies a model in a particular mode. It can change with mode or dri
 Tested with simulated events and SDL's virtual joystick on Linux. No physical connection mode has been verified. Keyboard-emulating modes use keyboard bindings. Hats and analog scratch conversion are outside this feature. Before adding hardware presets, verify each mode on an isolated test system, including the scratch signal type, simultaneous presses and unplug during a long note. Report only aggregate results.
 
 On opening a joystick, treat the first 100 ms of button reports as initial state. Release held buttons and press again at or after the cutoff. A backend that first reports a held button later can still look like a fresh press. Check this during isolated hardware verification. Use SDL event timestamps in nanoseconds, track focus in queue order and ignore presses from before the return to selection. Tab lists connected devices and Off. Escape closes settings and discards all edits, including Off and device choice. During hardware verification compare the SDL event clock with the open timestamp and report aggregate early and accepted presses only.
+## Turntable (#39)
+
+Open F2 → F3 → Turntable. Tab selects the device. Enter cycles the selected value. Delete resets that model's calibration. F5 resets the whole draft, Escape cancels and F10 applies. Keep the #38 single active button map. Save calibrations independently by model and mode GUID, including across Off. Identical units share calibration and still require explicit routing when ambiguous.
+
+| Setting | Choices | Default |
+| --- | --- | --- |
+| SDL axis | Off or 0 through 15 | Off |
+| Direction | Normal or inverted | Normal |
+| Travel in counts | 128, 256, 512, 1024, 2048 | 512 |
+| Noise in counts | 0, 16, 32, 64 | 32 |
+| Stop in ms | 50, 100, 150, 200 | 100 |
+
+Use the raw monitor to identify a full-range cyclic SDL axis (-32768 through 32767). Missing axes do nothing. Relative and partial-range axes are unsupported. Check the last detected direction after a turn. Decrease travel to respond sooner. The displayed minimum rate is travel divided by stop duration. Allow extra speed for sampling and discarded overshoot. Steady drift reaching the configured travel within that time cannot be distinguished from a turn.
+
+### Timestamped motion
+
+Use SDL3 event nanoseconds converted by audio::capture on the main thread. After the #38 opening guard (100 ms), focus regain, routing change or new active attempt, consume the first eligible position as a baseline. This deliberately loses the first movement if there is no initial report. Take the shortest signed delta modulo 65536. A magnitude above 16384 resets the baseline and partial travel without extending the hold. Faster movement can alias. Ignore deltas up to the noise setting relative to the last accepted position.
+
+Accumulate consecutive accepted deltas of the same sign. Start a new sum on sign change or at one stop period from the first delta. Crossing travel confirms motion at that event time, discards overshoot and schedules release after one stop period. Continuous rotation must confirm again before that deadline. Process release and clear partial movement at equality before new input, including when the next tick is late. Threshold detection adds travel time and sampling delay.
+
+### Judgment and sounds
+
+Compare [#6 scoring](scoring.md) with beatoraja 83574048ba489082eb46df7fe9806b464bf1f526, JudgeManager.java lines 354–380 and 490–550. Distinct presses can target notes. Repressing during ordinary LN keeps processing. Opposite-direction BSS termination is specific to unsupported note types. Septone supports ordinary LN only.
+
+Keyboard and Scratch are positive, Scratch 2 negative. Digital buttons have no pulse extension. The first attack presses lane 7. While held, a fresh opposite attack updates the remembered direction. Outside an active LN it targets another head and auditions the nearest down sound. During LN it does neither. Same-direction overlaps and hold refreshes do nothing. Releases leave the last attack direction unchanged until all sources release. This aggregate overlap policy extends the offline alternating-edge contract only for live play.
+
+Final release judges an active LN at release time and auditions the nearest up sound. Preserve #6 automatic tails and existing sound selection (earlier wins ties, silence without samples). Routing loss including unplug immediately clears controller sources. Focus loss clears all sources. Both judge final releases at event time without sound. Retry starts empty.
+
+### Profile and checks
+
+Without calibration records retain versions 1 and 2. Version 3 uses the common fields through volume, a 0/1 map flag, the version 2 GUID and buttons if present, a count (1–16), then unique records of GUID, axis plus one (0 disables), inversion (0/1), travel, noise and stop ms. Apply the same validation on load and save. Reject malformed data under the original profile safeguards and refuse a seventeenth record without writing. Allow 2048 bytes for version 3. Canonical output fits within 1200 bytes including separators (92 common, 2 flag, 113 map, 3 count, at most 50 per record and a newline).
+
+Replay synthetic timestamped traces for drift, slow and fast changes, wraps, discontinuities, digital overlaps, LN deadlines, focus loss and disconnect. Verify calibration editing, corruption and restart in temporary profiles. Distinguish these checks from physical observations.
+
+### Isolated observation
+
+At f79b217 on Linux, identify the approved dedicated joystick by its sysfs instance before launch. In a new mount, PID and network namespace expose only that node to a static sampler restricted by seccomp to nonblocking read-only open and EVIOCGABS for X and Y (no read, grab or writes to the device). Poll every 2 ms for 26 s under a 28 s timeout. Check whether slow turns, alternating motion and stopping produce cyclic positions. Verify process exit. A first stationary run had no changes. In a separately authorized run both ranges were -127..127. X changed 717 times, mostly unit steps with one wrap in each direction and no changes in the final eight seconds. Y did not change. This identifies a cyclic candidate, not SDL ordering, physical orientation, latency, unplug behavior or end-to-end play. With full-range scaling a step is about 258 counts and crossing the seam itself may be just one count. Choose travel above a single noisy step. No preset is inferred.
