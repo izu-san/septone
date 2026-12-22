@@ -56,20 +56,31 @@ bool PreviewRenderer::present(const Selection &skin,
       !SDL_SetRenderDrawColor(r, 24, 26, 32, 255) || !SDL_RenderClear(r))
     return false;
   float xScale = width / skin.width(), yScale = height / skin.height();
-  for (const auto &item : skin.items()) {
+  auto layer = [&](const Element &item) {
     SDL_FRect dst{item.x * xScale, height - (item.y + item.h) * yScale,
                   item.w * xScale, item.h * yScale};
+    if (item.id == "-110") {
+      return SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND) &&
+             SDL_SetRenderDrawColor(r, 0, 0, 0, item.style.color.a) &&
+             SDL_RenderFillRect(r, &dst);
+    }
     if (dst.w <= 0 || dst.h <= 0 || dst.x >= width || dst.x + dst.w <= 0 ||
         dst.y >= height || dst.y + dst.h <= 0 || item.path.empty())
-      continue;
+      return true;
     if (auto *tex = texture(item.path)) {
       SDL_FRect src{item.sx, item.sy, item.sw < 0 ? float(tex->w) : item.sw,
                     item.sh < 0 ? float(tex->h) : item.sh};
       if (!SDL_RenderTexture(r, tex, &src, &dst))
         return false;
     }
-  }
-  for (const auto &item : skin.items()) {
+    return true;
+  };
+  const auto &items = skin.items();
+  auto overlay = std::ranges::find(items, "-110", &Element::id);
+  for (auto it = items.begin(); it != overlay; ++it)
+    if (!layer(*it))
+      return false;
+  for (const auto &item : items) {
     if (item.text.empty())
       continue;
     try {
@@ -78,6 +89,9 @@ bool PreviewRenderer::present(const Selection &skin,
       return SDL_SetError("%s", error.what());
     }
   }
+  for (auto it = overlay; it != items.end(); ++it)
+    if (!layer(*it))
+      return false;
   if (!lines.front().empty()) {
     SDL_FRect panel{0, 0, float(width), 92};
     if (!SDL_SetRenderDrawColor(r, 10, 17, 34, 255) ||

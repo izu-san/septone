@@ -167,6 +167,15 @@ TEST(LocalSkin, LuxeFlat) {
     GTEST_SKIP();
   Selection skin(entry);
   EXPECT_TRUE(skin.visible("chart_panel"));
+  auto original = skin.title();
+  skin.panel(1, {.mode = 2}, true);
+  EXPECT_TRUE(skin.visible("default_optionpanel_option_random"));
+  skin.panel(3, {.mode = 2}, true);
+  EXPECT_TRUE(skin.visible("default_liftcover_button"));
+  EXPECT_TRUE(skin.visible("default_optionpanel_duration_green"));
+  skin.move(0);
+  EXPECT_EQ(skin.title(), original);
+  EXPECT_FALSE(skin.visible("default_liftcover_button"));
   {
     std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> surface(
         SDL_CreateSurface(960, 540, SDL_PIXELFORMAT_RGBA32),
@@ -358,9 +367,9 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
   skin.back();
   skin.back();
   EXPECT_EQ(skin.title(), "New");
-  for (const auto &bad : std::vector<std::string>{
-           "invalid", "A\tB\tC\r\n", "A\tB\t\xff\n",
-           "A\tB\t" + std::string(513, 'c') + "\n"}) {
+  for (const auto &bad :
+       std::vector<std::string>{"invalid", "A\tB\tC\r\n", "A\tB\t\xff\n",
+                                "A\tB\t" + std::string(513, 'c') + "\n"}) {
     std::ofstream(file) << bad;
     EXPECT_THROW(Selection(entry(), file), std::runtime_error);
   }

@@ -71,7 +71,7 @@ TEST_F(Profile, Validation) {
     std::ofstream(file) << "1 " << int(key) << good.substr(good.find(' ', 2));
     EXPECT_FALSE(Editor(file).warning.empty());
   }
-  std::ofstream(file) << good << std::string(512, ' ');
+  std::ofstream(file) << good << std::string(2048, ' ');
   EXPECT_FALSE(Editor(file).warning.empty());
   EXPECT_FALSE(Editor({}).warning.empty());
 }
@@ -126,9 +126,8 @@ TEST_F(Profile, Capture) {
 TEST_F(Profile, RestoredPlay) {
   Editor e(file);
   e.press(SDL_SCANCODE_F2);
-  for (auto i :
-       {Up, Down, Open, Parent, History, Key1, Key2, Key3, Key4, Key5, Key6,
-        Key7, Scratch, Layout, Leave, Bga, Retry, Reroll, Save}) {
+  for (auto i : {Up, Down, Open, Parent, Key1, Key2, Key3, Key4, Key5, Key6,
+                 Key7, Scratch, Start, Select, Leave}) {
     e.press(SDL_SCANCODE_RETURN);
     e.press(static_cast<SDL_Scancode>(SDL_SCANCODE_A + int(i)));
     e.press(SDL_SCANCODE_DOWN);
@@ -142,12 +141,10 @@ TEST_F(Profile, RestoredPlay) {
   auto options = Editor(file).active;
   EXPECT_FALSE(options.visible);
   EXPECT_EQ(options.volume, 90);
-  EXPECT_EQ(options.lanes(), "H I J K L M N + O scratch");
-  play::Snapshot view{play::Screen::Decide, 0, options};
-  std::mt19937 rng(1);
+  EXPECT_EQ(options.lanes(), "I J K L M N O + P scratch");
+  play::Snapshot view{play::Screen::Game, 0, options};
+  view.hidden = !options.visible;
   auto layout = bms::layout(bms::Mode::Normal, 0);
-  EXPECT_FALSE(control(view, layout, rng, SDL_SCANCODE_RETURN));
-  EXPECT_TRUE(control(view, layout, rng, SDL_SCANCODE_C));
   play::Timeline timeline(bms::parse("#BPM 120\n#00019:01\n", 0, true));
   audio::Song song;
   auto &pcm = song.pcm["sample"];
@@ -161,18 +158,18 @@ TEST_F(Profile, RestoredPlay) {
     std::array<float, 2> output{};
     a.engine.mix(output, 0);
     EXPECT_EQ(output[0], .25f);
-    a.key(SDL_SCANCODE_H, true, 0, true);
+    a.key(SDL_SCANCODE_I, true, 0, true);
     EXPECT_EQ(a.view.held, 0u);
     for (int j = 0; j < 8; ++j)
-      a.key(static_cast<SDL_Scancode>(SDL_SCANCODE_H + j), true, 0);
+      a.key(static_cast<SDL_Scancode>(SDL_SCANCODE_I + j), true, 0);
     EXPECT_EQ(a.view.held, 255u);
     a.engine.mix(output, 21);
     EXPECT_EQ(output[0], .25f);
-    a.key(SDL_SCANCODE_H, false, 30);
+    a.key(SDL_SCANCODE_I, false, 30);
     EXPECT_EQ(a.view.held, 254u);
     a.blur(40);
     EXPECT_EQ(a.view.held, 0u);
-    EXPECT_TRUE(control(view, layout, rng, SDL_SCANCODE_Q));
+
     EXPECT_TRUE(view.hidden);
   }
   play::applyVolume(song, 0);
@@ -199,8 +196,8 @@ TEST_F(Profile, SessionEvents) {
   Options options;
   options.keys[Open] = SDL_SCANCODE_J;
   options.keys[Scratch] = SDL_SCANCODE_RETURN;
-  options.keys[Leave] = SDL_SCANCODE_Q;
-  options.keys[Save] = SDL_SCANCODE_W;
+  options.keys[Leave] = SDL_SCANCODE_L;
+  options.keys[Save] = SDL_SCANCODE_T;
   save(file, options);
   play::Timeline timeline(bms::parse("#BPM 120\n#00019:01\n", 0, true));
   audio::Song song;
@@ -214,11 +211,12 @@ TEST_F(Profile, SessionEvents) {
   event.key.down = true;
   auto key = [&](SDL_Scancode code) {
     event.key.scancode = code;
-    return play::dispatch(a, layout, rng, event, 7, 0);
+    return play::dispatch(a, event, 7, 0);
   };
   using play::Command;
   EXPECT_EQ(key(SDL_SCANCODE_RETURN), Command::None);
-  EXPECT_EQ(key(SDL_SCANCODE_J), Command::Start);
+  EXPECT_EQ(key(SDL_SCANCODE_J), Command::None);
+  a.view.screen = play::Screen::Game;
   std::array<float, 2> out{};
   a.engine.mix(out, 0);
   EXPECT_EQ(key(SDL_SCANCODE_KP_ENTER), Command::None);
@@ -226,14 +224,15 @@ TEST_F(Profile, SessionEvents) {
   SDL_Event lost{};
   lost.type = SDL_EVENT_WINDOW_FOCUS_LOST;
   lost.window.windowID = 7;
-  play::dispatch(a, layout, rng, lost, 7, 1);
+  play::dispatch(a, lost, 7, 1);
   EXPECT_EQ(a.view.held, 0u);
-  EXPECT_EQ(key(SDL_SCANCODE_W), Command::None);
+  EXPECT_EQ(key(SDL_SCANCODE_T), Command::None);
   a.view.screen = play::Screen::Result;
   EXPECT_EQ(key(SDL_SCANCODE_S), Command::None);
-  EXPECT_EQ(key(SDL_SCANCODE_W), Command::Save);
+  a.view.unsaved = true;
+  EXPECT_EQ(key(SDL_SCANCODE_T), Command::None);
   EXPECT_EQ(key(SDL_SCANCODE_ESCAPE), Command::None);
-  EXPECT_EQ(key(SDL_SCANCODE_Q), Command::Leave);
+  EXPECT_EQ(key(SDL_SCANCODE_L), Command::None);
 }
 
 TEST_F(Profile, CategoriesAndMedia) {
@@ -261,7 +260,10 @@ TEST_F(Profile, DropLegacyLayout) {
   e.press(SDL_SCANCODE_F10);
   std::string current;
   std::getline(std::ifstream(file), current);
-  EXPECT_EQ(current, keys + " 0 1 100");
+  EXPECT_TRUE(current.starts_with("6 "));
+  Options migrated;
+  migrated.view.gauge = 2;
+  EXPECT_EQ(Editor(file).active, migrated);
 }
 
 TEST_F(Profile, VolumeWrap) {
@@ -293,7 +295,7 @@ TEST_F(Profile, PreviousCategory) {
   EXPECT_EQ(e.selected(), Up);
   e.press(SDL_SCANCODE_RIGHT);
   e.press(SDL_SCANCODE_UP);
-  EXPECT_EQ(e.selected(), History);
+  EXPECT_EQ(e.selected(), Parent);
 }
 
 TEST_F(Profile, PrismFocusFollowsDraft) {
@@ -317,7 +319,7 @@ TEST_F(Profile, PrismFocusFollowsDraft) {
     }
     e.press(SDL_SCANCODE_DOWN);
   }
-  EXPECT_EQ(e.selected(), Layout);
+  EXPECT_EQ(e.selected(), Start);
   e.press(SDL_SCANCODE_UP);
   EXPECT_EQ(e.selected(), Scratch);
 }
@@ -435,12 +437,12 @@ TEST_F(Profile, ControllerRoutesCurrentContextAndReconnects) {
   Editor e(file);
   auto &pad = e.active.pad;
   pad.guid = std::string(32, 'a');
-  pad.buttons[Open] = pad.buttons[Key1] = pad.buttons[Save] = 1;
+  pad.buttons[Key1] = 1;
   pad.buttons[Scratch] = pad.buttons[SecondScratch] = 2;
   EXPECT_FALSE(e.active.error().empty());
   pad.buttons[SecondScratch] = 3;
   EXPECT_TRUE(e.active.error().empty());
-  EXPECT_EQ(pad.action(1, SelectionContext), Open);
+  EXPECT_EQ(pad.action(1), Key1);
   play::Timeline timeline(
       bms::parse("#BPM 120\n#00051:0101\n#00119:01\n", 0, true));
   audio::Song song;
@@ -457,12 +459,13 @@ TEST_F(Profile, ControllerRoutesCurrentContextAndReconnects) {
       event.jdevice.which = id;
     else
       event.jbutton.which = id;
-    return play::joystick(a, layout, rng, e, event, focused, 0);
+    return play::joystick(a, e, event, focused, 0);
   };
   constexpr auto down = SDL_EVENT_JOYSTICK_BUTTON_DOWN,
                  up = SDL_EVENT_JOYSTICK_BUTTON_UP;
   e.devices.add(1, pad.guid, "Test");
-  ASSERT_EQ(send(1, down), Start);
+  ASSERT_EQ(send(1, down), None);
+  a.view.screen = play::Screen::Game;
   std::array<float, 960> output{};
   a.engine.mix(output, 0);
   send(1, down);
@@ -486,181 +489,73 @@ TEST_F(Profile, ControllerRoutesCurrentContextAndReconnects) {
   a.key(SDL_SCANCODE_Z, false, 2);
   EXPECT_EQ(a.view.held, 0u);
   a.view.screen = play::Screen::Result;
-  EXPECT_EQ(send(2, down), Save);
   EXPECT_EQ(send(2, down), None);
-  send(2, up);
-  a.view.options.pad.buttons[Retry] = 4;
-  SDL_Event retry{};
-  retry.type = SDL_EVENT_JOYSTICK_BUTTON_DOWN;
-  retry.jbutton.which = 2;
-  retry.jbutton.button = 3;
-  EXPECT_EQ(play::joystick(a, layout, rng, e, retry, true, 2), None);
-  retry.type = SDL_EVENT_JOYSTICK_BUTTON_UP;
-  EXPECT_EQ(play::joystick(a, layout, rng, e, retry, true, 2), None);
-  retry.type = SDL_EVENT_JOYSTICK_BUTTON_DOWN;
-  EXPECT_EQ(play::joystick(a, layout, rng, e, retry, true, 3), Start);
-  play::Attempt fresh(timeline, song, layout);
-  fresh.view.options = a.view.options;
-  EXPECT_EQ(play::joystick(fresh, layout, rng, e, retry, true, 4), None);
 }
-
 TEST_F(Profile, NineButtonRoute) {
   Options o;
-  auto &pad = o.pad;
-  pad.guid = std::string(32, 'a');
-  for (int i = 0; i < 7; ++i)
-    pad.buttons[Key1 + i] = i + 1;
-  for (int i = Up; i <= History; ++i)
-    pad.buttons[i] = i + 1;
-  pad.buttons[Settings] = 6;
-  pad.buttons[Layout] = pad.buttons[Retry] = 1;
-  pad.buttons[Reroll] = 2;
-  pad.buttons[Leave] = 8;
-  pad.buttons[Bga] = 9;
-  o.calibrations[pad.guid] = {1};
-  ASSERT_TRUE(o.error().empty()) << o.error();
+  o.pad.guid = std::string(32, 'a');
+  for (int i = 0; i < 7; i++)
+    o.pad.buttons[Key1 + i] = i + 1;
+  o.pad.buttons[Start] = 8;
+  o.pad.buttons[Select] = 9;
+  o.calibrations[o.pad.guid] = {1};
+  o.view.mode = 2;
   save(file, o);
-  Editor editor(file);
-  ASSERT_EQ(editor.active, o);
-  editor.devices.add(1, pad.guid, "Pad");
-  play::Timeline timeline(bms::parse("#BPM 120\n#00019:01\n", 0, true));
-  auto layout = bms::layout(bms::Mode::Random, 42);
-  auto original = layout;
-  std::mt19937 rng(40);
-  audio::Song song;
-  play::Attempt a(timeline, song, layout);
-  a.view.options = editor.active;
-  a.view.mode = 2;
-  std::array<float, 960> output{};
-  a.engine.mix(output, 0);
-  auto *current = &a;
-  auto send = [&](int button, bool down) {
-    SDL_Event event{};
-    event.type =
-        down ? SDL_EVENT_JOYSTICK_BUTTON_DOWN : SDL_EVENT_JOYSTICK_BUTTON_UP;
-    event.jbutton.which = 1;
-    event.jbutton.button = button;
-    return play::joystick(*current, layout, rng, editor, event, true, 0);
-  };
-  using enum play::Command;
-  EXPECT_EQ(send(0, true), None);
-  EXPECT_EQ(send(1, true), None);
-  EXPECT_EQ(a.view.held, 3u);
-  a.tick(timeline.finish + 30000);
-  ASSERT_EQ(a.view.screen, play::Screen::Result);
-  EXPECT_EQ(a.view.held, 0u);
-  EXPECT_EQ(send(0, true), None);
-  EXPECT_EQ(send(0, false), None);
-  EXPECT_EQ(send(1, false), None);
-  EXPECT_EQ(send(0, true), Start);
-  EXPECT_EQ(layout, original);
-  play::Attempt fresh(timeline, song, layout);
-  fresh.view = a.view;
-  fresh.engine.mix(output, 0);
-  current = &fresh;
-  EXPECT_EQ(send(0, false), None);
-  EXPECT_EQ(fresh.view.held, 0u);
-  EXPECT_TRUE(fresh.result().trace.empty());
-  fresh.tick(timeline.finish + 30000);
-  ASSERT_EQ(fresh.view.screen, play::Screen::Result);
-  EXPECT_EQ(send(1, true), Start);
-  EXPECT_NE(layout, original);
-  pad.buttons[Settings] = 0;
-  save(file, o);
-  EXPECT_EQ(Editor(file).active, o);
-  pad.buttons[Reroll] = 1;
-  EXPECT_FALSE(o.error().empty());
-  pad.buttons[Reroll] = 2;
-  pad.buttons[settings::Leave] = 3;
-  EXPECT_FALSE(o.error().empty());
-}
-
-TEST_F(Profile, PadSettingsAfterRestart) {
-  std::string guid(32, 'a');
-  Options options;
-  options.pad.guid = guid;
-  for (int i = Up; i <= History; ++i)
-    options.pad.buttons[i] = i + 1;
-  save(file, options);
-  Editor setup(file);
-  setup.devices.add(1, guid, "Pad");
-  setup.press(SDL_SCANCODE_F2);
-  setup.press(SDL_SCANCODE_F3);
-  for (int i = 0; i < 5; ++i)
-    setup.press(SDL_SCANCODE_DOWN);
-  ASSERT_EQ(std::string(caption(setup.selected())), "Settings");
-  ASSERT_TRUE(render(setup));
-  setup.press(SDL_SCANCODE_RETURN);
-  SDL_Event event{};
-  event.type = SDL_EVENT_JOYSTICK_BUTTON_DOWN;
-  event.jbutton.which = 1;
-  event.jbutton.button = 5;
-  setup.joystick(event, true);
-  setup.press(SDL_SCANCODE_F10);
-  ASSERT_FALSE(setup.open());
-
   Editor e(file);
-  e.devices.add(2, guid, "Pad");
-  event.jbutton.which = 2;
-  auto tap = [&](int button) {
-    event.jbutton.button = button;
-    event.type = SDL_EVENT_JOYSTICK_BUTTON_DOWN;
-    auto key = e.selectionKey(event, true);
-    if (key != SDL_SCANCODE_UNKNOWN)
-      e.press(key);
-    EXPECT_EQ(e.selectionKey(event, true), SDL_SCANCODE_UNKNOWN);
-    event.type = SDL_EVENT_JOYSTICK_BUTTON_UP;
-    EXPECT_EQ(e.selectionKey(event, true), SDL_SCANCODE_UNKNOWN);
+  ASSERT_EQ(e.active, o);
+  e.devices.add(1, o.pad.guid, "Pad");
+  play::Timeline t(bms::parse("#BPM 120\n#00019:01\n", 0, true));
+  auto layout = bms::layout(bms::Mode::Random, 42);
+  std::mt19937 rng;
+  audio::Song song;
+  play::Attempt a(t, song, layout);
+  a.view.options = e.active;
+  auto send = [&](int button, bool down, int time) {
+    SDL_Event b{};
+    b.type =
+        down ? SDL_EVENT_JOYSTICK_BUTTON_DOWN : SDL_EVENT_JOYSTICK_BUTTON_UP;
+    b.jbutton.which = 1;
+    b.jbutton.button = button;
+    play::joystick(a, e, b, true, time);
   };
-  tap(5);
-  ASSERT_TRUE(e.open());
-  EXPECT_EQ(e.selected(), Volume);
-  tap(Open);
-  tap(Down);
-  tap(Open);
-  tap(History);
-  ASSERT_FALSE(e.open());
-  EXPECT_EQ(Editor(file).active.volume, 90);
-  EXPECT_FALSE(Editor(file).active.visible);
-  tap(5);
-  tap(5);
-  ASSERT_TRUE(e.controller);
-  tap(Open);
-  ASSERT_TRUE(e.capturing());
-  tap(Down);
-  EXPECT_FALSE(e.capturing());
-  EXPECT_FALSE(e.values().error().empty());
-  tap(History);
-  ASSERT_TRUE(e.open());
-  tap(Open);
-  tap(Up);
-  tap(Parent);
-  EXPECT_FALSE(e.open());
-  EXPECT_EQ(e.active.pad.buttons[Up], 1);
+  send(7, true, 100);
+  EXPECT_EQ(a.flow.advance(a.view, 60000000), play::Command::None);
+  EXPECT_FALSE(a.view.ready);
+  send(1, true, 60000001);
+  EXPECT_LT(a.view.options.view.duration, 500);
+  EXPECT_EQ(a.view.held, 0u);
+  send(7, false, 61000000);
+  a.flow.advance(a.view, 62000000);
+  EXPECT_FALSE(a.view.ready);
+  a.flow.advance(a.view, 62000001);
+  EXPECT_TRUE(a.view.ready);
+  EXPECT_EQ(a.flow.advance(a.view, 63200002), play::Command::Audio);
+  o.pad.buttons[Select] = 1;
+  EXPECT_FALSE(o.error().empty());
 }
 
 TEST_F(Profile, HeldConfirmReportedLateAfterReconnect) {
   Editor e(file);
   auto &pad = e.active.pad;
   pad.guid = std::string(32, 'a');
-  pad.buttons[Open] = 1;
+  pad.buttons[Key1] = 1;
   e.devices.add(1, pad.guid, "Pad");
   e.devices.remove(1);
   e.devices.add(2, pad.guid, "Pad");
   SDL_Event event{};
   event.jbutton.which = 2;
   event.type = SDL_EVENT_JOYSTICK_BUTTON_DOWN;
-  EXPECT_EQ(e.selectionKey(event, true), SDL_SCANCODE_UNKNOWN);
+  EXPECT_EQ(e.joystick(event, true), 0);
   event.type = SDL_EVENT_JOYSTICK_BUTTON_UP;
-  EXPECT_EQ(e.selectionKey(event, true), SDL_SCANCODE_UNKNOWN);
+  EXPECT_EQ(e.joystick(event, true), -1);
   event.type = SDL_EVENT_JOYSTICK_BUTTON_DOWN;
-  EXPECT_EQ(e.selectionKey(event, true), SDL_SCANCODE_RETURN);
+  EXPECT_EQ(e.joystick(event, true), 1);
 }
 
 TEST_F(Profile, ControllerFocusAndInitialReports) {
   Editor e(file);
   e.active.pad.guid = std::string(32, 'b');
-  e.active.pad.buttons[Open] = 1;
+  e.active.pad.buttons[Key1] = 1;
   e.devices.add(1, e.active.pad.guid, "Test");
   e.devices.connected.at(1).readyAt = 100;
   InputFocus focus{7};
@@ -677,22 +572,22 @@ TEST_F(Profile, ControllerFocusAndInitialReports) {
         down ? SDL_EVENT_JOYSTICK_BUTTON_DOWN : SDL_EVENT_JOYSTICK_BUTTON_UP;
     event.jbutton.timestamp = t;
     event.jbutton.which = 1;
-    return e.selectionKey(event, focus.active);
+    return e.joystick(event, focus.active);
   };
   window(SDL_EVENT_WINDOW_FOCUS_GAINED);
-  EXPECT_EQ(press(50, true), SDL_SCANCODE_UNKNOWN);
+  EXPECT_EQ(press(50, true), 0);
   press(60, false);
-  EXPECT_EQ(press(99, true), SDL_SCANCODE_UNKNOWN);
+  EXPECT_EQ(press(99, true), 0);
   press(99, false);
-  EXPECT_EQ(press(100, true), SDL_SCANCODE_RETURN);
-  EXPECT_EQ(press(110, true), SDL_SCANCODE_UNKNOWN);
+  EXPECT_EQ(press(100, true), 1);
+  EXPECT_EQ(press(110, true), 0);
   press(111, false);
   window(SDL_EVENT_WINDOW_FOCUS_LOST);
-  EXPECT_EQ(press(112, true), SDL_SCANCODE_UNKNOWN);
+  EXPECT_EQ(press(112, true), 0);
   window(SDL_EVENT_WINDOW_FOCUS_GAINED);
-  EXPECT_EQ(press(113, true), SDL_SCANCODE_UNKNOWN);
+  EXPECT_EQ(press(113, true), 0);
   press(114, false);
-  EXPECT_EQ(press(115, true), SDL_SCANCODE_RETURN);
+  EXPECT_EQ(press(115, true), 1);
   EXPECT_EQ(e.joystick(event, true), 0);
 }
 
@@ -732,7 +627,7 @@ TEST_F(Profile, ControllerCaptureAndOff) {
   for (auto k :
        {SDL_SCANCODE_F2, SDL_SCANCODE_F3, SDL_SCANCODE_TAB, SDL_SCANCODE_F10})
     e.press(k);
-  EXPECT_EQ(std::ifstream(file).get(), '1');
+  EXPECT_EQ(std::ifstream(file).get(), '6');
   Editor again(file);
   EXPECT_TRUE(again.warning.empty());
   EXPECT_TRUE(again.active.pad.guid.empty());
@@ -910,7 +805,7 @@ TEST_F(Profile, AxisGuardReversalHoldStopAndLoss) {
       ev.jaxis.which = 1;
       ev.jaxis.value = value;
       ev.jaxis.timestamp = 100000000 + us * 1000;
-      play::joystick(a, layout, rng, e, ev, focused, us);
+      play::joystick(a, e, ev, focused, us);
     };
     axis(-1000, -1);
     axis(-500, 0, false);
@@ -922,8 +817,8 @@ TEST_F(Profile, AxisGuardReversalHoldStopAndLoss) {
     EXPECT_EQ(out[0], .5f);
     axis(0, 20000);
     a.engine.mix(out, 20000);
-    EXPECT_EQ(out[0], 0);
-    EXPECT_TRUE(a.result().trace.empty());
+    ASSERT_FALSE(a.result().trace.empty());
+    EXPECT_EQ(a.result().trace.front().grade, scoring::Grade::Bad);
     int end = mode == 0 ? 900000 : mode == 1 ? 990000 : 100000;
     for (int us = 60000; us <= end; us += 30000)
       axis((us / 30000) % 2 ? 512 : 0, us);
@@ -936,11 +831,7 @@ TEST_F(Profile, AxisGuardReversalHoldStopAndLoss) {
     else
       a.blur(end);
     EXPECT_EQ(a.view.held, 0u);
-    ASSERT_EQ(a.result().trace.size(), 1u);
-    EXPECT_EQ(a.result().trace.front().time, mode == 0   ? 1000000
-                                             : mode == 1 ? 1000001
-                                                         : end);
-    EXPECT_EQ(a.result().trace.front().ex, mode < 2 ? 2 : 0);
+    EXPECT_EQ(a.result().trace.front().time, 20000);
     axis(2000, end + 200000);
     if (mode >= 2)
       EXPECT_EQ(a.view.held, 0u);
@@ -983,7 +874,7 @@ TEST(Controller, AxisAttacksAndMixedSources) {
   EXPECT_EQ(heard, 4);
 }
 
-TEST(Controller, OrdinaryScratchReleaseComparedWithContinuousReversal) {
+TEST(Controller, OrdinaryScratchReleaseOnReversal) {
   play::Timeline t(bms::parse("#BPM 120\n#00056:0101\n#00119:01\n", 0, true));
   // Model a direction key going up one update before the next press.
   std::array<scoring::Edge, 2> edges{{{7, 0, true}, {7, 20000, false}}};
@@ -1005,14 +896,13 @@ TEST(Controller, OrdinaryScratchReleaseComparedWithContinuousReversal) {
     a.button(settings::Scratch, false, 20000);
     a.tick(1020001);
     ASSERT_EQ(a.result().trace.size(), 1u);
-    EXPECT_EQ(a.result().trace.front().time, 1000001);
-    EXPECT_EQ(a.result().trace.front().grade, scoring::Grade::PG);
+    EXPECT_EQ(a.result().trace.front().time, 20000);
+    EXPECT_EQ(a.result().trace.front().grade, scoring::Grade::Bad);
   }
 }
 
 TEST(Controller, AxisReversalAtStopBoundary) {
-  play::Timeline t(
-      bms::parse("#BPM 120\n#00056:0101\n#00119:01\n", 0, true));
+  play::Timeline t(bms::parse("#BPM 120\n#00056:0101\n#00119:01\n", 0, true));
   audio::Song song;
   for (int us : {99999, 100000, 100001}) {
     play::Attempt a(t, song, bms::layout(bms::Mode::Normal, 0));
@@ -1024,18 +914,59 @@ TEST(Controller, AxisReversalAtStopBoundary) {
     a.axis(512, 0);
     a.axis(0, us);
     EXPECT_EQ(a.view.held, 128u);
-    if (us < 100000) {
-      EXPECT_TRUE(a.result().trace.empty());
-      for (int i = 1; i <= 10; ++i)
-        a.axis(-512 * i, us + 95000 * i);
-      a.tick(1070000);
-      ASSERT_EQ(a.result().trace.size(), 1u);
-      EXPECT_EQ(a.result().trace.front().grade, scoring::Grade::PG);
-      EXPECT_EQ(a.result().trace.front().time, 1000001);
-    } else {
-      ASSERT_FALSE(a.result().trace.empty());
-      EXPECT_EQ(a.result().trace.front().grade, scoring::Grade::Bad);
-      EXPECT_EQ(a.result().trace.front().time, 100000);
-    }
+    ASSERT_FALSE(a.result().trace.empty());
+    EXPECT_EQ(a.result().trace.front().grade, scoring::Grade::Bad);
+    EXPECT_EQ(a.result().trace.front().time, std::min(us, 100000));
   }
+}
+
+TEST_F(Profile, LegacyMapKeepsLanesWithoutGuessingSystemButtons) {
+  fs::create_directories(file.parent_path());
+  std::string guid(32, 'a');
+  std::ofstream(file)
+      << "4 82 81 40 42 11 79 41 29 22 27 7 6 9 25 4 5 21 17 22 0 1 70 1 "
+      << guid << " 1 2 3 4 5 1 9 1 2 3 4 5 6 7 0 0 8 1 0 0 6 1 " << guid
+      << " 1 0 512 32 100";
+  Editor editor(file);
+  ASSERT_TRUE(editor.warning.empty());
+  auto &o = editor.active;
+  EXPECT_EQ(o.pad.guid, guid);
+  EXPECT_EQ(o.calibration().axis, 1);
+  EXPECT_EQ(o.volume, 70);
+  for (int i = 0; i < 7; i++)
+    EXPECT_EQ(o.pad.buttons[Key1 + i], i + 1);
+  EXPECT_EQ(o.pad.buttons[Start], 0);
+  EXPECT_EQ(o.pad.buttons[Select], 0);
+  EXPECT_TRUE(editor.footer().contains("Bind START"));
+  save(file, o);
+  EXPECT_EQ(Editor(file).active, o);
+}
+TEST_F(Profile, PersistPlayOptions) {
+  Options o;
+  auto &v = o.view;
+  v.mode = 9;
+  v.fix = 4;
+  v.gauge = 5;
+  v.shift = 3;
+  v.offset = -123;
+  v.assist = 127;
+  v.autoTiming = true;
+  save(file, o);
+  EXPECT_EQ(Editor(file).active, o);
+  v.mode = 10;
+  EXPECT_FALSE(o.error().empty());
+  v.mode = 0;
+  v.gauge = 6;
+  EXPECT_FALSE(o.error().empty());
+}
+
+TEST_F(Profile, FreshAndLegacyGauge) {
+  EXPECT_EQ(Editor(file).active.view.gauge, 0);
+  fs::create_directories(file.parent_path());
+  std::ofstream(file) << "5 82 81 40 42 11 20 26 41 29 22 27 7 6 9 25 4 39 0 1 "
+                         "100 0 0 2 500 200 100 1 0";
+  Editor old(file);
+  EXPECT_TRUE(old.warning.empty());
+  EXPECT_EQ(old.active.view.gauge, 2);
+  EXPECT_EQ(old.active.view.mode, 2);
 }

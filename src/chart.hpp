@@ -65,7 +65,13 @@ struct Picture {
   uint32_t id;
   bool operator==(const Picture &) const = default;
 };
+struct Tempo {
+  int64_t time;
+  double bpm; // Zero during a STOP.
+  bool operator==(const Tempo &) const = default;
+};
 struct Chart {
+  std::vector<Tempo> tempo;
   ChartRules rules;
   std::vector<std::pair<int64_t, std::optional<int64_t>>> times;
   std::map<uint32_t, std::string> images;

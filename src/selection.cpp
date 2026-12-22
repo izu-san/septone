@@ -198,13 +198,39 @@ void Selection::save() const {
 }
 void Selection::back() { update(0, "back"); }
 
-void Selection::update(int step, const char *action) {
+void Selection::panel(int number, const settings::LaneView &options,
+                      bool visible) {
+  view = options;
+  bga = visible;
+  update(0, "panel", number);
+}
+void Selection::update(int step, const char *action, int panel) {
   auto *L = script->vm.get();
   script->pending.clear();
   lua_pushvalue(L, 1);
   lua_pushinteger(L, step);
   lua_pushstring(L, action);
-  script->check(lua_pcall(L, 2, 8, 0));
+  lua_pushinteger(L, panel);
+  lua_pushinteger(L, view.mode);
+  lua_pushinteger(L, view.duration);
+  lua_pushboolean(L, view.sudden);
+  lua_pushboolean(L, view.lifted);
+  lua_pushboolean(L, bga);
+  lua_pushinteger(L, view.gauge);
+  lua_pushinteger(L, view.shift);
+  lua_pushinteger(L, view.fix);
+  lua_pushinteger(L, std::chrono::duration_cast<std::chrono::microseconds>(
+                         std::chrono::steady_clock::now() - epoch)
+                         .count());
+  lua_pushinteger(L, view.assist);
+  lua_pushinteger(L, view.offset);
+  lua_pushboolean(L, view.autoTiming);
+  lua_pushboolean(L, view.autoBga);
+  script->check(lua_pcall(L, 16, 16, 0));
+  directory = lua_toboolean(L, 17);
+  timing = {lua_tointeger(L, 10), lua_tointeger(L, 11), lua_tointeger(L, 12),
+            lua_tointeger(L, 13), lua_tointeger(L, 14), lua_tointeger(L, 15),
+            lua_tointeger(L, 16)};
   double width = lua_tonumber(L, 2), height = lua_tonumber(L, 3);
   if (!(width >= 1 && width <= 65536 && height >= 1 && height <= 65536))
     throw std::runtime_error("invalid skin dimensions");

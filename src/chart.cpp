@@ -1,4 +1,5 @@
 #include "chart.hpp"
+#include "lane_random.hpp"
 #include <algorithm>
 #include <charconv>
 #include <cmath>
@@ -277,6 +278,7 @@ struct Timing {
       return l == r ? rank(a.kind) < rank(b.kind) : l < r;
     });
     chart.times.resize(chart.notes.size());
+    chart.tempo.push_back({0, bpm});
     double us = 0, prev = 0;
     uint32_t bar = 0;
     for (auto &e : events) {
@@ -292,16 +294,20 @@ struct Timing {
       double pos = double(e.pos.numerator) / e.pos.denominator;
       advance((pos - prev) * scale[bar]);
       prev = pos;
-      if (e.kind == '3')
+      if (e.kind == '3') {
         bpm = e.value;
-      else if (e.kind == '8' || e.kind == '9') {
+        chart.tempo.push_back({std::llround(us), bpm});
+      } else if (e.kind == '8' || e.kind == '9') {
         auto &table = e.kind == '8' ? tempos : stops;
         if (!table.contains(e.value))
           fail(e.line, "undefined timing ID");
         if (e.kind == '8')
           bpm = table.at(e.value);
-        else
+        else {
+          chart.tempo.push_back({std::llround(us), 0});
           advance(table.at(e.value) / 192);
+        }
+        chart.tempo.push_back({std::llround(us), bpm});
       } else if (auto track = View("476").find(e.kind); track != View::npos) {
         chart.visuals.push_back(
             {std::llround(us), int(track), uint32_t(e.value)});
@@ -553,9 +559,14 @@ Mapping layout(Mode mode, uint32_t laneSeed) {
   if (mode == Mode::Mirror)
     std::reverse(m.begin(), m.begin() + 7);
   if (mode == Mode::Random) {
-    std::mt19937 rng(laneSeed);
-    for (int i = 6; i > 0; --i)
-      std::swap(m[i], m[draw(rng, i + 1)]);
+    LaneRandom rng(laneSeed);
+    auto available = identity;
+    for (int dest = 0; dest < 7; ++dest) {
+      int index = rng.pick(7 - dest);
+      m[available[index]] = dest;
+      std::move(available.begin() + index + 1, available.begin() + 7 - dest,
+                available.begin() + index);
+    }
   }
   return m;
 }

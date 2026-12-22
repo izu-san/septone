@@ -10,19 +10,19 @@
 namespace settings {
 namespace fs = std::filesystem;
 namespace {
-constexpr int select = SelectionContext, decide = DecideContext,
-              game = GameContext, result = ResultContext;
+constexpr int select = 1, game = 2, result = 4;
 struct Field {
   const char *name;
   int contexts;
 };
 constexpr Field fields[] = {{"Move up", select},
                             {"Move down", select},
-                            {"Open / Start", select | decide},
+                            {"Open", select},
                             {"Parent folder", select},
-                            {"Score history", select},
-                            {"Cycle layout shortcut", decide},
-                            {"Leave song", decide | game | result},
+                            {"Reserved", 0},
+                            {"START", select | game | result},
+                            {"SELECT", select | game | result},
+                            {"Leave song", game | result},
                             {"Key 1", game},
                             {"Key 2", game},
                             {"Key 3", game},
@@ -31,12 +31,9 @@ constexpr Field fields[] = {{"Move up", select},
                             {"Key 6", game},
                             {"Key 7", game},
                             {"Scratch", game},
-                            {"Toggle BGA", game},
-                            {"Retry song", game | result},
-                            {"Reroll random lanes", game | result},
-                            {"Retry score save", result},
+                            {"Reserved", 0},
                             {"Scratch 2", game},
-                            {"Settings", select},
+
                             {"Master volume", 0},
                             {"Show BGA", 0},
                             {"Axis", 0},
@@ -53,21 +50,21 @@ bool validGuid(const std::string &id) {
          id.find_first_not_of('0') != std::string::npos;
 }
 static_assert(std::size(fields) == Stop + 1);
-constexpr int selectionItems[] = {Up, Down, Open, Parent, History};
+constexpr int selectionItems[] = {Up, Down, Open, Parent};
 constexpr int playItems[] = {Key1, Key2, Key3, Key4, Key5, Key6, Key7, Scratch};
-constexpr int commands[] = {Layout, Leave, Bga, Retry, Reroll, Save};
+constexpr int commands[] = {Start, Select, Leave};
 constexpr int media[] = {Volume, ShowBga};
 constexpr Category groups[] = {{"Song selection", selectionItems},
                                {"Play keys", playItems},
                                {"Commands", commands},
                                {"Audio & video", media}};
-constexpr int padSelection[] = {Up, Down, Open, Parent, History, Settings};
+constexpr int systemButtons[] = {Start, Select};
 constexpr int padItems[] = {Key1, Key2, Key3,    Key4,         Key5,
                             Key6, Key7, Scratch, SecondScratch};
 constexpr int turntable[] = {Axis, Direction, Travel, Noise, Stop};
-constexpr Category padGroups[] = {{"Song selection", padSelection},
+constexpr Category padGroups[] = {{"System buttons", systemButtons},
                                   {"Play keys", padItems},
-                                  groups[2],
+
                                   {"Turntable", turntable}};
 std::string name(SDL_Scancode code) {
   if (code >= SDL_SCANCODE_A && code <= SDL_SCANCODE_Z)
@@ -116,14 +113,39 @@ Options read(const fs::path &file) {
   in.imbue(std::locale::classic());
   Options o;
   int version;
-  if (!(in >> version) || version < 1 || version > 4 ||
+  if (!(in >> version) || version < 1 || version > 6 ||
       (version < 3 && raw.size() > 512))
     throw std::runtime_error("Unknown settings version");
-  for (auto &k : o.keys) {
+  constexpr int legacy[] = {
+      Up,   Down, Open, Parent,        History, -1,   Leave,   Key1,
+      Key2, Key3, Key4, Key5,          Key6,    Key7, Scratch, -1,
+      -1,   -1,   -1,   SecondScratch, -1};
+  for (int i = 0; i < (version >= 5 ? int(Count) : 19); i++) {
     int value;
-    if (!(in >> value) || value < 0 || value >= SDL_SCANCODE_COUNT)
+    if (!(in >> value) || value < 0 || value >= SDL_SCANCODE_COUNT ||
+        name(SDL_Scancode(value)).empty())
       throw std::runtime_error("Invalid scancode");
-    k = static_cast<SDL_Scancode>(value);
+    int slot = version >= 5 ? i : legacy[i];
+    if (slot >= 0)
+      o.keys[slot] = SDL_Scancode(value);
+  }
+  if (version < 5) {
+    for (int i : {int(Start), int(Select)}) {
+      auto free = [&](SDL_Scancode k) {
+        for (int j = 0; j < Count; j++)
+          if (i != j && o.keys[j] == k)
+            return false;
+        return true;
+      };
+      if (!free(o.keys[i]))
+        o.keys[i] = Options{}.keys[i];
+      if (!free(o.keys[i]))
+        for (int k = SDL_SCANCODE_A; k <= SDL_SCANCODE_0; k++)
+          if (free(SDL_Scancode(k))) {
+            o.keys[i] = SDL_Scancode(k);
+            break;
+          }
+    }
   }
   int reserved;
   if (!(in >> reserved >> o.visible >> o.volume) || reserved < 0 ||
@@ -135,15 +157,22 @@ Options read(const fs::path &file) {
   if (mapped) {
     if (!std::isspace(in.peek()) || !(in >> o.pad.guid))
       throw std::runtime_error("Missing device");
-    for (int i = 0; i <= (version == 4 ? Settings : SecondScratch); ++i)
-      if (!(in >> o.pad.buttons[i]))
-        throw std::runtime_error("Missing button");
+    int count = version >= 5 ? SecondScratch + 1 : version == 4 ? 21 : 20;
+    for (int i = 0; i < count; i++) {
+      int b;
+      if (!(in >> b) || b < 0 || b > 256)
+        throw std::runtime_error("Invalid button");
+      int slot = version >= 5 ? i : legacy[i];
+      if (slot == Start || slot == Select ||
+          (slot >= Key1 && slot <= Scratch) || slot == SecondScratch)
+        o.pad.buttons[slot] = b;
+      else if (version >= 5 && b)
+        throw std::runtime_error("Unexpected button");
+    }
   }
-  if ((version == 4) != o.pad.extended())
-    throw std::runtime_error("Controller map does not match profile version");
   if (version >= 3) {
     int count;
-    if (!(in >> count) || count < (version == 4 ? 0 : 1) || count > 16)
+    if (!(in >> count) || count < (version >= 4 ? 0 : 1) || count > 16)
       throw std::runtime_error("Invalid calibration count");
     for (int i = 0; i < count; ++i) {
       std::string guid;
@@ -155,6 +184,23 @@ Options read(const fs::path &file) {
         throw std::runtime_error("Invalid calibration record");
     }
   }
+  auto &v = o.view;
+  if (version < 6)
+    v.gauge = 2;
+  if (version >= 5 && !(in >> v.mode >> v.duration >> v.cover >> v.lift >>
+                        v.sudden >> v.lifted))
+    throw std::runtime_error("Invalid lane settings");
+  if (version == 6 && !(in >> v.gauge >> v.shift >> v.fix >> v.speed))
+    throw std::runtime_error("Invalid play options");
+  if (version == 6) {
+    int offset;
+    if (!(in >> v.assist >> offset >> v.autoTiming >> v.autoBga) ||
+        offset < 0 || offset > 1000)
+      throw std::runtime_error("Invalid assist options");
+    v.offset = offset - 500;
+  }
+  if (version == 5 && v.mode > 2)
+    throw std::runtime_error("Invalid legacy layout");
   if (!(in >> std::ws).eof() || !o.error().empty())
     throw std::runtime_error("Invalid settings");
   return o;
@@ -165,20 +211,9 @@ std::span<const Category> categories(bool controller) {
     return padGroups;
   return groups;
 }
-bool Pad::resultOnly(int action) const {
-  if ((action != Retry && action != Reroll) || !buttons[action])
-    return false;
-  for (int lane = Key1; lane <= Key7; ++lane)
-    if (buttons[lane] == buttons[action])
-      return true;
-  return false;
-}
-int Pad::contexts(int action) const {
-  return resultOnly(action) ? ResultContext : fields[action].contexts;
-}
-int Pad::action(int button, Context context) const {
-  for (int i = 0; i <= Settings; i++)
-    if (button && buttons[i] == button && (contexts(i) & context))
+int Pad::action(int button) const {
+  for (int i = 0; i <= SecondScratch; i++)
+    if (button && buttons[i] == button)
       return i;
   return -1;
 }
@@ -197,17 +232,25 @@ std::string Options::error() const {
       return "Invalid calibration";
   if (!pad.guid.empty() && !validGuid(pad.guid))
     return "Invalid device";
-  for (int i = 0; i <= Settings; i++) {
+  for (int i = 0; i <= SecondScratch; i++) {
     int b = pad.buttons[i];
     if (!b)
       continue;
-    if (pad.guid.empty() || b < 1 || b > 256)
+    if (pad.guid.empty() || b < 1 || b > 256 || i < Start || i == Leave ||
+        i == Save)
       return "Invalid button";
     for (int j = 0; j < i; j++)
-      if (pad.buttons[j] == b && (pad.contexts(i) & pad.contexts(j)))
+      if (pad.buttons[j] == b)
         return std::string("Button conflict - ") + caption(j) + " and " +
                caption(i);
   }
+  if (view.assist < 0 || view.assist > 127 || view.offset < -500 ||
+      view.offset > 500 || view.mode < 0 || view.mode > 9 || view.gauge < 0 ||
+      view.gauge > 5 || view.shift < 0 || view.shift > 4 || view.fix < 0 ||
+      view.fix > 4 || view.speed < 1 || view.speed > 2000 ||
+      view.duration < 1 || view.duration > 10000 || view.cover < 0 ||
+      view.cover > 1000 || view.lift < 0 || view.lift > 1000)
+    return "Invalid lane settings";
   if (volume < 0 || volume > 100 || volume % 10)
     return "Invalid volume";
   for (int i = 0; i < Count; ++i) {
@@ -248,28 +291,28 @@ void save(const fs::path &file, const Options &o) {
   if (fs::exists(file) && access(file.c_str(), W_OK) != 0)
     throw std::runtime_error("Read-only settings");
   fs::create_directories(file.parent_path());
-  bool extended = o.pad.extended();
-  std::string data = extended                  ? "4"
-                     : !o.calibrations.empty() ? "3"
-                     : o.pad.guid.empty()      ? "1"
-                                               : "2";
+  std::string data = "6";
   for (auto k : o.keys)
     data += " " + std::to_string(k);
   data += " 0 " + std::to_string(o.visible) + " " + std::to_string(o.volume);
-  if (extended || !o.calibrations.empty())
-    data += o.pad.guid.empty() ? " 0" : " 1";
+  data += o.pad.guid.empty() ? " 0" : " 1";
   if (!o.pad.guid.empty()) {
     data += " " + o.pad.guid;
-    for (int i = 0; i <= (extended ? Settings : SecondScratch); ++i)
+    for (int i = 0; i <= SecondScratch; ++i)
       data += " " + std::to_string(o.pad.buttons[i]);
   }
-  if (extended || !o.calibrations.empty()) {
+  {
     data += " " + std::to_string(o.calibrations.size());
     for (auto &[id, c] : o.calibrations)
       data += " " + id + " " + std::to_string(c.axis) + " " +
               std::to_string(c.inverted) + " " + std::to_string(c.travel) +
               " " + std::to_string(c.noise) + " " + std::to_string(c.stopMs);
   }
+  auto &v = o.view;
+  for (int value : {v.mode, v.duration, v.cover, v.lift, int(v.sudden),
+                    int(v.lifted), v.gauge, v.shift, v.fix, v.speed, v.assist,
+                    v.offset + 500, int(v.autoTiming), int(v.autoBga)})
+    data += " " + std::to_string(value);
   data += "\n";
   auto temp = file.string() + ".XXXXXX";
   int fd = mkstemp(temp.data());
@@ -409,9 +452,10 @@ void Editor::press(SDL_Scancode code) {
       calibrate();
     else if (selected() == Volume)
       draft->volume = draft->volume ? draft->volume - 10 : 100;
-    else if (selected() == ShowBga)
+    else if (selected() == ShowBga) {
       draft->visible = !draft->visible;
-    else
+      draft->view.autoBga = false;
+    } else
       capture = true;
     break;
   case SDL_SCANCODE_F10:
@@ -430,15 +474,28 @@ void Editor::press(SDL_Scancode code) {
     break;
   }
 }
+void Editor::remember(LaneView view, bool bga) {
+  if (active.view == view && active.visible == bga)
+    return;
+  active.visible = bga;
+  active.view = view;
+  if (!warning.empty() || file.empty())
+    return;
+  try {
+    save(file, active);
+  } catch (const std::exception &) {
+    message = "Could not save play options.";
+  }
+}
 std::string Editor::footer() const {
   if (!warning.empty())
     return "F2 Settings    " + warning;
-  auto button = active.pad.buttons[Settings];
-  auto shortcut =
-      button ? "F2/B" + std::to_string(button - 1) : std::string("F2");
-  return shortcut + " Settings    " + active.label(Up) + "/" +
-         active.label(Down) + " Move    " + active.label(Open) + " Open    " +
-         active.label(Parent) + " Parent    " + active.label(History) +
-         " History";
+  if (!active.pad.guid.empty() &&
+      (!active.pad.buttons[Start] || !active.pad.buttons[Select]))
+    return "F2 Settings    Bind START and SELECT in Controller > System "
+           "buttons";
+  return "F2 Settings    " + active.label(Up) + "/" + active.label(Down) +
+         " Move    " + active.label(Open) + " Open    " + active.label(Parent) +
+         " Parent    " + active.label(Start) + " Options";
 }
 } // namespace settings

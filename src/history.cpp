@@ -19,6 +19,18 @@ std::string ruleKey(const bms::ChartRules &rules) {
 }
 
 std::string describe(std::string_view key) {
+  std::string label;
+  if (key.starts_with("assist-")) {
+    key.remove_prefix(7);
+    label = "Assist ";
+  }
+  if (key.starts_with("g")) {
+    if (key.size() < 5 || key[1] < '0' || key[1] > '5' || key[2] < '0' ||
+        key[2] > '4' || key[3] != '-')
+      throw std::runtime_error("Unknown gauge");
+    label += std::format("Gauge {} / Shift {} ", key[1], key[2]);
+    key.remove_prefix(4);
+  }
   bms::ChartRules rules;
   auto parse = [](std::string_view part, auto &value) {
     auto end = part.data() + part.size();
@@ -30,7 +42,7 @@ std::string describe(std::string_view key) {
       !parse(key.substr(prefix.size(), split - prefix.size()), rules.rank) ||
       !parse(key.substr(split + 2), rules.total) || ruleKey(rules) != key)
     throw std::runtime_error("Unknown score rules");
-  return conditions(rules);
+  return label.empty() ? conditions(rules) : label + rules.label();
 }
 
 std::string digest(std::string_view data, const char *algorithm) {
@@ -253,7 +265,8 @@ std::string identity(std::string_view bytes, const std::string &expected) {
 }
 Record finish(std::string chart, uint32_t seed, int mode, bms::Mapping mapping,
               bool loss, const scoring::Result &result,
-              const bms::ChartRules &rules) {
+              const bms::ChartRules &rules, int gauge, int shift,
+              bool assisted) {
   std::random_device rng;
   Record r{std::format("{:08x}{:08x}{:08x}{:08x}", rng(), rng(), rng(), rng()),
            chart,
@@ -266,7 +279,10 @@ Record finish(std::string chart, uint32_t seed, int mode, bms::Mapping mapping,
            0,
            result.lamp,
            {},
-           ruleKey(rules)};
+           std::string(assisted ? "assist-" : "") +
+               (gauge == 2 && !shift ? std::string{}
+                                     : std::format("g{}{}-", gauge, shift)) +
+               ruleKey(rules)};
   for (int lane : mapping)
     r.mapping += char('0' + lane);
   for (auto &o : result.trace)
@@ -293,11 +309,12 @@ Lines Summary::lines() const {
     char date[32]{};
     if (gmtime_r(&t, &tm))
       std::strftime(date, sizeof date, "%Y-%m-%d", &tm);
-    return std::format("  {} UTC  {} {}  seed {}{}", date,
-                       r.mode == 0   ? "Normal"
-                       : r.mode == 1 ? "Mirror"
-                                     : "Random",
-                       lanes, r.seed, r.loss ? " LOSS" : "");
+    static constexpr const char *names[] = {
+        "Normal", "Mirror",   "Random",  "R-Random", "S-Random",
+        "Spiral", "H-Random", "All-Scr", "Random+",  "S-Random+"};
+    auto name = r.mode >= 0 && r.mode < 10 ? names[r.mode] : "Unknown";
+    return std::format("  {} UTC  {} {}  seed {}{}", date, name,
+                       r.mode < 4 ? lanes : "", r.seed, r.loss ? " LOSS" : "");
   };
   return {std::format("Previous   EX {}  BP {}  {}", previous->ex, previous->bp,
                       lamps[int(previous->lamp)]) +

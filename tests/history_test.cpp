@@ -213,3 +213,17 @@ TEST_F(History, LatestCompletedConditions) {
   sqlite3_close(db);
   EXPECT_THROW(read(path, "chart"), std::runtime_error);
 }
+
+TEST_F(History, GaugeAndAssistPartitions) {
+  auto record = [](int gauge, int shift, bool assist) {
+    return finish("chart", 42, 2, bms::layout(bms::Mode::Random, 42), false, {},
+                  bms::ChartRules{.rank = 100, .total = 300}, gauge, shift,
+                  assist);
+  };
+  auto standard = record(2, 0, false);
+  EXPECT_FALSE(save(path, standard).previous);
+  EXPECT_FALSE(save(path, record(3, 0, false)).previous);
+  EXPECT_FALSE(save(path, record(3, 1, false)).previous);
+  EXPECT_FALSE(save(path, record(2, 0, true)).previous);
+  EXPECT_EQ(save(path, record(2, 0, false)).previous, standard);
+}

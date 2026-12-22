@@ -1,5 +1,7 @@
 #pragma once
+#include "lane_view.hpp"
 #include "text.hpp"
+#include <chrono>
 
 #include <filesystem>
 #include <memory>
@@ -7,6 +9,10 @@
 #include <string>
 #include <vector>
 
+// Immutable after the render worker publishes its first frame. Microseconds.
+struct SkinTiming {
+  int64_t input{}, scene{}, fade{}, load{}, play{}, close{}, margin{};
+};
 struct Element {
   std::string id;
   float x, y, w, h;
@@ -27,26 +33,35 @@ public:
   explicit Selection(const std::filesystem::path &entry,
                      const std::filesystem::path &tables = {});
   ~Selection();
+  SkinTiming timing;
   // A script failure is terminal. Discard the preview if move throws.
   void move(int step);
+  void panel(int number, const settings::LaneView &, bool bga);
   void open();
   void back();
   void save() const;
   const auto &highlighted() const { return row; }
   const auto &confirmed() const { return selectedChart; }
   bool visible(const std::string &id) const;
+  bool folder() const { return directory; }
+
   const auto &items() const { return elements; }
   const auto &title() const { return current; }
   float width() const { return w; }
   float height() const { return h; }
 
 private:
-  void update(int step, const char *action);
+  void update(int step, const char *action, int panel = 0);
+  settings::LaneView view;
+  bool bga = true;
   struct Script;
   std::unique_ptr<Script> script;
   std::vector<Element> elements;
   std::string current, cursor;
   std::filesystem::path cursorFile;
   std::optional<ConfirmedChart> selectedChart, row;
+  bool directory = false;
   float w, h;
+  const std::chrono::steady_clock::time_point epoch =
+      std::chrono::steady_clock::now();
 };

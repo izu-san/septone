@@ -172,6 +172,12 @@ TEST(Stage, LocalPlayback) {
                });
     EXPECT_FALSE(stage.failed);
     EXPECT_EQ(count, 12);
+    if (screen == Screen::Decide)
+      EXPECT_EQ(stage.timing.scene, 3000000);
+    if (screen == Screen::Game)
+      EXPECT_EQ(stage.timing.load, 3500000);
+    if (screen == Screen::Result)
+      EXPECT_EQ(stage.timing.scene, 3600000000LL);
   }
 }
 } // namespace
@@ -211,29 +217,38 @@ TEST(Stage, Retry) {
   a.input(layout[6], true, 210000);
   EXPECT_TRUE(a.view.loss);
 }
-TEST(Stage, Commands) {
-  std::mt19937 rng(21);
+TEST(Stage, SceneAndResultTiming) {
+  using namespace settings;
+  Flow flow;
   Snapshot view;
-  auto m = bms::layout(bms::Mode::Normal, 0);
-  EXPECT_FALSE(control(view, m, rng, SDL_SCANCODE_RIGHT));
-  EXPECT_FALSE(control(view, m, rng, SDL_SCANCODE_RIGHT));
-  EXPECT_TRUE(control(view, m, rng, SDL_SCANCODE_RETURN));
-  auto original = m;
-  view.screen = Screen::Result;
-  view.miss = 45;
-  view.held = 127;
-  EXPECT_TRUE(control(view, m, rng, SDL_SCANCODE_R));
-  EXPECT_EQ(m, original);
-  EXPECT_EQ(view.held, 0);
-  EXPECT_FALSE(view.miss);
-  EXPECT_EQ(view.screen, Screen::Game);
-  EXPECT_FALSE(control(view, m, rng, SDL_SCANCODE_V));
-  EXPECT_FALSE(view.hidden);
-  EXPECT_FALSE(control(view, m, rng, SDL_SCANCODE_B));
-  EXPECT_TRUE(view.hidden);
-  EXPECT_TRUE(control(view, m, rng, SDL_SCANCODE_N));
-  EXPECT_NE(m, original);
-  EXPECT_FALSE(view.hidden);
+  flow.timing = {700000, 3000000, 500000};
+  flow.begin(0);
+  EXPECT_EQ(flow.advance(view, 3500000), Command::None);
+  EXPECT_EQ(flow.advance(view, 3500001), Command::Play);
+  flow.begin(0);
+  flow.edge(view, Key1, true, true, 100);
+  EXPECT_EQ(flow.advance(view, 700000), Command::None);
+  EXPECT_EQ(flow.advance(view, 700001), Command::None);
+  EXPECT_EQ(flow.advance(view, 1200002), Command::Play);
+  flow.timing = {500000, 4000000, 1000000};
+  flow.begin(0);
+  view = Snapshot{Screen::Result};
+  EXPECT_EQ(flow.advance(view, 5000001), Command::Leave);
+  for (int mode : {0, 1, 2})
+    for (int key : {Key1, Key5, Key7}) {
+      view = Snapshot{Screen::Result, mode};
+      flow.begin(0);
+      flow.edge(view, key, true, false, 499999);
+      EXPECT_EQ(flow.advance(view, 500000), Command::None);
+      flow.edge(view, key, false, false, 500000);
+      flow.edge(view, key, true, false, 600000);
+      EXPECT_EQ(flow.advance(view, 1599999), Command::None);
+      EXPECT_EQ(flow.advance(view, 1600001), key == Key5   ? Command::Reroll
+                                             : key == Key7 ? Command::Retry
+                                                           : Command::Leave);
+      flow.edge(view, key, false, false, 1600001);
+      EXPECT_EQ(flow.advance(view, 1600002), Command::Leave);
+    }
 }
 TEST(Stage, AudioOverflowKeepsScoreEdges) {
   Timeline t(bms::parse("#BPM 120\n#00059:0101\n", 0, true));
@@ -333,9 +348,9 @@ TEST(Stage, LiveChartRules) {
   EXPECT_EQ(narrow.rules.label(), "Rank 75%   TOTAL 132");
   std::mt19937 rng(35);
   auto mapping = bms::layout(bms::Mode::Random, 42);
-  Snapshot s{Screen::Result, 2};
-  for (auto key : {SDL_SCANCODE_R, SDL_SCANCODE_N}) {
-    ASSERT_TRUE(control(s, mapping, rng, key));
+  for (int i = 0; i < 2; i++) {
+    if (i)
+      mapping = bms::layout(bms::Mode::Random, rng());
     auto at = run(narrow, mapping, 15000);
     auto beyond = run(narrow, mapping, 15001);
     auto clear = run(wide, mapping, 15001);
@@ -383,4 +398,117 @@ TEST(Stage, BmsonRulesAndBounds) {
     c.rules.total = total;
     EXPECT_THROW((void)Timeline(c), play::UnsupportedRules);
   }
+}
+TEST(Stage, NoManualTransitions) {
+  Timeline t(bms::parse("#BPM 120\n#00019:01\n", 0, true));
+  audio::Song song;
+  auto layout = bms::layout(bms::Mode::Normal, 0);
+  std::mt19937 rng;
+  Attempt a(t, song, layout);
+  auto press = [&](SDL_Scancode code) {
+    SDL_Event e{};
+    e.type = SDL_EVENT_KEY_DOWN;
+    e.key.down = true;
+    e.key.scancode = code;
+    return dispatch(a, e, 0, 0);
+  };
+  a.view.screen = Screen::Decide;
+  press(SDL_SCANCODE_RIGHT);
+  EXPECT_EQ(a.view.mode, 0);
+  EXPECT_EQ(press(SDL_SCANCODE_RETURN), Command::None);
+  a.view.screen = Screen::Game;
+  EXPECT_EQ(press(SDL_SCANCODE_R), Command::None);
+  a.view.screen = Screen::Result;
+  EXPECT_EQ(press(SDL_SCANCODE_N), Command::None);
+}
+
+TEST(Stage, PreparationAndResultHolds) {
+  using namespace settings;
+  Flow f;
+  Snapshot s{Screen::Game};
+  f.timing = {0, 0, 0, 3500000, 1200000};
+  f.begin(0);
+  f.edge(s, Start, true, true, 10);
+  f.edge(s, Start, false, true, 10000);
+  f.edge(s, Start, true, true, 100000);
+  EXPECT_FALSE(s.options.view.sudden);
+  s.options.view.lifted = true;
+  f.adjust(s.options.view, 1);
+  EXPECT_EQ(s.options.view.lift, 99);
+  f.edge(s, Start, false, true, 200000);
+  f.edge(s, Select, true, false, 400000);
+  f.edge(s, Key2, true, false, 500000);
+  EXPECT_EQ(s.options.view.duration, 501);
+  EXPECT_EQ(f.advance(s, 100000000), Command::None);
+  f.edge(s, Select, false, false, 100000001);
+  EXPECT_EQ(f.advance(s, 101000002), Command::None);
+  EXPECT_TRUE(s.ready);
+  EXPECT_EQ(f.advance(s, 102200003), Command::Audio);
+  s.now = 100000;
+  f.edge(s, Start, true, true, 102300002);
+  f.edge(s, Key4, true, true, 102300003);
+  EXPECT_EQ(s.options.view.duration, 401);
+  EXPECT_EQ(f.advance(s, 102300004), Command::Audio);
+  f.release(true);
+  s.screen = Screen::Result;
+  f.begin(0);
+  f.timing = {500000, 4000000, 1000000};
+  f.edge(s, Key6, true, true, 600000);
+  EXPECT_EQ(f.advance(s, 2000000), Command::None);
+  f.edge(s, Key7, true, true, 2100000);
+  f.edge(s, Key5, true, false, 2200000);
+  EXPECT_EQ(f.advance(s, 3100001), Command::Reroll);
+  f.release(false);
+  EXPECT_EQ(f.advance(s, 3100001), Command::Retry);
+  f.release(true);
+  EXPECT_EQ(f.advance(s, 3100001), Command::Leave);
+}
+
+TEST(Stage, GaugeAndGraph) {
+  auto chart = bms::parse("#BPM 120\n#00019:01010101", 0, true);
+  Timeline t(chart);
+  audio::Song song;
+  settings::LaneView v;
+  v.gauge = 5;
+  Attempt a(t, song, bms::layout(bms::Mode::Normal, 0), v);
+  std::array<float, 2> out{};
+  a.engine.mix(out, 0);
+  a.tick(400000);
+  EXPECT_TRUE(a.result().stopped);
+  EXPECT_EQ(a.view.screen, Screen::Result);
+  a.flow.edge(a.view, settings::Key6, true, true, 600000);
+  EXPECT_EQ(a.view.graph, 0);
+}
+TEST(Stage, CustomJudgeAndLegacy) {
+  auto chart = bms::parse("#BPM 120\n#00059:0101", 0, true);
+  settings::LaneView v;
+  v.assist = 9;
+  Timeline t(chart, v.assist);
+  EXPECT_FALSE(t.notes.front().end);
+  audio::Song song;
+  Attempt a(t, song, bms::layout(bms::Mode::Normal, 0), v);
+  std::array<float, 2> out{};
+  a.engine.mix(out, 0);
+  a.input(6, true, 50000);
+  ASSERT_EQ(a.result().trace.size(), 1u);
+  EXPECT_EQ(a.result().trace.front().grade, scoring::Grade::PG);
+}
+TEST(Stage, SkinTimesAndCancel) {
+  Flow f;
+  Snapshot s;
+  f.timing = {13, 100, 9};
+  f.begin(0);
+  f.edge(s, settings::Leave, true, false, 3);
+  EXPECT_EQ(f.advance(s, 12), Command::None);
+  EXPECT_EQ(f.advance(s, 14), Command::None);
+  EXPECT_EQ(f.advance(s, 23), Command::None);
+  EXPECT_EQ(f.advance(s, 24), Command::Leave);
+  s = Snapshot{Screen::Game};
+  f.timing = {0, 0, 0, 2000000, 123};
+  f.begin(0);
+  EXPECT_EQ(f.advance(s, 2000000), Command::None);
+  EXPECT_FALSE(s.ready);
+  EXPECT_EQ(f.advance(s, 2000001), Command::None);
+  EXPECT_TRUE(s.ready);
+  EXPECT_EQ(f.advance(s, 2000125), Command::Audio);
 }

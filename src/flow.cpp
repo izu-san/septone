@@ -1,0 +1,130 @@
+#include "stage.hpp"
+#include <algorithm>
+
+namespace play {
+using namespace settings;
+
+void Flow::release(bool pad) {
+  held[pad] = 0;
+  if (pad)
+    motion = {};
+}
+void Flow::begin(int64_t now) {
+  since = now;
+  cancelled = false;
+  fade = ready = both = lastStart = -1;
+  released = now;
+  speedSteps = 0;
+  baseDuration = 0;
+  for (auto &mask : held)
+    mask &= (1u << Start) | (1u << Select);
+  motion = {};
+}
+void Flow::adjust(LaneView &v, int direction) {
+  if (pressed(Select)) {
+    v.duration = std::clamp(v.duration + direction, 1, 10000);
+    speedSteps = baseDuration = 0;
+  } else if (pressed(Start)) {
+    if (v.sudden || !v.lifted)
+      v.cover = std::clamp(v.cover + direction, 0, 1000);
+    else
+      v.lift = std::clamp(v.lift - direction, 0, 1000);
+  }
+}
+void Flow::edge(Snapshot &s, int action, bool down, bool pad, int64_t now) {
+  if (action < 0 || action > SecondScratch)
+    return;
+  unsigned bit = 1u << action;
+  bool old = pressed(action);
+  if (down)
+    held[pad] |= bit;
+  else
+    held[pad] &= ~bit;
+  if (old == pressed(action))
+    return;
+  bool system = action == Start || action == Select;
+  if (system)
+    released = now;
+  if (!down)
+    return;
+  bool lane = action >= Key1 && action <= Key7;
+  if (s.screen == Screen::Result) {
+    if (action == Key6 && now - since > timing.input && fade < 0)
+      s.graph = (s.graph + 1) % 6;
+    if (((lane && action != Key6) || action == Leave || action == Open) &&
+        now - since > timing.input && fade < 0)
+      fade = now;
+  } else if (s.screen == Screen::Game) {
+    auto &v = s.options.view;
+    if (action == Start && !pressed(Select)) {
+      if (lastStart >= 0 && now - lastStart < 500000) {
+        v.sudden = !v.sudden;
+        lastStart = -1;
+      } else
+        lastStart = now;
+    }
+    if (pressed(Start) == pressed(Select))
+      return;
+    if (action == Scratch || action == SecondScratch)
+      adjust(v, action == Scratch ? 1 : -1);
+    if (lane) {
+      int step = (action - Key1) % 2 ? 1 : -1;
+      if (pressed(Select))
+        adjust(v, step);
+      else if (!v.fix)
+        v.speed = std::clamp(v.speed + step * 25, 1, 2000);
+      else {
+        if (!baseDuration)
+          baseDuration = v.duration;
+        // Fixed HS changes by one quarter of the initial speed per press.
+        speedSteps = std::clamp(speedSteps + step, -3, baseDuration * 4);
+        v.duration = std::clamp((baseDuration * 4 + (4 + speedSteps) / 2) /
+                                    (4 + speedSteps),
+                                1, 10000);
+      }
+    }
+  }
+}
+Command Flow::advance(Snapshot &s, int64_t now) {
+  auto elapsed = now - since;
+  bool chord = pressed(Start) && pressed(Select);
+  if (s.screen == Screen::Game) {
+    if (!chord)
+      both = -1;
+    else if (both < 0)
+      both = now;
+    else if (now - both > 1000000)
+      return Command::Leave;
+    s.adjusting = pressed(Start) || pressed(Select);
+    if (ready < 0 && !s.adjusting && elapsed > timing.load &&
+        now - released > 1000000)
+      ready = now;
+    s.ready = ready >= 0;
+    if (s.ready && now - ready > timing.play)
+      return Command::Audio;
+    return Command::None;
+  }
+  bool decide = s.screen == Screen::Decide;
+  if (fade < 0 && decide && elapsed > timing.input) {
+    cancelled = pressed(Leave) || chord;
+    if (cancelled || pressed(Key1) || pressed(Key3) || pressed(Key5) ||
+        pressed(Key7) || pressed(Open))
+      fade = now;
+  }
+  if (fade < 0 && elapsed > timing.scene)
+    fade = since + timing.scene;
+  if (fade < 0)
+    return Command::None;
+  s.fade =
+      timing.fade ? std::clamp(double(now - fade) / timing.fade, 0., 1.) : 1.;
+  if (now - fade <= timing.fade)
+    return Command::None;
+  if (decide)
+    return cancelled ? Command::Leave : Command::Play;
+  if (pressed(Key5))
+    return Command::Reroll;
+  if (pressed(Key7))
+    return Command::Retry;
+  return Command::Leave;
+}
+} // namespace play

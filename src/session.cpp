@@ -4,8 +4,13 @@
 namespace play {
 namespace fs = std::filesystem;
 Attempt::Attempt(const Timeline &t, const audio::Song &song,
-                 bms::Mapping mapping)
-    : timeline(t), judge(t.notes, {t.rules.total, t.rules.rank}), engine(song) {
+                 bms::Mapping mapping, settings::LaneView v)
+    : timeline(t),
+      judge(t.notes, {t.rules.total, t.rules.rank, scoring::Gauge(v.gauge),
+                      scoring::Shift(v.shift), scoring::Gauge::Assist,
+                      bool(v.assist & 1)}),
+      engine(song) {
+  view.options.view = v;
   for (int i = 0; i < 8; i++)
     source.at(mapping[i]) = i;
 }
@@ -32,24 +37,30 @@ constexpr unsigned controllerMask(int lane) {
 void Attempt::scratch(int attack, int64_t us, bool silent) {
   bool held = (keyboardHeld & (1u << 7)) || (buttonHeld & controllerMask(7)) ||
               motion.direction;
-  bool reverse = attack && lastAttack && attack != lastAttack;
+  bool positive = (keyboardHeld & (1u << 7)) || (buttonHeld & (1u << 7)) ||
+                  motion.direction > 0;
+  bool negative = (buttonHeld & alternateScratch) || motion.direction < 0;
+  // A second direction cannot take ownership of an ordinary long note.
+  if (judge.holdingScratch()) {
+    if (auto time = engine.edge(7, false, us, 0, false))
+      judge.advance(std::max(*time, watermark + 1) - 1);
+  }
+  if (judge.holdingScratch()) {
+    if (lastAttack > 0 ? positive : negative)
+      return;
+    input(7, false, us, silent);
+    lastAttack = 0;
+    if (held) {
+      lastAttack = positive ? 1 : -1;
+      view.held |= 1u << 7;
+    }
+    return;
+  }
+  if (attack && lastAttack && attack != lastAttack && (view.held & (1u << 7)))
+    input(7, false, us, true);
   if (attack || !held)
     lastAttack = attack;
-  if (!reverse || !(view.held & (1u << 7))) {
-    input(7, held, us, silent);
-    return;
-  }
-  // Advance past automatic tails before deciding whether to audition.
-  auto time = engine.edge(7, false, us, 0, false);
-  if (!time)
-    return;
-  auto stamp = std::max(*time, watermark + 1);
-  judge.advance(stamp - 1);
-  if (!judge.holdingScratch()) {
-    view.loss |= *time <= watermark;
-    engine.edge(7, false, us, 0);
-    judge.input({7, stamp, true});
-  }
+  input(7, held, us, silent);
 }
 void Attempt::expireMotion(int64_t us) {
   if (motion.expire(us))
@@ -140,43 +151,35 @@ void Attempt::tick(int64_t nowUs) {
   auto &result = judge.result();
   while (seen < result.trace.size()) {
     view.last = result.trace[seen++];
+    auto &v = view.options.view;
+    auto offset = view.last->offset;
+    if (v.autoTiming && view.last->grade <= scoring::Grade::Good &&
+        std::abs(offset) <= 150000)
+      v.offset = std::clamp(
+          v.offset - int((offset + (offset >= 0 ? 15000 : -15000)) / 30000),
+          -500, 500);
     if (view.last->grade == scoring::Grade::Bad ||
         view.last->grade == scoring::Grade::Miss)
       view.miss = view.last->time;
   }
   view.loss |= engine.lost || engine.overloaded;
-  if (watermark >= timeline.finish) {
+  if (result.stopped || watermark >= timeline.finish) {
+    view.graph = view.last ? int(view.last->active) : view.options.view.gauge;
+    auto samples = std::make_shared<Snapshot::Graph>();
+    size_t cursor = 0;
+    for (size_t i = 0; i < samples->size(); ++i) {
+      auto time = timeline.finish * int64_t(i + 1) / int64_t(samples->size());
+      while (cursor < result.trace.size() && result.trace[cursor].time <= time)
+        ++cursor;
+      (*samples)[i] = cursor ? result.trace[cursor - 1].levels
+                             : std::array<float, 6>{20, 20, 20, 100, 100, 100};
+    }
+    view.levels = std::move(samples);
     view.screen = Screen::Result;
     // The editor still tracks physical holds until release across screens.
     view.held = 0;
     view.lamp = result.lamp;
   }
-}
-bool control(Snapshot &s, bms::Mapping &mapping, std::mt19937 &rng,
-             SDL_Scancode code) {
-  using namespace settings;
-  const auto &keys = s.options.keys;
-  code = normalize(code);
-  if (s.screen == Screen::Decide) {
-    if (code == keys[Layout])
-      s.mode = (s.mode + 1) % 3;
-    if (code == keys[Open]) {
-      mapping = bms::layout(bms::Mode(s.mode), rng());
-      s.screen = Screen::Game;
-      return true;
-    }
-    return false;
-  }
-  if (code == keys[Retry] || (code == keys[Reroll] && s.mode == 2)) {
-    if (code == keys[Reroll])
-      mapping = reroll(mapping, rng);
-    s = Snapshot{Screen::Game, s.mode, s.options};
-    s.hidden = !s.options.visible;
-    return true;
-  }
-  if (s.screen == Screen::Game && code == keys[Bga])
-    s.hidden = !s.hidden;
-  return false;
 }
 void persist(Snapshot &view, std::optional<history::Record> &pending,
              const fs::path &path) {
@@ -194,62 +197,66 @@ void persist(Snapshot &view, std::optional<history::Record> &pending,
     view.records = {"History unavailable"};
   }
 }
-Command dispatch(Attempt &attempt, bms::Mapping &mapping, std::mt19937 &rng,
-                 const SDL_Event &e, SDL_WindowID window, int64_t captureUs) {
+Command dispatch(Attempt &attempt, const SDL_Event &e, SDL_WindowID window,
+                 int64_t captureUs) {
   auto &s = attempt.view;
-  if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST && e.window.windowID == window &&
-      s.screen == Screen::Game)
-    attempt.blur(captureUs);
-  if ((e.type != SDL_EVENT_KEY_DOWN && e.type != SDL_EVENT_KEY_UP) ||
-      e.key.windowID != window)
-    return Command::None;
-  if (e.key.down && !e.key.repeat) {
-    auto code = settings::normalize(e.key.scancode);
-    const auto &keys = s.options.keys;
-    if (code == keys[settings::Leave])
-      return Command::Leave;
-    if (s.screen == Screen::Result && code == keys[settings::Save])
-      return Command::Save;
-    if (control(s, mapping, rng, code))
-      return Command::Start;
+  if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST && e.window.windowID == window) {
+    attempt.flow.release(false);
+    attempt.flow.release(true);
+    if (s.screen == Screen::Game)
+      attempt.blur(captureUs);
   }
-  if (s.screen == Screen::Game)
-    attempt.key(e.key.scancode, e.key.down, captureUs, e.key.repeat);
+  if ((e.type != SDL_EVENT_KEY_DOWN && e.type != SDL_EVENT_KEY_UP) ||
+      e.key.windowID != window || e.key.repeat)
+    return Command::None;
+  using namespace settings;
+  auto code = normalize(e.key.scancode);
+  auto &keys = s.options.keys;
+  if (e.key.down && code == keys[Leave] && s.screen == Screen::Game)
+    return Command::Leave;
+  int action = -1;
+  for (int i = Start; i <= Scratch; i++)
+    if (keys[i] == code)
+      action = i;
+  if (s.screen != Screen::Game && code == SDL_SCANCODE_RETURN)
+    action = Open;
+  attempt.flow.edge(s, action, e.key.down, false, captureUs);
+  if (s.screen == Screen::Game && attempt.engine.active())
+    attempt.key(e.key.scancode, e.key.down, captureUs);
   return Command::None;
 }
-Command joystick(Attempt &attempt, bms::Mapping &mapping, std::mt19937 &rng,
-                 settings::Editor &editor, const SDL_Event &event, bool focused,
-                 int64_t time) {
+Command joystick(Attempt &attempt, settings::Editor &editor,
+                 const SDL_Event &event, bool focused, int64_t time) {
   using namespace settings;
   attempt.expireMotion(time);
   if (event.type == SDL_EVENT_JOYSTICK_AXIS_MOTION &&
-      editor.acceptsAxis(event.jaxis, focused))
+      editor.acceptsAxis(event.jaxis, focused)) {
+    auto &flow = attempt.flow;
+    if (attempt.view.screen == Screen::Game &&
+        (flow.pressed(Start) || flow.pressed(Select))) {
+      flow.motion.expire(time);
+      int direction = flow.motion.sample(attempt.view.options.calibration(),
+                                         event.jaxis.value, time);
+      if (direction)
+        flow.adjust(attempt.view.options.view, direction);
+      flow.motion.direction = 0;
+    }
     attempt.axis(event.jaxis.value, time);
+  }
   auto previous = editor.current();
   int edge = editor.joystick(event, focused);
-  if (previous && previous != editor.current())
+  if (previous && previous != editor.current()) {
+    attempt.flow.release(true);
     attempt.disconnect(time);
-  if (!edge)
-    return Command::None;
-  auto &s = attempt.view;
-  auto context = s.screen == Screen::Game     ? GameContext
-                 : s.screen == Screen::Decide ? DecideContext
-                                              : ResultContext;
-  int action = s.options.pad.action(std::abs(edge), context);
-  if (action < 0)
-    return Command::None;
-  if ((action >= Key1 && action <= Scratch) || action == SecondScratch) {
-    attempt.button(action, edge > 0, time);
-    return Command::None;
   }
-  if (edge < 0)
-    return Command::None;
-  if (action == Leave)
-    return Command::Leave;
-  if (action == Save)
-    return Command::Save;
-  return control(s, mapping, rng, s.options.keys[action]) ? Command::Start
-                                                          : Command::None;
+  if (edge) {
+    int action = attempt.view.options.pad.action(std::abs(edge));
+    attempt.flow.edge(attempt.view, action, edge > 0, true, time);
+    if (attempt.view.screen == Screen::Game && attempt.engine.active() &&
+        ((action >= Key1 && action <= Scratch) || action == SecondScratch))
+      attempt.button(action, edge > 0, time);
+  }
+  return Command::None;
 }
 void applyVolume(audio::Song &song, int volume) {
   if (volume != 100)
@@ -264,12 +271,10 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
   std::seed_seq lanes{seed, 0x4c414e45u};
   std::mt19937 rng(lanes);
   auto chart = source.decode(seed, true);
-  Timeline timeline(chart);
+  std::optional<Timeline> prepared(std::in_place, chart);
+  std::optional<audio::Song> samples(std::in_place);
+  RetrySeeds seeds{uint32_t(rng()), std::nullopt, true};
   SDL_HideWindow(selection);
-  auto song = audio::prepare(chart, path.parent_path());
-  for (auto &warning : song.warnings)
-    std::fprintf(stderr, "Warning: %s\n", warning.c_str());
-  applyVolume(song, options.volume);
   std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window(
       SDL_CreateWindow("Septone Play", 960, 540, 0), SDL_DestroyWindow);
   if (!window)
@@ -278,25 +283,51 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
                                    SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0);
   if (!xid)
     throw std::runtime_error("Play requires X11");
-  Snapshot next{Screen::Decide, 0, options};
+  Snapshot next{Screen::Decide, options.view.mode, options};
+  Flow flow;
   next.hidden = !options.visible;
   std::optional<history::Record> pending;
   auto mapping = bms::layout(bms::Mode::Normal, 0);
   settings::InputFocus focus{SDL_GetWindowID(window.get()),
                              SDL_GetKeyboardFocus() == window.get()};
   unsigned generation = 0;
+  auto transition = SDL_GetTicksNS();
   for (;;) {
     // Each generation owns all mutable state. Renderer joins first, then
     // PipeWire stops before the engine or borrowed PCM can be released.
+    if (next.screen == Screen::Game && seeds.reload) {
+      // PlayerResource reloads chart branches independently of lane seeds.
+      if (seeds.branch)
+        chart = source.decode(*seeds.branch, true);
+      auto placed = chart;
+      mapping = arrange(placed, next.mode, seeds.placement);
+      prepared.emplace(placed, next.options.view.assist);
+      samples.reset();
+      samples.emplace(audio::prepare(placed, path.parent_path()));
+      for (auto &warning : samples->warnings)
+        std::fprintf(stderr, "Warning: %s\n", warning.c_str());
+      if (next.options.view.assist & 8)
+        for (int i = 8; i < 16; ++i)
+          samples->keys[i].clear();
+      applyVolume(*samples, options.volume);
+      seeds.reload = false;
+    }
+    auto &timeline = *prepared;
+    auto &song = *samples;
+    bool assisted = timeline.assisted(next.mode, next.options.view.assist);
     Stage stage;
-    Attempt attempt(timeline, song, mapping);
+    Attempt attempt(timeline, song, mapping, next.options.view);
     auto &s = attempt.view;
     s = stage.state = next;
     auto &engine = attempt.engine;
     std::optional<audio::Device> device;
-    auto start = SDL_GetTicksNS();
+    auto start = transition;
+    attempt.flow = flow;
+    attempt.flow.begin(audio::capture(start));
+    attempt.flow.since = INT64_MAX;
     if (s.screen == Screen::Game) {
-      std::fprintf(stderr, "Seed %u attempt %u mapping", seed, ++generation);
+      std::fprintf(stderr, "Seed %u attempt %u mapping", seeds.placement,
+                   ++generation);
       for (auto v : mapping)
         std::fprintf(stderr, " %d", v);
       std::fprintf(stderr, "\n");
@@ -308,13 +339,19 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
     });
     int64_t frames = 0;
     auto last = SDL_GetTicks();
-    bool transition = false;
-    while (!transition) {
+    bool visible = false;
+    int64_t end = -1;
+    for (;;) {
       if (stage.failed)
         throw std::runtime_error("Cannot render play stage");
       SDL_Event e;
       auto pump = SDL_GetTicksNS();
-      while (!transition && SDL_PollEvent(&e)) {
+      if (!visible && stage.ready) {
+        visible = true;
+        attempt.flow.timing = stage.timing;
+        attempt.flow.since = audio::capture(pump);
+      }
+      while (SDL_PollEvent(&e)) {
         if (e.type == SDL_EVENT_QUIT) {
           SDL_PushEvent(&e);
           return;
@@ -325,32 +362,70 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
         Command command;
         if (editor && e.type >= SDL_EVENT_JOYSTICK_AXIS_MOTION &&
             e.type <= SDL_EVENT_JOYSTICK_REMOVED) {
-          command = joystick(
-              attempt, mapping, rng, *editor, e, focus.accepts(e, start),
-              audio::capture(std::max(start, e.common.timestamp)));
+          command =
+              joystick(attempt, *editor, e, focus.accepts(e, start),
+                       audio::capture(std::max(start, e.common.timestamp)));
         } else {
-          if (e.common.timestamp < start)
+          if (e.type == SDL_EVENT_KEY_DOWN && !focus.active)
             continue;
-          command = dispatch(attempt, mapping, rng, e, focus.window,
+          if (e.common.timestamp < start && e.type != SDL_EVENT_KEY_UP &&
+              e.type != SDL_EVENT_WINDOW_FOCUS_LOST)
+            continue;
+          command = dispatch(attempt, e, focus.window,
                              audio::capture(e.common.timestamp));
         }
-        switch (command) {
-        case Command::Leave:
+        if (command == Command::Leave)
           return;
-        case Command::Save:
-          persist(s, pending);
-          break;
-        case Command::Start:
-          pending.reset();
-          transition = true;
-          break;
-        case Command::None:
+      }
+      if (!visible) {
+        SDL_Delay(2);
+        continue;
+      }
+      auto now = audio::capture(SDL_GetTicksNS());
+      if (end >= 0) {
+        auto &timing = attempt.flow.timing;
+        bool failed = attempt.result().stopped;
+        auto elapsed = now - end - (failed ? 0 : timing.margin);
+        auto fade = failed ? timing.close : timing.fade;
+        bool startHeld = attempt.flow.pressed(settings::Start);
+        bool selectHeld = attempt.flow.pressed(settings::Select);
+        if (failed && startHeld != selectHeld) {
+          if (editor)
+            editor->remember(s.options.view, s.options.visible);
+          seeds = retrySeeds(seeds.placement, startHeld, assisted,
+                             !chart.choices.empty(), rng);
+          s = Snapshot{Screen::Game, s.mode, s.options};
+          s.hidden = !s.options.visible;
           break;
         }
+        if (elapsed > fade) {
+          s.screen = Screen::Result;
+          break;
+        }
+        s.fade = fade ? std::clamp(double(elapsed) / fade, 0., 1.) : 1.;
+        {
+          std::lock_guard lock(stage.mutex);
+          stage.state = s;
+        }
+        SDL_Delay(2);
+        continue;
       }
-      if (transition)
+      auto command = attempt.flow.advance(s, now);
+      if (command == Command::Leave)
+        return;
+      if (command == Command::Play || command == Command::Retry ||
+          command == Command::Reroll) {
+        if (command != Command::Play)
+          seeds = retrySeeds(seeds.placement, command == Command::Reroll,
+                             assisted, !chart.choices.empty(), rng);
+        s = Snapshot{Screen::Game, s.mode, s.options};
+        s.hidden = !s.options.visible;
+        pending.reset();
         break;
-      if (!device && s.screen == Screen::Game && stage.ready) {
+      }
+      if (!device && command == Command::Audio) {
+        if (editor)
+          editor->remember(s.options.view, s.options.visible);
         device.emplace(engine);
         device->open();
         last = SDL_GetTicks();
@@ -368,7 +443,9 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
             std::fprintf(stderr,
                          "Result after %lld frames, %lld non-silent blocks\n",
                          (long long)frames, (long long)device->audible.load());
-            break;
+            end = now;
+            device.reset();
+            continue;
           }
         }
       }
@@ -378,13 +455,19 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
       }
       SDL_Delay(2);
     }
-    if (device && s.screen == Screen::Result) {
+    transition = SDL_GetTicksNS();
+    if (end >= 0 && s.screen == Screen::Result) {
+      s.fade = 0;
       device.reset();
-      pending = history::finish(chartId, seed, s.mode, mapping, s.loss,
-                                attempt.result(), timeline.rules);
+      if (editor)
+        editor->remember(s.options.view, s.options.visible);
+      pending = history::finish(
+          chartId, seeds.placement, s.mode, mapping, s.loss, attempt.result(),
+          timeline.rules, s.options.view.gauge, s.options.view.shift, assisted);
       s.bp = pending->bp;
       persist(s, pending);
     }
+    flow = attempt.flow;
     next = s;
   }
 }

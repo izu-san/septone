@@ -24,10 +24,28 @@ struct Timeline {
   std::map<uint32_t, std::string> images;
   std::array<std::vector<Cue>, 3> tracks;
   int64_t finish = 0;
-  explicit Timeline(const bms::Chart &);
+  bool hasHolds = false, variableSpeed = false;
+  bool assisted(int mode, int flags) const;
+  struct Segment {
+    int64_t time;
+    double bpm, bars, running;
+  };
+  std::vector<Segment> scroll;
+  std::array<double, 5> base{};
+  const Segment &segment(int64_t) const;
+  double distance(int64_t) const;
+  explicit Timeline(const bms::Chart &, int assist = 0);
   Frame at(int64_t now, std::optional<int64_t> miss) const;
 };
-bms::Mapping reroll(bms::Mapping, std::mt19937 &);
+
+struct RetrySeeds {
+  uint32_t placement;
+  std::optional<uint32_t> branch;
+  bool reload;
+};
+RetrySeeds retrySeeds(uint32_t, bool reroll, bool assisted, bool branches,
+                      std::mt19937 &);
+bms::Mapping arrange(bms::Chart &, int mode, uint32_t seed);
 void run(SDL_Window *selection, const std::filesystem::path &,
          const std::filesystem::path &, const bms::Source &,
          const std::string &, const settings::Options &,

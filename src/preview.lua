@@ -113,7 +113,9 @@ local function folder(n)
 end
 
 local chosen = {}
+local panel = 0
 local function option(id)
+    if id >= 21 and id <= 23 then return id == panel + 20 end
     if chosen[id] then return true end
     return (id == 1 and folder(current)) or (id == 2 and not folder(current))
 end
@@ -164,16 +166,21 @@ local function copy(library)
 end
 
 -- Module caches and globals belong to one pass only.
+local refs, clock, opened = {}, 0, 0
 local function run(config)
     local state = api("main_state", {
         option = option,
         offset = function() return {x=0,y=0,w=0,h=0,a=0} end,
-        select_pressed = function() return false end,
+        select_pressed = function() return panel == 2 or panel == 3 end,
         text = function(id) return (id == 10 or id == 12) and songs[current] or "" end,
-        number = function() return 0 end,
+        number = function(id) return refs[id] or 0 end,
         timer_off_value = math.mininteger,
-        timer = function() return math.mininteger end,
-        time = function() return 0 end
+        timer = function(id)
+            if id == 11 then return 0 end
+            if panel > 0 and id == 20+panel then return opened end
+            return math.mininteger
+        end,
+        time = function() return clock end
     })
 
     local env = {
@@ -240,6 +247,8 @@ end
 local sources = index(skin.source, "path")
 local images = index(skin.image)
 local sets = index(skin.imageset, "images")
+local selectors = index(skin.imageset)
+local values = index(skin.value)
 local fonts = index(skin.font, "path")
 local texts = index(skin.text)
 
@@ -279,7 +288,13 @@ if entry == "play7ac.luaskin" or entry == "result.luaskin" then
                  src.x or 0,src.y or 0,src.w or -1,src.h or -1,false,0,"",0,0,
                  0,0,0,0,255,255,255,255,false)
         end
-        return skin.w,skin.h,entry
+        local function ms(key)
+            local n = header[key] or skin[key] or 0
+            assert(math.type(n) == "integer" and n >= 0 and n <= 2147483647, "invalid skin time "..key)
+            return n * 1000
+        end
+        return skin.w,skin.h,entry,nil,nil,nil,nil,nil,ms("input"),ms("scene"),ms("fadeout"),
+               ms("loadstart")+ms("loadend"),ms("playstart"),ms("close"),ms("finishmargin")
     end
 end
 
@@ -290,7 +305,7 @@ assert(list.liston[center] and list.listoff[center], "missing center row")
 
 local function visible(item)
     if item.alpha == 0 then return false end
-    if item.timer ~= nil and item.timer ~= 0 and item.timer ~= 11 then return false end
+    if item.timer ~= nil and item.timer ~= 0 and item.timer ~= 11 and (panel == 0 or item.timer ~= 20 + panel) then return false end
     if item.op and type(item.op) ~= "table" then return false end
     for _, id in ipairs(item.op or {}) do
         if type(id) ~= "number" then return false end
@@ -388,7 +403,13 @@ for i, row in ipairs(list.listoff) do
 end
 assert(rows[center], "sparse song list")
 
-return function(step, action)
+return function(step, action, activePanel, mode, duration, sudden, lifted, bga, gauge, shift, fix, now, assist, offset, autoTiming, autoBga)
+    clock = now
+    if panel ~= activePanel then opened = now end
+    panel = activePanel
+    refs = {[43]=0,[54]=0,[42]=mode,[40]=gauge,[55]=fix,[78]=shift,[330]=sudden and 1 or 0,[331]=lifted and 1 or 0,
+            [72]=autoBga and 1 or bga and 0 or 2,[74]=offset,[75]=autoTiming and 1 or 0,[312]=duration,[313]=math.floor(duration*3/5)}
+    for i=1,7 do refs[300+i]=(assist >> (i-1)) & 1 end
     local selected, prefix = nil, ""
     if snapshot ~= "" and action == "open" and folder(current) then
         descend()
@@ -405,7 +426,7 @@ return function(step, action)
     current = (current - 1 + step) % #songs + 1
     local display = prefix .. songs[current]
     for _, item in ipairs(elements) do
-        if visible(item) then paint(item, item.title and display) end
+        if not (type(item.timer) == "number" and item.timer >= 21 and item.timer <= 23) and visible(item) then paint(item, item.title and display) end
     end
     for i, row in ipairs(rows) do
         local n = (current - 1 + i - center) % #songs + 1
@@ -414,9 +435,40 @@ return function(step, action)
         if folder(n) then style = folderLabel end
         if item and visible(item) then paint(item, n == current and display or songs[n], i == center, style) end
     end
+    if panel > 0 then
+        for _, item in ipairs(elements) do
+            if item.timer == panel + 20 and visible(item) then
+                local set = selectors[item.key]
+                local value = values[item.key]
+                local img = item.image
+                if item.key == -110 then paint(item) end
+                if set then img = refs[set.ref] and images[set.images[refs[set.ref]+1]] end
+                if value and refs[value.ref] then
+                    local digits = tostring(refs[value.ref])
+                    for i=1,#digits do
+                        local d = tonumber(digits:sub(i,i)) or 11
+                        local cell = value.w/value.divx
+                        local digit = copy(item)
+                        digit.x = item.x + (i-1)*item.w
+                        digit.image = {x=value.x + d*cell,y=value.y,w=cell,h=value.h}
+                        digit.path = resolve(sources[value.src],true)
+                        paint(digit)
+                    end
+                elseif img and sources[img.src] then
+                    local part = copy(item)
+                    part.image = copy(img)
+                    if refs[img.ref] and img.divy then
+                        part.image.y = (img.y or 0) + refs[img.ref]*img.h/img.divy
+                    end
+                    part.path = resolve(sources[img.src],true)
+                    paint(part)
+                end
+            end
+        end
+    end
     local row = modern and not folder(current) and songs.charts[current] or nil
     local path = row and row.path
     return skin.w, skin.h, display, position(),
            selected and selected.path, selected and selected.digest,
-           path and regular(path) and path, row and row.digest
+           path and regular(path) and path, row and row.digest,nil,nil,nil,nil,nil,nil,nil,folder(current)
 end
