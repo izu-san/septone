@@ -50,6 +50,7 @@ There are no plans to benchmark clients against each other. Investigate Septone 
 ## Design documents
 
 - [Feature inventory and client design](docs/client-design.md)
+- [Prism design guide for native UI](docs/development/prism.md)
 - [C++23 rationale and runtime architecture](docs/native-architecture.md)
 - [Comparison of existing BMS clients](docs/bms-client-comparison.md)
 
@@ -144,7 +145,9 @@ root=~/.local/share/septone/skin
   --tables ~/.local/share/septone/tables/sp/tables.tsv --play "$root"
 ```
 
-Press Enter on a local chart. Right cycles NORMAL, MIRROR and RANDOM. Enter starts play. Use Z S X D C F V in US physical positions and A for scratch. B toggles BGA. During play or results, R retries the same mapping and N rerolls RANDOM while keeping the chart branch. Escape returns to the same row.
+Press F2 in selection for [player settings](docs/specs/settings.md). Use Left and Right to switch categories and Up and Down to browse. Enter rebinds a key, toggles BGA or lowers volume by 10% (wrapping from zero to 100%). During key capture F2 aborts. Outside capture F5 restores draft defaults, Escape cancels and F10 saves. Fix conflicts by editing both bindings before saving. Settings use `$XDG_CONFIG_HOME/septone/settings.conf` (default `~/.config/septone/settings.conf`). If loading fails, move the damaged file aside and restart to save again.
+
+With default bindings, press Enter on a local chart. Right cycles NORMAL, MIRROR and RANDOM. Enter starts play. Use Z S X D C F V in US physical positions and A for scratch. B toggles BGA. During play or results, R retries the same mapping and N rerolls RANDOM while keeping the chart branch. Escape returns to the same row.
 
 This preview uses the Luxe_Flat decide background, WMII_FHD play7ac lane and BGA geometry and static play and result artwork. The client draws notes, holds, judgments, gauge and score. It uses a fixed 1.2 second approach, Normal gauge and the selected chart’s judgment rank and TOTAL. Confirmation and results show the effective values. Unsupported rules return to selection with a warning. See the [single-song specification](docs/specs/play.md).
 

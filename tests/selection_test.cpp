@@ -123,13 +123,38 @@ text={{id="title",ref=10}},destination={row}}
 )";
   Selection skin(entry());
   ASSERT_TRUE(SDL_Init(SDL_INIT_VIDEO));
+  auto original = skin.title();
+  for (auto exit : {SDL_SCANCODE_ESCAPE, SDL_SCANCODE_F10}) {
+    SDL_Event action{};
+    for (auto code : {SDL_SCANCODE_F2, SDL_SCANCODE_DOWN, exit}) {
+      action.type = SDL_EVENT_KEY_DOWN;
+      action.key.scancode = code;
+      ASSERT_TRUE(SDL_PushEvent(&action));
+    }
+    action.type = SDL_EVENT_QUIT;
+    ASSERT_TRUE(SDL_PushEvent(&action));
+    EXPECT_EQ(run_window(&skin, nullptr, root / "profile"), 0);
+    EXPECT_EQ(skin.title(), original);
+    EXPECT_EQ(fs::exists(root / "profile"), exit == SDL_SCANCODE_F10);
+  }
   SDL_Event event{};
   event.type = SDL_EVENT_KEY_DOWN;
+  for (auto code : {SDL_SCANCODE_F2, SDL_SCANCODE_DOWN, SDL_SCANCODE_ESCAPE}) {
+    event.key.scancode = code;
+    event.key.key = SDL_GetKeyFromScancode(code, SDL_KMOD_NONE, false);
+    EXPECT_TRUE(SDL_PushEvent(&event));
+  }
+  event.key.repeat = true;
+  event.key.scancode = SDL_SCANCODE_DOWN;
+  event.key.key = SDLK_DOWN;
+  EXPECT_TRUE(SDL_PushEvent(&event));
+  event.key.repeat = false;
+  event.key.scancode = SDL_SCANCODE_UP;
   event.key.key = SDLK_UP;
   EXPECT_TRUE(SDL_PushEvent(&event));
   event.type = SDL_EVENT_QUIT;
   EXPECT_TRUE(SDL_PushEvent(&event));
-  EXPECT_EQ(run_window(&skin), 0);
+  EXPECT_EQ(run_window(&skin, nullptr, root / "profile"), 0);
   SDL_Quit();
   EXPECT_EQ(skin.title(), "Favorites \u661f");
 }
@@ -179,11 +204,16 @@ TEST(LocalSkin, LuxeFlat) {
        {"Afterglow \u5915", "Favorites \u661f", "First Light \u671d"}) {
     SDL_Event event{};
     event.type = SDL_EVENT_KEY_DOWN;
+    for (auto key : {SDL_SCANCODE_F2, SDL_SCANCODE_DOWN, SDL_SCANCODE_ESCAPE}) {
+      event.key.scancode = key;
+      EXPECT_TRUE(SDL_PushEvent(&event));
+    }
+    event.key.scancode = SDL_SCANCODE_DOWN;
     event.key.key = SDLK_DOWN;
     EXPECT_TRUE(SDL_PushEvent(&event));
     event.type = SDL_EVENT_QUIT;
     EXPECT_TRUE(SDL_PushEvent(&event));
-    EXPECT_EQ(run_window(&skin), 0);
+    EXPECT_EQ(run_window(&skin, nullptr, {}), 0);
     EXPECT_EQ(skin.title(), title);
     bool folder = skin.title() == "Favorites \u661f";
     EXPECT_EQ(skin.visible("chart_panel"), !folder);

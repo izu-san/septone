@@ -241,31 +241,36 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
                            number(s.last->combo));
         canvas.box(0, 975, 1920, 105, 0x080d1e, .95);
         canvas.box(0, 975, gauge * 19.2, 10, gauge >= 80 ? 0xff4860 : 0x52bcff);
-        canvas.label(
-            30, 1043, 33,
-            "EX " + number(ex) + "     NORMAL " + number(gauge) + "%      " +
-                layout +
-                "      B  BGA      R  Retry      N  Reroll      Esc  Back");
+        canvas.label(30, 1043, 33,
+                     "EX " + number(ex) + "     NORMAL " + number(gauge) +
+                         "%      " + layout + "   " +
+                         s.options.label(settings::Bga) + " BGA   " +
+                         s.options.label(settings::Retry) + " Retry   " +
+                         s.options.label(settings::Reroll) + " Reroll   " +
+                         s.options.label(settings::Leave) + " Back");
       } else {
         canvas.box(340, 320, 1240, 430, 0x080d1e, .9);
         if (initial == Screen::Decide) {
           canvas.label(425, 450, 64,
                        std::string(modes[s.mode]) + "    /    NORMAL GAUGE");
           canvas.label(425, 545, 36,
-                       "Right  Layout       Enter  Start       Esc  Back");
+                       s.options.label(settings::Layout) + " Layout     " +
+                           s.options.label(settings::Open) + " Start     " +
+                           s.options.label(settings::Leave) + " Back");
           canvas.label(425, 615, 32, rules);
-          canvas.label(425, 685, 30,
-                       "Z S X D C F V  +  A scratch     /     " +
-                           number(warnings) + " audio warnings");
+          canvas.label(425, 685, 22,
+                       s.options.lanes() + "   /   " + number(warnings) +
+                           " audio warnings");
         } else {
           canvas.label(425, 465, 65,
                        std::string(lamps[int(s.lamp)]) + "     BP " +
                            std::to_string(s.bp));
           canvas.box(170, 750, 1580, 275, 0x080d1e, .95);
-          canvas.label(
-              210, 798, 32,
-              s.unsaved ? "UNSAVED   S retry save   /   Leaving discards result"
-                        : "Saved   /   Before this play");
+          canvas.label(210, 798, 32,
+                       s.unsaved
+                           ? "UNSAVED   " + s.options.label(settings::Save) +
+                                 " retry save   /   Leaving discards result"
+                           : "Saved   /   Before this play");
           for (size_t i = 0; i < s.records.size(); i++)
             canvas.label(210, 850 + i * 48, 26, s.records[i]);
           canvas.label(425, 550, 45,
@@ -274,8 +279,11 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
           canvas.label(425, 625, 28,
                        history::conditions(t.rules) + "   /   Layout " +
                            modes[s.mode]);
-          canvas.label(425, 700, 37,
-                       "R  Retry       N  Reroll RANDOM       Esc  Back");
+          canvas.label(425, 700, 32,
+                       s.options.label(settings::Retry) + " Retry    " +
+                           s.options.label(settings::Reroll) +
+                           " Reroll RANDOM    " +
+                           s.options.label(settings::Leave) + " Back");
         }
       }
       if (s.loss) {

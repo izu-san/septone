@@ -10,6 +10,8 @@ Follow [CONTRIBUTING.md](CONTRIBUTING.md) for every change, including documentat
 
 Use the [development workflow](docs/development/workflow.md) before implementation. Apply the [C++ standards](docs/development/coding-standards.md), [testing policy](docs/development/testing.md) and [review procedure](docs/development/review.md). Leave the PR open for explicit owner approval.
 
+For native UI changes, follow the [Prism design guide](docs/development/prism.md). Preserve external skin appearance and behavior.
+
 # Mandatory desktop protection
 
 - Never run tests that interfere with the user's use of their PC. Never open test windows, change focus, inject input or capture the keyboard or mouse on the user's desktop.

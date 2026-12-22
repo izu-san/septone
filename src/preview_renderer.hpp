@@ -7,13 +7,20 @@
 #include <unordered_map>
 
 class Selection;
+namespace settings {
+class Editor;
+using Frame = std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)>;
+// Render the open editor to an opaque frame at the requested design scale.
+Frame render(const Editor &, double scale = 1);
+} // namespace settings
 
 // Borrows a main-thread window which must outlive the renderer.
 class PreviewRenderer {
 public:
   explicit PreviewRenderer(SDL_Window *window);
+  bool settingsScreen(const settings::Editor &);
   bool present(const Selection &skin, const history::Lines &lines = {},
-               const std::string &heading = {});
+               const std::string &heading = {}, const std::string &footer = {});
 
 private:
   using Texture = std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)>;

@@ -5,7 +5,6 @@
 #include <algorithm>
 #include <cairo.h>
 #include <cmath>
-#include <fontconfig/fontconfig.h>
 #include <format>
 #include <fstream>
 #include <gtest/gtest.h>
@@ -93,6 +92,11 @@ TEST(Stage, LocalPlayback) {
   auto chart = source.decode(0, true);
   Timeline t(chart);
   auto song = audio::prepare(chart, dir);
+  settings::Options options;
+  options.keys[settings::Scratch] = SDL_SCANCODE_SPACE;
+  options.keys[settings::Open] = SDL_SCANCODE_O;
+  options.volume = 50;
+  applyVolume(song, options.volume);
   auto mapping = bms::layout(bms::Mode::Random, 42);
   Attempt live(t, song, mapping);
   live.view.mode = 2;
@@ -149,6 +153,7 @@ TEST(Stage, LocalPlayback) {
     Stage stage;
     if (screen == Screen::Result)
       stage.state = live.view;
+    stage.state.options = options;
     stage.state.mode = 2;
     stage.state.screen = screen;
     stage.state.records = records;
@@ -168,9 +173,6 @@ TEST(Stage, LocalPlayback) {
     EXPECT_FALSE(stage.failed);
     EXPECT_EQ(count, 12);
   }
-  // Release process-wide font caches after the last offscreen surface.
-  cairo_debug_reset_static_data();
-  FcFini();
 }
 } // namespace
 TEST(Stage, Retry) {
@@ -308,8 +310,6 @@ TEST(Stage, Composition) {
   EXPECT_TRUE(main);
   EXPECT_TRUE(poor);
   fs::remove_all(root);
-  cairo_debug_reset_static_data();
-  FcFini();
 }
 
 TEST(Stage, LiveChartRules) {

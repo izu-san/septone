@@ -48,7 +48,8 @@ SDL_Texture *PreviewRenderer::texture(const std::string &path) {
 
 bool PreviewRenderer::present(const Selection &skin,
                               const history::Lines &lines,
-                              const std::string &heading) {
+                              const std::string &heading,
+                              const std::string &footer) {
   auto *r = renderer.get();
   int width, height;
   if (!SDL_GetRenderOutputSize(r, &width, &height) ||
@@ -88,6 +89,14 @@ bool PreviewRenderer::present(const Selection &skin,
     for (size_t i = 0; i < lines.size(); i++)
       if (!SDL_RenderDebugText(r, 16, 29 + i * 16, lines[i].c_str()))
         return false;
+  }
+  if (!footer.empty()) {
+    SDL_FRect bar{0, float(height - 22), float(width), 22};
+    if (!SDL_SetRenderDrawColor(r, 10, 17, 34, 255) ||
+        !SDL_RenderFillRect(r, &bar) ||
+        !SDL_SetRenderDrawColor(r, 238, 244, 255, 255) ||
+        !SDL_RenderDebugText(r, 16, height - 15, footer.c_str()))
+      return false;
   }
   return SDL_RenderPresent(r);
 }

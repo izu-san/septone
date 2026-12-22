@@ -1,0 +1,353 @@
+#include "preview_renderer.hpp"
+#include "settings.hpp"
+#include "stage.hpp"
+#include <SDL3/SDL_events.h>
+#include <fstream>
+#include <gtest/gtest.h>
+namespace {
+using namespace settings;
+namespace fs = std::filesystem;
+struct Profile : testing::Test {
+  fs::path root, file;
+  void SetUp() override {
+    char dir[] = "/tmp/septone-XXXXXX";
+    ASSERT_TRUE(mkdtemp(dir));
+    root = dir;
+    file = root / "new/settings.conf";
+  }
+  void TearDown() override {
+    fs::permissions(root / "new", fs::perms::owner_all, fs::perm_options::add,
+                    ec);
+    fs::remove_all(root);
+  }
+  std::error_code ec;
+};
+TEST_F(Profile, ApplyAndRestart) {
+  Editor e(file);
+  EXPECT_FALSE(fs::exists(file));
+  EXPECT_TRUE(e.active.error().empty());
+  e.press(SDL_SCANCODE_F2);
+  e.press(SDL_SCANCODE_RETURN);
+  e.press(SDL_SCANCODE_DOWN);
+  e.press(SDL_SCANCODE_F10);
+  EXPECT_TRUE(e.open());
+  EXPECT_NE(e.active.keys[Up], SDL_SCANCODE_DOWN);
+  e.press(SDL_SCANCODE_DOWN);
+  e.press(SDL_SCANCODE_RETURN);
+  e.press(SDL_SCANCODE_UP);
+  e.press(SDL_SCANCODE_F10);
+  EXPECT_FALSE(e.open());
+  Editor again(file);
+  EXPECT_EQ(again.active.keys[Up], SDL_SCANCODE_DOWN);
+  again.press(SDL_SCANCODE_F2);
+  again.press(SDL_SCANCODE_F5);
+  again.press(SDL_SCANCODE_ESCAPE);
+  EXPECT_EQ(again.active.keys[Up], SDL_SCANCODE_DOWN);
+}
+TEST_F(Profile, BadProfile) {
+  fs::create_directories(file.parent_path());
+  for (auto bad : {"", "2", "1 4", "1 garbage"}) {
+    std::ofstream(file) << bad;
+    Editor e(file);
+    EXPECT_FALSE(e.warning.empty());
+    e.press(SDL_SCANCODE_F2);
+    e.press(SDL_SCANCODE_F10);
+    EXPECT_TRUE(e.open());
+    EXPECT_EQ(fs::file_size(file), std::string_view(bad).size());
+  }
+}
+TEST_F(Profile, Validation) {
+  save(file, {});
+  std::string good;
+  std::getline(std::ifstream(file), good);
+  auto prefix = good.substr(0, good.rfind(" 0 1 100"));
+  for (auto suffix : {" 3 1 100", " 0 2 100", " 0 1 55", " 0 1 110",
+                      " 0 1 100 0", " 0 1 +10"}) {
+    std::ofstream(file) << prefix << suffix;
+    EXPECT_FALSE(Editor(file).warning.empty());
+  }
+  for (auto key : {SDL_SCANCODE_DOWN, SDL_SCANCODE_F5, SDL_SCANCODE_KP_1,
+                   SDL_SCANCODE_KP_ENTER, SDL_SCANCODE_LSHIFT}) {
+    std::ofstream(file) << "1 " << int(key) << good.substr(good.find(' ', 2));
+    EXPECT_FALSE(Editor(file).warning.empty());
+  }
+  std::ofstream(file) << good << std::string(512, ' ');
+  EXPECT_FALSE(Editor(file).warning.empty());
+  EXPECT_FALSE(Editor({}).warning.empty());
+}
+TEST_F(Profile, AtomicAndReadOnly) {
+  Options custom;
+  custom.volume = 40;
+  save(file, custom);
+  auto copy = root / "previous";
+  fs::create_hard_link(file, copy);
+  save(file, {});
+  EXPECT_EQ(Editor(copy).active.volume, 40);
+  EXPECT_EQ(Editor(file).active.volume, 100);
+  if (geteuid() != 0) {
+    fs::permissions(file, fs::perms::owner_read);
+    EXPECT_THROW(save(file, custom), std::runtime_error);
+    fs::permissions(file, fs::perms::none);
+    EXPECT_FALSE(Editor(file).warning.empty());
+    fs::permissions(file, fs::perms::owner_all);
+    fs::permissions(file.parent_path(),
+                    fs::perms::owner_read | fs::perms::owner_exec);
+    Editor e(file);
+    for (auto k : {SDL_SCANCODE_F2, SDL_SCANCODE_UP, SDL_SCANCODE_RETURN,
+                   SDL_SCANCODE_F10})
+      e.press(k);
+    EXPECT_TRUE(e.open());
+    EXPECT_EQ(e.active.volume, 100);
+    EXPECT_EQ(Editor(file).active.volume, 100);
+    fs::permissions(file.parent_path(), fs::perms::owner_all);
+  }
+  fs::remove(file);
+  fs::create_symlink(copy, file);
+  EXPECT_THROW(save(file, {}), std::runtime_error);
+  EXPECT_TRUE(fs::is_symlink(file));
+}
+TEST_F(Profile, Capture) {
+  Editor e(file);
+  for (auto k : {SDL_SCANCODE_F2, SDL_SCANCODE_RETURN, SDL_SCANCODE_F5,
+                 SDL_SCANCODE_F10})
+    e.press(k);
+  EXPECT_TRUE(e.capturing());
+  e.blur();
+  EXPECT_FALSE(e.capturing());
+  for (auto k : {SDL_SCANCODE_RETURN, SDL_SCANCODE_F2, SDL_SCANCODE_RETURN,
+                 SDL_SCANCODE_ESCAPE, SDL_SCANCODE_F10})
+    e.press(k);
+  EXPECT_EQ(e.active.keys[Up], SDL_SCANCODE_ESCAPE);
+  EXPECT_TRUE(e.footer().contains("Esc/Down"));
+  for (auto k : {SDL_SCANCODE_F2, SDL_SCANCODE_F5, SDL_SCANCODE_F10})
+    e.press(k);
+  EXPECT_EQ(Editor(file).active.keys[Up], SDL_SCANCODE_UP);
+}
+TEST_F(Profile, RestoredPlay) {
+  Editor e(file);
+  e.press(SDL_SCANCODE_F2);
+  for (auto i :
+       {Up, Down, Open, Parent, History, Key1, Key2, Key3, Key4, Key5, Key6,
+        Key7, Scratch, Layout, Leave, Bga, Retry, Reroll, Save}) {
+    e.press(SDL_SCANCODE_RETURN);
+    e.press(static_cast<SDL_Scancode>(SDL_SCANCODE_A + int(i)));
+    e.press(SDL_SCANCODE_DOWN);
+  }
+  for (int i = 0; i < 2; ++i) {
+    e.press(SDL_SCANCODE_RETURN);
+    e.press(SDL_SCANCODE_DOWN);
+  }
+  e.press(SDL_SCANCODE_F10);
+  ASSERT_FALSE(e.open());
+  auto options = Editor(file).active;
+  EXPECT_FALSE(options.visible);
+  EXPECT_EQ(options.volume, 90);
+  EXPECT_EQ(options.lanes(), "H I J K L M N + O scratch");
+  play::Snapshot view{play::Screen::Decide, 0, options};
+  std::mt19937 rng(1);
+  auto layout = bms::layout(bms::Mode::Normal, 0);
+  EXPECT_FALSE(control(view, layout, rng, SDL_SCANCODE_RETURN));
+  EXPECT_TRUE(control(view, layout, rng, SDL_SCANCODE_C));
+  play::Timeline timeline(bms::parse("#BPM 120\n#00019:01\n", 0, true));
+  audio::Song song;
+  auto &pcm = song.pcm["sample"];
+  pcm = {.5, .5};
+  song.keys[layout[0]][0].push_back(pcm);
+  song.bgm.emplace_back(0, pcm);
+  play::applyVolume(song, 50);
+  for (int i = 0; i < 2; ++i) {
+    play::Attempt a(timeline, song, layout);
+    a.view = view;
+    std::array<float, 2> output{};
+    a.engine.mix(output, 0);
+    EXPECT_EQ(output[0], .25f);
+    a.key(SDL_SCANCODE_H, true, 0, true);
+    EXPECT_EQ(a.view.held, 0u);
+    for (int j = 0; j < 8; ++j)
+      a.key(static_cast<SDL_Scancode>(SDL_SCANCODE_H + j), true, 0);
+    EXPECT_EQ(a.view.held, 255u);
+    a.engine.mix(output, 21);
+    EXPECT_EQ(output[0], .25f);
+    a.key(SDL_SCANCODE_H, false, 30);
+    EXPECT_EQ(a.view.held, 254u);
+    a.blur(40);
+    EXPECT_EQ(a.view.held, 0u);
+    EXPECT_TRUE(control(view, layout, rng, SDL_SCANCODE_Q));
+    EXPECT_TRUE(view.hidden);
+  }
+  play::applyVolume(song, 0);
+  EXPECT_EQ(pcm.front(), 0);
+}
+} // namespace
+
+TEST(Settings, BothEnterKeysHoldOneLane) {
+  play::Timeline timeline(bms::parse("#BPM 120\n#00019:01\n", 0, true));
+  audio::Song song;
+  play::Attempt a(timeline, song, bms::layout(bms::Mode::Normal, 0));
+  a.view.options.keys[settings::Scratch] = SDL_SCANCODE_RETURN;
+  std::array<float, 2> output{};
+  a.engine.mix(output, 0);
+  a.key(SDL_SCANCODE_RETURN, true, 0);
+  a.key(SDL_SCANCODE_KP_ENTER, true, 10);
+  a.key(SDL_SCANCODE_RETURN, false, 20);
+  EXPECT_EQ(a.view.held, 128u);
+  a.key(SDL_SCANCODE_KP_ENTER, false, 30);
+  EXPECT_EQ(a.view.held, 0u);
+}
+
+TEST_F(Profile, SessionEvents) {
+  Options options;
+  options.keys[Open] = SDL_SCANCODE_J;
+  options.keys[Scratch] = SDL_SCANCODE_RETURN;
+  options.keys[Leave] = SDL_SCANCODE_Q;
+  options.keys[Save] = SDL_SCANCODE_W;
+  save(file, options);
+  play::Timeline timeline(bms::parse("#BPM 120\n#00019:01\n", 0, true));
+  audio::Song song;
+  auto layout = bms::layout(bms::Mode::Normal, 0);
+  play::Attempt a(timeline, song, layout);
+  a.view = {play::Screen::Decide, 0, Editor(file).active};
+  std::mt19937 rng(1);
+  SDL_Event event{};
+  event.type = SDL_EVENT_KEY_DOWN;
+  event.key.windowID = 7;
+  event.key.down = true;
+  auto key = [&](SDL_Scancode code) {
+    event.key.scancode = code;
+    return play::dispatch(a, layout, rng, event, 7, 0);
+  };
+  using play::Command;
+  EXPECT_EQ(key(SDL_SCANCODE_RETURN), Command::None);
+  EXPECT_EQ(key(SDL_SCANCODE_J), Command::Start);
+  std::array<float, 2> out{};
+  a.engine.mix(out, 0);
+  EXPECT_EQ(key(SDL_SCANCODE_KP_ENTER), Command::None);
+  EXPECT_EQ(a.view.held, 128u);
+  SDL_Event lost{};
+  lost.type = SDL_EVENT_WINDOW_FOCUS_LOST;
+  lost.window.windowID = 7;
+  play::dispatch(a, layout, rng, lost, 7, 1);
+  EXPECT_EQ(a.view.held, 0u);
+  EXPECT_EQ(key(SDL_SCANCODE_W), Command::None);
+  a.view.screen = play::Screen::Result;
+  EXPECT_EQ(key(SDL_SCANCODE_S), Command::None);
+  EXPECT_EQ(key(SDL_SCANCODE_W), Command::Save);
+  EXPECT_EQ(key(SDL_SCANCODE_ESCAPE), Command::None);
+  EXPECT_EQ(key(SDL_SCANCODE_Q), Command::Leave);
+}
+
+TEST_F(Profile, CategoriesAndMedia) {
+  Editor e(file);
+  for (auto k : {SDL_SCANCODE_F2, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RETURN,
+                 SDL_SCANCODE_LEFT, SDL_SCANCODE_LEFT, SDL_SCANCODE_LEFT,
+                 SDL_SCANCODE_RETURN, SDL_SCANCODE_DOWN, SDL_SCANCODE_RETURN,
+                 SDL_SCANCODE_F10})
+    e.press(k);
+  ASSERT_FALSE(e.open());
+  auto saved = Editor(file).active;
+  EXPECT_EQ(saved.keys[Key1], SDL_SCANCODE_LEFT);
+  EXPECT_FALSE(saved.visible);
+  EXPECT_EQ(saved.volume, 90);
+}
+
+TEST_F(Profile, DropLegacyLayout) {
+  fs::create_directories(file.parent_path());
+  std::string keys = "1 82 81 40 42 11 79 41 29 22 27 7 6 9 25 4 5 21 17 22";
+  std::ofstream(file) << keys << " 2 1 100";
+  Editor e(file);
+  ASSERT_TRUE(e.warning.empty());
+  EXPECT_EQ(e.active.keys, Options{}.keys);
+  e.press(SDL_SCANCODE_F2);
+  e.press(SDL_SCANCODE_F10);
+  std::string current;
+  std::getline(std::ifstream(file), current);
+  EXPECT_EQ(current, keys + " 0 1 100");
+}
+
+TEST_F(Profile, VolumeWrap) {
+  Editor e(file);
+  for (int step = 1; step <= 11; ++step) {
+    for (auto k : {SDL_SCANCODE_F2, SDL_SCANCODE_LEFT, SDL_SCANCODE_RETURN,
+                   SDL_SCANCODE_F10})
+      e.press(k);
+    EXPECT_EQ(e.active.volume, step == 11 ? 100 : 100 - 10 * step);
+  }
+}
+
+TEST_F(Profile, CanonicalEnter) {
+  Editor e(file);
+  for (auto k : {SDL_SCANCODE_F2, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RETURN,
+                 SDL_SCANCODE_KP_ENTER, SDL_SCANCODE_F10})
+    e.press(k);
+  EXPECT_EQ(Editor(file).active.keys[Key1], SDL_SCANCODE_RETURN);
+}
+
+TEST_F(Profile, PreviousCategory) {
+  Editor e(file);
+  e.press(SDL_SCANCODE_F2);
+  e.press(SDL_SCANCODE_UP);
+  EXPECT_EQ(e.selected(), ShowBga);
+  e.press(SDL_SCANCODE_UP);
+  EXPECT_EQ(e.selected(), Volume);
+  e.press(SDL_SCANCODE_RIGHT);
+  EXPECT_EQ(e.selected(), Up);
+  e.press(SDL_SCANCODE_RIGHT);
+  e.press(SDL_SCANCODE_UP);
+  EXPECT_EQ(e.selected(), History);
+}
+
+TEST_F(Profile, PrismFocusFollowsDraft) {
+  Editor e(file);
+  e.press(SDL_SCANCODE_F2);
+  e.press(SDL_SCANCODE_RIGHT);
+  for (int lane = 0; lane < 8; ++lane) {
+    auto frame = settings::render(e);
+    ASSERT_TRUE(frame);
+    auto lavender = [&](int x, int y) {
+      Uint8 r, g, b, a;
+      if (!SDL_ReadSurfacePixel(frame.get(), x, y, &r, &g, &b, &a))
+        return false;
+      return r == 169 && g == 152 && b == 255;
+    };
+    for (int i = 0; i < 8; ++i) {
+      EXPECT_EQ(lavender(390, 155 + 40 * i), i == lane);
+      EXPECT_EQ(i == 7 ? lavender(641, 210)
+                       : lavender(721 + i * 43 / 2, i % 2 ? 179 : 230),
+                i == lane);
+    }
+    e.press(SDL_SCANCODE_DOWN);
+  }
+  EXPECT_EQ(e.selected(), Layout);
+  e.press(SDL_SCANCODE_UP);
+  EXPECT_EQ(e.selected(), Scratch);
+}
+
+TEST_F(Profile, PrismGeometryAtDoubleScale) {
+  Editor e(file);
+  e.press(SDL_SCANCODE_F2);
+  auto frame = settings::render(e, 2);
+  ASSERT_TRUE(frame);
+  EXPECT_EQ(frame->w, 1920);
+  EXPECT_EQ(frame->h, 1080);
+  auto color = [&](int x, int y) {
+    Uint8 r = 0, g = 0, b = 0, a = 0;
+    EXPECT_TRUE(
+        SDL_ReadSurfacePixel(frame.get(), 2 * x, 2 * y, &r, &g, &b, &a));
+    return (r << 16) | (g << 8) | b;
+  };
+  EXPECT_EQ(color(210, 200), 0x313144);
+  EXPECT_EQ(color(544, 200), 0x313144);
+  EXPECT_EQ(color(400, 66), 0x313144);
+  EXPECT_EQ(color(400, 480), 0x313144);
+  EXPECT_EQ(color(430, 470), 0x10101d);
+}
+
+TEST_F(Profile, PrismAt1440p) {
+  Editor e(file);
+  e.press(SDL_SCANCODE_F2);
+  e.press(SDL_SCANCODE_RIGHT);
+  auto frame = settings::render(e, 2560.0 / 960);
+  ASSERT_TRUE(frame);
+  EXPECT_EQ(frame->w, 2560);
+  EXPECT_EQ(frame->h, 1440);
+}
