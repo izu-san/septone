@@ -19,6 +19,7 @@ struct Record {
 using Lines = std::array<std::string, 4>;
 struct Summary {
   std::optional<Record> previous, ex, bp, lamp;
+  int64_t plays{}, clears{};
   std::string heading() const;
   Lines lines() const;
 };

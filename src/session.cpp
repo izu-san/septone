@@ -226,7 +226,8 @@ Command dispatch(Attempt &attempt, const SDL_Event &e, SDL_WindowID window,
   for (int i = Start; i <= Scratch; i++)
     if (keys[i] == code)
       action = i;
-  if (s.screen != Screen::Game && code == SDL_SCANCODE_RETURN)
+  if ((s.screen == Screen::Decide && code == keys[Open]) ||
+      (s.screen == Screen::Result && code == SDL_SCANCODE_RETURN))
     action = Open;
   attempt.flow.edge(s, action, e.key.down, false, captureUs);
   if (s.screen == Screen::Game && attempt.engine.active())
@@ -275,7 +276,7 @@ void applyVolume(audio::Song &song, int volume) {
 void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
          const bms::Source &source, const std::string &chartId,
          const settings::Options &options, settings::Editor *editor,
-         bool confirmHeld) {
+         int confirmation, bool pad) {
   auto seed = std::random_device{}();
   std::seed_seq lanes{seed, 0x4c414e45u};
   std::mt19937 rng(lanes);
@@ -336,8 +337,9 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
     std::optional<audio::Device> device;
     auto start = transition;
     attempt.flow = flow;
-    attempt.flow.begin(audio::capture(start),
-                       s.screen == Screen::Decide && confirmHeld);
+    attempt.flow.begin(audio::capture(start));
+    if (s.screen == Screen::Decide)
+      attempt.flow.edge(s, confirmation, true, pad, audio::capture(start));
     attempt.flow.since = INT64_MAX;
     if (s.screen == Screen::Game) {
       std::fprintf(stderr, "Seed %u attempt %u mapping", seeds.placement,
@@ -385,6 +387,15 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
           if (e.common.timestamp < start && e.type != SDL_EVENT_KEY_UP &&
               e.type != SDL_EVENT_WINDOW_FOCUS_LOST)
             continue;
+          // A release queued during chart loading still targets selection.
+          if (s.screen == Screen::Decide && !pad &&
+              e.type == SDL_EVENT_KEY_UP &&
+              e.key.windowID == SDL_GetWindowID(selection) &&
+              (confirmation == settings::Open ||
+               confirmation == settings::Key1) &&
+              settings::normalize(e.key.scancode) == options.keys[confirmation])
+            attempt.flow.edge(s, confirmation, false, false,
+                              audio::capture(pump));
           command = dispatch(attempt, e, focus.window,
                              audio::capture(e.common.timestamp));
         }

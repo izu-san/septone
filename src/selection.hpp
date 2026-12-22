@@ -1,6 +1,7 @@
 #pragma once
 #include "lane_view.hpp"
 #include "text.hpp"
+#include <array>
 #include <chrono>
 #include <cstdint>
 
@@ -34,7 +35,14 @@ struct ResultScores {
   int64_t ex = 0, bp = 0, bestEx = -1, bestBp = -1;
 };
 
+struct SongRecord {
+  int lamp = 0;
+  int64_t ex = -1, bp = -1, plays = 0, clears = 0;
+  std::array<int64_t, 6> counts{};
+};
+
 struct ConfirmedChart {
+  bool operator==(const ConfirmedChart &) const = default;
   std::filesystem::path path;
   std::string digest;
 };
@@ -47,10 +55,12 @@ public:
                      ResultScores = {});
   ~Selection();
   SkinTiming timing;
+  SongRecord record;
   // A script failure is terminal. Discard the preview if move throws.
   void move(int step);
   void sample(SkinFrame, int panel = 0, settings::LaneView = {},
               bool visible = true);
+  static constexpr int OpenBar = 1, CloseBar = 2;
   int click(float x, float y, bool right = false);
   void panel(int number, const settings::LaneView &, bool bga);
   void open();

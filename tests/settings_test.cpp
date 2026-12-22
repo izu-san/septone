@@ -993,7 +993,8 @@ TEST_F(Profile, ControllerBoundariesAndLiveAdjustment) {
   };
   a.view.screen = play::Screen::Decide;
   send(0, true, true);
-  a.flow.begin(0, true);
+  a.flow.begin(0);
+  a.flow.edge(a.view, settings::Key1, true, true, 0);
   send(0, false, false);
   EXPECT_FALSE(a.flow.pressed(Key1));
   send(0, true, false);

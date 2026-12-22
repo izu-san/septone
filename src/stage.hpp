@@ -53,7 +53,7 @@ struct Flow {
     return (held[0] | held[1]) & (1u << action);
   }
   void release(bool pad);
-  void begin(int64_t now, bool confirmHeld = false);
+  void begin(int64_t now);
   void adjust(settings::LaneView &, int direction);
   void edge(Snapshot &, int action, bool down, bool pad, int64_t now);
   Command advance(Snapshot &, int64_t now);

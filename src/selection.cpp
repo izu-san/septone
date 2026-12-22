@@ -253,6 +253,15 @@ void Selection::update(int step, const char *action, int panel, float x,
       lua_pushboolean(L, value);
       lua_setfield(L, -2, name);
     };
+    integer("plays", skin.record.plays);
+    integer("clears", skin.record.clears);
+    integer("lamp", skin.record.lamp);
+    integer("best", skin.record.ex);
+    integer("minimum", skin.record.bp);
+    for (int i = 0; i < 5; i++) {
+      lua_pushinteger(L, skin.record.counts[i]);
+      lua_rawseti(L, -2, 80 + i);
+    }
     integer("panel", skin.activePanel);
     integer("mode", v.mode);
     integer("duration", v.duration);

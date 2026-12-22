@@ -137,7 +137,7 @@ struct Statement {
         number(7) > 1 || number(8) != 2 * r.counts[0] + r.counts[1] ||
         number(8) > 2000000 ||
         r.bp != r.counts[3] + r.counts[4] + r.counts[5] || number(5) < 0 ||
-        number(5) > 2 || number(10) < 0 || number(10) > 8 ||
+        number(5) > 9 || number(10) < 0 || number(10) > 8 ||
         lanes != "01234567" || r.mapping.back() != '7')
       throw std::runtime_error("Invalid record");
     return r;
@@ -183,6 +183,9 @@ Summary summarize(Database &db, const std::string &chart,
   Summary s;
   while (q.next()) {
     auto r = q.record();
+    ++s.plays;
+    if (r.lamp != scoring::Lamp::Failed)
+      ++s.clears;
     s.previous = r;
     if (!s.ex || s.ex->ex < r.ex)
       s.ex = r;

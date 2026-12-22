@@ -11,7 +11,7 @@ void Flow::release(bool pad) {
   if (pad)
     motion = {};
 }
-void Flow::begin(int64_t now, bool confirmHeld) {
+void Flow::begin(int64_t now) {
   closing = false;
   earlyResult = 0;
   closeRequested = -1;
@@ -23,8 +23,6 @@ void Flow::begin(int64_t now, bool confirmHeld) {
   baseDuration = 0;
   for (auto &mask : held)
     mask &= (1u << Start) | (1u << Select);
-  if (confirmHeld)
-    held[1] |= 1u << Key1;
   motion = {};
 }
 void Flow::adjust(LaneView &v, int direction) {
@@ -129,19 +127,22 @@ Command Flow::advance(Snapshot &s, int64_t now) {
       fade = now;
     earlyResult = 0;
   }
-  if (fade < 0 && decide && elapsed > timing.input) {
+  if (decide && fade < 0 && elapsed / 1000 > timing.scene / 1000)
+    fade = now;
+  if (fade < 0 && decide && elapsed / 1000 > timing.input / 1000) {
     cancelled = pressed(Leave) || chord;
     if (cancelled || pressed(Key1) || pressed(Key3) || pressed(Key5) ||
         pressed(Key7) || pressed(Open))
       fade = now;
   }
-  if (fade < 0 && elapsed > timing.scene)
+  if (!decide && fade < 0 && elapsed > timing.scene)
     fade = since + timing.scene;
   if (fade < 0)
     return Command::None;
   s.fade =
       timing.fade ? std::clamp(double(now - fade) / timing.fade, 0., 1.) : 1.;
-  if (now - fade <= timing.fade)
+  if (decide ? (now - fade) / 1000 <= timing.fade / 1000
+             : now - fade <= timing.fade)
     return Command::None;
   if (decide)
     return cancelled ? Command::Leave : Command::Play;
