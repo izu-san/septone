@@ -1,0 +1,181 @@
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from PIL import Image
+
+from compare import compare
+
+
+class Frames(unittest.TestCase):
+    def test_renderer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            skin = root / "Luxe_Flat"
+            skin.mkdir()
+            entry = skin / "music_select.luaskin"
+            fixture = Path(__file__).with_name("pulse.luaskin").read_text()
+            Image.new("RGB", (12, 12), "red").save(skin / "red.png")
+            times = (9, 10, 11, 15, 19, 20, 21)
+            runs = [
+                {
+                    "scene": "select",
+                    "frames": [{"ms": t, "name": str(t)} for t in times],
+                }
+            ]
+            for change in ("", "shift", "hide", "timer"):
+                source = fixture
+                if change == "shift":
+                    source = source.replace("x=120", "x=126")
+                elif change == "hide":
+                    source = source.replace("time=10", "time=10,a=0")
+                elif change == "timer":
+                    source = source.replace("time=10", "time=11")
+                entry.write_text(source)
+                output = root / (change or "original")
+                output.mkdir()
+                subprocess.run(
+                    [capture, root, "2560", "1440"],
+                    cwd=output,
+                    input=json.dumps(runs),
+                    text=True,
+                    check=True,
+                )
+                for t in times:
+                    expected = Image.new("RGB", (2560, 1440), (24, 26, 32))
+                    objects = []
+                    if 10 <= t <= 20:
+                        x = 12 * t
+                        expected.paste(
+                            "red", (x * 4 // 3, 1040, x * 4 // 3 + 320, 1280)
+                        )
+                        objects.append(
+                            {
+                                "id": "pulse",
+                                "box": [x, 120, 240, 180],
+                                "cell": [0, 0, 12, 12],
+                                "value": "",
+                                "rgba": [255] * 4,
+                            }
+                        )
+                    with Image.open(output / f"{t}.bmp") as image:
+                        diff = compare(
+                            expected,
+                            objects,
+                            image.convert("RGB"),
+                            json.loads((output / f"{t}.json").read_text()),
+                        )
+                    if not change:
+                        self.assertEqual(diff, {}, t)
+                    elif t == 10:
+                        self.assertIn("pixels", diff)
+                        self.assertIn(
+                            "changed" if change == "shift" else "missing", diff
+                        )
+
+    def test_stages(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            decide = root / "Luxe_Flat/decide"
+            bg = root / "Luxe_Flat/customize/decide_bg"
+            play = root / "WMII_FHD/play"
+            result = root / "WMII_FHD/result"
+            for directory in (decide, bg, play, result):
+                directory.mkdir(parents=True)
+            (decide / "decide.json").write_text(
+                json.dumps(
+                    {
+                        "input": 700,
+                        "fadeout": 500,
+                        "scene": 3000,
+                        "source": [{"path": "../customize/decide_bg/*.png"}],
+                        "destination": [
+                            {
+                                "id": "bg",
+                                "dst": [{"x": 0, "y": 0, "w": 1920, "h": 1080}],
+                            }
+                        ],
+                    }
+                )
+            )
+            Image.new("RGB", (1920, 1080), "red").save(bg / "red.png")
+            (play / "play7ac.luaskin").write_text("""
+                local lanes={}
+                for i=1,8 do lanes[i]={x=i*80,y=200,w=80,h=800} end
+                return {type=0,w=1920,h=1080,note={dst=lanes},destination={}}
+            """)
+            (result / "result.luaskin").write_text("""
+                return {type=7,w=1920,h=1080,input=500,fadeout=1000,
+                  destination={{id="mainFrame",dst={{x=20,y=10,w=40,h=60}}}}}
+            """)
+            from route import route
+
+            runs = []
+            for scene, frames in route():
+                if frames[0]["name"] in {
+                    "skip-700",
+                    "cancel-700",
+                    "retry-501",
+                    "reroll-501",
+                }:
+                    runs.append({"scene": scene, "frames": frames})
+                elif frames[0]["name"] == "load-0":
+                    runs.append({"scene": scene, "frames": [frames[-1]]})
+            subprocess.run(
+                [capture, root, "2560", "1440"],
+                cwd=root,
+                input=json.dumps(runs),
+                text=True,
+                check=True,
+            )
+            for run in runs:
+                for frame in run["frames"]:
+                    name = frame["name"]
+                    with Image.open(root / f"{name}.bmp") as image:
+                        self.assertEqual(image.size, (2560, 1440))
+                        if name in {"skip-700", "cancel-700"}:
+                            self.assertEqual(image.getpixel((1280, 720)), (255, 0, 0))
+                    ids = [
+                        o["id"] for o in json.loads((root / f"{name}.json").read_text())
+                    ]
+                    self.assertEqual(
+                        ids,
+                        {
+                            "play": [f"lane{i}" for i in range(1, 9)],
+                            "result": ["mainFrame"],
+                            "decide": ["background"],
+                        }[run["scene"]],
+                    )
+
+    def test_controls(self):
+        a = Image.new("RGB", (12, 9))
+        b = a.copy()
+        b.putpixel((11, 8), (2, 0, 0))
+        top = {"id": "top", "box": [0, 0, 3, 3], "cell": [0, 0, 1, 1], "value": 1}
+        bottom = dict(top, id="base")
+        layers = [bottom, top]
+        self.assertFalse(compare(a, layers, b, layers))
+        b.putpixel((11, 8), (3, 0, 0))
+        self.assertEqual(compare(a, layers, b, layers), {"pixels": {"2,2": 1}})
+        for field, value in (
+            ("box", [2, 0, 3, 3]),
+            ("cell", [1, 0, 1, 1]),
+            ("value", 2),
+        ):
+            self.assertIn(
+                field,
+                compare(a, layers, a, [bottom, dict(top, **{field: value})])["changed"][
+                    "top#1"
+                ],
+            )
+        self.assertIn("order", compare(a, layers, a, layers[::-1]))
+        self.assertEqual(compare(a, layers, a, [bottom]), {"missing": ["top#1"]})
+        self.assertEqual(compare(a, layers, a, layers + [top]), {"extra": ["top#2"]})
+
+
+if __name__ == "__main__":
+    capture = sys.argv.pop(1)
+    unittest.main()

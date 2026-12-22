@@ -59,7 +59,7 @@ public:
   // A script failure is terminal. Discard the preview if move throws.
   void move(int step);
   void sample(SkinFrame, int panel = 0, settings::LaneView = {},
-              bool visible = true);
+              bool visible = true, int step = 0);
   static constexpr int OpenBar = 1, CloseBar = 2;
   int click(float x, float y, bool right = false);
   void panel(int number, const settings::LaneView &, bool bga);

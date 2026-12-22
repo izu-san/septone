@@ -213,13 +213,13 @@ void Selection::panel(int number, const settings::LaneView &options,
   update(0, "panel", number);
 }
 void Selection::sample(SkinFrame next, int panel, settings::LaneView options,
-                       bool visible) {
+                       bool visible, int step) {
   if (next.us < 0)
     throw std::invalid_argument("negative skin time");
   frame = next;
   view = options;
   bga = visible;
-  update(0, "sample", panel);
+  update(step, "sample", panel);
 }
 int Selection::click(float x, float y, bool right) {
   update(0, "click", activePanel, x, y, right);

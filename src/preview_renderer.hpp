@@ -18,6 +18,8 @@ Frame render(const Editor &, double scale = 1);
 class PreviewRenderer {
 public:
   explicit PreviewRenderer(SDL_Window *window);
+  // Offscreen target must outlive the renderer.
+  explicit PreviewRenderer(SDL_Surface &target);
   bool settingsScreen(const settings::Editor &);
   bool present(const Selection &skin, const history::Lines &lines = {},
                const std::string &heading = {}, const std::string &footer = {});

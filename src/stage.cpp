@@ -15,14 +15,15 @@ struct Canvas {
   std::unique_ptr<xcb_connection_t, decltype(&xcb_disconnect)> connection{
       nullptr, xcb_disconnect};
   Surface output{nullptr, cairo_surface_destroy};
-  Surface buffer{cairo_image_surface_create(CAIRO_FORMAT_RGB24, 960, 540),
-                 cairo_surface_destroy};
+  Surface buffer;
   Context ctx{cairo_create(buffer.get()), cairo_destroy};
   cairo_t *c = ctx.get();
-  explicit Canvas(uint32_t window) {
+  Canvas(uint32_t window, SDL_Point size)
+      : buffer(cairo_image_surface_create(CAIRO_FORMAT_RGB24, size.x, size.y),
+               cairo_surface_destroy) {
     if (cairo_status(c))
       throw std::runtime_error("cannot create frame buffer");
-    cairo_scale(c, .5, .5);
+    cairo_scale(c, size.x / 1920., size.y / 1080.);
     if (!window)
       return;
     connection.reset(xcb_connect(nullptr, nullptr));
@@ -123,9 +124,13 @@ constexpr const char *lamps[] = {"FAILED",     "ASSIST",  "EASY",
 } // namespace
 void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
                  const fs::path &dir, const Timeline &t, bms::Mapping mapping,
-                 size_t warnings, Sink sink) {
+                 size_t warnings, Sink sink, SDL_Point size) {
   try {
-    Canvas canvas(id);
+    if (!sink)
+      size = {960, 540};
+    if (size.x <= 0 || size.y <= 0 || size.x > 8192 || size.y > 8192)
+      throw std::invalid_argument("invalid capture size");
+    Canvas canvas(sink ? 0 : id, size);
     Snapshot start;
     {
       std::lock_guard lock(mutex);
@@ -371,7 +376,8 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
         cairo_surface_flush(canvas.buffer.get());
         sink({reinterpret_cast<const uint32_t *>(
                   cairo_image_surface_get_data(canvas.buffer.get())),
-              960 * 540});
+              size_t(size.x) * size.y},
+             skin);
       } else
         canvas.present();
       ready = true;
