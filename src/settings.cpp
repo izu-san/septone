@@ -328,6 +328,7 @@ void save(const fs::path &file, const Options &o) {
 Editor::Editor(fs::path path) : file(std::move(path)) {
   try {
     active = read(file);
+    firstRun = !fs::exists(file);
   } catch (const std::exception &) {
     warning = "Using defaults. Repair settings.conf and restart before saving.";
   }
@@ -362,7 +363,59 @@ void Editor::calibrate() {
   else
     draft->calibrations[id] = c;
 }
+bool Editor::apply(bool explicitSave) {
+  if (!warning.empty() || !draft->error().empty())
+    return false;
+  if (!explicitSave && resetPending)
+    return false;
+  // Browsing another device must not replace the active pad on keyboard edits.
+  Options candidate = *draft;
+  bool includePad = explicitSave || (controller && current());
+  if (!includePad)
+    candidate.pad = active.pad;
+  try {
+    save(file, candidate);
+    active = std::move(candidate);
+    if (includePad)
+      chosen = pending;
+    firstRun = false;
+    message.clear();
+    return true;
+  } catch (const std::exception &) {
+    message = "Save failed. F10 retries. Esc drops unsaved edits.";
+    return false;
+  }
+}
+void Editor::close() {
+  blur();
+  draft.reset();
+  resetPending = false;
+}
+void Editor::startCapture() {
+  capture = true;
+  learning = {};
+}
+void Editor::finishBinding() {
+  capture = false;
+  if (!apply()) {
+    guided = false;
+    return;
+  }
+  if (guided && (selected() == SecondScratch ||
+                 (selected() == Scratch && active.calibration().axis))) {
+    close();
+    return;
+  }
+  if (++row == categories(true)[section].items.size()) {
+    ++section;
+    row = 0;
+  }
+  if (guided)
+    startCapture();
+}
 void Editor::blur() {
+  guided = false;
+  learning = {};
   preview = {};
   capture = false;
   message.clear();
@@ -387,7 +440,9 @@ void Editor::press(SDL_Scancode code) {
   }
   if (capture) {
     if (code == SDL_SCANCODE_F2)
-      capture = false;
+      blur();
+    else if (controller && code == SDL_SCANCODE_ESCAPE)
+      close();
     else if (controller)
       return;
     else if (name(code).empty())
@@ -395,6 +450,7 @@ void Editor::press(SDL_Scancode code) {
     else {
       draft->keys[selected()] = code;
       capture = false;
+      apply();
     }
     return;
   }
@@ -402,7 +458,7 @@ void Editor::press(SDL_Scancode code) {
   auto n = sections.size();
   switch (code) {
   case SDL_SCANCODE_ESCAPE:
-    draft.reset();
+    close();
     break;
   case SDL_SCANCODE_LEFT:
   case SDL_SCANCODE_RIGHT:
@@ -424,6 +480,8 @@ void Editor::press(SDL_Scancode code) {
     break;
   case SDL_SCANCODE_F3:
     controller = !controller;
+    if (controller)
+      preselect();
     section = row = 0;
     break;
   case SDL_SCANCODE_TAB:
@@ -437,6 +495,7 @@ void Editor::press(SDL_Scancode code) {
         preview = {};
       } else
         draft->pad.buttons[selected()] = 0;
+      apply();
     }
     break;
   case SDL_SCANCODE_F5:
@@ -444,31 +503,27 @@ void Editor::press(SDL_Scancode code) {
     pending = 0;
     preview = {};
     draft.emplace();
+    resetPending = true;
     break;
   case SDL_SCANCODE_RETURN:
     if (controller && !current())
       message = "Use Tab to choose a connected device.";
-    else if (selected() >= Axis)
+    else if (selected() >= Axis) {
       calibrate();
-    else if (selected() == Volume)
+      apply();
+    } else if (selected() == Volume) {
       draft->volume = draft->volume ? draft->volume - 10 : 100;
-    else if (selected() == ShowBga) {
+      apply();
+    } else if (selected() == ShowBga) {
       draft->visible = !draft->visible;
       draft->view.autoBga = false;
+      apply();
     } else
-      capture = true;
+      startCapture();
     break;
   case SDL_SCANCODE_F10:
-    if (!warning.empty() || !draft->error().empty())
-      break;
-    try {
-      save(file, *draft);
-      active = *draft;
-      chosen = pending;
-      draft.reset();
-    } catch (const std::exception &) {
-      message = "Save failed. Check profile permissions and disk space.";
-    }
+    if (apply(true))
+      close();
     break;
   default:
     break;
@@ -483,6 +538,8 @@ void Editor::remember(LaneView view, bool bga) {
     return;
   try {
     save(file, active);
+    message.clear();
+    firstRun = false;
   } catch (const std::exception &) {
     message = "Could not save play options.";
   }
@@ -490,12 +547,24 @@ void Editor::remember(LaneView view, bool bga) {
 std::string Editor::footer() const {
   if (!warning.empty())
     return "F2 Settings    " + warning;
+  if (!message.empty())
+    return message;
+  if (offerSetup())
+    return "Press a controller button to set up your deck";
+  if (active.pad.guid.empty() && !devices.connected.empty())
+    return "F2 then F3    Choose a controller and assign buttons";
+  if (!active.pad.guid.empty() && !current())
+    return "Controller unavailable. F2 then F3 to choose a device.";
   if (!active.pad.guid.empty() &&
       (!active.pad.buttons[Start] || !active.pad.buttons[Select]))
     return "F2 Settings    Bind START and SELECT in Controller > System "
            "buttons";
-  return "F2 Settings    " + active.label(Up) + "/" + active.label(Down) +
-         " Move    " + active.label(Open) + " Open    " + active.label(Parent) +
-         " Parent    " + active.label(Start) + " Options";
+  if (!active.pad.guid.empty() &&
+      (!active.pad.buttons[Key1] ||
+       (!active.calibration().axis &&
+        !(active.pad.buttons[Scratch] && active.pad.buttons[SecondScratch]))))
+    return "F2 then F3    Assign Key 1 and turn the platter on Scratch in Play "
+           "keys";
+  return {};
 }
 } // namespace settings

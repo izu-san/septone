@@ -11,7 +11,7 @@ F2 opens an opaque settings screen in the selection window. Scale the 960 by 540
 | Commands | START, SELECT, Leave song |
 | Audio & video | Master volume, Show BGA |
 
-Left and Right jump to the first row of the adjacent category. Up and Down step across category boundaries. Both wrap. Enter starts capture, decreases volume by ten points (zero wraps to 100) or toggles BGA. F5 resets the entire draft, Escape discards and F10 applies and closes. Bindings and prompts update immediately. Media changes take effect at the next chart load. Keep the draft open on save failure. These editor controls are fixed.
+Left and Right jump to the first row of the adjacent category. Up and Down step across category boundaries. Both wrap. Enter starts capture, decreases volume by ten points (zero wraps to 100) or toggles BGA. Valid edits save immediately. F5 stages a full reset. Escape returns without reverting saved edits. F10 applies pending changes and closes. See [controller setup](controller-ux.md). Bindings and prompts update immediately. Media changes take effect at the next chart load. Keep the draft open on save failure. These editor controls are fixed.
 
 Only fresh key-down events bind. Ignore releases for commands. Require a fresh movement press after capture or focus loss. During capture F2 aborts and focus loss ends capture. Bind physical US letters, top-row digits, arrows, Enter, Backspace, Escape or Space. Ignore modifier state and logical layout. Other keys including modifiers alone, F5 and F10 show an error. Both Enter keys share one binding. Capture stores RETURN (40) and loading rejects KP_ENTER (88). Only Up and Down repeat in the editor, following a fresh press in the same view. Category jumps require a new press. Reset movement on release, focus loss or a modal transition.
 
@@ -52,9 +52,9 @@ The diagram has no independent focus. It mirrors the selected row and draft valu
 
 ## Controller bindings (#38)
 
-Open settings with F2 and switch editors with F3. Tab cycles through connected SDL joysticks and Off. Use the instance number, device name and last raw button and axis events to identify a controller. Enter waits for a fresh button press. F2 cancels capture and Delete clears the row. Both require a connected device to bind or clear. The two scratch buttons share one lane. Assign distinct buttons within each context, including the two scratch rows. Keyboard input stays available.
+Open settings with F2 and switch editors with F3. Tab cycles through connected SDL joysticks and Off. Use the instance number, device name and last raw button and axis events to identify a controller. Enter waits for a fresh button press or a turn on a scratch row. F2 cancels capture and Delete clears the row. Both require a connected device to bind or clear. The two scratch buttons share one lane. Assign distinct buttons within each context, including the two scratch rows. Keyboard input stays available.
 
-Tab retains draft assignments per GUID until the editor closes or resets. Escape discards the entire draft, including the device choice or Off. F10 saves only the selected map and the keyboard and media settings. Off deletes the controller map on apply. Zero means unbound and 1–256 represent SDL buttons 0–255. The controller page has System buttons, Play keys and Turntable categories.
+Tab retains draft assignments per GUID until the editor closes or resets. Escape discards only unsaved changes. A completed binding saves the selected map and advances the focus. F10 saves only the selected map and the keyboard and media settings. Off deletes the controller map on apply. Zero means unbound and 1–256 represent SDL buttons 0–255. The controller page has System buttons, Play keys and Turntable categories.
 
 The GUID identifies a model in a particular mode. It can change with mode or driver. A unique match follows enumeration changes. Once identical devices appear, automatic matching for that GUID stops for the session. Select an instance with Tab and apply. An explicit selection lasts until that instance disconnects or the client exits. A different unit of the same model connected alone at startup cannot be distinguished. Loss of routing releases controller holds while preserving keyboard holds. Focus loss and retry clear all lanes. A held button must be released before it triggers again.
 
@@ -79,7 +79,7 @@ In every process verify that only the selected device routes presses, hold all e
 
 ## Turntable (#39)
 
-Open F2 → F3 → Turntable. Tab selects the device. Enter cycles the selected value. Delete resets that model's calibration. F5 resets the whole draft, Escape cancels and F10 applies. Keep the #38 single active button map. Save calibrations independently by model and mode GUID, including across Off. Identical units share calibration and still require explicit routing when ambiguous.
+Open F2 → F3 → Turntable. Tab selects the device. Enter cycles the selected value. Delete resets that model's calibration. Valid calibration edits save immediately. F5 stages a full reset for F10. Escape discards only unsaved changes. Keep the #38 single active button map. Save calibrations independently by model and mode GUID, including across Off. Identical units share calibration and still require explicit routing when ambiguous.
 
 | Setting | Choices | Default |
 | --- | --- | --- |

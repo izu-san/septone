@@ -100,12 +100,17 @@ struct Prism {
     label(228, 40, 92, 19, "Settings", text, true);
     bool dirty = editor.dirty();
     label(928, 39, 158, 15,
-          dirty               ? "Unsaved changes"
-          : editor.controller ? "Controller"
-                              : "Keyboard   /   US",
+          dirty                     ? "Unsaved changes"
+          : !editor.warning.empty() ? "Read only"
+                                    : "Autosave on",
           dirty ? focus : secondary, false, Right);
     auto conflict = draft.error();
-    auto &status = editor.status();
+    auto status = editor.status();
+    if (status.empty() && editor.resetting())
+      status = "F10 resets all settings. Esc keeps saved values.";
+    else if (status.empty() && dirty && draft.pad.guid.empty() &&
+             !editor.active.pad.guid.empty())
+      status = "F10 removes the controller map. Esc keeps it.";
     label(544, status.empty() ? 39 : 26, 428, 14, conflict, warning, true,
           Center);
     label(544, conflict.empty() ? 39 : 48, 428, 14, status, warning, false,
@@ -116,7 +121,10 @@ struct Prism {
     box(210, 67, 1, 413, divider);
     label(27, 106, 162, 12, "CATEGORIES", secondary, true);
     label(28, 442, 158, 15,
-          editor.controller ? "F3   Keyboard" : "F3   Controller", focus, true);
+          editor.guiding()    ? "Quick setup"
+          : editor.controller ? "F3   Keyboard"
+                              : "F3   Controller",
+          focus, true);
     int y = 145;
     size_t index = 0;
     for (auto category : categories(editor.controller)) {
@@ -156,6 +164,9 @@ struct Prism {
       return "...";
     if (editor.controller) {
       int b = draft.pad.buttons[id];
+      if (!b && (id == Scratch || id == SecondScratch) &&
+          draft.calibration().axis)
+        return "Axis " + std::to_string(draft.calibration().axis - 1);
       return b ? "B" + std::to_string(b - 1) : "—";
     }
     return draft.label(id);
@@ -250,16 +261,50 @@ struct Prism {
               "increases sensitivity. Saved per device model.", secondary);
         return;
       }
-      label(586, 293, 320, 14, "Set up cyclic axes in Turntable.", secondary);
-      label(568, 354, 358, 17,
-            editor.capturing() ? "Press a button to bind"
-                               : "Tab   Next device or Off",
-            text, true);
-      label(568, 383, 358, 15, "Delete   Clear binding", secondary);
-      label(568, 422, 358, 14, "Apply saves the selected button map.",
-            secondary);
-      label(568, 445, 358, 14, "Off removes the map. Esc discards edits.",
-            secondary);
+      auto held = editor.liveAction();
+      auto axis = draft.calibration().axis;
+      auto turn = editor.lastDirection();
+      std::string feedback =
+          axis ? std::format("Turntable   Axis {}   {}", axis - 1,
+                             turn > 0   ? "Positive"
+                             : turn < 0 ? "Negative"
+                                        : "")
+               : "Turntable not assigned";
+      label(586, 293, 320, 14, held.empty() ? feedback : "Held   " + held,
+            held.empty() ? secondary : focus);
+      bool scratch = item == Scratch || item == SecondScratch;
+      if (editor.capturing()) {
+        label(568, 354, 358, 19,
+              editor.learningTurn()
+                  ? "Turn the platter or press a button"
+                  : std::format("Press the button for {}", caption(item)),
+              text, true);
+        label(568, 383, 358, 15,
+              scratch ? "Turning assigns both directions."
+                      : "Release each button before the next.",
+              secondary);
+        label(568, 422, 358, 15,
+              editor.guiding() ? "Each step saves automatically."
+                               : "F2 cancels this binding.",
+              secondary);
+        label(568, 445, 358, 15,
+              editor.guiding() && draft.pad.buttons[Start]
+                  ? "Press START again to finish early."
+                  : "Esc returns to song selection.",
+              secondary);
+      } else {
+        label(568, 354, 358, 17,
+              editor.current() ? "Enter   Assign " + std::string(caption(item))
+                               : "Tab   Choose a controller",
+              text, true);
+        label(568, 383, 358, 15,
+              scratch ? "Turn the platter or press a button."
+                      : "Tab   Next device or Off",
+              secondary);
+        label(568, 422, 358, 14, "Delete clears a digital button.", secondary);
+        label(568, 445, 358, 14,
+              "Adjust the axis and sensitivity in Turntable.", secondary);
+      }
       return;
     }
     if (item >= Key1 && item <= Scratch)
@@ -318,9 +363,12 @@ struct Prism {
     box(0, 480, 960, 1, divider);
     if (editor.capturing()) {
       hint(23, 42, "F2", "Cancel");
-      label(927, 516, 740, 15,
+      if (editor.controller)
+        hint(190, 53, "Esc", "Back");
+      label(927, 516, 570, 15,
             editor.controller
-                ? "Press a controller button"
+                ? editor.learningTurn() ? "Turn the platter or press a button"
+                                        : "Press a controller button"
                 : "A-Z, 0-9, arrows, Enter, Esc, Space or Backspace",
             secondary, false, Right);
       return;
@@ -333,9 +381,11 @@ struct Prism {
     arrow(226, 510, pi / 2);
     hint(318, 58, "Enter", item >= Volume ? "Edit" : "Rebind");
     hint(488, 38, "F5", "Reset all");
-    hint(686, 45, "Esc", "Cancel");
+    hint(686, 45, "Esc", editor.dirty() ? "Discard" : "Back");
     hint(824, 46, "F10",
-         editor.warning.empty() && draft.error().empty() ? "Apply" : "Blocked");
+         editor.warning.empty() && draft.error().empty()
+             ? editor.dirty() ? "Apply" : "Done"
+             : "Blocked");
   }
 };
 } // namespace

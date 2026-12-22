@@ -652,6 +652,11 @@ TEST(LocalSkin, SpTables) {
   if (!entry || !tables)
     GTEST_SKIP();
   Selection skin(entry, tables);
+  // Resume may start at a chart or level. Navigate to the table list without
+  // touching the player's cursor and verify a full cycle from that table.
+  skin.back();
+  skin.back();
+  const auto firstTable = skin.title();
   auto center = std::ranges::find(skin.items(), true, &Element::selected);
   ASSERT_NE(center, skin.items().end());
   ASSERT_EQ(skin.click(center->x + center->w / 2, center->y + center->h / 2),
@@ -669,7 +674,7 @@ TEST(LocalSkin, SpTables) {
     EXPECT_EQ(skin.title(), table);
     skin.move(1);
   }
-  EXPECT_EQ(skin.title(), "Insane BMS");
+  EXPECT_EQ(skin.title(), firstTable);
 }
 
 TEST_F(SelectionTest, ConfirmAndRestore) {

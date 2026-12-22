@@ -74,13 +74,9 @@ int run_window(Selection *skin, const char *root,
       heading = "Unable to play";
       lines = {problem};
     }
-    const auto &pad = editor.active.pad;
-    bool hint =
-        !editor.warning.empty() ||
-        (!pad.guid.empty() && (!pad.buttons[Start] || !pad.buttons[Select]));
     return SDL_SetWindowTitle(window.get(),
                               ("Septone - " + skin->title()).c_str()) &&
-           preview->present(*skin, lines, heading, hint ? editor.footer() : "");
+           preview->present(*skin, lines, heading, editor.footer());
   };
   if (skin)
     showPanel();
@@ -91,6 +87,8 @@ int run_window(Selection *skin, const char *root,
   InputFocus focus{SDL_GetWindowID(window.get()),
                    SDL_GetKeyboardFocus() == window.get()};
   Uint64 returnedAt = 0;
+  // Ignore the tail of the setup turn until the platter pauses.
+  bool settling = false;
   bool monitorDirty = false;
   Uint64 lastDraw = 0, lastSkin = SDL_GetTicks();
   for (;;) {
@@ -130,8 +128,30 @@ int run_window(Selection *skin, const char *root,
     if (joystick) {
       bool accepted = focus.accepts(event, returnedAt);
       auto before = editor.current();
-      int edge = editor.joystick(event, accepted);
+      bool editing = editor.open();
+      int edge = editor.joystick(event, accepted, skin && !panel());
+      if (editing != editor.open()) {
+        repeat = {};
+        movement = SDL_SCANCODE_UNKNOWN;
+        wheel = {};
+        monitorDirty = false;
+        if (!editor.open()) {
+          settling = event.type == SDL_EVENT_JOYSTICK_AXIS_MOTION;
+          if (settling) {
+            auto time = event.jaxis.timestamp / 1000;
+            auto calibration = editor.active.calibration();
+            wheel.sample(calibration, event.jaxis.value, time);
+            wheel.direction = 1;
+            wheel.deadline = time + calibration.stopMs * 1000;
+          }
+          showPanel();
+        }
+        if (!refresh())
+          return fail("Controller setup");
+        continue;
+      }
       if (before != editor.current()) {
+        settling = false;
         repeat = {};
         modifiers[1] = 0;
         wheel = {};
@@ -143,9 +163,12 @@ int run_window(Selection *skin, const char *root,
       if (event.type == SDL_EVENT_JOYSTICK_AXIS_MOTION &&
           editor.acceptsAxis(event.jaxis, accepted)) {
         auto time = event.jaxis.timestamp / 1000;
-        wheel.expire(time);
+        if (wheel.expire(time))
+          settling = false;
         int direction =
             wheel.sample(editor.active.calibration(), event.jaxis.value, time);
+        if (settling)
+          continue;
         wheel.direction = 0;
         if (direction) {
           action = direction > 0 ? Scratch : SecondScratch;
@@ -254,6 +277,7 @@ int run_window(Selection *skin, const char *root,
         movement = SDL_SCANCODE_UNKNOWN;
       break;
     case SDL_EVENT_WINDOW_FOCUS_LOST:
+      settling = false;
       repeat = {};
       movement = SDL_SCANCODE_UNKNOWN;
       wheel = {};
@@ -280,6 +304,10 @@ int run_window(Selection *skin, const char *root,
         repeat = {};
         bool captured = editor.capturing();
         editor.press(code);
+        settling = false;
+        wheel = {};
+        if (!editor.open())
+          showPanel();
         if (!joystick && editor.open() &&
             (code == SDL_SCANCODE_UP || code == SDL_SCANCODE_DOWN) && !captured)
           movement = code;
@@ -304,10 +332,20 @@ int run_window(Selection *skin, const char *root,
           } catch (const play::UnsupportedRules &ex) {
             problem = ex.what();
           } catch (const std::exception &ex) {
-            if (problem.empty())
-              problem = "Check chart, skin and audio. See log for details.";
+            if (problem.empty()) {
+              std::string_view reason = ex.what();
+              if (reason == "Play requires X11")
+                problem = "Start with X11 or XWayland enabled.";
+              else if (reason == "PipeWire playback unavailable")
+                problem = "Check the PipeWire output and try again.";
+              else if (reason == "Cannot render play stage")
+                problem = "Check the play skin and its image files.";
+              else
+                problem = "Check chart, skin and audio. See log for details.";
+            }
             std::fprintf(stderr, "Play: %s\n", ex.what());
           }
+          settling = false;
           wheel = {};
           records.reset();
           returnedAt = SDL_GetTicksNS();

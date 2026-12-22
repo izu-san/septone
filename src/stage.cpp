@@ -1,4 +1,5 @@
 #include "stage.hpp"
+#include "prism.hpp"
 #include "selection.hpp"
 #include "video.hpp"
 #include <algorithm>
@@ -324,6 +325,10 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
                            "    LIFT " + number(v.lifted ? v.lift : 0));
           if (s.ready && s.now < 0)
             canvas.label(780, 610, 44, "READY");
+          else if (s.adjusting && s.now < 0) {
+            canvas.box(760, 565, 740, 60, prism::panel);
+            canvas.label(780, 606, 30, "Release START and SELECT to continue");
+          }
         }
       } else if (initial == Screen::Result) {
         cairo_save(canvas.c);
@@ -350,6 +355,9 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
         canvas.label(210, 798, 32,
                      s.unsaved ? "Score save failed"
                                : "Saved   /   Before this play");
+        canvas.label(
+            870, 798, 24,
+            "1  Back      Hold 5  Reroll      6  Graph      Hold 7  Retry");
         for (size_t i = 0; i < s.records.size(); i++)
           canvas.label(210, 850 + i * 48, 26, s.records[i]);
       }

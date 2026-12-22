@@ -76,7 +76,40 @@ std::string Editor::monitor() const {
   }
   return {};
 }
-int Editor::joystick(const SDL_Event &event, bool focused) {
+bool Editor::offerSetup() const {
+  if (!firstRun || !active.pad.guid.empty() || devices.connected.size() != 1)
+    return false;
+  const auto &guid = devices.connected.begin()->second.guid;
+  return !devices.ambiguous.contains(guid);
+}
+void Editor::preselect() {
+  if (draft->pad.guid.empty() && devices.connected.size() == 1 &&
+      !devices.ambiguous.contains(devices.connected.begin()->second.guid))
+    cycle();
+}
+std::string Editor::liveAction() const {
+  if (!open() || !controller)
+    return {};
+  if (auto id = current()) {
+    const auto &held = devices.connected.at(id).held;
+    std::string result;
+    for (auto group : categories(true))
+      for (int action : group.items) {
+        if (action >= Axis)
+          continue;
+        int button = draft->pad.buttons[action];
+        if (button && held[button - 1]) {
+          if (!result.empty())
+            result += " + ";
+          result += caption(action);
+        }
+      }
+    if (!result.empty())
+      return result;
+  }
+  return {};
+}
+int Editor::joystick(const SDL_Event &event, bool focused, bool selection) {
   auto before = current();
   switch (event.type) {
   case SDL_EVENT_JOYSTICK_ADDED: {
@@ -111,6 +144,23 @@ int Editor::joystick(const SDL_Event &event, bool focused) {
     devices.remove(event.jdevice.which);
     break;
   case SDL_EVENT_JOYSTICK_AXIS_MOTION:
+    if (learningTurn() && focused && before && event.jaxis.which == before &&
+        event.jaxis.axis < learning.size()) {
+      auto &device = devices.connected.at(before);
+      auto &a = event.jaxis;
+      if (a.timestamp >= device.readyAt &&
+          (!device.handle || SDL_JoystickConnected(device.handle.get()))) {
+        auto c = draft->calibration();
+        auto &motion = learning[a.axis];
+        if (int direction = motion.sample(c, a.value, a.timestamp / 1000)) {
+          c.axis = a.axis + 1;
+          draft->calibrations[draft->pad.guid] = c;
+          preview = {motion, direction};
+          finishBinding();
+          return 0;
+        }
+      }
+    }
     if (open() && controller && acceptsAxis(event.jaxis, focused)) {
       auto us = event.jaxis.timestamp / 1000;
       preview.motion.expire(us);
@@ -140,6 +190,14 @@ int Editor::joystick(const SDL_Event &event, bool focused) {
     if (device.held[b.button] == down)
       return 0;
     device.held[b.button] = down;
+    if (down && selection && !open() && focused && !initial &&
+        !device.awaitingRelease[b.button] && offerSetup()) {
+      press(SDL_SCANCODE_F2);
+      press(SDL_SCANCODE_F3);
+      guided = true;
+      startCapture();
+      return 0;
+    }
     if (before != b.which ||
         (down && (!focused || initial || device.awaitingRelease[b.button])))
       return 0;
@@ -147,16 +205,28 @@ int Editor::joystick(const SDL_Event &event, bool focused) {
     if (!open())
       return down ? number : -number;
     if (controller && capture && down) {
+      if (guided && draft->pad.buttons[Start] == number) {
+        close();
+        return 0;
+      }
+      if (guided && draft->pad.action(number) >= 0) {
+        message = "Already assigned. Press a different button.";
+        return 0;
+      }
       draft->pad.buttons[selected()] = number;
-      capture = false;
+      finishBinding();
     }
     return 0;
   }
   default:
     return 0;
   }
-  if (before != current() && controller && open())
-    blur();
+  if (controller && open()) {
+    if (event.type == SDL_EVENT_JOYSTICK_ADDED && !before && firstRun)
+      preselect();
+    if (before != current())
+      blur();
+  }
   return 0;
 }
 } // namespace settings
