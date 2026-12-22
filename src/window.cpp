@@ -49,7 +49,9 @@ int run_window(Selection *skin, const char *root,
   auto showPanel = [&] {
     auto &v = editor.active.view;
     records.poll(skin->highlighted());
+    records.updateBars(*skin);
     skin->record = records.current;
+    skin->totals = records.totals;
     skin->panel(panel(), v, editor.active.visible);
   };
   auto option = [&](int id, int step = 1) {
@@ -214,6 +216,16 @@ int run_window(Selection *skin, const char *root,
       continue;
     }
     int confirmation = Open;
+    if (skin && event.type == SDL_EVENT_WINDOW_MOUSE_LEAVE &&
+        event.window.windowID == focus.window)
+      skin->pointer.reset();
+    if (skin && event.type == SDL_EVENT_MOUSE_MOTION &&
+        event.motion.windowID == focus.window) {
+      int w, h;
+      if (SDL_GetWindowSize(window.get(), &w, &h) && w > 0 && h > 0)
+        skin->pointer = SDL_FPoint{event.motion.x * skin->width() / w,
+                                   (1 - event.motion.y / h) * skin->height()};
+    }
     if (skin && !editor.open() && event.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
         event.button.windowID == focus.window &&
         (event.button.button == SDL_BUTTON_LEFT ||

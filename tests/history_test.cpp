@@ -271,6 +271,9 @@ TEST_F(History, SelectionRecords) {
     records.poll(row, path);
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
+  EXPECT_EQ(totals(path).plays, 10);
+  EXPECT_EQ(totals(path).clears, 10);
+  EXPECT_EQ(totals(path).notes, 263);
   EXPECT_EQ(records.current.plays, 10);
   EXPECT_EQ(records.current.clears, 10);
   EXPECT_EQ(records.current.lamp, 5);

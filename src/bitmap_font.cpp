@@ -151,6 +151,8 @@ std::optional<TextMetrics> BitmapFont::draw(const std::string &text,
     if (auto k = kerning.find({previous, code}); k != kerning.end())
       pen += k->second;
     float next = std::max(width, pen + g.left + g.width - right);
+    if (code == 32 && !g.width && !*str)
+      next = std::max(width, pen + g.advance);
     if (style.overflow == 2 && next * scale > w)
       break;
     if (g.width && g.height) {

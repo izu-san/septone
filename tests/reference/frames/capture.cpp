@@ -49,9 +49,13 @@ void selection(const fs::path &root, SDL_Point size, const Json &frames) {
   // first tick. The navigation group selects its root on that tick.
   auto start = first.at("ms").get<int64_t>() * 1000;
   bool rootSelected = first.contains("nav");
-  Selection skin(root / "Luxe_Flat/music_select.luaskin",
-                 fs::path(REFERENCE_DIR) / "frames/folders.tsv", {},
-                 {start, rootSelected ? 0u : 2u, rootSelected ? start : 0});
+  Selection skin(
+      root / "Luxe_Flat/music_select.luaskin",
+      fs::path(REFERENCE_DIR) / "frames/folders.tsv", {},
+      {start, rootSelected ? 0u : 2u, rootSelected ? start : 0, 1704067200,
+       SongDetails(bms::load(fs::path(REFERENCE_DIR) / "taps.bms", 42, true)),
+       true, true});
+  skin.totals = history::Totals{};
   for (auto &f : frames) {
     auto nav = f.value("nav", "");
     using Nav = Selection::Navigation;

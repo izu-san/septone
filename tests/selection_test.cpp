@@ -1,11 +1,15 @@
+#include "menu_records.hpp"
+#include "preview_renderer.hpp"
 #include "selection.hpp"
 #include "stage.hpp"
 #include "window.hpp"
 #include <SDL3/SDL.h>
 #include <algorithm>
+#include <cairo.h>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <gtest/gtest.h>
 #include <sstream>
@@ -1066,4 +1070,135 @@ destination={{id="title",dst=row.dst},{id="button",dst=row.dst}}}
   Selection skin(entry());
   EXPECT_EQ(skin.click(5, 5), 42);
   EXPECT_EQ(skin.click(5, 5, true), -42);
+}
+
+TEST_F(SelectionTest, WrappedBarsAndPanelText) {
+  std::ofstream(entry()) << R"(
+local row={id="bars",dst={{x=0,y=0,w=100,h=20}}}
+return {type=5,w=100,h=100,
+songlist={id="list",center=0,liston={row},listoff={row,row,row},
+lamp={{id="empty",dst=row.dst},{id="failed",dst=row.dst}}},
+imageset={{id="bars",images={"song","folder","table"}}},
+text={{id="title",ref=12},{id="path",ref=1000},{id="target",ref=3}},
+destination={{id="list",dst=row.dst},{id="title",dst=row.dst},
+{id="path",dst=row.dst},{id="target",op={21},dst=row.dst}}}
+)";
+  auto file = root / "table";
+  std::ofstream(file) << "Pack\tLevel\tOne\nPack\tLevel\tTwo\n";
+  Selection skin(entry(), file);
+  EXPECT_TRUE(skin.visible("table"));
+  skin.open();
+  skin.open();
+  skin.record.lamp = 1;
+  skin.sample({.us = 1000}, 1);
+  EXPECT_EQ(std::ranges::count(skin.items(), "empty", &Element::id), 1);
+  EXPECT_EQ(std::ranges::count(skin.items(), "failed", &Element::id), 2);
+  EXPECT_EQ(skin.items().back().text, "MAX");
+  skin.sample({.us = 2000}, 0, {}, true, -1);
+  EXPECT_FALSE(skin.visible("target"));
+  EXPECT_FALSE(skin.visible("failed"));
+  EXPECT_EQ(skin.items().back().text, "Root > Pack > Level > ");
+}
+
+TEST_F(SelectionTest, LateChartDetailsAndHistoryReset) {
+  std::ofstream(entry()) << R"(
+local row={id="row",dst={{x=0,y=0,w=40,h=10}}}
+return {type=5,w=100,h=100,songlist={id="list",center=0,liston={row},listoff={row,row},
+lamp={{id="empty",dst=row.dst},{id="failed",dst=row.dst}}},
+text={{id="title",ref=10}},judgegraph={{id="graph",type=0}},
+image={{id="hover"}},destination={{id="list",dst=row.dst},{id="title",dst=row.dst},
+{id=-100,dst=row.dst},{id="graph",op={2},dst=row.dst},
+{id="hover",mouseRect={x=1,y=1,w=9,h=9},dst=row.dst}}}
+)";
+  auto file = root / "songs";
+  auto chart = root / "example.bms";
+  std::ofstream(chart)
+      << "#STAGEFILE cover.png\n#PLAYLEVEL 7\n#DIFFICULTY 3\n"
+      << std::ifstream(fs::path(REFERENCE_DIR) / "taps.bms").rdbuf();
+  auto *cover = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 2, 2);
+  auto saved = cairo_surface_write_to_png(cover, (root / "cover.png").c_str());
+  cairo_surface_destroy(cover);
+  ASSERT_EQ(saved, CAIRO_STATUS_SUCCESS);
+  std::string encoded;
+  for (unsigned char c : chart.string())
+    encoded += std::format("{:02x}", c);
+  std::string digest =
+      "02b7f1f2e07f4d9d8aec40c2b80bde7b184743b75a824b621b57425e7d163358";
+  std::ofstream(file) << "Pack\tLevel\tTrack\t" << digest << "\t" << encoded
+                      << "\n"
+                      << "Pack\tLevel\tAbsent\t" << std::string(64, 'b')
+                      << "\t-\n";
+  Selection skin(entry(), file, {}, {.folderDepth = 2});
+  MenuRecords records;
+  auto poll = [&] {
+    records.poll(skin.highlighted(), root / "db");
+    records.updateBars(skin, root / "db");
+    skin.record = records.current;
+  };
+  poll();
+  skin.move(1);
+  poll();
+  EXPECT_FALSE(skin.highlighted());
+  ASSERT_EQ(skin.neighbors.size(), 1);
+  for (int i = 0; i < 500 && skin.summaries.empty(); i++) {
+    poll();
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  ASSERT_EQ(skin.summaries.size(), 1);
+  EXPECT_EQ(skin.summaries.front().level, 7);
+  EXPECT_FALSE(skin.record.details);
+  EXPECT_FALSE(skin.visible("-100"));
+  skin.move(-1);
+  for (int i = 0; i < 500 && !skin.record.details; i++) {
+    poll();
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  ASSERT_TRUE(skin.record.details);
+  auto &info = *skin.record.details;
+  EXPECT_EQ(info.difficulty, 3);
+  EXPECT_EQ(info.notes, 8);
+  EXPECT_EQ(info.mainBpm, 120);
+  EXPECT_EQ(info.seconds, 4);
+  ASSERT_TRUE(info.stage);
+  ASSERT_TRUE(info.distribution);
+  ASSERT_TRUE(info.tempo);
+  skin.pointer = SDL_FPoint{5, 5};
+  skin.sample({.us = 2000000});
+  EXPECT_TRUE(skin.visible("-100"));
+  EXPECT_TRUE(skin.visible("hover"));
+  skin.pointer.reset();
+  skin.sample({.us = 2001000}, 0, {}, true, 1);
+  EXPECT_FALSE(skin.visible("-100"));
+  EXPECT_FALSE(skin.visible("hover"));
+  EXPECT_FALSE(skin.record.details);
+  records.reset();
+  poll();
+  EXPECT_TRUE(skin.summaries.empty());
+}
+
+TEST(LocalSkin, SelectedChartDetails) {
+  auto entry = std::getenv("SEPTONE_LUXE_FLAT");
+  auto path = std::getenv("SEPTONE_PLAY_CHART");
+  auto digest = std::getenv("SEPTONE_PLAY_DIGEST");
+  if (!entry || !path || !digest)
+    GTEST_SKIP();
+  MenuRecords records;
+  for (int i = 0; i < 3000 && !records.current.details; i++) {
+    records.poll(ConfirmedChart{path, digest}, ":memory:");
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  ASSERT_TRUE(records.current.details);
+  Selection skin(entry);
+  skin.record = records.current;
+  skin.sample({.us = 500000});
+  skin.sample({.us = 1000000});
+  EXPECT_FALSE(skin.visible("no_chart"));
+  EXPECT_TRUE(skin.visible("totalnote_count"));
+  EXPECT_TRUE(skin.visible("default_info_notes_graph"));
+  EXPECT_EQ(skin.visible("-100"), bool(skin.record.details->stage));
+  settings::Frame frame(SDL_CreateSurface(2560, 1440, SDL_PIXELFORMAT_XRGB8888),
+                        SDL_DestroySurface);
+  ASSERT_TRUE(frame);
+  PreviewRenderer renderer(*frame);
+  EXPECT_TRUE(renderer.present(skin));
 }

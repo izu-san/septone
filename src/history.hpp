@@ -17,6 +17,10 @@ struct Record {
   bool operator==(const Record &) const = default;
 };
 using Lines = std::array<std::string, 4>;
+struct Totals {
+  int64_t plays{}, clears{}, notes{};
+};
+Totals totals(const std::filesystem::path &);
 struct Summary {
   std::optional<Record> previous, ex, bp, lamp;
   int64_t plays{}, clears{};

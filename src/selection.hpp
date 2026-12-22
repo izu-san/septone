@@ -1,9 +1,12 @@
 #pragma once
+#include "history.hpp"
 #include "lane_view.hpp"
+#include "sprite.hpp"
 #include "text.hpp"
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <ctime>
 
 #include <filesystem>
 #include <memory>
@@ -34,6 +37,7 @@ struct Element {
   SDL_Color tint{255, 255, 255, 255}; // Independent of the optional row label.
   // Skin traces round the interpolated color. Vertex packing truncates it.
   std::optional<SDL_Color> vertex;
+  int graph{};
   SDL_FPoint pivot() const {
     int key = center >= 1 && center <= 9 ? center - 1 : 4;
     return {(key % 3) * .5f, 1.f - (key / 3) * .5f};
@@ -45,10 +49,19 @@ struct ResultScores {
   int64_t ex = 0, bp = 0, bestEx = -1, bestBp = -1;
 };
 
+struct SongDetails {
+  std::shared_ptr<const skin::Sheet> stage, distribution, tempo;
+  int level{}, difficulty{}, peak{}, average{}, ending{};
+  int notes{}, seconds{}, rank{}, minimum{}, maximum{}, mainBpm{}, total{};
+  std::array<int, 4> types{};
+  explicit SongDetails(const bms::Chart &, bool graphs = true);
+};
+
 struct SongRecord {
   int lamp = 0;
   int64_t ex = -1, bp = -1, plays = 0, clears = 0;
   std::array<int64_t, 6> counts{};
+  std::optional<SongDetails> details;
 };
 
 struct ConfirmedChart {
@@ -57,11 +70,20 @@ struct ConfirmedChart {
   std::string digest;
 };
 
+struct BarSummary {
+  ConfirmedChart row;
+  int lamp{}, level = -1, difficulty{};
+};
+
 // Initialize a snapshot without evaluating intermediate folders at time zero.
 struct SelectionStart {
   int64_t us{};
   unsigned folderDepth{};
   int64_t barMovedUs{};
+  std::optional<std::time_t> utcEpoch;
+  std::optional<SongDetails> initialDetails;
+  bool containers = false;
+  bool freshlyIndexed = false;
 };
 
 // One owner thread per VM. Items live until the next evaluation.
@@ -73,6 +95,10 @@ public:
   ~Selection();
   SkinTiming timing;
   SongRecord record;
+  std::vector<ConfirmedChart> neighbors;
+  std::vector<BarSummary> summaries;
+  std::optional<history::Totals> totals;
+  std::optional<SDL_FPoint> pointer;
   // A script failure is terminal. Discard the preview if move throws.
   void move(int step);
   enum class Navigation { None, Open, Back };
@@ -99,6 +125,8 @@ private:
   void update(int step, const char *action, int panel = 0, float x = 0,
               float y = 0, bool right = false, bool sampled = false);
   SkinFrame frame;
+  std::optional<std::time_t> utcEpoch;
+  bool containers, freshlyIndexed;
   int activePanel{}, event{};
   settings::LaneView view;
   bool bga = true;

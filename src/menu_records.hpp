@@ -3,22 +3,61 @@
 #include "selection.hpp"
 #include <future>
 
-// Poll on the selection thread. At most one worker owns a copied path and
+// Poll on the selection thread. One worker per request class owns a copied path and
 // digest. Drop superseded results and join the last read at window shutdown.
 class MenuRecords {
   std::future<SongRecord> pending;
   std::optional<ConfirmedChart> requested;
   bool dirty = false;
+  static SongRecord load(const ConfirmedChart &, const std::filesystem::path &,
+                         bool full);
+  // At most one additional read for the visible neighbors. Never cache
+  // images or full records for these rows.
+  std::future<BarSummary> nearby;
+  bool discard = false;
+  std::vector<BarSummary> bars;
+
+  // Read aggregate statistics once per selection session, independently
+  // of the highlighted row. Invalidate on return from play.
+  std::future<std::optional<history::Totals>> summary;
+  bool refresh = true;
 
 public:
+  std::optional<history::Totals> totals;
   SongRecord current;
+  void updateBars(Selection &skin, const std::filesystem::path &database = {});
   void reset() {
+    bars.clear();
+    discard = nearby.valid();
     requested.reset();
+    totals.reset();
+    refresh = true;
     current = {};
     dirty = true;
   }
   void poll(const std::optional<ConfirmedChart> &row,
             const std::filesystem::path &database = {}) {
+    if (summary.valid() && summary.wait_for(std::chrono::seconds(0)) ==
+                               std::future_status::ready) {
+      auto result = summary.get();
+      if (!refresh)
+        totals = result;
+    }
+    if (refresh && !summary.valid()) {
+      refresh = false;
+      try {
+        summary = std::async(
+            std::launch::async, [database]() -> std::optional<history::Totals> {
+              try {
+                return history::totals(database.empty() ? history::database()
+                                                        : database);
+              } catch (const std::exception &) {
+                return std::nullopt;
+              }
+            });
+      } catch (const std::system_error &) {
+      }
+    }
     if (row != requested) {
       requested = row;
       current = {};
@@ -37,28 +76,7 @@ public:
     dirty = false;
     try {
       pending = std::async(std::launch::async, [chart = *row, database] {
-        try {
-          auto source = bms::source(chart.path);
-          auto id = history::identity(source.bytes, chart.digest);
-          auto best = history::read(
-              database.empty() ? history::database() : database, id);
-          SongRecord data;
-          data.plays = best.plays;
-          data.clears = best.clears;
-          if (best.lamp) {
-            constexpr int lamps[] = {1, 3, 4, 5, 6, 7, 8, 9, 10};
-            data.lamp = lamps[static_cast<int>(best.lamp->lamp)];
-          }
-          if (best.ex) {
-            data.ex = best.ex->ex;
-            data.counts = best.ex->counts;
-          }
-          if (best.bp)
-            data.bp = best.bp->bp;
-          return data;
-        } catch (const std::exception &) {
-          return SongRecord{};
-        }
+        return load(chart, database, true);
       });
     } catch (const std::system_error &) {
     }

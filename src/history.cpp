@@ -201,6 +201,20 @@ std::string conditions(const bms::ChartRules &rules) {
   return "Normal LN   " + rules.label();
 }
 
+Totals totals(const fs::path &path) {
+  if (!fs::exists(path))
+    return {};
+  Database db(path, false);
+  if (!initialized(db))
+    return {};
+  Statement q(db, "SELECT count(*),coalesce(sum(lamp>0),0),"
+                  "coalesce(sum(pg+great+good+bad),0) "
+                  "FROM attempts WHERE completed=1");
+  if (!q.next())
+    throw std::runtime_error("Missing play totals");
+  return {q.number(0), q.number(1), q.number(2)};
+}
+
 Summary read(const fs::path &path, const std::string &chart) {
   if (!fs::exists(path))
     return {};

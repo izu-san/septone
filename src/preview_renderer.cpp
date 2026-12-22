@@ -45,7 +45,18 @@ bool PreviewRenderer::present(const Selection &skin,
                       xs,
                       ys};
   for (const auto &item : skin.items()) {
-    if (item.id == "-110") {
+    if (item.graph == 3) {
+      static const skin::Sheet empty(0xff000000u);
+      target.draw(empty, item);
+    } else if (item.graph && skin.record.details) {
+      const auto &sheet = item.graph == 1 ? skin.record.details->distribution
+                                          : skin.record.details->tempo;
+      if (sheet)
+        target.draw(*sheet, item);
+    } else if (item.id == "-100" && skin.record.details &&
+               skin.record.details->stage) {
+      target.draw(*skin.record.details->stage, item);
+    } else if (item.id == "-110") {
       static const skin::Sheet black(0xff000000u);
       target.draw(black, item);
     } else if (!item.path.empty()) {
