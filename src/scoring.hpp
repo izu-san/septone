@@ -53,7 +53,8 @@ struct Result {
   Lamp lamp = Lamp::Failed;
 };
 // Borrows ordered notes for the session. Feed ordered alternating edges
-// before committing silent deadlines through their timestamp.
+// before committing silent deadlines through their timestamp. Live scratch
+// reversals may press again while down only outside a pending LN.
 class Live {
   struct State;
   std::unique_ptr<State> state;
@@ -63,6 +64,7 @@ public:
   ~Live();
   void advance(int64_t);
   void input(Edge);
+  bool holdingScratch() const;
   const Result &result() const;
 };
 // All times are song microseconds. Invalid traces throw std::invalid_argument.

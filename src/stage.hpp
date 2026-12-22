@@ -39,6 +39,9 @@ class Attempt {
   int64_t watermark = -1000000000000LL;
   unsigned keyboardHeld = 0, buttonHeld = 0;
   unsigned enterHeld = 0;
+  settings::Turntable motion;
+  int lastAttack = 0;
+  void scratch(int attack, int64_t us, bool silent = false);
   size_t seen = 0;
 
 public:
@@ -47,6 +50,8 @@ public:
   Attempt(const Timeline &, const audio::Song &, bms::Mapping);
   void key(SDL_Scancode, bool, int64_t captureUs, bool repeat = false);
   void button(int action, bool down, int64_t captureUs);
+  void expireMotion(int64_t captureUs);
+  void axis(int value, int64_t captureUs);
   void disconnect(int64_t captureUs);
   void blur(int64_t captureUs);
   void input(int lane, bool down, int64_t captureUs, bool focus = false);

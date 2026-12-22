@@ -29,8 +29,45 @@ constexpr unsigned controllerMask(int lane) {
   return (1u << lane) | (lane == 7 ? alternateScratch : 0u);
 }
 } // namespace
+void Attempt::scratch(int attack, int64_t us, bool silent) {
+  bool held = (keyboardHeld & (1u << 7)) || (buttonHeld & controllerMask(7)) ||
+              motion.direction;
+  bool reverse = attack && lastAttack && attack != lastAttack;
+  if (attack || !held)
+    lastAttack = attack;
+  if (!reverse || !(view.held & (1u << 7))) {
+    input(7, held, us, silent);
+    return;
+  }
+  // Advance past automatic tails before deciding whether to audition.
+  auto time = engine.edge(7, false, us, 0, false);
+  if (!time)
+    return;
+  auto stamp = std::max(*time, watermark + 1);
+  judge.advance(stamp - 1);
+  if (!judge.holdingScratch()) {
+    view.loss |= *time <= watermark;
+    engine.edge(7, false, us, 0);
+    judge.input({7, stamp, true});
+  }
+}
+void Attempt::expireMotion(int64_t us) {
+  if (motion.expire(us))
+    scratch(0, motion.deadline);
+}
+void Attempt::axis(int value, int64_t us) {
+  expireMotion(us);
+  if (view.screen != Screen::Game || !engine.active())
+    return;
+  auto c = view.options.calibration();
+  if (!c.axis)
+    return;
+  if (auto attack = motion.sample(c, value, us))
+    scratch(attack, us);
+}
 void Attempt::key(SDL_Scancode code, bool down, int64_t captureUs,
                   bool repeat) {
+  expireMotion(captureUs);
   if (repeat)
     return;
   // Both physical Enter keys share a binding. Release after the last up.
@@ -46,33 +83,49 @@ void Attempt::key(SDL_Scancode code, bool down, int64_t captureUs,
   if (lane < 0)
     return;
   unsigned bit = 1u << lane;
+  if (down && (keyboardHeld & bit))
+    return;
   if (down)
     keyboardHeld |= bit;
   else
     keyboardHeld &= ~bit;
+  if (lane == 7)
+    return scratch(down ? 1 : 0, captureUs);
   input(lane, down || (buttonHeld & controllerMask(lane)), captureUs);
 }
 void Attempt::button(int action, bool down, int64_t captureUs) {
+  expireMotion(captureUs);
   int lane = action == settings::SecondScratch ? 7 : action - settings::Key1;
   if (lane < 0 || lane >= 8)
     return;
   unsigned bit = 1u << lane;
   unsigned sourceBit =
       action == settings::SecondScratch ? alternateScratch : bit;
+  if (down && (buttonHeld & sourceBit))
+    return;
   if (down)
     buttonHeld |= sourceBit;
   else
     buttonHeld &= ~sourceBit;
+  if (lane == 7)
+    return scratch(down ? (action == settings::SecondScratch ? -1 : 1) : 0,
+                   captureUs);
   bool held = (keyboardHeld & bit) || (buttonHeld & controllerMask(lane));
   input(lane, held, captureUs);
 }
 void Attempt::disconnect(int64_t captureUs) {
+  expireMotion(captureUs);
+  motion = {};
   buttonHeld = 0;
-  for (int i = 0; i < 8; i++)
+  scratch(0, captureUs, true);
+  for (int i = 0; i < 7; i++)
     if (!(keyboardHeld & (1u << i)))
       input(i, false, captureUs, true);
 }
 void Attempt::blur(int64_t captureUs) {
+  expireMotion(captureUs);
+  motion = {};
+  lastAttack = 0;
   buttonHeld = keyboardHeld = enterHeld = 0;
   for (int i = 0; i < 8; i++)
     input(i, false, captureUs, true);
@@ -80,6 +133,7 @@ void Attempt::blur(int64_t captureUs) {
 void Attempt::tick(int64_t nowUs) {
   if (view.screen != Screen::Game || !engine.active())
     return;
+  expireMotion(nowUs);
   view.now = std::max(view.now, engine.songTime(nowUs));
   watermark = std::max(watermark, view.now - 20000);
   judge.advance(watermark);
@@ -165,6 +219,10 @@ Command joystick(Attempt &attempt, bms::Mapping &mapping, std::mt19937 &rng,
                  settings::Editor &editor, const SDL_Event &event, bool focused,
                  int64_t time) {
   using namespace settings;
+  attempt.expireMotion(time);
+  if (event.type == SDL_EVENT_JOYSTICK_AXIS_MOTION &&
+      editor.acceptsAxis(event.jaxis, focused))
+    attempt.axis(event.jaxis.value, time);
   auto previous = editor.current();
   int edge = editor.joystick(event, focused);
   if (previous && previous != editor.current())

@@ -28,7 +28,18 @@ SDL_JoystickID Editor::current() const {
   return draft ? devices.resolve(draft->pad.guid, pending)
                : devices.resolve(active.pad.guid, chosen);
 }
+bool Editor::acceptsAxis(const SDL_JoyAxisEvent &a, bool focused) const {
+  const auto &o = draft ? *draft : active;
+  if (!focused || !a.which || a.axis + 1 != o.calibration().axis ||
+      a.which != current())
+    return false;
+  const auto &device = devices.connected.at(a.which);
+  // Ignore synthetic recentering queued immediately before removal.
+  return a.timestamp >= device.readyAt &&
+         (!device.handle || SDL_JoystickConnected(device.handle.get()));
+}
 void Editor::cycle() {
+  preview = {};
   auto id = current();
   auto next =
       id ? devices.connected.upper_bound(id) : devices.connected.begin();
@@ -99,6 +110,13 @@ int Editor::joystick(const SDL_Event &event, bool focused) {
     devices.remove(event.jdevice.which);
     break;
   case SDL_EVENT_JOYSTICK_AXIS_MOTION:
+    if (open() && controller && acceptsAxis(event.jaxis, focused)) {
+      auto us = event.jaxis.timestamp / 1000;
+      preview.motion.expire(us);
+      if (int direction = preview.motion.sample(values().calibration(),
+                                                event.jaxis.value, us))
+        preview.lastDirection = direction;
+    }
     if (before && event.jaxis.which == before && open() && controller)
       devices.connected.at(before).axis =
           std::format("Axis {}  {}", event.jaxis.axis, event.jaxis.value);

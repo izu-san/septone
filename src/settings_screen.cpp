@@ -133,6 +133,21 @@ struct Prism {
     }
   }
   std::string value(int id) const {
+    if (id >= Axis) {
+      auto c = draft.calibration();
+      switch (id) {
+      case Axis:
+        return c.axis ? std::to_string(c.axis - 1) : "Off";
+      case Direction:
+        return c.inverted ? "Invert" : "Normal";
+      case Travel:
+        return std::to_string(c.travel);
+      case Noise:
+        return std::to_string(c.noise);
+      case Stop:
+        return std::to_string(c.stopMs);
+      }
+    }
     if (id == Volume)
       return std::to_string(draft.volume) + "%";
     if (id == ShowBga)
@@ -216,13 +231,32 @@ struct Prism {
       label(586, 179, 320, 19, editor.deviceName(), text, true);
       label(586, 221, 320, 15, "LIVE INPUT", secondary, true);
       label(586, 258, 320, 18, editor.monitor(), focus, true);
-      label(586, 293, 320, 14, "Axes are monitor only.", secondary);
+      if (item >= Axis) {
+        auto c = draft.calibration();
+        int d = editor.lastDirection();
+        label(586, 293, 320, 14,
+              std::format("Last turn   {}     Min. {} counts/s",
+                          d > 0   ? "Positive"
+                          : d < 0 ? "Negative"
+                                  : "—",
+                          c.travel * 1000 / c.stopMs),
+              secondary);
+        label(568, 354, 358, 17, "Tab   Next device or Off", text, true);
+        label(568, 383, 358, 15, "Enter   Cycle     Delete   Reset calibration",
+              secondary);
+        label(568, 422, 358, 14, "Use a full-range cyclic axis. Lower travel",
+              secondary);
+        label(568, 445, 358, 14,
+              "increases sensitivity. Saved per device model.", secondary);
+        return;
+      }
+      label(586, 293, 320, 14, "Set up cyclic axes in Turntable.", secondary);
       label(568, 354, 358, 17,
             editor.capturing() ? "Press a button to bind"
                                : "Tab   Next device or Off",
             text, true);
       label(568, 383, 358, 15, "Delete   Clear binding", secondary);
-      label(568, 422, 358, 14, "Apply saves only the selected device.",
+      label(568, 422, 358, 14, "Apply saves the selected button map.",
             secondary);
       label(568, 445, 358, 14, "Off removes the map. Esc discards edits.",
             secondary);
