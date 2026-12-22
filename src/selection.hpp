@@ -32,6 +32,8 @@ struct Element {
   bool filter{};
   SDL_FRect clip{};
   SDL_Color tint{255, 255, 255, 255}; // Independent of the optional row label.
+  // Skin traces round the interpolated color. Vertex packing truncates it.
+  std::optional<SDL_Color> vertex;
   SDL_FPoint pivot() const {
     int key = center >= 1 && center <= 9 ? center - 1 : 4;
     return {(key % 3) * .5f, 1.f - (key / 3) * .5f};
@@ -55,12 +57,19 @@ struct ConfirmedChart {
   std::string digest;
 };
 
+// Initialize a snapshot without evaluating intermediate folders at time zero.
+struct SelectionStart {
+  int64_t us{};
+  unsigned folderDepth{};
+  int64_t barMovedUs{};
+};
+
 // One owner thread per VM. Items live until the next evaluation.
 class Selection {
 public:
   explicit Selection(const std::filesystem::path &entry,
                      const std::filesystem::path &tables = {},
-                     ResultScores = {});
+                     ResultScores = {}, SelectionStart = {});
   ~Selection();
   SkinTiming timing;
   SongRecord record;

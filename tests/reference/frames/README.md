@@ -93,3 +93,21 @@ diff -qr "$OUT/native" "$TRACE/native"
 ```
 
 Keep logs private. Tab-separated TRACE records start with entry and category. Group section, destination, field and callback records by entry before counting distinct definitions. The Decide reader records the whole JSON before background extraction. Lua records the configured pass. Sample records include initial evaluations and navigation. Within each sample inspect condition, op, timer, custom, write, api, call, event, click, imageset, digits, text, unresolved and emit records. A registered callback need not execute. A dispatched object need not cover any pixels. Compare the uninstrumented captures before accepting the trace.
+
+### Isolating shared layers
+
+Keep the full comparison first. Use the same reference revision and the normal native and reference output directories above. Use a disposable copy of the patched WORK tree with its compiled classes and a fresh COPY directory. The following commands generate private masks and a second build. Keep both outside the checkout. Run builds and native programs in the isolated environment as above. Only the Java capture launcher needs access to the namespace tools.
+
+```sh
+python3 -B "$D/layers.py" audit "$OUT/native" "$OUT/reference"
+python3 -B "$D/layers.py" masks "$OUT/native" "$OUT/reference" "$WORK"
+python3 -B "$D/layers.py" instrument "$WORK" "$COPY"
+"$JDK/bin/javac" -encoding UTF-8 -cp "$WORK/out:$WORK/deps/*" -d "$WORK/out" \
+    "$COPY/tests/reference/frames/Frames.java" "$COPY/Skin.java"
+python3 -B "$D/beatoraja.py" "$WORK" "$SKINS" "$JDK" "$XVFB" "$OUT/layer-gl"
+(cd "$COPY" && cmake --preset linux && cmake --build --preset linux --target frame_capture)
+python3 -B "$D/route.py" "$COPY/build/linux/frame_capture" "$SKINS" "$OUT/layer-native"
+python3 -B "$D/layers.py" compare "$OUT/layer-native" "$OUT/layer-gl" "$WORK"
+```
+
+The filter uses trace IDs with image cells, text or digit arrays, including the black fill and explicit background and score aliases. It never reads pixel differences to choose layers. Java still prepares the scene. The disposable native build skips the hard-coded stage overlays after drawing skin objects. Five terminal scene changes have empty masks and are excluded from the pixel count. Check that the report covers 43 selection, 17 Decide, 25 play and 24 result pairs. Keep the ordinary comparison and its raw metadata unchanged. The [audit](../../../docs/specs/skin-evaluation.md#isolating-the-shared-draw-path) lists exclusions and scene owners.

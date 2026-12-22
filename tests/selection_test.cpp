@@ -1014,14 +1014,17 @@ end
 return skin
 )";
   Selection first(file, {}, {23, 0});
-  ASSERT_EQ(first.items().size(), 3u);
-  EXPECT_EQ(first.items()[0].x, 40);
-  EXPECT_EQ(first.items()[0].sx, 25);
-  EXPECT_EQ(first.items()[1].sx, 35);
+  ASSERT_EQ(first.items().size(), 8u);
+  EXPECT_EQ(first.items()[0].x, 20);
+  EXPECT_EQ(first.items()[0].sx, 105);
+  EXPECT_EQ(first.items()[1].sx, 105);
+  EXPECT_EQ(first.items()[2].x, 40);
+  EXPECT_EQ(first.items()[2].sx, 25);
+  EXPECT_EQ(first.items()[3].sx, 35);
   Selection next(file, {}, {23, 0, 0, 42});
-  ASSERT_EQ(next.items().size(), 6u);
-  EXPECT_EQ(next.items()[2].sx, 5);
-  EXPECT_EQ(next.items()[3].sx, 45);
+  ASSERT_EQ(next.items().size(), 16u);
+  EXPECT_EQ(next.items()[7].sx, 5);
+  EXPECT_EQ(next.items()[10].sx, 45);
 }
 
 TEST_F(SelectionTest, ResultSkipsUnsupportedOrMissingDigitSheets) {
@@ -1038,7 +1041,7 @@ destination={{id="missing",dst=rect},{id="stack",dst=rect},
 {id="ex",dst=rect,op={1}},{id="ex",dst=rect},{id="ex",dst=rect}}}
 )";
   Selection skin(file, {}, {12, 0});
-  EXPECT_EQ(skin.items().size(), 2u);
+  EXPECT_EQ(skin.items().size(), 4u);
 }
 
 TEST_F(SelectionTest, DirectOptionClick) {

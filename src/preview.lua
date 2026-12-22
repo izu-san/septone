@@ -1,5 +1,5 @@
 -- Host privileges stay in this chunk. Skin chunks share a separate environment.
-local entry, resolve, emit, snapshot, regular, ex, bp, bestEx, bestBp = ...
+local entry, resolve, emit, snapshot, regular, ex, bp, bestEx, bestBp, depthAtStart, barMovedUs = ...
 local songs = {"First Light \u{671d}", "Afterglow \u{5915}", "Favorites \u{661f}"}
 local current = 1
 local parents = {}
@@ -105,6 +105,10 @@ if snapshot ~= "" then
         tracks[#tracks + 1] = title
     end
     if modern then restore() end
+    for i=1,depthAtStart do
+        assert(#parents<2 and songs[songs[current]], "invalid initial folder depth")
+        descend()
+    end
 end
 
 local function folder(n)
@@ -186,7 +190,7 @@ local result = entry == "result.luaskin"
 local playing = entry == "play7ac.luaskin"
 local deciding = entry == "decide.json"
 if result then refs = {[101]=ex,[177]=bp,[170]=bestEx,[176]=bestBp}
-elseif not playing and not deciding then timers[11] = 0 end
+elseif not playing and not deciding then timers[11] = barMovedUs end
 
 local function settings(f)
     clock=f.us
@@ -644,13 +648,15 @@ if playing or result or deciding then
             return
         end
         seen[value.ref] = true
-        local cell = value.w / value.divx
+        -- The eleventh cell is artwork, even when the slot is blank.
+        local cell = value.w // value.divx
+        digits=string.rep("B",value.digit-#digits)..digits
         for i=1,#digits do
             local part = layout(d, d.id)
             part.id = "score:" .. value.ref .. ":" .. i
-            part.dx = value.digit - #digits + i - 1
+            part.dx = i - 1
             part.path = path
-            part.image = {x=value.x + tonumber(digits:sub(i,i))*cell,
+            part.image = {x=value.x + (tonumber(digits:sub(i,i)) or 10)*cell,
                           y=value.y,w=cell,h=value.h}
             items[#items+1] = part
         end

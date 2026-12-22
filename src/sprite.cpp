@@ -57,11 +57,12 @@ uint32_t composite(uint32_t dst, Color src, SDL_Color tint, int blend,
 }
 } // namespace
 
-Sheet::Sheet(const std::string &path) {
+Sheet::Sheet(const std::string &path, size_t maxPixels) {
   Reader reader;
   auto &image = reader.image;
   if (!png_image_begin_read_from_file(&image, path.c_str()) ||
-      image.width > 8192 || image.height > 8192)
+      image.width > 8192 || image.height > 8192 ||
+      size_t(image.width) * image.height > maxPixels)
     return;
   image.format =
       SDL_BYTEORDER == SDL_LIL_ENDIAN ? PNG_FORMAT_BGRA : PNG_FORMAT_ARGB;
@@ -74,7 +75,8 @@ Sheet::Sheet(const std::string &path) {
   height = image.height;
 }
 
-void Target::draw(const Sheet &sheet, const Element &e, bool glyph) const {
+void Target::draw(const Sheet &sheet, const Element &e, bool glyph,
+                  const Sheet *fontPage) const {
   if (sheet.pixels.empty() || !e.w || !e.h)
     return;
   const double sw = e.sw < 0 ? sheet.width : e.sw,
@@ -85,7 +87,7 @@ void Target::draw(const Sheet &sheet, const Element &e, bool glyph) const {
   auto pivot = e.pivot();
   const double ox = w * pivot.x, oy = h * pivot.y;
   // Match the reference's subpixel bias and bottom-left design origin.
-  double bias = glyph ? 0 : .01;
+  double bias = glyph || fontPage ? 0 : .01;
   const double cx = e.x * scaleX + bias + ox,
                cy = height - (e.y + double(e.h)) * scaleY - bias + oy;
   // SpriteBatch uses the centers of 16384 angular bins, with exact
@@ -140,7 +142,12 @@ void Target::draw(const Sheet &sheet, const Element &e, bool glyph) const {
       y1 = edge(bottom, height);
   if (x0 >= x1 || y0 >= y1)
     return;
-  const bool filter = e.filter && (w != sw || h != sh);
+  auto tint = e.vertex.value_or(e.tint);
+  const bool filter = fontPage || (e.filter && (w != sw || h != sh));
+  // The bitmap font shader receives the final page dimensions even
+  // when a glyph is sampled from an earlier, larger atlas.
+  double dxTex = fontPage ? double(sheet.width) / fontPage->width : 1;
+  double dyTex = fontPage ? double(sheet.height) / fontPage->height : 1;
   // Most screen-sized layers use nearest sampling. A column map keeps
   // coordinate conversion outside the hot loop even during a tint ramp.
   if (!filter && !e.angle && !glyph && e.blend <= 2 && x1 - x0 >= 64) {
@@ -149,7 +156,7 @@ void Target::draw(const Sheet &sheet, const Element &e, bool glyph) const {
       double u = e.sx + (x + .5 - xStart) * sw / w;
       columns[x - x0] = int(std::clamp(u, 0., double(sheet.width - 1)));
     }
-    auto tint = e.tint;
+
     if (tint.a < 2)
       return;
     bool copy = tint.r == 255 && tint.g == 255 && tint.b == 255;
@@ -200,8 +207,8 @@ void Target::draw(const Sheet &sheet, const Element &e, bool glyph) const {
         continue;
       double u = e.sx + a * sw, v = e.sy + b * sh;
       auto pixel = sample(u, v);
-      if (!filter && (pixel >> 24) == 255 && e.blend <= 1 && e.tint.a == 255 &&
-          e.tint.r == 255 && e.tint.g == 255 && e.tint.b == 255) {
+      if (!filter && (pixel >> 24) == 255 && e.blend <= 1 && tint.a == 255 &&
+          tint.r == 255 && tint.g == 255 && tint.b == 255) {
         row[x] = pixel;
         continue;
       }
@@ -221,15 +228,16 @@ void Target::draw(const Sheet &sheet, const Element &e, bool glyph) const {
         // premultiplied neighbours, including across atlas cell boundaries.
         src.r = src.g = src.b = 0;
         if (src.a) {
-          double l = std::floor(u - .5), t = std::floor(v - .5);
-          double fx = u - .5 - l, fy = v - .5 - t;
+          double l = u - .5 * dxTex, t = v - .5 * dyTex;
+          double fx = l / dxTex - std::floor(l / dxTex),
+                 fy = t / dyTex - std::floor(t / dyTex);
           src.add(sample(l, t), (1 - fx) * (1 - fy));
-          src.add(sample(l + 1, t), fx * (1 - fy));
-          src.add(sample(l, t + 1), (1 - fx) * fy);
-          src.add(sample(l + 1, t + 1), fx * fy);
+          src.add(sample(l + dxTex, t), fx * (1 - fy));
+          src.add(sample(l, t + dyTex), (1 - fx) * fy);
+          src.add(sample(l + dxTex, t + dyTex), fx * fy);
         }
       }
-      row[x] = composite(row[x], src, e.tint, e.blend, filter && !glyph);
+      row[x] = composite(row[x], src, tint, e.blend, filter && !glyph);
     }
   }
 }

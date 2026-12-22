@@ -91,6 +91,69 @@ class Frames(unittest.TestCase):
 
         self.assertEqual(sizes, [(2560, 1440)])
 
+    def test_first_sample_after_navigation_and_reentry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            skin = root / "Luxe_Flat"
+            skin.mkdir()
+            Image.new("RGB", (12, 12), "red").save(skin / "red.png")
+            fixture = Path(__file__).with_name("pulse.luaskin").read_text()
+            source = 'local state=require("main_state")\n' + fixture.replace(
+                "songlist=", """customTimers={{id=10001},{id=10002,timer=function()
+                    if state.timer_is_off(10001) then state.set_timer(10001,state.time()) end
+                    return state.time()
+                end}},
+                songlist="""
+            ).replace('id="pulse",loop', 'id="pulse",timer=10001,loop')
+            (skin / "music_select.luaskin").write_text(source)
+            runs = [
+                dict(scene="select", frames=[dict(name=str(t), ms=t) for t in (ms, ms + 10)])
+                for ms in (999, 500)
+            ]
+            subprocess.run([capture, root, "2560", "1440"], cwd=root,
+                           input=json.dumps(runs), text=True, check=True)
+            for ms in (999, 500):
+                self.assertEqual(json.loads((root / f"{ms}.json").read_text()), [])
+                items = json.loads((root / f"{ms + 10}.json").read_text())
+                self.assertEqual(items[0]["box"][0], 120)
+
+    def test_bitmap_font_pages_and_invalid_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            skin = root / "Luxe_Flat"
+            skin.mkdir()
+            Image.new("RGB", (24, 24), "red").save(skin / "first.png")
+            Image.new("RGB", (12, 12), "blue").save(skin / "last.png")
+            font = """info size=12 padding=0,0,0,0
+common base=12 pages=2 packed=0
+page id=0 file="first.png"
+page id=1 file="last.png"
+"""
+            for c in set("Eight taps"):
+                page = int(c == "E")
+                font += (f"char id={ord(c)} x=0 y=0 width=12 height=12 "
+                         f"xoffset=0 yoffset=0 xadvance=6 page={page}\n")
+            (skin / "music_select.luaskin").write_text("""
+                local hidden={dst={{x=0,y=0,w=1,h=1,a=0}}}
+                return {type=5,w=1920,h=1080,
+                  songlist={center=0,liston={hidden},listoff={hidden}},
+                  font={{id=1,path="test.fnt"}},text={{id="title",font=1,size=12,ref=12}},
+                  destination={{id="title",dst={{x=30,y=30,w=300,h=12}}}}}
+            """)
+            for name, page in (("valid", "last.png"), ("invalid", "../last.png")):
+                (skin / "test.fnt").write_text(font.replace("last.png", page))
+                run = subprocess.run(
+                    [capture, root, "2560", "1440"], cwd=root, text=True, check=True,
+                    input=json.dumps([dict(scene="select", frames=[dict(name=name, ms=0)])]),
+                    capture_output=True,
+                )
+                if name == "invalid":
+                    self.assertIn("Cannot load bitmap font", run.stderr)
+            with Image.open(root / "valid.bmp") as image:
+                # The higher page wins the overlap even though E comes first.
+                self.assertGreater(image.getpixel((52, 1392))[2], 250)
+                self.assertGreater(image.getpixel((60, 1392))[0], 250)
+
     def test_renderer(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

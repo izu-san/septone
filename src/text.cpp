@@ -1,4 +1,5 @@
 #include "text.hpp"
+#include "bitmap_font.hpp"
 #include "selection.hpp"
 #include <algorithm>
 #include <cmath>
@@ -179,6 +180,7 @@ struct TextRenderer::Cache {
   std::unique_ptr<FT_LibraryRec_, decltype(&FT_Done_FreeType)> library{
       nullptr, FT_Done_FreeType};
   Source fallback = systemFont();
+  std::map<std::string, skin::BitmapFont> bitmaps;
   std::map<std::pair<Source, int>, Face> faces;
   std::map<std::pair<Face *, unsigned>, Bitmap> glyphs;
   Cache() {
@@ -204,6 +206,12 @@ TextMetrics TextRenderer::draw(const std::string &text, const TextStyle &style,
   auto color = style.color;
   if (w <= 0 || h <= 0 || !color.a || text.empty())
     return {};
+  if (style.font.ends_with(".fnt")) {
+    auto &font =
+        cache->bitmaps.try_emplace(style.font, style.font).first->second;
+    if (auto result = font.draw(text, style, target, clip))
+      return *result;
+  }
   int size = style.size > 0 ? std::min(style.size, 256)
                             : int(std::round(std::clamp(h, 1.f, 256.f)));
   auto &primary = cache->get({style.font, 0}, size);

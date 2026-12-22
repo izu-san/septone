@@ -26,7 +26,7 @@ target_link_libraries(chart PRIVATE PkgConfig::SndFile nlohmann_json::nlohmann_j
 target_include_directories(chart PUBLIC src)
 set_source_files_properties(src/scoring.cpp src/chart.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 
-add_library(window STATIC src/controller.cpp src/settings.cpp src/settings_screen.cpp src/history.cpp src/flow.cpp src/session.cpp src/stage.cpp src/video.cpp src/window.cpp src/selection.cpp src/preview_renderer.cpp src/sprite.cpp src/text.cpp)
+add_library(window STATIC src/controller.cpp src/settings.cpp src/settings_screen.cpp src/history.cpp src/flow.cpp src/session.cpp src/stage.cpp src/video.cpp src/window.cpp src/selection.cpp src/preview_renderer.cpp src/sprite.cpp src/bitmap_font.cpp src/text.cpp)
 # Keep per-pixel sampling practical in Debug captures too.
 set_source_files_properties(src/sprite.cpp PROPERTIES COMPILE_OPTIONS "-O2")
 target_include_directories(window PRIVATE ${LUA_INCLUDE_DIR} ${CMAKE_CURRENT_BINARY_DIR})

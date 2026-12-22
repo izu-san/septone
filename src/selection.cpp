@@ -108,6 +108,10 @@ struct Selection::Script {
     SDL_FRect clip{coordinate(L, 30), coordinate(L, 31), coordinate(L, 32),
                    coordinate(L, 33)};
     SDL_Color tint{channel(34), channel(35), channel(36), channel(37)};
+    auto packed = [L](int i) {
+      return static_cast<Uint8>(std::clamp(coordinate(L, i), 0.f, 255.f));
+    };
+    SDL_Color vertex{packed(34), packed(35), packed(36), packed(37)};
     bool textFilter = lua_toboolean(L, 25);
     try {
       host.pending.push_back(
@@ -129,7 +133,8 @@ struct Selection::Script {
            blend,
            filter,
            clip,
-           tint});
+           tint,
+           vertex});
       return 0;
     } catch (...) {
     }
@@ -151,9 +156,9 @@ struct Selection::Script {
       lua_pushboolean(state, lstat(path, &info) == 0 && S_ISREG(info.st_mode));
       return 1;
     });
-    for (int i = 4; i <= 7; ++i)
+    for (int i = 4; i <= 9; ++i)
       lua_pushvalue(L, i);
-    lua_call(L, 9, 1);
+    lua_call(L, 11, 1);
     return 1;
   }
   void check(int status) {
@@ -169,7 +174,7 @@ struct Selection::Script {
 };
 
 Selection::Selection(const fs::path &entry, const fs::path &tables,
-                     ResultScores scores)
+                     ResultScores scores, SelectionStart start)
     : script(std::make_unique<Script>()),
       cursorFile(tables.string() + ".cursor") {
   auto *L = script->vm.get();
@@ -184,8 +189,13 @@ Selection::Selection(const fs::path &entry, const fs::path &tables,
   lua_pushinteger(L, scores.bp);
   lua_pushinteger(L, scores.bestEx);
   lua_pushinteger(L, scores.bestBp);
-  script->check(lua_pcall(L, 7, 1, 0));
-  sample({});
+  if (start.barMovedUs < 0 || start.barMovedUs > start.us ||
+      start.folderDepth > 2)
+    throw std::invalid_argument("invalid initial selection state");
+  lua_pushinteger(L, start.folderDepth);
+  lua_pushinteger(L, start.barMovedUs);
+  script->check(lua_pcall(L, 9, 1, 0));
+  sample({.us = start.us});
 }
 Selection::~Selection() = default;
 
