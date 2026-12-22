@@ -71,7 +71,7 @@ Use beatoraja as the reference for player controls, scene transitions, skins and
 | [M3 · Settings and IIDX controllers](https://github.com/izu-san/septone/milestone/5) | Restore bindings and calibration, then complete the controller-only route with isolated hardware evidence in [#40](https://github.com/izu-san/septone/issues/40). |
 | [M4 · Chart rules and practice options](https://github.com/izu-san/septone/milestone/6) | Verify chart rules, gauges, speed, cover, lift and timing adjustments across retries and restarts. |
 | [M5 · Beatoraja compatibility](https://github.com/izu-san/septone/milestone/8) | Resolve seven-key differences and verify the complete route in [#74](https://github.com/izu-san/septone/issues/74). |
-| [M6 · Low-latency audio and sustained play](https://github.com/izu-san/septone/milestone/7) | Verify memory, audio latency, 144 Hz presentation and ordinary songs and retries in [#48](https://github.com/izu-san/septone/issues/48). |
+| [M6 · Low-latency audio and sustained play](https://github.com/izu-san/septone/milestone/7) | Measure memory use, audio latency and 144 Hz presentation during sustained play with ordinary songs and retries in [#48](https://github.com/izu-san/septone/issues/48). |
 | [M7 · Grade courses](https://github.com/izu-san/septone/milestone/4) | Enforce course constraints and verify separate records and course results in [#12](https://github.com/izu-san/septone/issues/12). |
 | [M8 · Personal bot rivals](https://github.com/izu-san/septone/milestone/3) | Generate stable targets in [#9](https://github.com/izu-san/septone/issues/9) and preserve past match outcomes in [#10](https://github.com/izu-san/septone/issues/10). |
 
