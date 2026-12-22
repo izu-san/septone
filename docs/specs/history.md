@@ -14,10 +14,10 @@ For offscreen checks in an isolated environment, follow [play](play.md) and set 
 
 ## Compare scoring conditions (#36)
 
-Keep schema 1. Use the [effective conditions](live-chart-rules.md) as the comparison key without a score version. Normal gauge has no shift and no active bottom option. Show Normal, ordinary LN, rank and TOTAL in selection and results. Additional gauge choices belong to #41. No compatibility, migration or recovery tooling for previous development builds.
+Keep schema 1. Non-default gauge and shift pairs have their own comparison keys. Standard Normal LN keeps its original key. A survival failure that reaches Result is saved. As in BMSPlayer.STATE_FAILED, holding just START or SELECT during failure close goes directly to a new attempt without entering Result. These interrupted attempts do not produce a completed Result record.
 
 Previous and best records use only completed attempts (including Failed) with equal chart hash and conditions, ordered by the explicit seq primary key. Layout, seed and loss remain annotations. Branches with identical effective conditions share records even if note counts differ.
 
-Selection uses the conditions of the last completed attempt by sequence. An invalid latest key makes history unavailable. Left and Right have no history action. Right still cycles layouts on confirmation.
+The history reader uses the latest completed rule group. An invalid latest key makes history unavailable.
 
 Verify mixed conditions, including a newer incomplete row. Repeat with BMS and bmson using both MD5 and SHA-256 table rows.

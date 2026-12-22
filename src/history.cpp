@@ -309,11 +309,12 @@ Lines Summary::lines() const {
     char date[32]{};
     if (gmtime_r(&t, &tm))
       std::strftime(date, sizeof date, "%Y-%m-%d", &tm);
-    return std::format("  {} UTC  {} {}  seed {}{}", date,
-                       r.mode == 0   ? "Normal"
-                       : r.mode == 1 ? "Mirror"
-                                     : "Random",
-                       lanes, r.seed, r.loss ? " LOSS" : "");
+    static constexpr const char *names[] = {
+        "Normal", "Mirror",   "Random",  "R-Random", "S-Random",
+        "Spiral", "H-Random", "All-Scr", "Random+",  "S-Random+"};
+    auto name = r.mode >= 0 && r.mode < 10 ? names[r.mode] : "Unknown";
+    return std::format("  {} UTC  {} {}  seed {}{}", date, name,
+                       r.mode < 4 ? lanes : "", r.seed, r.loss ? " LOSS" : "");
   };
   return {std::format("Previous   EX {}  BP {}  {}", previous->ex, previous->bp,
                       lamps[int(previous->lamp)]) +

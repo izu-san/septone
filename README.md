@@ -147,7 +147,7 @@ root=~/.local/share/septone/skin
 
 Press F2 in selection for [player settings](docs/specs/settings.md). Use Left and Right to switch categories and Up and Down to browse. Enter rebinds a key, toggles BGA or lowers volume by 10% (wrapping from zero to 100%). During key capture F2 aborts. Outside capture F5 restores draft defaults, Escape cancels and F10 saves. Fix conflicts by editing both bindings before saving. Settings use `$XDG_CONFIG_HOME/septone/settings.conf` (default `~/.config/septone/settings.conf`). If loading fails, move the damaged file aside and restart to save again.
 
-Bind START and SELECT in F2 → F3 → System buttons. Existing controller profiles keep the play keys, scratch and calibration. The new buttons start unbound. Saving or changing play options writes a version 6 profile which older clients cannot read.
+Bind START and SELECT in F2 → F3 → System buttons. Existing controller profiles keep the play keys, scratch and calibration. The new buttons start unbound. New profiles use Assist Easy. Migrated profiles keep Normal. Saving or changing play options writes a version 6 profile which older clients cannot read.
 
 In selection, scroll with scratch, open with key 1 and go back with 2 or 4. Hold START (keyboard Q) for layout (1 forward, 2 back), gauge (3) and HS-FIX (5). SELECT (W) opens assists. Hold both for BGA (1), gauge auto-shift (2), timing auto-adjust (3), duration (4/6) and display timing (5/7). Decide advances automatically. Hold START or SELECT during preload to adjust the field. READY and audio start automatically. The default keyboard lanes are Z S X D C F V and scratch is A.
 

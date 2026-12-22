@@ -74,7 +74,7 @@ struct Devices {
   SDL_JoystickID resolve(const std::string &, SDL_JoystickID) const;
 };
 struct Options {
-  LaneView view;
+  LaneView view{.gauge = 0};
   Pad pad;
   std::map<std::string, Calibration> calibrations;
   Calibration calibration() const {

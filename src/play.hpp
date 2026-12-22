@@ -24,6 +24,8 @@ struct Timeline {
   std::map<uint32_t, std::string> images;
   std::array<std::vector<Cue>, 3> tracks;
   int64_t finish = 0;
+  bool hasHolds = false, variableSpeed = false;
+  bool assisted(int mode, int flags) const;
   struct Segment {
     int64_t time;
     double bpm, bars, running;

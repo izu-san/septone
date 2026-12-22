@@ -185,6 +185,8 @@ Options read(const fs::path &file) {
     }
   }
   auto &v = o.view;
+  if (version < 6)
+    v.gauge = 2;
   if (version >= 5 && !(in >> v.mode >> v.duration >> v.cover >> v.lift >>
                         v.sudden >> v.lifted))
     throw std::runtime_error("Invalid lane settings");

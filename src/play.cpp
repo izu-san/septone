@@ -18,6 +18,9 @@ Timeline::Timeline(const bms::Chart &chart, int assist)
         "Unsupported " + rules.label() +
         ". Requires rank 25-125% and TOTAL above 0 up to 1000000.");
   auto add = [&](int64_t us, double bpm) {
+    if (!std::isfinite(bpm) || bpm < 0 || (scroll.empty() && bpm == 0) ||
+        (!scroll.empty() && us < scroll.back().time))
+      throw UnsupportedRules("Invalid scroll timing");
     double bars = scroll.empty() ? 0 : distance(us);
     if (scroll.empty())
       base.fill(bpm);
@@ -67,6 +70,10 @@ Timeline::Timeline(const bms::Chart &chart, int assist)
       notes.push_back({chart.notes[i].lane, chart.times.at(i).first,
                        chart.times.at(i).second});
   }
+  hasHolds =
+      std::ranges::any_of(notes, [](auto &n) { return n.end.has_value(); });
+  variableSpeed = std::ranges::any_of(
+      scroll, [&](auto &s) { return s.bpm != segment(0).running; });
   if (assist & 8)
     for (auto &n : notes)
       n.end.reset();
@@ -87,6 +94,12 @@ Timeline::Timeline(const bms::Chart &chart, int assist)
                 return e.second;
               })->first;
   finish += 5000000;
+}
+bool Timeline::assisted(int mode, int flags) const {
+  // SPIRAL through S-RANDOM+ always set an assist level. CONSTANT and
+  // LEGACY only affect score eligibility if they modify the chart.
+  return mode >= 5 || (flags & 1) || ((flags & 2) && variableSpeed) ||
+         ((flags & 8) && hasHolds);
 }
 Frame Timeline::at(int64_t now, std::optional<int64_t> miss) const {
   Frame result{};
@@ -109,7 +122,7 @@ bms::Mapping arrange(bms::Chart &chart, int mode, uint32_t seed) {
   if (mode < 0 || mode > 9)
     throw UnsupportedRules("Invalid layout");
   if (mode <= 2)
-    return bms::layout(bms::Mode(mode), 0);
+    return bms::layout(bms::Mode(mode), seed);
   bms::LaneRandom random(seed);
   auto mapping = bms::layout(bms::Mode::Normal, 0);
   if (mode == 3) {

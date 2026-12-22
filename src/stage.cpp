@@ -113,6 +113,7 @@ Element decide(const fs::path &root, SkinTiming &timing) {
   // Read only its supported background source, never arbitrary paths.
   std::ifstream file(root / "Luxe_Flat/decide/decide.json");
   std::string line;
+  bool background = false;
   while (std::getline(file, line)) {
     auto read = [&](std::string_view key, int64_t &field) {
       auto start = line.find_first_not_of(" \t");
@@ -135,8 +136,9 @@ Element decide(const fs::path &root, SkinTiming &timing) {
     read("\"input\"", timing.input);
     read("\"scene\"", timing.scene);
     read("\"fadeout\"", timing.fade);
-    if (!line.contains("../customize/decide_bg/*.png"))
-      continue;
+    background |= line.contains("../customize/decide_bg/*.png");
+  }
+  if (background) {
     fs::path path;
     for (auto &f :
          fs::directory_iterator(root / "Luxe_Flat/customize/decide_bg"))
@@ -199,8 +201,9 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
     auto passed = t.notes.begin();
     std::array<const scoring::Note *, 8> holds{};
     std::string layout;
-    for (int i = 0; i < 7; i++)
-      layout += number(mapping[i] + 1);
+    if (start.mode < 4)
+      for (int i = 0; i < 7; i++)
+        layout += number(mapping[i] + 1);
     while (!stop.stop_requested()) {
       Snapshot s;
       {

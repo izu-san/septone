@@ -261,7 +261,9 @@ TEST_F(Profile, DropLegacyLayout) {
   std::string current;
   std::getline(std::ifstream(file), current);
   EXPECT_TRUE(current.starts_with("6 "));
-  EXPECT_EQ(Editor(file).active, Options{});
+  Options migrated;
+  migrated.view.gauge = 2;
+  EXPECT_EQ(Editor(file).active, migrated);
 }
 
 TEST_F(Profile, VolumeWrap) {
@@ -956,4 +958,15 @@ TEST_F(Profile, PersistPlayOptions) {
   v.mode = 0;
   v.gauge = 6;
   EXPECT_FALSE(o.error().empty());
+}
+
+TEST_F(Profile, FreshAndLegacyGauge) {
+  EXPECT_EQ(Editor(file).active.view.gauge, 0);
+  fs::create_directories(file.parent_path());
+  std::ofstream(file) << "5 82 81 40 42 11 20 26 41 29 22 27 7 6 9 25 4 39 0 1 "
+                         "100 0 0 2 500 200 100 1 0";
+  Editor old(file);
+  EXPECT_TRUE(old.warning.empty());
+  EXPECT_EQ(old.active.view.gauge, 2);
+  EXPECT_EQ(old.active.view.mode, 2);
 }

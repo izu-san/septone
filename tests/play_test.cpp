@@ -70,6 +70,8 @@ TEST(Play, PlacementModes) {
   auto chart = bms::parse(
       "#BPM 120\n#00051:0101\n#00019:01010101\n#00016:01010101\n#00111:0101", 0,
       true);
+  EXPECT_EQ(play::arrange(chart, 2, 5489),
+            bms::layout(bms::Mode::Random, 5489));
   for (int mode = 0; mode < 10; ++mode) {
     auto a = chart, b = chart;
     auto m = play::arrange(a, mode, 10);
@@ -85,4 +87,16 @@ TEST(Play, PlacementModes) {
     if (mode < 7)
       EXPECT_EQ(m[7], 7);
   }
+}
+TEST(Play, AssistedPlacement) {
+  play::Timeline plain(bms::parse("#BPM 120\n#00019:01", 0, true));
+  for (int mode = 0; mode < 10; ++mode)
+    EXPECT_EQ(plain.assisted(mode, 0), mode >= 5);
+  EXPECT_FALSE(plain.assisted(2, 2 | 8));
+  EXPECT_TRUE(plain.assisted(2, 1));
+  play::Timeline holds(bms::parse("#BPM 120\n#00059:0101", 0, true), 8);
+  EXPECT_TRUE(holds.assisted(2, 8));
+  play::Timeline stop(
+      bms::parse("#BPM 120\n#STOP01 96\n#00009:0001\n#00019:01", 0, true), 2);
+  EXPECT_TRUE(stop.assisted(2, 2));
 }

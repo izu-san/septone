@@ -275,6 +275,7 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
   std::optional<audio::Song> samples(std::in_place);
   uint32_t placement = rng();
   bool reload = true;
+  bool retry = false;
   SDL_HideWindow(selection);
   std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window(
       SDL_CreateWindow("Septone Play", 960, 540, 0), SDL_DestroyWindow);
@@ -297,6 +298,9 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
     // Each generation owns all mutable state. Renderer joins first, then
     // PipeWire stops before the engine or borrowed PCM can be released.
     if (next.screen == Screen::Game && reload) {
+      // PlayerResource reloads chart branches independently of lane seeds.
+      if (retry && !chart.choices.empty())
+        chart = source.decode(rng(), true);
       auto placed = chart;
       mapping = arrange(placed, next.mode, placement);
       prepared.emplace(placed, next.options.view.assist);
@@ -312,6 +316,7 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
     }
     auto &timeline = *prepared;
     auto &song = *samples;
+    bool assisted = timeline.assisted(next.mode, next.options.view.assist);
     Stage stage;
     Attempt attempt(timeline, song, mapping, next.options.view);
     auto &s = attempt.view;
@@ -387,9 +392,11 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
         bool startHeld = attempt.flow.pressed(settings::Start);
         bool selectHeld = attempt.flow.pressed(settings::Select);
         if (failed && startHeld != selectHeld) {
-          if (startHeld || s.mode >= 5 || (s.options.view.assist & 11)) {
+          if (editor)
+            editor->remember(s.options.view, s.options.visible);
+          retry = reload = true;
+          if (startHeld || assisted) {
             placement = rng();
-            reload = true;
           }
           s = Snapshot{Screen::Game, s.mode, s.options};
           s.hidden = !s.options.visible;
@@ -412,9 +419,11 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
         return;
       if (command == Command::Play || command == Command::Retry ||
           command == Command::Reroll) {
+        retry = command != Command::Play;
+        if (retry && !chart.choices.empty())
+          reload = true;
         if (command == Command::Reroll ||
-            (command == Command::Retry &&
-             (s.mode >= 5 || (s.options.view.assist & 11)))) {
+            (command == Command::Retry && assisted)) {
           placement = rng();
           reload = true;
         }
@@ -461,10 +470,9 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
       device.reset();
       if (editor)
         editor->remember(s.options.view, s.options.visible);
-      pending = history::finish(chartId, placement, s.mode, mapping, s.loss,
-                                attempt.result(), timeline.rules,
-                                s.options.view.gauge, s.options.view.shift,
-                                (s.mode >= 5 || (s.options.view.assist & 11)));
+      pending = history::finish(
+          chartId, placement, s.mode, mapping, s.loss, attempt.result(),
+          timeline.rules, s.options.view.gauge, s.options.view.shift, assisted);
       s.bp = pending->bp;
       persist(s, pending);
     }
