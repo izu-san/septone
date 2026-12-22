@@ -36,7 +36,7 @@ enum Action {
   Count
 };
 SDL_Scancode normalize(SDL_Scancode);
-constexpr int SecondScratch = Count;
+constexpr int SecondScratch = Count, Settings = Count + 1;
 enum Context {
   SelectionContext = 1,
   DecideContext = 2,
@@ -46,8 +46,13 @@ enum Context {
 struct Pad {
   std::string guid;
   // Zero is unbound. SDL button indices are zero-based.
-  std::array<int, Count + 1> buttons{};
+  std::array<int, Settings + 1> buttons{};
   bool operator==(const Pad &) const = default;
+  bool resultOnly(int action) const;
+  bool extended() const {
+    return buttons[Settings] || resultOnly(Retry) || resultOnly(Reroll);
+  }
+  int contexts(int action) const;
   int action(int button, Context) const;
 };
 struct InputFocus {
@@ -69,13 +74,13 @@ struct Device {
       nullptr, SDL_CloseJoystick};
   void opened(Uint64 nowNs);
   Uint64 readyAt = 0; // SDL event time in nanoseconds.
-  std::bitset<256> held;
+  std::bitset<256> held, awaitingRelease;
   std::string button, axis;
 };
 // Owned and pumped by the main thread in both event loops.
 struct Devices {
   std::map<SDL_JoystickID, Device> connected;
-  std::set<std::string> ambiguous;
+  std::set<std::string> ambiguous, disconnected;
   void add(SDL_JoystickID, std::string, std::string);
   void remove(SDL_JoystickID);
   SDL_JoystickID resolve(const std::string &, SDL_JoystickID) const;
@@ -107,7 +112,7 @@ std::filesystem::path profile();
 void save(const std::filesystem::path &, const Options &);
 // Display order is independent of the v1 binding slots.
 enum Media {
-  Volume = Count + 1,
+  Volume = Settings + 1,
   ShowBga,
   Axis,
   Direction,
@@ -145,6 +150,7 @@ public:
   bool acceptsAxis(const SDL_JoyAxisEvent &, bool focused) const;
   std::string monitor() const;
   std::string deviceName() const;
+  bool padNavigation() const;
   SDL_Scancode selectionKey(const SDL_Event &, bool focused);
   // Positive press, negative release, zero for non-routing events.
   int joystick(const SDL_Event &, bool focused);
