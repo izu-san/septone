@@ -100,3 +100,21 @@ TEST(Play, AssistedPlacement) {
       bms::parse("#BPM 120\n#STOP01 96\n#00009:0001\n#00019:01", 0, true), 2);
   EXPECT_TRUE(stop.assisted(2, 2));
 }
+TEST(Play, HeaderReplacedAtZero) {
+  play::Timeline t(bms::parse("#BPM 120\n#00003:F0\n#00019:01", 0, true), 2);
+  EXPECT_FALSE(t.assisted(2, 2));
+}
+TEST(Play, RetrySeeds) {
+  for (bool reroll : {false, true})
+    for (bool assisted : {false, true})
+      for (bool branches : {false, true}) {
+        std::mt19937 rng(31), expected(31);
+        auto seeds = play::retrySeeds(7, reroll, assisted, branches, rng);
+        EXPECT_EQ(seeds.placement, reroll || assisted ? expected() : 7);
+        EXPECT_EQ(seeds.branch.has_value(), branches);
+        if (branches)
+          EXPECT_EQ(*seeds.branch, expected());
+        EXPECT_EQ(seeds.reload, reroll || assisted || branches);
+        EXPECT_EQ(rng, expected);
+      }
+}

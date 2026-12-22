@@ -72,8 +72,15 @@ Timeline::Timeline(const bms::Chart &chart, int assist)
   }
   hasHolds =
       std::ranges::any_of(notes, [](auto &n) { return n.end.has_value(); });
-  variableSpeed = std::ranges::any_of(
-      scroll, [&](auto &s) { return s.bpm != segment(0).running; });
+  if (scroll.empty())
+    throw UnsupportedRules("Missing chart tempo");
+  double initial = segment(0).running;
+  for (size_t i = 0; i < scroll.size(); ++i) {
+    if (i + 1 < scroll.size() && scroll[i].time == scroll[i + 1].time)
+      continue;
+    if (scroll[i].bpm != initial)
+      variableSpeed = true;
+  }
   if (assist & 8)
     for (auto &n : notes)
       n.end.reset();
@@ -84,8 +91,6 @@ Timeline::Timeline(const bms::Chart &chart, int assist)
   }
   for (auto &n : notes)
     finish = std::max({finish, n.start, n.end.value_or(0)});
-  if (scroll.empty())
-    throw UnsupportedRules("Missing chart tempo");
   std::map<double, int> counts;
   for (auto &n : notes)
     ++counts[segment(n.start).running];
@@ -117,6 +122,15 @@ Frame Timeline::at(int64_t now, std::optional<int64_t> miss) const {
     result[i] = cue;
   }
   return result;
+}
+RetrySeeds retrySeeds(uint32_t placement, bool reroll, bool assisted,
+                      bool branches, std::mt19937 &rng) {
+  if (reroll || assisted)
+    placement = rng();
+  RetrySeeds next{placement, std::nullopt, reroll || assisted || branches};
+  if (branches)
+    next.branch = rng();
+  return next;
 }
 bms::Mapping arrange(bms::Chart &chart, int mode, uint32_t seed) {
   if (mode < 0 || mode > 9)

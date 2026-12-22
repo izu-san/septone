@@ -273,9 +273,7 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
   auto chart = source.decode(seed, true);
   std::optional<Timeline> prepared(std::in_place, chart);
   std::optional<audio::Song> samples(std::in_place);
-  uint32_t placement = rng();
-  bool reload = true;
-  bool retry = false;
+  RetrySeeds seeds{uint32_t(rng()), std::nullopt, true};
   SDL_HideWindow(selection);
   std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window(
       SDL_CreateWindow("Septone Play", 960, 540, 0), SDL_DestroyWindow);
@@ -297,12 +295,12 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
   for (;;) {
     // Each generation owns all mutable state. Renderer joins first, then
     // PipeWire stops before the engine or borrowed PCM can be released.
-    if (next.screen == Screen::Game && reload) {
+    if (next.screen == Screen::Game && seeds.reload) {
       // PlayerResource reloads chart branches independently of lane seeds.
-      if (retry && !chart.choices.empty())
-        chart = source.decode(rng(), true);
+      if (seeds.branch)
+        chart = source.decode(*seeds.branch, true);
       auto placed = chart;
-      mapping = arrange(placed, next.mode, placement);
+      mapping = arrange(placed, next.mode, seeds.placement);
       prepared.emplace(placed, next.options.view.assist);
       samples.reset();
       samples.emplace(audio::prepare(placed, path.parent_path()));
@@ -312,7 +310,7 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
         for (int i = 8; i < 16; ++i)
           samples->keys[i].clear();
       applyVolume(*samples, options.volume);
-      reload = false;
+      seeds.reload = false;
     }
     auto &timeline = *prepared;
     auto &song = *samples;
@@ -328,7 +326,7 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
     attempt.flow.begin(audio::capture(start));
     attempt.flow.since = INT64_MAX;
     if (s.screen == Screen::Game) {
-      std::fprintf(stderr, "Seed %u attempt %u mapping", placement,
+      std::fprintf(stderr, "Seed %u attempt %u mapping", seeds.placement,
                    ++generation);
       for (auto v : mapping)
         std::fprintf(stderr, " %d", v);
@@ -394,10 +392,8 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
         if (failed && startHeld != selectHeld) {
           if (editor)
             editor->remember(s.options.view, s.options.visible);
-          retry = reload = true;
-          if (startHeld || assisted) {
-            placement = rng();
-          }
+          seeds = retrySeeds(seeds.placement, startHeld, assisted,
+                             !chart.choices.empty(), rng);
           s = Snapshot{Screen::Game, s.mode, s.options};
           s.hidden = !s.options.visible;
           break;
@@ -419,14 +415,9 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
         return;
       if (command == Command::Play || command == Command::Retry ||
           command == Command::Reroll) {
-        retry = command != Command::Play;
-        if (retry && !chart.choices.empty())
-          reload = true;
-        if (command == Command::Reroll ||
-            (command == Command::Retry && assisted)) {
-          placement = rng();
-          reload = true;
-        }
+        if (command != Command::Play)
+          seeds = retrySeeds(seeds.placement, command == Command::Reroll,
+                             assisted, !chart.choices.empty(), rng);
         s = Snapshot{Screen::Game, s.mode, s.options};
         s.hidden = !s.options.visible;
         pending.reset();
@@ -471,7 +462,7 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
       if (editor)
         editor->remember(s.options.view, s.options.visible);
       pending = history::finish(
-          chartId, placement, s.mode, mapping, s.loss, attempt.result(),
+          chartId, seeds.placement, s.mode, mapping, s.loss, attempt.result(),
           timeline.rules, s.options.view.gauge, s.options.view.shift, assisted);
       s.bp = pending->bp;
       persist(s, pending);

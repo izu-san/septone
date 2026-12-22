@@ -38,6 +38,13 @@ struct Timeline {
   Frame at(int64_t now, std::optional<int64_t> miss) const;
 };
 
+struct RetrySeeds {
+  uint32_t placement;
+  std::optional<uint32_t> branch;
+  bool reload;
+};
+RetrySeeds retrySeeds(uint32_t, bool reroll, bool assisted, bool branches,
+                      std::mt19937 &);
 bms::Mapping arrange(bms::Chart &, int mode, uint32_t seed);
 void run(SDL_Window *selection, const std::filesystem::path &,
          const std::filesystem::path &, const bms::Source &,
