@@ -190,7 +190,7 @@ Selection::Selection(const fs::path &entry, const fs::path &tables,
   lua_pushinteger(L, scores.bestEx);
   lua_pushinteger(L, scores.bestBp);
   if (start.barMovedUs < 0 || start.barMovedUs > start.us ||
-      start.folderDepth > 2)
+      start.folderDepth > 2 || (start.folderDepth && tables.empty()))
     throw std::invalid_argument("invalid initial selection state");
   lua_pushinteger(L, start.folderDepth);
   lua_pushinteger(L, start.barMovedUs);

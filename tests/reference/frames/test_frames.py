@@ -124,7 +124,7 @@ class Frames(unittest.TestCase):
             skin.mkdir()
             Image.new("RGB", (24, 24), "red").save(skin / "first.png")
             Image.new("RGB", (12, 12), "blue").save(skin / "last.png")
-            font = """info size=12 padding=0,0,0,0
+            font = """info face="Test size=24 Regular" size=12 padding=0,0,0,0
 common base=12 pages=2 packed=0
 page id=0 file="first.png"
 page id=1 file="last.png"
@@ -140,13 +140,17 @@ page id=1 file="last.png"
                   font={{id=1,path="test.fnt"}},text={{id="title",font=1,size=12,ref=12}},
                   destination={{id="title",dst={{x=30,y=30,w=300,h=12}}}}}
             """)
-            for name, page in (("valid", "last.png"), ("invalid", "../last.png")):
+            (skin / "bad.png").write_bytes(b"broken")
+            for name, page in (("valid", "last.png"), ("invalid", "../last.png"),
+                               ("corrupt", "bad.png")):
                 (skin / "test.fnt").write_text(font.replace("last.png", page))
                 run = subprocess.run(
                     [capture, root, "2560", "1440"], cwd=root, text=True, check=True,
                     input=json.dumps([dict(scene="select", frames=[dict(name=name, ms=0)])]),
                     capture_output=True,
                 )
+                if name == "corrupt":
+                    self.assertIn("Cannot decode bitmap page", run.stderr)
                 if name == "invalid":
                     self.assertIn("Cannot load bitmap font", run.stderr)
             with Image.open(root / "valid.bmp") as image:

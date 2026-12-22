@@ -33,13 +33,22 @@ BitmapFont::BitmapFont(const std::filesystem::path &file) {
     namespace fs = std::filesystem;
     require(fs::file_size(file) <= 16 * 1024 * 1024);
     std::ifstream input(file);
-    int base = 0, vertical = 0;
+    int base = 0, vertical = 0, pageCount = 0;
     for (std::string line; std::getline(input, line);) {
       require(line.size() <= 8192 && !line.contains('\0'));
       auto num = [&](std::string_view name) {
         return integer(field(line, name));
       };
       if (line.starts_with("info ")) {
+        // Quoted face names can contain strings that look like fields.
+        bool quoted = false;
+        for (char &c : line) {
+          if (c == '"')
+            quoted = !quoted;
+          else if (quoted)
+            c = '_';
+        }
+        require(!quoted);
         size = num(" size=");
         if (line.contains(" padding=")) {
           auto padding = field(line, " padding=");
@@ -57,6 +66,7 @@ BitmapFont::BitmapFont(const std::filesystem::path &file) {
         }
       } else if (line.starts_with("common ")) {
         base = num(" base=");
+        pageCount = num(" pages=");
         require(!line.contains(" packed=") || num(" packed=") == 0);
       } else if (line.starts_with("page ")) {
         auto start = line.find(" file=\"");
@@ -69,7 +79,9 @@ BitmapFont::BitmapFont(const std::filesystem::path &file) {
                 pages.size() < 256);
         auto path = file.parent_path() / name;
         require(fs::is_regular_file(fs::symlink_status(path)));
-        require(pages.emplace(num(" id="), Page{path.string(), {}}).second);
+        int id = num(" id=");
+        require(id >= 0 && id < pageCount);
+        require(pages.emplace(id, Page{path.string(), {}}).second);
       } else if (line.starts_with("char ")) {
         int code = num(" id=");
         Letter g{num(" x="),        num(" y="),       num(" width="),
@@ -83,7 +95,8 @@ BitmapFont::BitmapFont(const std::filesystem::path &file) {
         kerning[{num(" first="), num(" second=")}] = num(" amount=");
       }
     }
-    require(input.eof() && size > 0 && !letters.empty() && !pages.empty());
+    require(input.eof() && size > 0 && !letters.empty() && !pages.empty() &&
+            pageCount == int(pages.size()));
     int cap = 0;
     for (char c : std::string_view("MNBDCEFKAGHIJLOPQRSTUVWXYZ")) {
       if (auto i = letters.find(c); i != letters.end()) {
@@ -95,7 +108,9 @@ BitmapFont::BitmapFont(const std::filesystem::path &file) {
     auto &last = pages.rbegin()->second;
     last.sheet.emplace(last.path, remainingPixels);
     remainingPixels -= last.sheet->pixels.size();
-    require(!last.sheet->pixels.empty());
+    if (last.sheet->pixels.empty())
+      throw std::runtime_error(
+          "Cannot decode bitmap page or pixel budget exceeded: " + last.path);
     valid = true;
   } catch (const std::exception &e) {
     std::fprintf(stderr, "Cannot load bitmap font %s: %s\n", file.c_str(),
@@ -149,6 +164,13 @@ std::optional<TextMetrics> BitmapFont::draw(const std::string &text,
       if (!page.sheet) {
         page.sheet.emplace(page.path, remainingPixels);
         remainingPixels -= page.sheet->pixels.size();
+      }
+      if (page.sheet->pixels.empty()) {
+        valid = false;
+        std::fprintf(stderr,
+                     "Cannot decode bitmap page or pixel budget exceeded: %s\n",
+                     page.path.c_str());
+        return {};
       }
       if (g.x + g.width > page.sheet->width ||
           g.y + g.height > page.sheet->height) {
