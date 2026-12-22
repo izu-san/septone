@@ -2,6 +2,7 @@
 #include "play.hpp"
 #include "preview_renderer.hpp"
 #include "selection.hpp"
+#include "settings.hpp"
 #include <SDL3/SDL.h>
 #include <cstdio>
 #include <memory>
@@ -31,6 +32,10 @@ int run_window(Selection *skin, const char *root) {
   std::optional<PreviewRenderer> preview;
   if (skin)
     preview.emplace(window.get());
+  using namespace settings;
+  Editor editor(profile());
+  const auto &keys = editor.active.keys;
+  SDL_Scancode movement = SDL_SCANCODE_UNKNOWN;
   bool historyVisible = false;
   std::string problem;
   auto refresh = [&] {
@@ -38,18 +43,21 @@ int run_window(Selection *skin, const char *root) {
       return present(window.get());
     history::Lines lines{};
     std::string heading;
-    if (!problem.empty()) {
+    if (editor.open()) {
+      heading = "PLAYER SETTINGS   /   Physical US positions";
+      lines = editor.lines();
+    } else if (!problem.empty()) {
       heading = "Unable to play";
       lines = {problem};
     } else if (historyVisible) {
-      heading = "H  SCORE HISTORY";
+      heading = editor.active.label(History) + "  SCORE HISTORY";
       lines = {"History unavailable. Select a local chart."};
       if (auto &row = skin->highlighted(); row) {
         try {
           auto id =
               history::identity(bms::source(row->path).bytes, row->digest);
           auto summary = history::read(history::database(), id);
-          heading = summary.heading();
+          heading = editor.active.label(History) + "  " + summary.heading();
           lines = summary.lines();
         } catch (const std::exception &e) {
           std::fprintf(stderr, "History: %s\n", e.what());
@@ -59,7 +67,7 @@ int run_window(Selection *skin, const char *root) {
     }
     return SDL_SetWindowTitle(window.get(),
                               ("Septone - " + skin->title()).c_str()) &&
-           preview->present(*skin, lines, heading);
+           preview->present(*skin, lines, heading, editor.footer());
   };
   if (!refresh())
     return fail("Present initial window surface");
@@ -72,17 +80,39 @@ int run_window(Selection *skin, const char *root) {
       if (skin)
         skin->save();
       return 0;
-    case SDL_EVENT_KEY_DOWN:
-      if (!skin)
+    case SDL_EVENT_KEY_UP:
+      if (normalize(event.key.scancode) == movement)
+        movement = SDL_SCANCODE_UNKNOWN;
+      break;
+    case SDL_EVENT_WINDOW_FOCUS_LOST:
+      movement = SDL_SCANCODE_UNKNOWN;
+      editor.blur();
+      if (!refresh())
+        return fail("Refresh");
+      break;
+    case SDL_EVENT_KEY_DOWN: {
+      if (!skin || (event.key.windowID &&
+                    event.key.windowID != SDL_GetWindowID(window.get())))
         break;
-      if (!event.key.repeat && event.key.key == SDLK_H) {
+      auto code = normalize(event.key.scancode);
+      if (event.key.repeat &&
+          (movement == SDL_SCANCODE_UNKNOWN || movement != code))
+        break;
+      movement = SDL_SCANCODE_UNKNOWN;
+      if (editor.open() || code == SDL_SCANCODE_F2) {
+        bool captured = editor.capturing();
+        editor.press(code);
+        if (editor.open() &&
+            (code == SDL_SCANCODE_UP || code == SDL_SCANCODE_DOWN) && !captured)
+          movement = code;
+      } else if (code == keys[History]) {
         problem.clear();
         historyVisible = !historyVisible;
-      } else if (event.key.key == SDLK_UP || event.key.key == SDLK_DOWN) {
+      } else if (code == keys[Up] || code == keys[Down]) {
         problem.clear();
-        skin->move(event.key.key == SDLK_DOWN ? 1 : -1);
-      } else if (!event.key.repeat && (event.key.key == SDLK_RETURN ||
-                                       event.key.key == SDLK_KP_ENTER)) {
+        movement = code;
+        skin->move(code == keys[Down] ? 1 : -1);
+      } else if (code == keys[Open]) {
         problem.clear();
         skin->open();
         if (root && skin->confirmed()) {
@@ -92,7 +122,7 @@ int run_window(Selection *skin, const char *root) {
             auto source = bms::source(row.path);
             auto id = history::identity(source.bytes, row.digest);
             problem.clear();
-            play::run(window.get(), row.path, root, source, id);
+            play::run(window.get(), row.path, root, source, id, editor.active);
           } catch (const play::UnsupportedRules &ex) {
             problem = ex.what();
           } catch (const std::exception &ex) {
@@ -103,11 +133,12 @@ int run_window(Selection *skin, const char *root) {
           SDL_ShowWindow(window.get());
           skin->move(0);
         }
-      } else if (!event.key.repeat && event.key.key == SDLK_BACKSPACE) {
+      } else if (code == keys[Parent]) {
         problem.clear();
         skin->back();
       } else
         break;
+    }
       [[fallthrough]];
     case SDL_EVENT_WINDOW_EXPOSED:
     case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:

@@ -275,8 +275,8 @@ Record finish(std::string chart, uint32_t seed, int mode, bms::Mapping mapping,
   return r;
 }
 std::string Summary::heading() const {
-  return previous ? "H  SCORE HISTORY   /   " + describe(previous->rules)
-                  : "H  SCORE HISTORY";
+  return previous ? "SCORE HISTORY   /   " + describe(previous->rules)
+                  : "SCORE HISTORY";
 }
 Lines Summary::lines() const {
   if (!previous)

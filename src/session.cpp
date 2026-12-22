@@ -23,6 +23,26 @@ void Attempt::input(int lane, bool down, int64_t captureUs, bool focus) {
   }
 }
 
+void Attempt::key(SDL_Scancode code, bool down, int64_t captureUs,
+                  bool repeat) {
+  if (repeat)
+    return;
+  // Both physical Enter keys share a binding. Release after the last up.
+  if (settings::normalize(code) == SDL_SCANCODE_RETURN) {
+    unsigned bit = code == SDL_SCANCODE_RETURN ? 1u : 2u;
+    if (down)
+      enterHeld |= bit;
+    else
+      enterHeld &= ~bit;
+    down = enterHeld != 0;
+  }
+  input(view.options.lane(code), down, captureUs);
+}
+void Attempt::blur(int64_t captureUs) {
+  enterHeld = 0;
+  for (int i = 0; i < 8; i++)
+    input(i, false, captureUs, true);
+}
 void Attempt::tick(int64_t nowUs) {
   if (view.screen != Screen::Game || !engine.active())
     return;
@@ -44,23 +64,27 @@ void Attempt::tick(int64_t nowUs) {
 }
 bool control(Snapshot &s, bms::Mapping &mapping, std::mt19937 &rng,
              SDL_Scancode code) {
+  using namespace settings;
+  const auto &keys = s.options.keys;
+  code = normalize(code);
   if (s.screen == Screen::Decide) {
-    if (code == SDL_SCANCODE_RIGHT)
+    if (code == keys[Layout])
       s.mode = (s.mode + 1) % 3;
-    if (code == SDL_SCANCODE_RETURN || code == SDL_SCANCODE_KP_ENTER) {
+    if (code == keys[Open]) {
       mapping = bms::layout(bms::Mode(s.mode), rng());
       s.screen = Screen::Game;
       return true;
     }
     return false;
   }
-  if (code == SDL_SCANCODE_R || (code == SDL_SCANCODE_N && s.mode == 2)) {
-    if (code == SDL_SCANCODE_N)
+  if (code == keys[Retry] || (code == keys[Reroll] && s.mode == 2)) {
+    if (code == keys[Reroll])
       mapping = reroll(mapping, rng);
-    s = Snapshot{Screen::Game, s.mode};
+    s = Snapshot{Screen::Game, s.mode, s.options};
+    s.hidden = !s.options.visible;
     return true;
   }
-  if (code == SDL_SCANCODE_B)
+  if (s.screen == Screen::Game && code == keys[Bga])
     s.hidden = !s.hidden;
   return false;
 }
@@ -80,8 +104,15 @@ void persist(Snapshot &view, std::optional<history::Record> &pending,
     view.records = {"History unavailable"};
   }
 }
+void applyVolume(audio::Song &song, int volume) {
+  if (volume != 100)
+    for (auto &[_, pcm] : song.pcm)
+      for (float &v : pcm)
+        v *= volume / 100.f;
+}
 void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
-         const bms::Source &source, const std::string &chartId) {
+         const bms::Source &source, const std::string &chartId,
+         const settings::Options &options) {
   auto seed = std::random_device{}();
   std::seed_seq lanes{seed, 0x4c414e45u};
   std::mt19937 rng(lanes);
@@ -91,7 +122,8 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
   auto song = audio::prepare(chart, path.parent_path());
   for (auto &warning : song.warnings)
     std::fprintf(stderr, "Warning: %s\n", warning.c_str());
-  auto keys = audio::bindings("zsxdcfva");
+  applyVolume(song, options.volume);
+  const auto &keys = options.keys;
   std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window(
       SDL_CreateWindow("Septone Play", 960, 540, 0), SDL_DestroyWindow);
   if (!window)
@@ -100,7 +132,8 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
                                    SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0);
   if (!xid)
     throw std::runtime_error("Play requires X11");
-  Snapshot next;
+  Snapshot next{Screen::Decide, options.mode, options};
+  next.hidden = !options.visible;
   std::optional<history::Record> pending;
   auto mapping = bms::layout(bms::Mode::Normal, 0);
   unsigned generation = 0;
@@ -145,17 +178,17 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
         if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST &&
             e.window.windowID == SDL_GetWindowID(window.get()) &&
             s.screen == Screen::Game) {
-          for (int i = 0; i < 8; i++)
-            attempt.input(i, false, audio::capture(e.common.timestamp), true);
+          attempt.blur(audio::capture(e.common.timestamp));
         }
         if ((e.type != SDL_EVENT_KEY_DOWN && e.type != SDL_EVENT_KEY_UP) ||
-            e.key.repeat || e.key.windowID != SDL_GetWindowID(window.get()))
+            e.key.windowID != SDL_GetWindowID(window.get()))
           continue;
-        auto code = e.key.scancode;
-        if (e.key.down) {
-          if (code == SDL_SCANCODE_ESCAPE)
+        auto code = settings::normalize(e.key.scancode);
+        if (e.key.down && !e.key.repeat) {
+          if (code == keys[settings::Leave])
             return;
-          if (s.screen == Screen::Result && code == SDL_SCANCODE_S && pending)
+          if (s.screen == Screen::Result && code == keys[settings::Save] &&
+              pending)
             persist(s, pending);
           if (control(s, mapping, rng, code)) {
             pending.reset();
@@ -163,12 +196,9 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
             continue;
           }
         }
-        if (s.screen == Screen::Game && code >= SDL_SCANCODE_A &&
-            code <= SDL_SCANCODE_Z) {
-          int lane = keys[code - SDL_SCANCODE_A];
-          if (lane >= 0)
-            attempt.input(lane, e.key.down, audio::capture(e.key.timestamp));
-        }
+        if (s.screen == Screen::Game)
+          attempt.key(e.key.scancode, e.key.down,
+                      audio::capture(e.key.timestamp), e.key.repeat);
       }
       if (transition)
         break;

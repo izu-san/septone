@@ -1,4 +1,5 @@
 #include "play.hpp"
+#include "settings.hpp"
 #include "window.hpp"
 #include <SDL3/SDL.h>
 #include <gtest/gtest.h>
@@ -43,7 +44,7 @@ TEST_F(Window, UnsupportedRulesKeepSelectionVisible) {
   ASSERT_NE(selection, nullptr);
   for (auto header : {"#DEFEXRANK 200", "#TOTAL 1000001"}) {
     bms::Source source{std::string(header) + "\n#BPM 120\n#00119:01", false};
-    EXPECT_THROW(play::run(selection, "example.bms", ".", source, "unused"),
+    EXPECT_THROW(play::run(selection, "example.bms", ".", source, "unused", {}),
                  play::UnsupportedRules);
     EXPECT_EQ(SDL_GetWindowFlags(selection) & SDL_WINDOW_HIDDEN, 0u);
   }

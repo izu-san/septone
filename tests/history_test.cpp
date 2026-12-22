@@ -198,7 +198,7 @@ TEST_F(History, LatestCompletedConditions) {
   EXPECT_EQ(latest.lamp, a);
   EXPECT_TRUE(latest.heading().contains("Normal LN"));
   EXPECT_EQ(latest.heading(),
-            "H  SCORE HISTORY   /   Normal LN   Rank 100%   TOTAL 300");
+            "SCORE HISTORY   /   Normal LN   Rank 100%   TOTAL 300");
   sqlite3 *db;
   ASSERT_EQ(sqlite3_open(path.c_str(), &db), SQLITE_OK);
   ASSERT_EQ(sqlite3_exec(db, "UPDATE attempts SET completed=0 WHERE seq=4",

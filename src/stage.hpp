@@ -2,16 +2,20 @@
 #include "audio.hpp"
 #include "history.hpp"
 #include "play.hpp"
+#include "settings.hpp"
 #include <SDL3/SDL_scancode.h>
 #include <atomic>
 #include <functional>
 #include <mutex>
 #include <thread>
 namespace play {
+// Scale fresh PCM once on the main thread before any attempts borrow it.
+void applyVolume(audio::Song &, int volume);
 enum class Screen { Decide, Game, Result };
 struct Snapshot {
   Screen screen = Screen::Decide;
   int mode = 0;
+  settings::Options options;
   int64_t now = -1;
   unsigned held = 0;
   bool hidden = false, loss = false;
@@ -33,12 +37,15 @@ class Attempt {
   scoring::Live judge;
   std::array<int, 8> source{};
   int64_t watermark = -1000000000000LL;
+  unsigned enterHeld = 0;
   size_t seen = 0;
 
 public:
   Snapshot view{Screen::Game};
   audio::Engine engine;
   Attempt(const Timeline &, const audio::Song &, bms::Mapping);
+  void key(SDL_Scancode, bool, int64_t captureUs, bool repeat = false);
+  void blur(int64_t captureUs);
   void input(int lane, bool down, int64_t captureUs, bool focus = false);
   const auto &result() const { return judge.result(); }
   void tick(int64_t nowUs);

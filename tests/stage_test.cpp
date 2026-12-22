@@ -93,6 +93,11 @@ TEST(Stage, LocalPlayback) {
   auto chart = source.decode(0, true);
   Timeline t(chart);
   auto song = audio::prepare(chart, dir);
+  settings::Options options;
+  options.keys[settings::Scratch] = SDL_SCANCODE_SPACE;
+  options.keys[settings::Open] = SDL_SCANCODE_O;
+  options.volume = 50;
+  applyVolume(song, options.volume);
   auto mapping = bms::layout(bms::Mode::Random, 42);
   Attempt live(t, song, mapping);
   live.view.mode = 2;
@@ -149,6 +154,7 @@ TEST(Stage, LocalPlayback) {
     Stage stage;
     if (screen == Screen::Result)
       stage.state = live.view;
+    stage.state.options = options;
     stage.state.mode = 2;
     stage.state.screen = screen;
     stage.state.records = records;

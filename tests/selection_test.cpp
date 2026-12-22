@@ -125,6 +125,17 @@ text={{id="title",ref=10}},destination={row}}
   ASSERT_TRUE(SDL_Init(SDL_INIT_VIDEO));
   SDL_Event event{};
   event.type = SDL_EVENT_KEY_DOWN;
+  for (auto code : {SDL_SCANCODE_F2, SDL_SCANCODE_DOWN, SDL_SCANCODE_ESCAPE}) {
+    event.key.scancode = code;
+    event.key.key = SDL_GetKeyFromScancode(code, SDL_KMOD_NONE, false);
+    EXPECT_TRUE(SDL_PushEvent(&event));
+  }
+  event.key.repeat = true;
+  event.key.scancode = SDL_SCANCODE_DOWN;
+  event.key.key = SDLK_DOWN;
+  EXPECT_TRUE(SDL_PushEvent(&event));
+  event.key.repeat = false;
+  event.key.scancode = SDL_SCANCODE_UP;
   event.key.key = SDLK_UP;
   EXPECT_TRUE(SDL_PushEvent(&event));
   event.type = SDL_EVENT_QUIT;
@@ -179,6 +190,11 @@ TEST(LocalSkin, LuxeFlat) {
        {"Afterglow \u5915", "Favorites \u661f", "First Light \u671d"}) {
     SDL_Event event{};
     event.type = SDL_EVENT_KEY_DOWN;
+    for (auto key : {SDL_SCANCODE_F2, SDL_SCANCODE_DOWN, SDL_SCANCODE_ESCAPE}) {
+      event.key.scancode = key;
+      EXPECT_TRUE(SDL_PushEvent(&event));
+    }
+    event.key.scancode = SDL_SCANCODE_DOWN;
     event.key.key = SDLK_DOWN;
     EXPECT_TRUE(SDL_PushEvent(&event));
     event.type = SDL_EVENT_QUIT;
