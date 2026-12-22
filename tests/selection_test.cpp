@@ -24,6 +24,28 @@ protected:
   fs::path entry() const { return root / "preview.luaskin"; }
 };
 
+TEST_F(SelectionTest, UnsortedClipFramesAndNumericAttributes) {
+  for (auto name : {"play7ac.luaskin", "result.luaskin"}) {
+    auto file = root / name;
+    std::ofstream(file) << R"(
+return {type=0,w=1920,h=1080,destination={
+ {id="background",center=5.0,filter="bad",loop=-1,dst={
+  {time=10,x=10,y=0,w=10,h=20},
+  {time=0,x=0,clip_x=1,clip_y=2,clip_w=3,clip_h=4}}}}}
+)";
+    Selection skin(file);
+    skin.sample({.us = 5000});
+    ASSERT_TRUE(skin.visible("background"));
+    const auto &item = skin.items().front();
+    EXPECT_EQ(item.center, 5);
+    EXPECT_FALSE(item.filter);
+    EXPECT_EQ(item.x, 5);
+    EXPECT_EQ(item.clip.w, 3);
+    skin.sample({.us = 10000});
+    EXPECT_EQ(skin.items().front().clip.w, 0);
+  }
+}
+
 TEST_F(SelectionTest, SpriteCellsAndSignedDigits) {
   std::ofstream(root / "sheet.png") << "metadata only";
   std::ofstream(entry()) << R"(
@@ -187,7 +209,7 @@ TEST_F(SelectionTest, DecideReload) {
 "scene":)" << ms << R"(,
 "input":5,
 "source":[{"path":"../customize/decide_bg/*.png"}],
-"destination":[{"id":"bg","timer":1,"loop":-1,"dst":[
+"destination":[{"id":"bg","center":5.0,"blend":"bad","timer":1,"loop":-1,"dst":[
 {"time":0,"x":0,"y":1,"w":20,"h":10,"r":50}
 // ignored frame
 {"time":10,"r":150}]}]})";

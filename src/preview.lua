@@ -448,11 +448,16 @@ local clips={"clip_x","clip_y","clip_w","clip_h"}
 local function layout(destination, id)
     local rect = {time=0,angle=0,r=255,g=255,b=255,a=255}
     local frames, acc = {}, 0
-    for _,key in ipairs({"blend","center","filter"}) do
-        local n=destination[key] or 0
-        assert(math.type(n)=="integer" and n>=-1000000 and n<=1000000,"invalid "..key.." for "..tostring(id))
+    local function attribute(key)
+        local n=destination[key]
+        if n==nil then return 0 end
+        if type(n)=="number" and math.tointeger(n) and n>=-1000000 and n<=1000000 then
+            return math.tointeger(n)
+        end
+        report(entry..": invalid "..key.." for "..tostring(id))
+        return 0
     end
-    local blend=destination.blend or 0
+    local blend=attribute("blend")
     if blend~=0 and blend~=1 and blend~=2 and blend~=4 then
         report(entry..": unsupported blend "..blend.." for "..tostring(id))
     end
@@ -488,7 +493,7 @@ local function layout(destination, id)
     if destination.offset then offsets[destination.offset]=true end
     return {key=id,id=tostring(id),frames=frames,rect=copy(rect),acc=acc,loop=math.floor(loop),
             path=imagePath(path),image=image,op=destination.op,offsets=offsets,
-            pivot=destination.center or 0,blend=blend,filter=destination.filter or 0,
+            pivot=attribute("center"),blend=blend,filter=attribute("filter"),
             center=destination.offsetcenter or 0,draw=destination.draw,timer=destination.timer}
 end
 
@@ -525,8 +530,11 @@ local function visible(item)
     end
     r.angle=math.modf(r.angle)
     local clipped=a.clip_x and a.clip_y and a.clip_w and a.clip_h
+    -- Fields inherit in declaration order. The next chronological key
+    -- may have no clip, in which case SkinObject holds the current one.
+    local interpolate=rate~=0 and b.clip_x and b.clip_y and b.clip_w and b.clip_h
     for _,key in ipairs(clips) do
-        r[key]=clipped and (rate==0 and a[key] or a[key]+(b[key]-a[key])*rate) or 0
+        r[key]=clipped and (interpolate and a[key]+(b[key]-a[key])*rate or a[key]) or 0
     end
     for key in pairs(item.offsets) do
         local o,c=offset(key),item.center
