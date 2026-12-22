@@ -27,6 +27,7 @@ struct Rules {
   Gauge selected = Gauge::Normal;
   Shift shift = Shift::None;
   Gauge bottom = Gauge::Assist;
+  bool custom = false;
 };
 struct Note {
   int lane;

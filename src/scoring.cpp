@@ -95,12 +95,16 @@ struct Score {
 
 struct Windows {
   int rank, lane;
+  bool custom = false;
   int us(int ms) const { return (ms + (lane == 7 ? 10 : 0)) * 10 * rank; }
   Grade classify(int64_t offset, bool tail = false) const {
     auto distance = std::abs(offset);
-    if (distance <= us(tail ? 120 : 20))
+    int limit = us(offset > 0 ? 220 : 280);
+    int pg = std::min(limit, us(tail ? 120 : 20) * (custom ? 4 : 1));
+    int great = std::min(limit, us(tail ? 160 : 60) * (custom ? 4 : 1));
+    if (distance <= pg)
       return Grade::PG;
-    if (distance <= us(tail ? 160 : 60))
+    if (distance <= great)
       return Grade::Great;
     if (distance <= us(tail ? 200 : 150))
       return Grade::Good;
@@ -174,7 +178,8 @@ struct Replay {
         break;
       // Combo cannot replace a pending target once later heads exceed GOOD.
       if (best && !done[best->index]) {
-        if (best->offset >= -w.us(150) || offset > w.us(150))
+        if (best->offset >= -w.us(w.custom ? 240 : 150) ||
+            offset > w.us(w.custom ? 220 : 150))
           break;
         if (done[i])
           continue;
@@ -193,7 +198,7 @@ struct Replay {
 
   void input(Edge edge) {
     auto [lane, time, press] = edge;
-    Windows w{score.rules.rank, lane};
+    Windows w{score.rules.rank, lane, score.rules.custom};
     auto &hold = lanes[lane].hold;
     if (!press) {
       if (!hold)

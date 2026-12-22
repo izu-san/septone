@@ -166,16 +166,21 @@ local function copy(library)
 end
 
 -- Module caches and globals belong to one pass only.
+local refs, clock, opened = {}, 0, 0
 local function run(config)
     local state = api("main_state", {
         option = option,
         offset = function() return {x=0,y=0,w=0,h=0,a=0} end,
-        select_pressed = function() return false end,
+        select_pressed = function() return panel == 2 or panel == 3 end,
         text = function(id) return (id == 10 or id == 12) and songs[current] or "" end,
-        number = function() return 0 end,
+        number = function(id) return refs[id] or 0 end,
         timer_off_value = math.mininteger,
-        timer = function() return math.mininteger end,
-        time = function() return 0 end
+        timer = function(id)
+            if id == 11 then return 0 end
+            if panel > 0 and id == 20+panel then return opened end
+            return math.mininteger
+        end,
+        time = function() return clock end
     })
 
     local env = {
@@ -283,7 +288,13 @@ if entry == "play7ac.luaskin" or entry == "result.luaskin" then
                  src.x or 0,src.y or 0,src.w or -1,src.h or -1,false,0,"",0,0,
                  0,0,0,0,255,255,255,255,false)
         end
-        return skin.w,skin.h,entry
+        local function ms(key)
+            local n = header[key] or skin[key] or 0
+            assert(math.type(n) == "integer" and n >= 0 and n <= 2147483647, "invalid skin time "..key)
+            return n * 1000
+        end
+        return skin.w,skin.h,entry,nil,nil,nil,nil,nil,ms("input"),ms("scene"),ms("fadeout"),
+               ms("loadstart")+ms("loadend"),ms("playstart"),ms("close"),ms("finishmargin")
     end
 end
 
@@ -392,8 +403,13 @@ for i, row in ipairs(list.listoff) do
 end
 assert(rows[center], "sparse song list")
 
-return function(step, action, activePanel, mode, duration, sudden, lifted, bga)
+return function(step, action, activePanel, mode, duration, sudden, lifted, bga, gauge, shift, fix, now, assist, offset, autoTiming, autoBga)
+    clock = now
+    if panel ~= activePanel then opened = now end
     panel = activePanel
+    refs = {[43]=0,[54]=0,[42]=mode,[40]=gauge,[55]=fix,[78]=shift,[330]=sudden and 1 or 0,[331]=lifted and 1 or 0,
+            [72]=autoBga and 1 or bga and 0 or 2,[74]=offset,[75]=autoTiming and 1 or 0,[312]=duration,[313]=math.floor(duration*3/5)}
+    for i=1,7 do refs[300+i]=(assist >> (i-1)) & 1 end
     local selected, prefix = nil, ""
     if snapshot ~= "" and action == "open" and folder(current) then
         descend()
@@ -420,8 +436,6 @@ return function(step, action, activePanel, mode, duration, sudden, lifted, bga)
         if item and visible(item) then paint(item, n == current and display or songs[n], i == center, style) end
     end
     if panel > 0 then
-        local refs = {[43]=0, [54]=0, [42]=mode, [40]=2, [55]=3, [330]=sudden and 1 or 0, [331]=lifted and 1 or 0,
-                      [72]=bga and 0 or 2, [312]=duration, [313]=math.floor(duration*3/5)}
         for _, item in ipairs(elements) do
             if item.timer == panel + 20 and visible(item) then
                 local set = selectors[item.key]
@@ -432,7 +446,7 @@ return function(step, action, activePanel, mode, duration, sudden, lifted, bga)
                 if value and refs[value.ref] then
                     local digits = tostring(refs[value.ref])
                     for i=1,#digits do
-                        local d = tonumber(digits:sub(i,i))
+                        local d = tonumber(digits:sub(i,i)) or 11
                         local cell = value.w/value.divx
                         local digit = copy(item)
                         digit.x = item.x + (i-1)*item.w
@@ -456,5 +470,5 @@ return function(step, action, activePanel, mode, duration, sudden, lifted, bga)
     local path = row and row.path
     return skin.w, skin.h, display, position(),
            selected and selected.path, selected and selected.digest,
-           path and regular(path) and path, row and row.digest
+           path and regular(path) and path, row and row.digest,nil,nil,nil,nil,nil,nil,nil,folder(current)
 end

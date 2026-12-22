@@ -168,9 +168,9 @@ TEST(LocalSkin, LuxeFlat) {
   Selection skin(entry);
   EXPECT_TRUE(skin.visible("chart_panel"));
   auto original = skin.title();
-  skin.panel(1, 2, 500, true, false, true);
+  skin.panel(1, {.mode = 2}, true);
   EXPECT_TRUE(skin.visible("default_optionpanel_option_random"));
-  skin.panel(3, 2, 500, true, false, true);
+  skin.panel(3, {.mode = 2}, true);
   EXPECT_TRUE(skin.visible("default_liftcover_button"));
   EXPECT_TRUE(skin.visible("default_optionpanel_duration_green"));
   skin.move(0);

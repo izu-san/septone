@@ -2,6 +2,7 @@
 #include "audio.hpp"
 #include "history.hpp"
 #include "play.hpp"
+#include "selection.hpp"
 #include "settings.hpp"
 #include <SDL3/SDL_events.h>
 #include <atomic>
@@ -25,15 +26,20 @@ struct Snapshot {
   int64_t bp = 0;
   bool unsaved = false, ready = false, adjusting = false;
   double fade = 0;
+  int graph = 2;
+  using Graph = std::array<std::array<float, 6>, 500>;
+  std::shared_ptr<const Graph> levels;
   scoring::Lamp lamp = scoring::Lamp::Failed;
 };
 // Main thread only. Keep the frozen record until a successful save.
 void persist(Snapshot &, std::optional<history::Record> &,
              const std::filesystem::path &path = {});
-enum class Command { None, Leave, Save, Play, Retry, Reroll, Audio };
+enum class Command { None, Leave, Play, Retry, Reroll, Audio };
 // Event and frame times are monotonic microseconds. One instance per play
 // session.
 struct Flow {
+  SkinTiming timing;
+  bool cancelled = false;
   unsigned held[2]{};
   int speedSteps = 0, baseDuration = 0;
   int64_t since = 0, fade = -1, ready = -1, both = -1, lastStart = -1,
@@ -65,7 +71,8 @@ public:
   Flow flow;
   Snapshot view{Screen::Game};
   audio::Engine engine;
-  Attempt(const Timeline &, const audio::Song &, bms::Mapping);
+  Attempt(const Timeline &, const audio::Song &, bms::Mapping,
+          settings::LaneView = {});
   void key(SDL_Scancode, bool, int64_t captureUs, bool repeat = false);
   void button(int action, bool down, int64_t captureUs);
   void expireMotion(int64_t captureUs);
@@ -86,6 +93,7 @@ struct Stage {
   // this lock during drawing, decoding or server communication.
   std::mutex mutex;
   Snapshot state;
+  SkinTiming timing;
   std::atomic<bool> ready{}, failed{};
   void draw(std::stop_token, uint32_t, const std::filesystem::path &,
             const std::filesystem::path &, const Timeline &, bms::Mapping,

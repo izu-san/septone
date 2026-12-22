@@ -11,6 +11,7 @@ void Flow::release(bool pad) {
 }
 void Flow::begin(int64_t now) {
   since = now;
+  cancelled = false;
   fade = ready = both = lastStart = -1;
   released = now;
   speedSteps = 0;
@@ -47,14 +48,13 @@ void Flow::edge(Snapshot &s, int action, bool down, bool pad, int64_t now) {
   if (!down)
     return;
   bool lane = action >= Key1 && action <= Key7;
-  if (s.screen == Screen::Decide) {
-    if (lane && (action - Key1) % 2 == 0 && now - since >= 700000 &&
-        now - since < 3000000 && fade < 0)
+  if (s.screen == Screen::Result) {
+    if (action == Key6 && now - since > timing.input && fade < 0)
+      s.graph = (s.graph + 1) % 6;
+    if (((lane && action != Key6) || action == Leave || action == Open) &&
+        now - since > timing.input && fade < 0)
       fade = now;
-  } else if (s.screen == Screen::Result) {
-    if (lane && action != Key6 && now - since >= 500000 && fade < 0)
-      fade = now;
-  } else {
+  } else if (s.screen == Screen::Game) {
     auto &v = s.options.view;
     if (action == Start && !pressed(Select)) {
       if (lastStart >= 0 && now - lastStart < 500000) {
@@ -71,6 +71,8 @@ void Flow::edge(Snapshot &s, int action, bool down, bool pad, int64_t now) {
       int step = (action - Key1) % 2 ? 1 : -1;
       if (pressed(Select))
         adjust(v, step);
+      else if (!v.fix)
+        v.speed = std::clamp(v.speed + step * 25, 1, 2000);
       else {
         if (!baseDuration)
           baseDuration = v.duration;
@@ -84,42 +86,45 @@ void Flow::edge(Snapshot &s, int action, bool down, bool pad, int64_t now) {
   }
 }
 Command Flow::advance(Snapshot &s, int64_t now) {
-  if (pressed(Start) && pressed(Select)) {
-    if (both < 0)
+  auto elapsed = now - since;
+  bool chord = pressed(Start) && pressed(Select);
+  if (s.screen == Screen::Game) {
+    if (!chord)
+      both = -1;
+    else if (both < 0)
       both = now;
-    if (s.screen == Screen::Decide ||
-        (s.screen == Screen::Game && now - both > 1000000))
+    else if (now - both > 1000000)
       return Command::Leave;
-  } else
-    both = -1;
-  if (s.screen == Screen::Decide) {
-    if (fade < 0 && now - since >= 3000000)
-      fade = since + 3000000;
-    if (fade >= 0 && now - fade >= 500000)
-      return Command::Play;
-  } else if (s.screen == Screen::Result) {
-    if (fade >= 0 && now - fade >= 1000000) {
-      if (pressed(Key5))
-        return Command::Reroll;
-      if (pressed(Key7))
-        return Command::Retry;
-      return Command::Leave;
-    }
-  } else {
     s.adjusting = pressed(Start) || pressed(Select);
-    if (s.adjusting && s.now < 0)
-      ready = -1;
-    if (ready < 0 && !s.adjusting && now - since >= 3500000 &&
+    if (ready < 0 && !s.adjusting && elapsed > timing.load &&
         now - released > 1000000)
       ready = now;
     s.ready = ready >= 0;
-    if (ready >= 0 && now - ready >= 1200000)
+    if (s.ready && now - ready > timing.play)
       return Command::Audio;
+    return Command::None;
   }
-  if (fade >= 0)
-    s.fade = std::clamp(double(now - fade) /
-                            (s.screen == Screen::Decide ? 500000 : 1000000),
-                        0., 1.);
-  return Command::None;
+  bool decide = s.screen == Screen::Decide;
+  if (fade < 0 && decide && elapsed > timing.input) {
+    cancelled = pressed(Leave) || chord;
+    if (cancelled || pressed(Key1) || pressed(Key3) || pressed(Key5) ||
+        pressed(Key7) || pressed(Open))
+      fade = now;
+  }
+  if (fade < 0 && elapsed > timing.scene)
+    fade = since + timing.scene;
+  if (fade < 0)
+    return Command::None;
+  s.fade =
+      timing.fade ? std::clamp(double(now - fade) / timing.fade, 0., 1.) : 1.;
+  if (now - fade <= timing.fade)
+    return Command::None;
+  if (decide)
+    return cancelled ? Command::Leave : Command::Play;
+  if (pressed(Key5))
+    return Command::Reroll;
+  if (pressed(Key7))
+    return Command::Retry;
+  return Command::Leave;
 }
 } // namespace play

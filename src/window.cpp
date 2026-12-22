@@ -39,13 +39,12 @@ int run_window(Selection *skin, const char *root,
 
   const auto &keys = editor.active.keys;
   SDL_Scancode movement = SDL_SCANCODE_UNKNOWN;
-  bool historyVisible = false;
+
   unsigned modifiers[2]{};
   auto panel = [&] { return modifiers[0] | modifiers[1]; };
   auto showPanel = [&] {
     auto &v = editor.active.view;
-    skin->panel(panel(), v.mode, v.duration, v.sudden, v.lifted,
-                editor.active.visible);
+    skin->panel(panel(), v, editor.active.visible);
   };
   Turntable wheel;
   std::string problem;
@@ -61,26 +60,13 @@ int run_window(Selection *skin, const char *root,
     if (!problem.empty()) {
       heading = "Unable to play";
       lines = {problem};
-    } else if (historyVisible) {
-      heading = editor.active.label(History) + "  SCORE HISTORY";
-      lines = {"History unavailable. Select a local chart."};
-      if (auto &row = skin->highlighted(); row) {
-        try {
-          auto id =
-              history::identity(bms::source(row->path).bytes, row->digest);
-          auto summary = history::read(history::database(), id);
-          heading = editor.active.label(History) + "  " + summary.heading();
-          lines = summary.lines();
-        } catch (const std::exception &e) {
-          std::fprintf(stderr, "History: %s\n", e.what());
-          lines = {"History unavailable. Check chart and database."};
-        }
-      }
     }
     return SDL_SetWindowTitle(window.get(),
                               ("Septone - " + skin->title()).c_str()) &&
            preview->present(*skin, lines, heading, editor.footer());
   };
+  if (skin)
+    showPanel();
   if (!refresh())
     return fail("Present initial window surface");
 
@@ -168,10 +154,26 @@ int run_window(Selection *skin, const char *root,
       auto v = editor.active.view;
       bool bga = editor.active.visible;
       if (down && panel() == 1 && (action == Key1 || action == Key2))
-        v.mode = (v.mode + (action == Key1 ? 2 : 1)) % 3;
+        v.mode = (v.mode + (action == Key1 ? 1 : 9)) % 10;
+      if (down && panel() == 1 && action == Key3)
+        v.gauge = (v.gauge + 1) % 6;
+      if (down && panel() == 1 && action == Key5)
+        v.fix = (v.fix + 1) % 5;
+      if (down && panel() == 3 && action == Key2)
+        v.shift = (v.shift + 1) % 5;
+      if (down && panel() == 2 && action >= Key1 && action <= Key7)
+        v.assist ^= 1 << (action - Key1);
       if (panel() == 3) {
-        if (down && action == Key1)
-          bga = !bga;
+        if (down && action == Key1) {
+          int value = ((v.autoBga ? 1 : bga ? 0 : 2) + 1) % 3;
+          v.autoBga = value == 1;
+          bga = value == 0;
+        }
+        if (down && action == Key3)
+          v.autoTiming = !v.autoTiming;
+        if (down && (action == Key5 || action == Key7))
+          v.offset =
+              std::clamp(v.offset + (action == Key5 ? -1 : 1), -500, 500);
         if (down && (action == Key4 || action == Key6))
           v.duration =
               std::clamp(v.duration + (action == Key4 ? -1 : 1), 1, 10000);
@@ -202,13 +204,15 @@ int run_window(Selection *skin, const char *root,
       continue;
     }
     if (joystick || (down && action >= Key1 &&
-                     std::find(keys.begin(), keys.begin() + History + 1,
+                     std::find(keys.begin(), keys.begin() + Parent + 1,
                                normalize(event.key.scancode)) ==
-                         keys.begin() + History + 1)) {
+                         keys.begin() + Parent + 1)) {
       if (!down)
         continue;
       int menu = -1;
-      if (action == Key1)
+      if (action == Key1 ||
+          (skin && skin->folder() &&
+           (action == Key3 || action == Key5 || action == Key7)))
         menu = Open;
       if (action == Key2 || action == Key4)
         menu = Parent;
@@ -263,9 +267,6 @@ int run_window(Selection *skin, const char *root,
         if (!joystick && editor.open() &&
             (code == SDL_SCANCODE_UP || code == SDL_SCANCODE_DOWN) && !captured)
           movement = code;
-      } else if (code == keys[History]) {
-        problem.clear();
-        historyVisible = !historyVisible;
       } else if (code == keys[Up] || code == keys[Down]) {
         problem.clear();
         if (!joystick)
@@ -294,7 +295,7 @@ int run_window(Selection *skin, const char *root,
           returnedAt = SDL_GetTicksNS();
           SDL_ShowWindow(window.get());
           focus.active = SDL_GetKeyboardFocus() == window.get();
-          skin->move(0);
+          showPanel();
         }
       } else if (code == keys[Parent]) {
         problem.clear();

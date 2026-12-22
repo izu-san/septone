@@ -172,6 +172,12 @@ TEST(Stage, LocalPlayback) {
                });
     EXPECT_FALSE(stage.failed);
     EXPECT_EQ(count, 12);
+    if (screen == Screen::Decide)
+      EXPECT_EQ(stage.timing.scene, 3000000);
+    if (screen == Screen::Game)
+      EXPECT_EQ(stage.timing.load, 3500000);
+    if (screen == Screen::Result)
+      EXPECT_EQ(stage.timing.scene, 3600000000LL);
   }
 }
 } // namespace
@@ -215,13 +221,19 @@ TEST(Stage, SceneAndResultTiming) {
   using namespace settings;
   Flow flow;
   Snapshot view;
+  flow.timing = {700000, 3000000, 500000};
+  flow.begin(0);
+  EXPECT_EQ(flow.advance(view, 3500000), Command::None);
+  EXPECT_EQ(flow.advance(view, 3500001), Command::Play);
   flow.begin(0);
   flow.edge(view, Key1, true, true, 100);
-  EXPECT_EQ(flow.advance(view, 3499999), Command::None);
-  EXPECT_EQ(flow.advance(view, 3500000), Command::Play);
+  EXPECT_EQ(flow.advance(view, 700000), Command::None);
+  EXPECT_EQ(flow.advance(view, 700001), Command::None);
+  EXPECT_EQ(flow.advance(view, 1200002), Command::Play);
+  flow.timing = {500000, 4000000, 1000000};
   flow.begin(0);
-  flow.edge(view, Key3, true, false, 700000);
-  EXPECT_EQ(flow.advance(view, 1200000), Command::Play);
+  view = Snapshot{Screen::Result};
+  EXPECT_EQ(flow.advance(view, 5000001), Command::Leave);
   for (int mode : {0, 1, 2})
     for (int key : {Key1, Key5, Key7}) {
       view = Snapshot{Screen::Result, mode};
@@ -231,7 +243,7 @@ TEST(Stage, SceneAndResultTiming) {
       flow.edge(view, key, false, false, 500000);
       flow.edge(view, key, true, false, 600000);
       EXPECT_EQ(flow.advance(view, 1599999), Command::None);
-      EXPECT_EQ(flow.advance(view, 1600000), key == Key5   ? Command::Reroll
+      EXPECT_EQ(flow.advance(view, 1600001), key == Key5   ? Command::Reroll
                                              : key == Key7 ? Command::Retry
                                                            : Command::Leave);
       flow.edge(view, key, false, false, 1600001);
@@ -338,7 +350,7 @@ TEST(Stage, LiveChartRules) {
   auto mapping = bms::layout(bms::Mode::Random, 42);
   for (int i = 0; i < 2; i++) {
     if (i)
-      mapping = reroll(mapping, rng);
+      mapping = bms::layout(bms::Mode::Random, rng());
     auto at = run(narrow, mapping, 15000);
     auto beyond = run(narrow, mapping, 15001);
     auto clear = run(wide, mapping, 15001);
@@ -414,6 +426,7 @@ TEST(Stage, PreparationAndResultHolds) {
   using namespace settings;
   Flow f;
   Snapshot s{Screen::Game};
+  f.timing = {0, 0, 0, 3500000, 1200000};
   f.begin(0);
   f.edge(s, Start, true, true, 10);
   f.edge(s, Start, false, true, 10000);
@@ -430,7 +443,7 @@ TEST(Stage, PreparationAndResultHolds) {
   f.edge(s, Select, false, false, 100000001);
   EXPECT_EQ(f.advance(s, 101000002), Command::None);
   EXPECT_TRUE(s.ready);
-  EXPECT_EQ(f.advance(s, 102200002), Command::Audio);
+  EXPECT_EQ(f.advance(s, 102200003), Command::Audio);
   s.now = 100000;
   f.edge(s, Start, true, true, 102300002);
   f.edge(s, Key4, true, true, 102300003);
@@ -439,13 +452,63 @@ TEST(Stage, PreparationAndResultHolds) {
   f.release(true);
   s.screen = Screen::Result;
   f.begin(0);
+  f.timing = {500000, 4000000, 1000000};
   f.edge(s, Key6, true, true, 600000);
   EXPECT_EQ(f.advance(s, 2000000), Command::None);
   f.edge(s, Key7, true, true, 2100000);
   f.edge(s, Key5, true, false, 2200000);
-  EXPECT_EQ(f.advance(s, 3100000), Command::Reroll);
+  EXPECT_EQ(f.advance(s, 3100001), Command::Reroll);
   f.release(false);
-  EXPECT_EQ(f.advance(s, 3100000), Command::Retry);
+  EXPECT_EQ(f.advance(s, 3100001), Command::Retry);
   f.release(true);
-  EXPECT_EQ(f.advance(s, 3100000), Command::Leave);
+  EXPECT_EQ(f.advance(s, 3100001), Command::Leave);
+}
+
+TEST(Stage, GaugeAndGraph) {
+  auto chart = bms::parse("#BPM 120\n#00019:01010101", 0, true);
+  Timeline t(chart);
+  audio::Song song;
+  settings::LaneView v;
+  v.gauge = 5;
+  Attempt a(t, song, bms::layout(bms::Mode::Normal, 0), v);
+  std::array<float, 2> out{};
+  a.engine.mix(out, 0);
+  a.tick(400000);
+  EXPECT_TRUE(a.result().stopped);
+  EXPECT_EQ(a.view.screen, Screen::Result);
+  a.flow.edge(a.view, settings::Key6, true, true, 600000);
+  EXPECT_EQ(a.view.graph, 0);
+}
+TEST(Stage, CustomJudgeAndLegacy) {
+  auto chart = bms::parse("#BPM 120\n#00059:0101", 0, true);
+  settings::LaneView v;
+  v.assist = 9;
+  Timeline t(chart, v.assist);
+  EXPECT_FALSE(t.notes.front().end);
+  audio::Song song;
+  Attempt a(t, song, bms::layout(bms::Mode::Normal, 0), v);
+  std::array<float, 2> out{};
+  a.engine.mix(out, 0);
+  a.input(6, true, 50000);
+  ASSERT_EQ(a.result().trace.size(), 1u);
+  EXPECT_EQ(a.result().trace.front().grade, scoring::Grade::PG);
+}
+TEST(Stage, SkinTimesAndCancel) {
+  Flow f;
+  Snapshot s;
+  f.timing = {13, 100, 9};
+  f.begin(0);
+  f.edge(s, settings::Leave, true, false, 3);
+  EXPECT_EQ(f.advance(s, 12), Command::None);
+  EXPECT_EQ(f.advance(s, 14), Command::None);
+  EXPECT_EQ(f.advance(s, 23), Command::None);
+  EXPECT_EQ(f.advance(s, 24), Command::Leave);
+  s = Snapshot{Screen::Game};
+  f.timing = {0, 0, 0, 2000000, 123};
+  f.begin(0);
+  EXPECT_EQ(f.advance(s, 2000000), Command::None);
+  EXPECT_FALSE(s.ready);
+  EXPECT_EQ(f.advance(s, 2000001), Command::None);
+  EXPECT_TRUE(s.ready);
+  EXPECT_EQ(f.advance(s, 2000125), Command::Audio);
 }

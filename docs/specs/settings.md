@@ -2,13 +2,13 @@
 
 ## Selection and capture
 
-F2 opens an opaque settings screen in the selection window. Scale the 960 by 540 design to its output. Freeze the current selection, including folders and history. Show categories on the left, all rows and values of the current category on the right, pending changes, fixed help, conflicts and save errors.
+F2 opens an opaque settings screen in the selection window. Scale the 960 by 540 design to its output. Freeze the current selection, including folders. Show categories on the left, all rows and values of the current category on the right, pending changes, fixed help, conflicts and save errors.
 
 | Category | Rows in order |
 | --- | --- |
-| Song selection | Move up, Move down, Open, Parent folder, Score history |
+| Song selection | Move up, Move down, Open, Parent folder |
 | Play keys | Keys 1 through 7, Scratch |
-| Commands | START, SELECT, Leave song, Retry score save |
+| Commands | START, SELECT, Leave song |
 | Audio & video | Master volume, Show BGA |
 
 Left and Right jump to the first row of the adjacent category. Up and Down step across category boundaries. Both wrap. Enter starts capture, decreases volume by ten points (zero wraps to 100) or toggles BGA. F5 resets the entire draft, Escape discards and F10 applies and closes. Bindings and prompts update immediately. Media changes take effect at the next chart load. Keep the draft open on save failure. These editor controls are fixed.
@@ -17,20 +17,20 @@ Only fresh key-down events bind. Ignore releases for commands. Require a fresh m
 
 | Context | Default bindings |
 | --- | --- |
-| Selection | Up/Down move, Enter opens, Backspace goes up, H shows history |
+| Selection | Up/Down move, Enter opens, Backspace goes up |
 | System | Q for START, W for SELECT, Escape leaves |
 | Game | Z S X D C F V play keys 1–7, A scratches in one direction, use Up and Down to scroll both ways in selection |
-| Results | Hold 5 to reroll, 7 to retry, 0 retries a failed score save |
+| Results | Hold 5 to reroll, 7 to retry, 6 switches graphs |
 
-See [single-song navigation](play.md) for screen transitions. Keep the original selection keyboard shortcuts ahead of lane aliases in selection. Reserve system buttons across contexts. Keep the seven result keys distinct from score recovery. Name conflicting bindings and refuse F10 until resolved. Default to visible BGA and 100% volume.
+See [single-song navigation](play.md) for screen transitions. Keep the original selection keyboard shortcuts ahead of lane aliases in selection. Reserve system buttons across contexts. Name conflicting bindings and refuse F10 until resolved. Default to visible BGA and 100% volume.
 
 ## Local profile
 
 Use `$XDG_CONFIG_HOME/septone/settings.conf` with an absolute base, falling back to `$HOME/.config` with an absolute home. Missing files use defaults without writing. Invalid, unreadable or symlink files and unresolved paths use defaults with a visible warning to repair settings.conf and restart. F10 refuses to write or apply and keeps the draft and warning visible and Escape remains available.
 
-Write version 5 with at most 2048 ASCII bytes. After the version store 17 scancodes (Up, Down, Open, Parent, History, START, SELECT, Leave, seven keys, Scratch, save recovery), reserved zero, BGA flag, volume and map flag. A map contains its GUID and 17 button slots in keyboard order plus Scratch 2 (18 total). Only START, SELECT, play keys and scratch buttons can be bound. Append calibration count and records, then mode (0–2), duration (1–10000 ms), cover and lift (0–1000 each), SUD+ and LIFT flags.
+Write version 6 with at most 2048 ASCII bytes. After the version store 17 scancodes (Up, Down, Open, Parent, reserved, START, SELECT, Leave, seven keys, Scratch, reserved), reserved zero, BGA flag, volume and map flag. A map contains its GUID and 17 button slots in keyboard order plus Scratch 2 (18 total). Only START, SELECT, play keys and scratch buttons can be bound. Append calibration count and records, then mode (0–9), duration (1–10000 ms), cover and lift (0–1000 each), SUD+ and LIFT flags. Append gauge, shift, HS-FIX, unlocked speed in hundredths, assist flags, display timing plus 500, auto timing and automatic BGA.
 
-Read versions 1–4 in their original field order. Retain device choice, lane bindings, digital scratch, keyboard navigation, media and calibration. Discard obsolete command slots. Avoid guessing system buttons on a controller. Prompt for binding in selection. Pick unused keyboard bindings if defaults or save recovery conflict. F10 or changing play options migrates the file. Older clients reject version 5.
+Read versions 1–5 in their original field order. Retain device choice, lane bindings, digital scratch, keyboard navigation, media and calibration. Discard obsolete command slots. Avoid guessing system buttons on a controller. Prompt for binding in selection. Pick unused keyboard bindings if defaults conflict. F10 or changing play options migrates the file. Older clients reject version 6.
 
 Create missing directories with the process umask. Check existing file writability with access(W_OK) before creating the temporary file. Refuse to save on that failure or a read-only directory. Write a private sibling with mkstemp, check write, sync and close, then atomically rename before publishing. On failure remove the temporary file and retain the old profile and active settings. Replacement publishes a new private inode (0600 subject to umask). Existing hard links keep the old contents. Use a trusted directory. Parent symlinks and concurrent path substitution are outside the protection provided here. Concurrent writers are unsupported and the last save may win. No crash durability guarantee.
 
@@ -85,9 +85,7 @@ Accumulate consecutive accepted deltas of the same sign. Start a new sum on sign
 
 Compare [#6 scoring](scoring.md) with beatoraja 83574048ba489082eb46df7fe9806b464bf1f526, JudgeManager.java lines 354–380 and 490–550. Distinct presses can target notes. Repressing during ordinary LN keeps processing. Opposite-direction BSS termination is specific to unsupported note types. Septone supports ordinary LN only.
 
-At that same pin, input/BMControllerInputProcessor.java lines 230–240 and 444–491 (analog version 2) expose separate direction buttons. Reversal drops the active direction before another activation. JudgeManager.java lines 340–380 and 523–580 process changes in key order. Releasing the starting key can end an ordinary LN before the opposite press, even though a press alone would preserve it. For a perfect head at 0 and tail at 1000 ms, a release at 20 ms without a same-update re-press gives BAD under the #6 zero-margin rules. Septone deliberately keeps a confirmed reversal continuous, so continued rotation through the tail earns the head grade at 1000001 µs. This is a source comparison and a local differential replay, not a JVM conformance claim.
-
-Keyboard and Scratch are positive, Scratch 2 negative. Digital buttons have no pulse extension. The first attack presses lane 7. While held, a fresh opposite attack updates the remembered direction. Outside an active LN it targets another head and auditions the nearest down sound. During LN it does neither. Same-direction overlaps and hold refreshes do nothing. Releases leave the last attack direction unchanged until all sources release. This aggregate overlap policy extends the offline alternating-edge contract only for live play.
+At that same pin, input/BMControllerInputProcessor.java lines 230–240 and 444–491 (analog version 2) expose separate direction buttons. Reversal drops the active direction before another activation. JudgeManager.java lines 340–380 and 523–580 process changes in key order. Releasing the starting key can end an ordinary LN before the opposite press, even though a press alone would preserve it. For a perfect head at 0 and tail at 1000 ms, a release at 20 ms without a same-update re-press gives BAD under the #6 zero-margin rules. The starting direction owns an ordinary scratch hold. Releasing that direction judges its tail even if the other direction is active. Keyboard and Scratch are positive, Scratch 2 negative. Same-direction sources overlap until all release. A second direction alone does not end the hold. An axis reversal releases its previous direction and activates the new direction at the same timestamp. See the reversal tests in settings_test.cpp.
 
 Final release judges an active LN at release time and auditions the nearest up sound. Preserve #6 automatic tails and existing sound selection (earlier wins ties, silence without samples). Routing loss including unplug immediately clears controller sources. Focus loss clears all sources. Both judge final releases at event time without sound. Retry starts empty.
 

@@ -62,7 +62,7 @@ TEST(Chart, RetryAndReroll) {
   const Mapping normal{0, 1, 2, 3, 4, 5, 6, 7};
   EXPECT_EQ(layout(Mode::Normal, 22), normal);
   const auto saved = layout(Mode::Random, 5489);
-  EXPECT_EQ(saved, (Mapping{5, 2, 3, 6, 4, 0, 1, 7}));
+  EXPECT_EQ(saved, (Mapping{5, 0, 2, 1, 3, 6, 4, 7}));
   const auto retry = place(c, saved);
   for (uint32_t seed = 0; seed < 128; ++seed) {
     auto m = layout(Mode::Random, seed);

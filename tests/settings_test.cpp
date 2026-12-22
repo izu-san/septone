@@ -126,8 +126,8 @@ TEST_F(Profile, Capture) {
 TEST_F(Profile, RestoredPlay) {
   Editor e(file);
   e.press(SDL_SCANCODE_F2);
-  for (auto i : {Up, Down, Open, Parent, History, Key1, Key2, Key3, Key4, Key5,
-                 Key6, Key7, Scratch, Start, Select, Leave, Save}) {
+  for (auto i : {Up, Down, Open, Parent, Key1, Key2, Key3, Key4, Key5, Key6,
+                 Key7, Scratch, Start, Select, Leave}) {
     e.press(SDL_SCANCODE_RETURN);
     e.press(static_cast<SDL_Scancode>(SDL_SCANCODE_A + int(i)));
     e.press(SDL_SCANCODE_DOWN);
@@ -230,9 +230,9 @@ TEST_F(Profile, SessionEvents) {
   a.view.screen = play::Screen::Result;
   EXPECT_EQ(key(SDL_SCANCODE_S), Command::None);
   a.view.unsaved = true;
-  EXPECT_EQ(key(SDL_SCANCODE_T), Command::Save);
+  EXPECT_EQ(key(SDL_SCANCODE_T), Command::None);
   EXPECT_EQ(key(SDL_SCANCODE_ESCAPE), Command::None);
-  EXPECT_EQ(key(SDL_SCANCODE_L), Command::Leave);
+  EXPECT_EQ(key(SDL_SCANCODE_L), Command::None);
 }
 
 TEST_F(Profile, CategoriesAndMedia) {
@@ -260,7 +260,7 @@ TEST_F(Profile, DropLegacyLayout) {
   e.press(SDL_SCANCODE_F10);
   std::string current;
   std::getline(std::ifstream(file), current);
-  EXPECT_TRUE(current.starts_with("5 "));
+  EXPECT_TRUE(current.starts_with("6 "));
   EXPECT_EQ(Editor(file).active, Options{});
 }
 
@@ -293,7 +293,7 @@ TEST_F(Profile, PreviousCategory) {
   EXPECT_EQ(e.selected(), Up);
   e.press(SDL_SCANCODE_RIGHT);
   e.press(SDL_SCANCODE_UP);
-  EXPECT_EQ(e.selected(), History);
+  EXPECT_EQ(e.selected(), Parent);
 }
 
 TEST_F(Profile, PrismFocusFollowsDraft) {
@@ -527,7 +527,7 @@ TEST_F(Profile, NineButtonRoute) {
   EXPECT_FALSE(a.view.ready);
   a.flow.advance(a.view, 62000001);
   EXPECT_TRUE(a.view.ready);
-  EXPECT_EQ(a.flow.advance(a.view, 63200001), play::Command::Audio);
+  EXPECT_EQ(a.flow.advance(a.view, 63200002), play::Command::Audio);
   o.pad.buttons[Select] = 1;
   EXPECT_FALSE(o.error().empty());
 }
@@ -625,7 +625,7 @@ TEST_F(Profile, ControllerCaptureAndOff) {
   for (auto k :
        {SDL_SCANCODE_F2, SDL_SCANCODE_F3, SDL_SCANCODE_TAB, SDL_SCANCODE_F10})
     e.press(k);
-  EXPECT_EQ(std::ifstream(file).get(), '5');
+  EXPECT_EQ(std::ifstream(file).get(), '6');
   Editor again(file);
   EXPECT_TRUE(again.warning.empty());
   EXPECT_TRUE(again.active.pad.guid.empty());
@@ -815,8 +815,8 @@ TEST_F(Profile, AxisGuardReversalHoldStopAndLoss) {
     EXPECT_EQ(out[0], .5f);
     axis(0, 20000);
     a.engine.mix(out, 20000);
-    EXPECT_EQ(out[0], 0);
-    EXPECT_TRUE(a.result().trace.empty());
+    ASSERT_FALSE(a.result().trace.empty());
+    EXPECT_EQ(a.result().trace.front().grade, scoring::Grade::Bad);
     int end = mode == 0 ? 900000 : mode == 1 ? 990000 : 100000;
     for (int us = 60000; us <= end; us += 30000)
       axis((us / 30000) % 2 ? 512 : 0, us);
@@ -829,11 +829,7 @@ TEST_F(Profile, AxisGuardReversalHoldStopAndLoss) {
     else
       a.blur(end);
     EXPECT_EQ(a.view.held, 0u);
-    ASSERT_EQ(a.result().trace.size(), 1u);
-    EXPECT_EQ(a.result().trace.front().time, mode == 0   ? 1000000
-                                             : mode == 1 ? 1000001
-                                                         : end);
-    EXPECT_EQ(a.result().trace.front().ex, mode < 2 ? 2 : 0);
+    EXPECT_EQ(a.result().trace.front().time, 20000);
     axis(2000, end + 200000);
     if (mode >= 2)
       EXPECT_EQ(a.view.held, 0u);
@@ -876,7 +872,7 @@ TEST(Controller, AxisAttacksAndMixedSources) {
   EXPECT_EQ(heard, 4);
 }
 
-TEST(Controller, OrdinaryScratchReleaseComparedWithContinuousReversal) {
+TEST(Controller, OrdinaryScratchReleaseOnReversal) {
   play::Timeline t(bms::parse("#BPM 120\n#00056:0101\n#00119:01\n", 0, true));
   // Model a direction key going up one update before the next press.
   std::array<scoring::Edge, 2> edges{{{7, 0, true}, {7, 20000, false}}};
@@ -898,8 +894,8 @@ TEST(Controller, OrdinaryScratchReleaseComparedWithContinuousReversal) {
     a.button(settings::Scratch, false, 20000);
     a.tick(1020001);
     ASSERT_EQ(a.result().trace.size(), 1u);
-    EXPECT_EQ(a.result().trace.front().time, 1000001);
-    EXPECT_EQ(a.result().trace.front().grade, scoring::Grade::PG);
+    EXPECT_EQ(a.result().trace.front().time, 20000);
+    EXPECT_EQ(a.result().trace.front().grade, scoring::Grade::Bad);
   }
 }
 
@@ -916,19 +912,9 @@ TEST(Controller, AxisReversalAtStopBoundary) {
     a.axis(512, 0);
     a.axis(0, us);
     EXPECT_EQ(a.view.held, 128u);
-    if (us < 100000) {
-      EXPECT_TRUE(a.result().trace.empty());
-      for (int i = 1; i <= 10; ++i)
-        a.axis(-512 * i, us + 95000 * i);
-      a.tick(1070000);
-      ASSERT_EQ(a.result().trace.size(), 1u);
-      EXPECT_EQ(a.result().trace.front().grade, scoring::Grade::PG);
-      EXPECT_EQ(a.result().trace.front().time, 1000001);
-    } else {
-      ASSERT_FALSE(a.result().trace.empty());
-      EXPECT_EQ(a.result().trace.front().grade, scoring::Grade::Bad);
-      EXPECT_EQ(a.result().trace.front().time, 100000);
-    }
+    ASSERT_FALSE(a.result().trace.empty());
+    EXPECT_EQ(a.result().trace.front().grade, scoring::Grade::Bad);
+    EXPECT_EQ(a.result().trace.front().time, std::min(us, 100000));
   }
 }
 
@@ -952,4 +938,22 @@ TEST_F(Profile, LegacyMapKeepsLanesWithoutGuessingSystemButtons) {
   EXPECT_TRUE(editor.footer().contains("Bind START"));
   save(file, o);
   EXPECT_EQ(Editor(file).active, o);
+}
+TEST_F(Profile, PersistPlayOptions) {
+  Options o;
+  auto &v = o.view;
+  v.mode = 9;
+  v.fix = 4;
+  v.gauge = 5;
+  v.shift = 3;
+  v.offset = -123;
+  v.assist = 127;
+  v.autoTiming = true;
+  save(file, o);
+  EXPECT_EQ(Editor(file).active, o);
+  v.mode = 10;
+  EXPECT_FALSE(o.error().empty());
+  v.mode = 0;
+  v.gauge = 6;
+  EXPECT_FALSE(o.error().empty());
 }

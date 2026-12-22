@@ -14,7 +14,7 @@ TEST(Play, Timeline) {
   EXPECT_EQ(t.at(1000000, {})[1]->id, 1);
   EXPECT_EQ(t.at(1000000, 999999)[2]->id, 0);
   EXPECT_FALSE(t.at(1500000, 1000000)[2]);
-  EXPECT_EQ(t.finish, 2000000);
+  EXPECT_EQ(t.finish, 6000000);
 }
 TEST(Play, Pulses) {
   play::Timeline t(bms::load(BMSON_FIXTURE, 0, true));
@@ -36,17 +36,6 @@ TEST(Play, Live) {
   live.advance(3000000);
   EXPECT_EQ(live.result().trace, scoring::evaluate(notes, edges, {300}).trace);
 }
-TEST(Play, Layout) {
-  std::mt19937 a(12), b(12);
-  auto m = bms::layout(bms::Mode::Normal, 0);
-  for (int i = 0; i < 1000; i++) {
-    auto next = play::reroll(m, a);
-    EXPECT_EQ(next, play::reroll(m, b));
-    EXPECT_NE(next, m);
-    EXPECT_EQ(next[7], 7);
-    m = next;
-  }
-}
 #include "audio.hpp"
 TEST(Play, Controls) {
   auto keys = audio::bindings("zsxdcfva");
@@ -65,4 +54,35 @@ TEST(Play, UnsortedVisuals) {
   play::Timeline t(chart);
   EXPECT_EQ(t.at(0, {})[0]->id, 1);
   EXPECT_EQ(t.at(500000, {})[0]->id, 2);
+}
+
+TEST(Play, TempoAndStop) {
+  play::Timeline t(
+      bms::parse("#BPM 120\n#STOP01 "
+                 "96\n#00009:0001\n#00103:F0\n#00011:0101\n#00119:01010101",
+                 0, true));
+  EXPECT_DOUBLE_EQ(t.distance(1000000), t.distance(2000000));
+  EXPECT_DOUBLE_EQ(t.distance(3500000) - t.distance(3000000), 0.5);
+  EXPECT_EQ(t.base[3], 240);
+  EXPECT_EQ(t.base[1], 120);
+}
+TEST(Play, PlacementModes) {
+  auto chart = bms::parse(
+      "#BPM 120\n#00051:0101\n#00019:01010101\n#00016:01010101\n#00111:0101", 0,
+      true);
+  for (int mode = 0; mode < 10; ++mode) {
+    auto a = chart, b = chart;
+    auto m = play::arrange(a, mode, 10);
+    EXPECT_EQ(m, play::arrange(b, mode, 10));
+    EXPECT_EQ(a, b);
+    play::Timeline t(a);
+    std::array<int64_t, 8> until;
+    until.fill(-1);
+    for (auto n : t.notes) {
+      EXPECT_LT(until.at(n.lane), n.start);
+      until[n.lane] = n.end.value_or(n.start);
+    }
+    if (mode < 7)
+      EXPECT_EQ(m[7], 7);
+  }
 }

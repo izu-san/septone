@@ -1,17 +1,51 @@
 #include "play.hpp"
+#include "lane_random.hpp"
 #include <algorithm>
+#include <cmath>
 namespace play {
-Timeline::Timeline(const bms::Chart &chart)
+const Timeline::Segment &Timeline::segment(int64_t time) const {
+  auto it = std::ranges::upper_bound(scroll, time, {}, &Segment::time);
+  return it == scroll.begin() ? scroll.front() : *std::prev(it);
+}
+double Timeline::distance(int64_t time) const {
+  auto &s = segment(time);
+  return s.bars + (time - s.time) * s.bpm / 240000000.;
+}
+Timeline::Timeline(const bms::Chart &chart, int assist)
     : rules(chart.rules), images(chart.images) {
   if (!rules.supported())
     throw UnsupportedRules(
         "Unsupported " + rules.label() +
         ". Requires rank 25-125% and TOTAL above 0 up to 1000000.");
-  auto &events = chart.pulses ? chart.pulses->sounds : chart.timed;
-  for (auto &e : events)
-    finish = std::max(finish, e.timeUs);
+  auto add = [&](int64_t us, double bpm) {
+    double bars = scroll.empty() ? 0 : distance(us);
+    if (scroll.empty())
+      base.fill(bpm);
+    if (bpm > 0) {
+      base[2] = std::max(base[2], bpm);
+      base[4] = std::min(base[4], bpm);
+    }
+    scroll.push_back({us, bpm, bars, bpm > 0 ? bpm : scroll.back().running});
+  };
+  for (auto e : chart.tempo)
+    add(e.time, e.bpm);
   if (chart.pulses) {
     auto &p = *chart.pulses;
+    double bpm = p.initialBpm;
+    add(0, bpm);
+    for (auto &[pulse, point] : p.points) {
+      if (point.bpm)
+        add(point.timeUs, bpm = *point.bpm);
+      if (point.stop) {
+        add(point.timeUs, 0);
+        auto resume = point.timeUs + std::llround(60000000.L * *point.stop /
+                                                  (bpm * p.resolution));
+        auto next = p.points.upper_bound(pulse);
+        if (next != p.points.end())
+          resume = std::min<long long>(resume, next->second.timeUs);
+        add(resume, bpm);
+      }
+    }
     images = p.images;
     for (auto v : p.visuals)
       tracks[int(v.kind)].push_back({p.points.at(v.pulse).timeUs, v.id});
@@ -33,9 +67,26 @@ Timeline::Timeline(const bms::Chart &chart)
       notes.push_back({chart.notes[i].lane, chart.times.at(i).first,
                        chart.times.at(i).second});
   }
+  if (assist & 8)
+    for (auto &n : notes)
+      n.end.reset();
+  if ((assist & 2) && !scroll.empty()) {
+    double bpm = segment(0).running;
+    scroll = {{0, bpm, 0, bpm}};
+    base.fill(bpm);
+  }
   for (auto &n : notes)
-    finish = std::max({finish, n.start + 300000, n.end.value_or(0)});
-  finish += 1000000;
+    finish = std::max({finish, n.start, n.end.value_or(0)});
+  if (scroll.empty())
+    throw UnsupportedRules("Missing chart tempo");
+  std::map<double, int> counts;
+  for (auto &n : notes)
+    ++counts[segment(n.start).running];
+  if (!counts.empty())
+    base[3] = std::ranges::max_element(counts, {}, [](auto &e) {
+                return e.second;
+              })->first;
+  finish += 5000000;
 }
 Frame Timeline::at(int64_t now, std::optional<int64_t> miss) const {
   Frame result{};
@@ -54,11 +105,78 @@ Frame Timeline::at(int64_t now, std::optional<int64_t> miss) const {
   }
   return result;
 }
-bms::Mapping reroll(bms::Mapping previous, std::mt19937 &rng) {
-  for (;;) {
-    auto next = bms::layout(bms::Mode::Random, rng());
-    if (next != previous)
-      return next;
+bms::Mapping arrange(bms::Chart &chart, int mode, uint32_t seed) {
+  if (mode < 0 || mode > 9)
+    throw UnsupportedRules("Invalid layout");
+  if (mode <= 2)
+    return bms::layout(bms::Mode(mode), 0);
+  bms::LaneRandom random(seed);
+  auto mapping = bms::layout(bms::Mode::Normal, 0);
+  if (mode == 3) {
+    int step = random.pick(2) ? 1 : 6;
+    int from = random.pick(6) + (step == 1);
+    for (int i = 0; i < 7; ++i)
+      mapping[(from + i * step) % 7] = i;
+    return mapping;
   }
+  if (mode == 8) {
+    int count = 8;
+    auto available = mapping;
+    for (int i = 0; i < count; ++i) {
+      int index = random.pick(count - i);
+      mapping[available[index]] = i;
+      std::move(available.begin() + index + 1, available.begin() + count - i,
+                available.begin() + index);
+    }
+
+    for (auto &n : chart.notes)
+      n.lane = mapping.at(n.lane);
+    return bms::layout(bms::Mode::Normal, 0);
+  }
+  Timeline t(chart);
+  int count = mode >= 7 ? 8 : 7;
+  int step = mode == 5 ? random.pick(6) + 1 : 0, head = 0;
+  std::array<int64_t, 8> last;
+  last.fill(-10000000);
+  int64_t previous = -1;
+  for (size_t i = 0; i < t.notes.size(); ++i) {
+    auto &n = t.notes[i];
+    if (n.start != previous) {
+      if (*std::max_element(last.begin(), last.begin() + count) < n.start)
+        head = (head + step) % 7;
+      previous = n.start;
+    }
+    if (n.lane >= count)
+      continue;
+    int dest = -1;
+    if (mode == 5)
+      dest = (n.lane + head) % 7;
+    else if (mode == 7 && n.start / 1000 - last[7] / 1000 > 125)
+      dest = 7;
+    else {
+      int threshold = mode == 6 ? 125 : 40;
+      std::array<int, 8> choices{};
+      int size = 0;
+      int64_t best = -1;
+      for (int lane = 0; lane < count; ++lane) {
+        if (last[lane] >= n.start)
+          continue;
+        auto delay = std::min<int64_t>(threshold + 1,
+                                       n.start / 1000 - last[lane] / 1000);
+        if (delay > best) {
+          best = delay;
+          size = 0;
+        }
+        if (delay == best)
+          choices[size++] = lane;
+      }
+      dest = choices[random.pick(size)];
+    }
+    if (last[dest] >= n.start)
+      throw UnsupportedRules("Overlapping placement");
+    last[dest] = n.end.value_or(n.start);
+    chart.notes[i].lane = dest;
+  }
+  return mapping;
 }
 } // namespace play

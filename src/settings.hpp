@@ -1,4 +1,5 @@
 #pragma once
+#include "lane_view.hpp"
 #include "turntable.hpp"
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_scancode.h>
@@ -71,11 +72,6 @@ struct Devices {
   void add(SDL_JoystickID, std::string, std::string);
   void remove(SDL_JoystickID);
   SDL_JoystickID resolve(const std::string &, SDL_JoystickID) const;
-};
-struct LaneView {
-  int mode = 0, duration = 500, cover = 200, lift = 100;
-  bool sudden = true, lifted = false;
-  bool operator==(const LaneView &) const = default;
 };
 struct Options {
   LaneView view;
