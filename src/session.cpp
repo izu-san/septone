@@ -147,6 +147,8 @@ void Attempt::tick(int64_t nowUs) {
   view.loss |= engine.lost || engine.overloaded;
   if (watermark >= timeline.finish) {
     view.screen = Screen::Result;
+    // The editor still tracks physical holds until release across screens.
+    view.held = 0;
     view.lamp = result.lamp;
   }
 }

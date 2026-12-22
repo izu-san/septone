@@ -533,26 +533,36 @@ TEST_F(Profile, NineButtonRoute) {
   a.view.mode = 2;
   std::array<float, 960> output{};
   a.engine.mix(output, 0);
+  auto *current = &a;
   auto send = [&](int button, bool down) {
     SDL_Event event{};
     event.type =
         down ? SDL_EVENT_JOYSTICK_BUTTON_DOWN : SDL_EVENT_JOYSTICK_BUTTON_UP;
     event.jbutton.which = 1;
     event.jbutton.button = button;
-    return play::joystick(a, layout, rng, editor, event, true, 0);
+    return play::joystick(*current, layout, rng, editor, event, true, 0);
   };
   using enum play::Command;
   EXPECT_EQ(send(0, true), None);
   EXPECT_EQ(send(1, true), None);
   EXPECT_EQ(a.view.held, 3u);
-  a.view.screen = play::Screen::Result;
+  a.tick(timeline.finish + 30000);
+  ASSERT_EQ(a.view.screen, play::Screen::Result);
+  EXPECT_EQ(a.view.held, 0u);
   EXPECT_EQ(send(0, true), None);
   EXPECT_EQ(send(0, false), None);
   EXPECT_EQ(send(1, false), None);
   EXPECT_EQ(send(0, true), Start);
   EXPECT_EQ(layout, original);
+  play::Attempt fresh(timeline, song, layout);
+  fresh.view = a.view;
+  fresh.engine.mix(output, 0);
+  current = &fresh;
   EXPECT_EQ(send(0, false), None);
-  a.view.screen = play::Screen::Result;
+  EXPECT_EQ(fresh.view.held, 0u);
+  EXPECT_TRUE(fresh.result().trace.empty());
+  fresh.tick(timeline.finish + 30000);
+  ASSERT_EQ(fresh.view.screen, play::Screen::Result);
   EXPECT_EQ(send(1, true), Start);
   EXPECT_NE(layout, original);
   pad.buttons[Settings] = 0;
@@ -579,6 +589,7 @@ TEST_F(Profile, PadSettingsAfterRestart) {
   for (int i = 0; i < 5; ++i)
     setup.press(SDL_SCANCODE_DOWN);
   ASSERT_EQ(std::string(caption(setup.selected())), "Settings");
+  ASSERT_TRUE(render(setup));
   setup.press(SDL_SCANCODE_RETURN);
   SDL_Event event{};
   event.type = SDL_EVENT_JOYSTICK_BUTTON_DOWN;
