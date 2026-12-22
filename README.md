@@ -50,6 +50,7 @@ There are no plans to benchmark clients against each other. Investigate Septone 
 ## Design documents
 
 - [Feature inventory and client design](docs/client-design.md)
+- [Prism design guide for native UI](docs/development/prism.md)
 - [C++23 rationale and runtime architecture](docs/native-architecture.md)
 - [Comparison of existing BMS clients](docs/bms-client-comparison.md)
 
