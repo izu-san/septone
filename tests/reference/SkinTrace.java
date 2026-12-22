@@ -35,10 +35,10 @@ public class SkinTrace extends SkinObject {
         for (int type = 0; type < 4; type++) {
             button.setClickeventType(type);
             for (int side = 0; side <= 1; side++) {
-                for (int x : new int[]{0, 5, 10, 11}) {
+                for (int[] hit : new int[][]{{0,0}, {5,10}, {10,20}, {11,22}, {5,0}, {0,15}}) {
                     value[0] = 0;
-                    button.mousePressed(null, side, x, 2 * x);
-                    System.out.printf("click %d %d %d %d%n", type, side, x, value[0]);
+                    button.mousePressed(null, side, hit[0], hit[1]);
+                    System.out.printf("click %d %d %d %d %d%n", type, side, hit[0], hit[1], value[0]);
                 }
             }
         }

@@ -130,6 +130,7 @@ local function report(message)
     reported[message]=true
     remaining=remaining-1
     io.stderr:write(message,"\n")
+    if remaining==0 then io.stderr:write(entry, ": further diagnostics suppressed\n") end
 end
 
 local function unsupported(name, source)

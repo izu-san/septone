@@ -1,4 +1,5 @@
 #include "selection.hpp"
+#include "stage.hpp"
 #include "window.hpp"
 #include <SDL3/SDL.h>
 #include <algorithm>
@@ -63,10 +64,11 @@ text={{id="title",ref=12}},destination={
 {id="button",dst=row.dst}}}
 )";
     for (int side : {0, 1})
-      for (int x : {0, 5, 10, 11}) {
+      for (auto [x, y] :
+           {std::pair{0, 0}, {5, 10}, {10, 20}, {11, 22}, {5, 0}, {0, 15}}) {
         Selection sample(entry());
-        sample.click(x, 2 * x, side);
-        trace << "click " << type << " " << side << " " << x << " "
+        sample.click(x, y, side);
+        trace << "click " << type << " " << side << " " << x << " " << y << " "
               << (int(sample.visible("title")) -
                   int(sample.visible("negative")))
               << "\n";
@@ -141,7 +143,7 @@ TEST_F(SelectionTest, DecideReload) {
   auto write = [&](int ms) {
     std::ofstream(file) << R"({
 "scene":)" << ms << R"(,
-"input":)" << ms / 6 << R"(,
+"input":5,
 "source":[{"path":"../customize/decide_bg/*.png"}],
 "destination":[{"id":"bg","timer":1,"loop":-1,"dst":[
 {"time":0,"x":0,"y":1,"w":20,"h":10,"r":50}
@@ -161,10 +163,18 @@ TEST_F(SelectionTest, DecideReload) {
   write(40);
   Selection second(file);
   EXPECT_EQ(second.timing.scene, 40000);
-  first.sample({.us = 6000});
-  second.sample({.us = 6000});
-  EXPECT_TRUE(first.visible("background"));
-  EXPECT_FALSE(second.visible("background"));
+  auto command = [](SkinTiming timing, int64_t us) {
+    play::Snapshot state{play::Screen::Decide};
+    play::Flow flow;
+    flow.begin(0);
+    flow.timing = timing;
+    return flow.advance(state, us);
+  };
+  EXPECT_EQ(command(first.timing, 30000), play::Command::None);
+  EXPECT_EQ(command(first.timing, 30001), play::Command::Play);
+  EXPECT_EQ(command(second.timing, 30001), play::Command::None);
+  EXPECT_EQ(command(second.timing, 40000), play::Command::None);
+  EXPECT_EQ(command(second.timing, 40001), play::Command::Play);
   write(-1);
   EXPECT_THROW({ Selection bad(file); }, std::runtime_error);
 }
@@ -207,6 +217,24 @@ destination={{id="title",dst=row.dst,draw=function() return s.absent() end},
   EXPECT_EQ(action, 0);
   ASSERT_TRUE(log.contains("main_state.absent"));
   EXPECT_EQ(log.find("main_state.absent"), log.rfind("main_state.absent"));
+}
+
+TEST_F(SelectionTest, DiagnosticLimit) {
+  std::ofstream(entry()) << R"(
+local s=require("main_state")
+local row={dst={{x=0,y=0,w=10,h=10}}}
+return {type=5,w=100,h=100,songlist={center=0,liston={row},listoff={row}},
+text={{id="title",ref=12}},destination={{id="title",dst=row.dst,draw=function()
+  for i=1,300 do local unused=s["missing"..i] end
+  return true
+end}}}
+)";
+  testing::internal::CaptureStderr();
+  Selection skin(entry());
+  auto log = testing::internal::GetCapturedStderr();
+  ASSERT_TRUE(log.contains("further diagnostics suppressed"));
+  EXPECT_EQ(log.find("suppressed"), log.rfind("suppressed"));
+  EXPECT_FALSE(log.contains("missing257"));
 }
 
 TEST_F(SelectionTest, TimerAndEventLimits) {
