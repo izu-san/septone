@@ -14,6 +14,12 @@
 struct SkinTiming {
   int64_t input{}, scene{}, fade{}, load{}, play{}, close{}, margin{};
 };
+struct SkinFrame {
+  int64_t us{}, fade = -1, ready = -1, play = -1;
+  int ex{}, combo{}, notes{}, maxCombo{}, gaugeType{};
+  float gauge{};
+  bool clear = false;
+};
 struct Element {
   std::string id;
   float x, y, w, h;
@@ -33,7 +39,7 @@ struct ConfirmedChart {
   std::string digest;
 };
 
-// Owned and evaluated on the main thread. Items live until the next move.
+// One owner thread per VM. Items live until the next evaluation.
 class Selection {
 public:
   explicit Selection(const std::filesystem::path &entry,
@@ -43,6 +49,9 @@ public:
   SkinTiming timing;
   // A script failure is terminal. Discard the preview if move throws.
   void move(int step);
+  void sample(SkinFrame, int panel = 0, settings::LaneView = {},
+              bool visible = true);
+  int click(float x, float y, bool right = false);
   void panel(int number, const settings::LaneView &, bool bga);
   void open();
   void back();
@@ -58,7 +67,10 @@ public:
   float height() const { return h; }
 
 private:
-  void update(int step, const char *action, int panel = 0);
+  void update(int step, const char *action, int panel = 0, float x = 0,
+              float y = 0, bool right = false);
+  SkinFrame frame;
+  int activePanel{}, event{};
   settings::LaneView view;
   bool bga = true;
   struct Script;

@@ -39,3 +39,7 @@ diff -u expected.txt "$out/taps.bms.trace"
 ```
 
 On a revision change, record the new full hash, review the upstream methods and inspect every changed row before replacing expected.txt. Keep separate outputs if the formats diverge and track the discrepancy with its owner. Update both probes together for changed inputs or options. Repeat the native and negative checks. Keep third-party Java, compiled classes and private material outside the build and repository.
+
+## Skin object trace
+
+At the same pinned revision, compile the self-authored SkinTrace.java against the upstream classes and lib/gdx.jar as above. Run `java -Djava.awt.headless=true SkinTrace` and compare stdout with skin.txt. SelectionTest.SkinTrace uses the same two-key destinations and compares all rows. Columns are loop, scene milliseconds, rounded x and alpha byte (or hidden). The one-shot case accelerates from 10 to 20 ms. The others move linearly from 0 to 10 ms. No chart, seed, input or device is involved. This compares SkinObject.prepare, excluding the upstream loader, GPU, frame scheduling and scene controllers.

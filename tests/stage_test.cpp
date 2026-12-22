@@ -149,6 +149,7 @@ TEST(Stage, LocalPlayback) {
     EXPECT_TRUE(summary.heading().contains(t.rules.label()));
     Selection first(fs::path(root) / "WMII_FHD/result/result.luaskin", {},
                     {attempt.ex, attempt.bp});
+    first.sample({.us = 2000000});
     EXPECT_TRUE(first.visible("whiteBar"));
     EXPECT_FALSE(first.visible("score:176:1"));
     play::Snapshot replay{Screen::Result};
@@ -160,6 +161,7 @@ TEST(Stage, LocalPlayback) {
     scores = replay.scores;
     Selection result(fs::path(root) / "WMII_FHD/result/result.luaskin", {},
                      scores);
+    result.sample({.us = 2000000});
     EXPECT_FALSE(result.visible("whiteBar"));
     for (auto ref : {101, 170, 176, 177}) {
       auto value = ref == 101 || ref == 170 ? attempt.ex : attempt.bp;

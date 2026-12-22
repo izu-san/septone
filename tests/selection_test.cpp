@@ -1,10 +1,13 @@
 #include "selection.hpp"
 #include "window.hpp"
 #include <SDL3/SDL.h>
+#include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
+#include <sstream>
 
 namespace {
 namespace fs = std::filesystem;
@@ -20,6 +23,175 @@ protected:
   fs::path entry() const { return root / "preview.luaskin"; }
 };
 
+TEST_F(SelectionTest, SkinTrace) {
+  std::ofstream(entry()) << R"(
+local row={dst={{x=0,y=0,w=1,h=1}}}
+local skin={type=5,w=100,h=100,songlist={center=0,liston={row},listoff={row}},
+text={{id="title",ref=12}},destination={
+{id="title",loop=-1,dst={{time=10,x=0,y=0,w=10,h=20,a=55,acc=1},{time=20,x=40,a=255}}}}}
+for _,loop in ipairs({0,5,10,15}) do
+ table.insert(skin.destination,{id=tostring(loop),op={2},loop=loop,
+ dst={{x=0,y=0,w=10,h=20},{time=10,x=10}}})
+end
+return skin
+)";
+  Selection skin(entry());
+  std::ostringstream trace;
+  for (int loop : {-1, 0, 5, 10, 15}) {
+    auto id = loop == -1 ? "title" : std::to_string(loop);
+    for (int ms : {0, 9, 10, 11, 15, 16, 20, 21}) {
+      skin.sample({.us = ms * 1000});
+      trace << loop << " " << ms << " ";
+      auto it = std::ranges::find(skin.items(), id, &Element::id);
+      if (it == skin.items().end())
+        trace << "hidden";
+      else
+        trace << std::lround(it->x) << " " << int(it->style.color.a);
+      trace << "\n";
+    }
+  }
+  std::ifstream expected(fs::path(REFERENCE_DIR) / "skin.txt");
+  ASSERT_TRUE(expected);
+  EXPECT_EQ(trace.str(),
+            std::string(std::istreambuf_iterator<char>(expected), {}));
+}
+TEST_F(SelectionTest, SkinClock) {
+  std::ofstream(entry()) << R"(
+local s=require("main_state")
+local row={dst={{x=0,y=0,w=1,h=1}}}
+return {type=5,w=100,h=100,songlist={center=0,liston={row},listoff={row}},
+text={{id="title",ref=12}},destination={
+{id="title",loop=-1,dst={{time=10,x=0,y=0,w=10,h=20,a=55,acc=1},{time=20,x=40,a=255}}},
+{id="wrap",op={2},loop=5,dst={{x=0,y=0,w=1,h=1},{time=10,x=10}}},
+{id="zero",op={2},loop=-1,dst=row.dst},
+{id="off",op={2},timer=31,dst=row.dst},
+{id="state",draw=function() return s.number(101)==-2147483648 and s.number(99999)==0
+ and s.event_index(42)==3 and s.timer_elapsed_ms(21)==1 end,dst=row.dst}}}
+)";
+  Selection skin(entry());
+  EXPECT_FALSE(skin.visible("title"));
+  skin.sample({.us = 0});
+  EXPECT_TRUE(skin.visible("zero"));
+  skin.sample({.us = 9999});
+  EXPECT_FALSE(skin.visible("title"));
+  EXPECT_FALSE(skin.visible("zero"));
+  skin.sample({.us = 10000});
+  ASSERT_TRUE(skin.visible("title"));
+  EXPECT_EQ(skin.items()[1].x, 5);
+  skin.sample({.us = 15000});
+  EXPECT_EQ(skin.items()[0].x, 10);
+  EXPECT_EQ(skin.items()[0].style.color.a, 105);
+  skin.sample({.us = 20999});
+  EXPECT_EQ(skin.items()[0].x, 40);
+  skin.sample({.us = 21000});
+  EXPECT_FALSE(skin.visible("title"));
+  skin.sample({.us = 22000}, 1, {.mode = 3});
+  skin.sample({.us = 23000}, 1, {.mode = 3});
+  EXPECT_TRUE(skin.visible("state"));
+  skin.sample({.us = 24000});
+  EXPECT_TRUE(skin.visible("off"));
+  skin.sample({.us = 25000}, 1);
+  EXPECT_FALSE(skin.visible("off"));
+}
+
+TEST_F(SelectionTest, EventBounds) {
+  std::ofstream(entry()) << R"(
+local s=require("main_state")
+local row={dst={{x=0,y=0,w=1,h=1}}}
+local count=0
+return {type=5,w=100,h=100,songlist={center=0,liston={row},listoff={row}},
+customEvents={{id=1000,action=function(n) count=count+n s.set_timer(10000,s.time()) end}},
+image={{id="hit",act=1000,click=2}},text={{id="title",ref=12}},
+destination={{id="title",dst=row.dst,draw=function() return count==1 end,timer=10000},
+{id="hit",loop=10,dst={{x=0,y=0,w=10,h=10},{time=10,x=10}}}}}
+)";
+  Selection skin(entry());
+  skin.sample({.us = 10000});
+  skin.click(9, 10);
+  EXPECT_FALSE(skin.visible("title"));
+  skin.click(20, 10);
+  EXPECT_TRUE(skin.visible("title"));
+  skin.click(10, 0);
+  EXPECT_FALSE(skin.visible("title"));
+}
+TEST_F(SelectionTest, DecideReload) {
+  auto file = root / "decide.json";
+  auto write = [&](int ms) {
+    std::ofstream(file) << R"({
+"scene":)" << ms << R"(,
+"input":5,
+"source":[{"path":"../customize/decide_bg/*.png"}],
+"destination":[{"id":"bg","timer":1,"loop":-1,"dst":[
+{"time":0,"x":0,"y":1,"w":20,"h":10,"r":50}
+// ignored frame
+{"time":10,"r":150}]}]})";
+  };
+  write(30);
+  Selection first(file);
+  EXPECT_EQ(first.timing.scene, 30000);
+  first.sample({.us = 5000});
+  EXPECT_FALSE(first.visible("background"));
+  first.sample({.us = 10000});
+  ASSERT_TRUE(first.visible("background"));
+  EXPECT_EQ(first.items()[0].style.color.r, 100);
+  first.sample({.us = 16000});
+  EXPECT_FALSE(first.visible("background"));
+  write(40);
+  Selection second(file);
+  EXPECT_EQ(second.timing.scene, 40000);
+  write(-1);
+  EXPECT_THROW({ Selection bad(file); }, std::runtime_error);
+}
+
+TEST_F(SelectionTest, PlayState) {
+  auto file = root / "play7ac.luaskin";
+  std::ofstream(file) << R"(
+local s=require("main_state")
+local box={{x=0,y=10,w=20,h=30}}
+return {w=100,h=100,note={dst={{x=0,y=0,w=10,h=100}}},
+destination={{id="background",timer=40,offsets={3,4,3},dst=box,
+draw=function() return s.number(101)==4 and s.number(104)==2 and s.number(107)==80 end},
+{id="songinfobar",timer=41,loop=10,dst={{x=0,y=0,w=1,h=1},{time=10,x=20}}}}}
+)";
+  Selection skin(file);
+  EXPECT_FALSE(skin.visible("background"));
+  skin.sample(
+      {.us = 12000, .ready = 0, .play = 1000, .ex = 4, .combo = 2, .gauge = 80},
+      0, {.cover = 500, .lift = 200, .sudden = true, .lifted = true});
+  ASSERT_TRUE(skin.visible("background"));
+  EXPECT_EQ(skin.items()[0].y, -10);
+  EXPECT_EQ(skin.items()[1].x, 20);
+}
+
+TEST_F(SelectionTest, TimerAndEventLimits) {
+  std::ofstream(entry()) << R"(
+local s=require("main_state")
+local row={dst={{x=0,y=0,w=10,h=10}}}
+local count,auto=0,0
+return {type=5,w=100,h=100,songlist={center=0,liston={row},listoff={row}},
+customTimers={{id=10001,timer=function() return 1999 end}},
+customEvents={{id=1000,action=function() count=count+1 s.event_exec(1000) end},
+{id=1001,minInterval=2,condition=function() return true end,action=function() auto=auto+1 end}},
+image={{id="button",act=1000}},text={{id="title",ref=12}},
+destination={{id="title",dst=row.dst,draw=function()
+ return count==16 and auto==2 and s.timer_elapsed(10001)==1 and s.timer_is_off(10000)
+end},{id="future",dst=row.dst,draw=function()
+ return s.timer_elapsed(10001)==-1 and s.timer_is_on(10001) and s.timer_elapsed(10000)==-1
+end},{id="edge",loop=1,timer=10001,op={2},dst={{time=1,x=0,y=0,w=10,h=10}}},
+{id="button",dst=row.dst}}}
+)";
+  Selection skin(entry());
+  skin.sample({.us = 1998});
+  EXPECT_TRUE(skin.visible("future"));
+  EXPECT_FALSE(skin.visible("edge"));
+  skin.sample({.us = 2000});
+  EXPECT_TRUE(skin.visible("edge"));
+  testing::internal::CaptureStderr();
+  skin.click(1, 1);
+  EXPECT_TRUE(
+      testing::internal::GetCapturedStderr().contains("recursion limit"));
+  EXPECT_TRUE(skin.visible("title"));
+}
 TEST_F(SelectionTest, Navigate) {
   std::ofstream(entry()) << R"(
 local state = require("main_state")
@@ -168,9 +340,12 @@ TEST(LocalSkin, LuxeFlat) {
   Selection skin(entry);
   EXPECT_TRUE(skin.visible("chart_panel"));
   auto original = skin.title();
-  skin.panel(1, {.mode = 2}, true);
+  skin.sample({.us = 0}, 1, {.mode = 2});
+  skin.sample({.us = 1000000}, 1, {.mode = 2});
   EXPECT_TRUE(skin.visible("default_optionpanel_option_random"));
-  skin.panel(3, {.mode = 2}, true);
+  skin.sample({.us = 1000000}, 3, {.mode = 2});
+  EXPECT_FALSE(skin.visible("default_liftcover_button"));
+  skin.sample({.us = 1300000}, 3, {.mode = 2});
   EXPECT_TRUE(skin.visible("default_liftcover_button"));
   EXPECT_TRUE(skin.visible("default_optionpanel_duration_green"));
   skin.move(0);
@@ -224,6 +399,7 @@ TEST(LocalSkin, LuxeFlat) {
     EXPECT_TRUE(SDL_PushEvent(&event));
     EXPECT_EQ(run_window(&skin, nullptr, {}), 0);
     EXPECT_EQ(skin.title(), title);
+    skin.sample({.us = 3000000});
     bool folder = skin.title() == "Favorites \u661f";
     EXPECT_EQ(skin.visible("chart_panel"), !folder);
     EXPECT_EQ(skin.visible("chart_count_panel"), folder);
