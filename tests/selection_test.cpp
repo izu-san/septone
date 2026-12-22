@@ -1039,15 +1039,20 @@ end
 local rect={{x=10,y=20,w=10,h=12}}
 return {w=1920,h=1080,source={{id=1,path="sheet.png"}},
 value={value("missing",2),value("stack",1,2),
-{id="ten",ref=101,src=1,x=0,y=0,w=100,h=12,divx=10,digit=4},
-{id="zero",ref=101,src=1,x=0,y=0,w=110,h=12,divx=11,digit=4,zeropadding=1},
+{id="ten",ref=101,src=1,x=200,y=0,w=100,h=12,divx=10,digit=4},
+{id="zero",ref=101,src=1,x=400,y=0,w=110,h=12,divx=11,digit=4,zeropadding=1},
 value("ex",1)},
 destination={{id="missing",dst=rect},{id="stack",dst=rect},
 {id="ten",dst=rect},{id="zero",dst=rect},
 {id="ex",dst=rect,op={1}},{id="ex",dst=rect},{id="ex",dst=rect}}}
 )";
   Selection skin(file, {}, {12, 0});
-  EXPECT_EQ(skin.items().size(), 4u);
+  ASSERT_EQ(skin.items().size(), 4u);
+  EXPECT_EQ(skin.items()[0].sx, 100);
+  EXPECT_EQ(skin.items()[1].sx, 100);
+  EXPECT_EQ(skin.items()[2].sx, 10);
+  EXPECT_EQ(skin.items()[3].sx, 20);
+  EXPECT_EQ(skin.items()[3].x, 40);
 }
 
 TEST_F(SelectionTest, DirectOptionClick) {

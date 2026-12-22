@@ -142,14 +142,17 @@ page id=1 file="last.png"
             """)
             (skin / "bad.png").write_bytes(b"broken")
             for name, page in (("valid", "last.png"), ("invalid", "../last.png"),
-                               ("corrupt", "bad.png")):
-                (skin / "test.fnt").write_text(font.replace("last.png", page))
+                               ("corrupt", "bad.png"), ("lazy", "last.png")):
+                source = font.replace("last.png", page)
+                if name == "lazy":
+                    source = source.replace("first.png", "bad.png")
+                (skin / "test.fnt").write_text(source)
                 run = subprocess.run(
                     [capture, root, "2560", "1440"], cwd=root, text=True, check=True,
                     input=json.dumps([dict(scene="select", frames=[dict(name=name, ms=0)])]),
                     capture_output=True,
                 )
-                if name == "corrupt":
+                if name in ("corrupt", "lazy"):
                     self.assertIn("Cannot decode bitmap page", run.stderr)
                 if name == "invalid":
                     self.assertIn("Cannot load bitmap font", run.stderr)
