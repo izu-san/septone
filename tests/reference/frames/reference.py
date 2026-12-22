@@ -36,16 +36,33 @@ def objects(path):
     return result
 
 
-def load(root, state):
+def load(root, state, source, terminal=False):
     name = state["name"]
     skin, us, size = (root / f"{name}.scene").read_text().splitlines()
     scene = {f"skin/{v}": k for k, v in entries.items()}[skin]
-    if int(us) != state["ms"] * 1000 or size != "2560 1440":
+    target = {"leave": "select", "retry": "play", "reroll": "play", "play": "play"}.get(
+        state.get("command")
+    )
+    if scene != source and (not terminal or scene != target):
+        raise ValueError(f"unexpected scene {name}")
+    if int(us) != (state["ms"] * 1000 if scene == source else 0) or size != "2560 1440":
         raise ValueError(f"unmatched capture {name}")
     pixels = (root / f"{name}.rgba").read_bytes()
     if len(pixels) != 4 * SIZE[0] * SIZE[1]:
         raise ValueError(f"incomplete framebuffer {name}")
     image = Image.frombytes("RGBA", SIZE, pixels).convert("RGB")
+    # Check the top-right red uptime digits in the original selection skin.
+    if name == "song-999":
+
+        def red(y):
+            return sum(
+                1
+                for x in range(2237, 2267)
+                if image.getpixel((x, y))[0] > 150 and image.getpixel((x, y))[1] < 80
+            )
+
+        if red(30) <= red(1409):
+            raise ValueError("unexpected selection orientation or clock art")
     return scene, image, objects(root / f"{name}.tsv")
 
 
@@ -61,7 +78,7 @@ def main(root, native, output):
             raise ValueError("stale route")
         for f in frames:
             name = f["name"]
-            observed, image, layers = load(root, f)
+            observed, image, layers = load(root, f, scene, f is frames[-1])
             image.save(dest / f"{name}.bmp")
             (dest / f"{name}.json").write_text(json.dumps(layers))
             actual = json.loads((native / dest.name / f"{name}.json").read_text())

@@ -28,17 +28,26 @@ class Frames(unittest.TestCase):
             bottom = 2560 * 1439 * 4
             pixels[bottom : bottom + 4] = bytes([0, 0, 255, 255])
             path.write_bytes(pixels)
-            scene, image, layers = load(root, state)
+            scene, image, layers = load(root, state, "select")
             self.assertEqual(scene, "select")
             self.assertEqual(image.getpixel((0, 0)), (255, 0, 0))
             self.assertEqual(image.getpixel((0, 1439)), (0, 0, 255))
             self.assertEqual(layers[0]["box"], [120, 120, 240, 180])
             self.assertEqual(layers[0]["value"], "9")
             with self.assertRaises(ValueError):
-                load(root, dict(state, ms=11))
+                load(root, dict(state, ms=11), "select")
+            with self.assertRaises(ValueError):
+                load(root, state, "result")
+            leaving = dict(state, command="leave")
+            with self.assertRaises(ValueError):
+                load(root, leaving, "result", True)
+            (root / "sample.scene").write_text(
+                "skin/Luxe_Flat/music_select.luaskin\n0\n2560 1440"
+            )
+            self.assertEqual(load(root, leaving, "result", True)[0], "select")
             path.write_bytes(b"")
             with self.assertRaises(ValueError):
-                load(root, state)
+                load(root, leaving, "result", True)
 
     def test_viewport(self):
         from route import sizes

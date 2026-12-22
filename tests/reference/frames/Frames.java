@@ -100,7 +100,8 @@ public class Frames extends com.badlogic.gdx.ApplicationAdapter {
     if (w != 2560 || h != 1440
         || !(path.equals("skin/" + skins.get(expected)) || path.equals("skin/" + skins.get(next))))
       throw new IllegalStateException(name + " " + path + " " + w + "x" + h);
-    if ((expected == next && us != requested) || drawn.isEmpty())
+    long observed = app.getTimer().getNowMicroTime();
+    if (observed != (path.equals("skin/" + skins.get(expected)) ? requested : 0) || drawn.isEmpty())
       throw new IllegalStateException("empty trace or unexpected scene time");
     Files.write(
         Path.of("images/" + name + ".rgba"), ScreenUtils.getFrameBufferPixels(0, 0, w, h, true));
@@ -129,7 +130,7 @@ public class Frames extends com.badlogic.gdx.ApplicationAdapter {
       }
     }
     Files.writeString(
-        Path.of("images/" + name + ".scene"), path + "\n" + requested + "\n" + w + " " + h);
+        Path.of("images/" + name + ".scene"), path + "\n" + observed + "\n" + w + " " + h);
     System.err.println("CAP " + name + " " + path + " " + drawn.size());
   }
   String scene;
