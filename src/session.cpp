@@ -92,7 +92,7 @@ void Attempt::edge(int lane, bool down, int64_t captureUs, bool focus,
       if (!focus)
         engine.endpoint(src, event.tail, event.tail ? *note.end : note.start,
                         *time);
-    } else if (down && !focus && !charge && !early && !judge.passing(src)) {
+    } else if (down && !focus && !held && !early && !judge.passing(src)) {
       if (trace.size() > before)
         engine.auditionKey(src, false, timeline.notes[trace.back().note].start,
                            *time);
@@ -100,7 +100,8 @@ void Attempt::edge(int lane, bool down, int64_t captureUs, bool focus,
         engine.auditionKey(src, false, timeline.notes[*head].start, *time);
       else
         emptyKey(src, at, *time);
-    } else if (!charge && !focus && ((!early && !judge.passing(src)) || hit) &&
+    } else if (!charge && !focus && !(down && held) &&
+               ((!early && !judge.passing(src)) || hit) &&
                (down || held || !(timeline.rules.cn || timeline.rules.hcn)))
       engine.edge(src, !down, captureUs, 0);
     if (early && (!hit || trace.back().note != *early))
@@ -152,10 +153,14 @@ void Attempt::scratch(int attack, int64_t us, bool silent) {
     return;
   }
   if (judge.holdingScratch()) {
-    if (lastAttack > 0 ? positive : negative)
+    if (lastAttack && (lastAttack > 0 ? positive : negative))
       return;
-    edge(7, false, us, silent, lastAttack < 0 ? -1 : 1, held);
-    lastAttack = 0;
+    // An axis reversal releases before pressing at the same timestamp.
+    if (lastAttack || !attack)
+      edge(7, false, us, silent, lastAttack < 0 ? -1 : 1, held);
+    if (attack)
+      edge(7, true, us, true, attack);
+    lastAttack = attack;
     return;
   }
   if (attack && attack != lastAttack && (view.held & (1u << 7)))
@@ -310,7 +315,7 @@ void Attempt::tick(int64_t nowUs) {
   auto &result = judge.result();
   if (!seen && view.options.view.gauge >= 3)
     view.skin.maximum = 1;
-  while (seen < result.trace.size()) {
+  while (seen < judge.settled()) {
     view.last = result.trace[seen++];
     view.observe(*view.last, timeline);
     auto &v = view.options.view;

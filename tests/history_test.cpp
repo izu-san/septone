@@ -511,9 +511,8 @@ TEST_F(History, OutcomeRestart) {
   ASSERT_TRUE(hazard.result().stopped);
   auto stopped = finish("chord", 0, 0, mapping, false, hazard.result(),
                         holds.rules, 5, 0, false, holds.judgments);
-  // #94: the second BAD is currently included in the unplayed MISS count.
-  EXPECT_EQ(stopped.counts[3], 1);
-  EXPECT_EQ(stopped.counts[4], 5);
+  EXPECT_EQ(stopped.counts[3], 2);
+  EXPECT_EQ(stopped.counts[4], 4);
   EXPECT_EQ(stopped.bp, 6);
   EXPECT_EQ(stopped.lamp, scoring::Lamp::Failed);
 

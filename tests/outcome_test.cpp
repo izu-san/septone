@@ -1,4 +1,5 @@
 #include "stage.hpp"
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <cstdlib>
@@ -150,7 +151,6 @@ void buttons(std::istream &in) {
   std::ifstream cases(root / "buttons.txt");
   audio::Song silence;
   int count = 0;
-  std::string differences;
   for (std::string line; std::getline(cases, line);) {
     SCOPED_TRACE(line);
     std::istringstream input(line);
@@ -163,15 +163,19 @@ void buttons(std::istream &in) {
                           {.assist = custom, .gauge = gauge});
     std::array<float, 2> output{};
     attempt.engine.mix(output, 0);
+    std::vector<Edge> edges;
     int time, a, b;
     while (input >> time) {
       ASSERT_TRUE(input >> a >> b);
       for (int key : {a, b})
-        if (key)
+        if (key) {
+          edges.push_back({std::min(7, std::abs(key) - 1), time, key > 0,
+                           std::abs(key) == 9 ? -1 : 1});
           attempt.button(std::abs(key) == 9
                              ? settings::SecondScratch
                              : settings::Key1 + std::abs(key) - 1,
                          key > 0, time);
+        }
       // Advance the live judgment watermark exactly through this checkpoint.
       attempt.tick(time + 20000);
       auto &r = attempt.result();
@@ -189,20 +193,19 @@ void buttons(std::istream &in) {
                             int(r.stopped));
       std::string expected;
       ASSERT_TRUE(std::getline(in >> std::ws, expected));
-      if (actual != expected)
-        differences += std::format("{}\nreference {}\nnative {}\n", line,
-                                   expected, actual);
+      EXPECT_EQ(actual, expected);
+      auto offline = evaluate(timeline.notes, edges,
+                              {.total = timeline.rules.total,
+                               .rank = timeline.rules.rank,
+                               .selected = Gauge(gauge),
+                               .custom = bool(custom)});
+      std::erase_if(offline.trace,
+                    [time](const auto &e) { return e.time > time; });
+      EXPECT_EQ(offline.trace, r.trace);
       ++count;
     }
   }
   EXPECT_EQ(count, 52);
-  // #94 blocks parity. Fail on any change to either side of every difference.
-  if (std::getenv("SEPTONE_REQUIRE_JUDGMENT_PARITY"))
-    EXPECT_TRUE(differences.empty()) << differences;
-  std::ifstream known(root / "checkpoint-differences.txt");
-  ASSERT_TRUE(known);
-  EXPECT_EQ(differences,
-            std::string(std::istreambuf_iterator<char>(known), {}));
 }
 TEST(Reference, JudgmentOutcomes) {
   std::ifstream in(root / "outcomes.txt");

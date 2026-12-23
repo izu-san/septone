@@ -2,6 +2,7 @@
 #include "chart_rules.hpp"
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <tuple>
 #include <utility>
@@ -78,7 +79,6 @@ struct Score {
       ex += grade == Grade::PG ? 2 : grade == Grade::Great ? 1 : 0;
     }
     update(levels, grade, rules.total, count);
-    shift();
     result.trace.push_back(
         {index, time, offset, grade, combo, ex, levels, active, tail});
   }
@@ -127,7 +127,7 @@ struct Body {
 };
 struct Lane {
   std::vector<size_t> notes;
-  std::optional<Hit> hold;
+  std::optional<Hit> hold, release;
   int owner = 0;
   unsigned pressed = 0;
   std::optional<Body> body;
@@ -143,6 +143,8 @@ struct Replay {
   using Deadline = std::tuple<int64_t, int, size_t, Event>;
   std::vector<Deadline> deadlines;
   std::vector<bool> cleared;
+  size_t cursor = 0, settled = 0;
+  std::optional<int64_t> pending;
 
   // Merge signed HCN crossings across lanes before the next discrete event.
   void sustain(int64_t time) {
@@ -248,8 +250,8 @@ struct Replay {
         break;
       // Combo cannot replace a pending target once later heads exceed GOOD.
       if (best && !done[best->index]) {
-        if (best->offset >= -w.us(w.custom ? 240 : 150) ||
-            offset > w.us(w.custom ? 220 : 150))
+        if (best->offset >= 0 || best->grade <= Grade::Good ||
+            (offset > 0 && w.classify(offset) > Grade::Good))
           break;
         if (done[i])
           continue;
@@ -289,15 +291,22 @@ struct Replay {
       hold.reset();
       return;
     }
+    if (hold && press) {
+      state.release.reset();
+      return;
+    }
     if (!press) {
-      if (!hold)
+      if (!hold || (lane == 7 && direction != state.owner))
         return;
       auto [i, head, grade] = *hold;
       auto tail = *notes[i].end - time;
       grade = std::max(grade, w.classify(tail, true));
       auto offset = std::abs(head) > std::abs(tail) ? head : tail;
-      if (grade == Grade::Bad && offset > 0)
-        offset = tail;
+      state.owner = 0;
+      if (offset > 0) {
+        state.release = Hit{i, tail, grade};
+        return;
+      }
       score.record(i, time, offset, grade);
       hold.reset();
       return;
@@ -325,18 +334,18 @@ struct Replay {
 
   void expire(Deadline event) {
     auto [time, lane, i, kind] = event;
-    sustain(time);
-    if (score.result.stopped)
-      return;
+
     auto &hold = lanes[lane].hold;
     if (kind == Event::Begin) {
       if (done[i])
         startBody(i, time);
     } else if (kind == Event::Tail) {
       if (hold && hold->index == i) {
-        if (notes[i].type == bms::Hold::LN)
-          score.record(i, time, hold->offset, hold->grade);
-        else
+        if (notes[i].type == bms::Hold::LN) {
+          auto hit = lanes[lane].release.value_or(*hold);
+          score.record(i, time, hit.offset, hit.grade);
+          lanes[lane].release.reset();
+        } else
           score.record(i, time, *notes[i].end - time, Grade::Miss, true);
         hold.reset();
       }
@@ -344,9 +353,45 @@ struct Replay {
       done[i] = true;
       score.record(i, time, notes[i].start - time, Grade::Miss);
       startBody(i, time);
-      if (notes[i].type != bms::Hold::LN && !score.result.stopped)
+      if (notes[i].type != bms::Hold::LN)
         score.record(i, time, *notes[i].end - time, Grade::Miss, true);
     }
+  }
+
+  // At most one input timestamp is open. Later edges and the live
+  // watermark both drain it together with any coincident deadlines.
+  void advance(int64_t through) {
+    auto due = [&](int64_t time) {
+      return cursor < deadlines.size() &&
+             std::get<0>(deadlines[cursor]) <= time;
+    };
+    while (!score.result.stopped &&
+           ((pending && *pending <= through) || due(through))) {
+      auto time = pending ? *pending : std::get<0>(deadlines[cursor]);
+      sustain(time);
+      if (score.result.stopped)
+        break;
+      for (int lane = 0; lane < 8; ++lane) {
+        auto &state = lanes[lane];
+        if (state.release && state.release->grade == Grade::Bad) {
+          auto hit = *state.release;
+          score.record(hit.index, time, hit.offset, hit.grade);
+          state.release.reset();
+          state.hold.reset();
+        }
+        while (due(time) && std::get<1>(deadlines[cursor]) == lane)
+          expire(deadlines[cursor++]);
+      }
+      pending.reset();
+      auto &trace = score.result.trace;
+      if (settled < trace.size()) {
+        score.shift();
+        while (settled < trace.size())
+          trace[settled++].active = score.active;
+      }
+    }
+    sustain(through);
+    score.result.lamp = score.lamp();
   }
 };
 } // namespace
@@ -360,7 +405,6 @@ static void validate(std::span<const Note> notes, Rules rules) {
 }
 struct Live::State {
   Replay replay;
-  size_t next = 0;
 };
 Live::Live(std::span<const Note> notes, Rules rules) {
   validate(notes, rules);
@@ -369,14 +413,7 @@ Live::Live(std::span<const Note> notes, Rules rules) {
   state->replay.prepare({});
 }
 Live::~Live() = default;
-void Live::advance(int64_t time) {
-  auto &r = state->replay;
-  while (!r.score.result.stopped && state->next < r.deadlines.size() &&
-         std::get<0>(r.deadlines[state->next]) <= time)
-    r.expire(r.deadlines[state->next++]);
-  r.sustain(time);
-  r.score.result.lamp = r.score.lamp();
-}
+void Live::advance(int64_t time) { state->replay.advance(time); }
 void Live::mine(int64_t time, double damage) {
   auto &score = state->replay.score;
   for (size_t i = 0; i < score.levels.size(); ++i)
@@ -412,10 +449,13 @@ void Live::input(Edge e, bool otherHeld) {
   auto &r = state->replay;
   r.lanes[e.lane].pressed = e.down || otherHeld;
   r.sustain(e.time);
-  if (!r.score.result.stopped)
+  if (!r.score.result.stopped) {
+    r.pending = e.time;
     r.input(e);
+  }
   r.score.result.lamp = r.score.lamp();
 }
+size_t Live::settled() const { return state->replay.settled; }
 const Result &Live::result() const { return state->replay.score.result; }
 Result evaluate(std::span<const Note> notes, std::span<const Edge> edges,
                 Rules rules) {
@@ -423,37 +463,32 @@ Result evaluate(std::span<const Note> notes, std::span<const Edge> edges,
   Replay replay{
       notes, {rules, notes.size()}, {}, std::vector<bool>(notes.size()), {}};
   replay.prepare(edges);
-  auto next = replay.deadlines.begin();
-  auto end = replay.deadlines.end();
-  while (!replay.score.result.stopped && (next != end || !edges.empty())) {
-    if (edges.empty() ||
-        (next != end && std::get<0>(*next) < edges.front().time))
-      replay.expire(*next++);
-    else {
-      const auto time = edges.front().time;
-      replay.sustain(time - 1);
-      size_t count = 0;
-      for (auto e : edges) {
-        if (e.time != time)
-          break;
-        auto &pressed = replay.lanes[e.lane].pressed;
-        unsigned bit = e.direction > 0 ? 1 : 2;
-        if (e.down)
-          pressed |= bit;
-        else
-          pressed &= ~bit;
-        ++count;
-      }
-      replay.sustain(time);
-      for (auto e : edges.first(count)) {
-        if (replay.score.result.stopped)
-          break;
-        replay.input(e);
-      }
-      edges = edges.subspan(count);
+  while (!edges.empty()) {
+    auto time = edges.front().time;
+    replay.advance(time - 1);
+    if (replay.score.result.stopped)
+      break;
+    size_t count = 0;
+    for (auto e : edges) {
+      if (e.time != time)
+        break;
+      auto &pressed = replay.lanes[e.lane].pressed;
+      unsigned bit = e.direction > 0 ? 1 : 2;
+      if (e.down)
+        pressed |= bit;
+      else
+        pressed &= ~bit;
+      ++count;
     }
+    replay.sustain(time);
+    if (replay.score.result.stopped)
+      break;
+    replay.pending = time;
+    for (auto e : edges.first(count))
+      replay.input(e);
+    edges = edges.subspan(count);
   }
-  replay.score.result.lamp = replay.score.lamp();
+  replay.advance(std::numeric_limits<int64_t>::max());
   return std::move(replay.score.result);
 }
 } // namespace scoring
