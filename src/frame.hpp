@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 
 namespace play {
@@ -24,13 +25,24 @@ inline std::chrono::nanoseconds nextFrame(std::chrono::nanoseconds started,
 // A driver may ignore interval one. Allow short swap queue bursts without
 // competing with vblank and guard sustained rates above 4/3 of refresh.
 class SwapGuard {
-  int fast{};
+  std::array<std::chrono::nanoseconds, 32> history{};
+  int rate{}, count{}, index{};
 
 public:
   bool needsTimer(std::chrono::nanoseconds work, int milliHz) {
     auto period = nextFrame({}, {}, milliHz);
-    fast = work < period * 3 / 4 ? std::min(8, fast + 1) : 0;
-    return fast == 8;
+    if (rate != milliHz) {
+      rate = milliHz;
+      count = index = 0;
+    }
+    history[index] = std::min(work, 32 * period);
+    index = (index + 1) % history.size();
+    if (count < 32 && ++count < 32)
+      return false;
+    auto total = std::chrono::nanoseconds::zero();
+    for (auto sample : history)
+      total += sample;
+    return total < 24 * period;
   }
 };
 } // namespace play

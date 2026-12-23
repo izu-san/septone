@@ -761,13 +761,17 @@ Destination run(SDL_Window *selection, const fs::path &path,
       std::fprintf(stderr, "\n");
     }
     auto dir = path.parent_path();
-    int milliHz = 144000;
-    if (auto mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(selection));
-        mode && mode->refresh_rate >= 24 && mode->refresh_rate <= 1000)
-      milliHz = int(mode->refresh_rate * 1000 + .5f);
+    auto updateRefresh = [&] {
+      auto mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(selection));
+      stage.refreshMilliHz =
+          mode && mode->refresh_rate >= 24 && mode->refresh_rate <= 1000
+              ? int(mode->refresh_rate * 1000 + .5f)
+              : 144000;
+    };
+    updateRefresh();
     std::jthread renderer([&, mapping](std::stop_token token) {
       stage.draw(token, xid, root, dir, timeline, mapping, song.warnings.size(),
-                 {}, viewport, milliHz);
+                 {}, viewport);
     });
     int64_t frames = 0;
     auto last = SDL_GetTicks();
@@ -786,6 +790,10 @@ Destination run(SDL_Window *selection, const fs::path &path,
         attempt.flow.since = audio::capture(pump);
       }
       while (SDL_PollEvent(&e)) {
+        if (e.type == SDL_EVENT_WINDOW_DISPLAY_CHANGED ||
+            e.type == SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED ||
+            e.type == SDL_EVENT_DISPLAY_DESKTOP_MODE_CHANGED)
+          updateRefresh();
         if (e.type == SDL_EVENT_QUIT ||
             e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED)
           return Destination::Quit;

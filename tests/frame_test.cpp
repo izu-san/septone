@@ -33,11 +33,21 @@ TEST(Frame, NoDriftOrCatchUp) {
 }
 TEST(Frame, SwapPacingOnlyGuardsSustainedRunaway) {
   SwapGuard guard;
-  for (int i = 0; i < 7; ++i)
+  for (int i = 0; i < 31; ++i)
     EXPECT_FALSE(guard.needsTimer(1ms, 144000));
   EXPECT_TRUE(guard.needsTimer(1ms, 144000));
   EXPECT_TRUE(guard.needsTimer(2ms, 144000));
-  EXPECT_FALSE(guard.needsTimer(7ms, 144000));
+  EXPECT_TRUE(guard.needsTimer(6ms, 144000));
+  EXPECT_FALSE(guard.needsTimer(7ms, 60000));
+  for (int depth = 2; depth <= 4; ++depth) {
+    SwapGuard queued;
+    auto now = 0ns;
+    for (int i = 0; i < 200; ++i) {
+      auto start = now;
+      now = std::max(now + 5100us, (i + 1 - depth) * 6944445ns);
+      EXPECT_FALSE(queued.needsTimer(now - start, 144000));
+    }
+  }
   EXPECT_FALSE(guard.needsTimer(1ms, 144000));
   EXPECT_FALSE(guard.needsTimer(30ms, 144000));
   for (int i = 0; i < 1000; ++i)

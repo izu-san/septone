@@ -641,6 +641,8 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
       ready = true;
       if (initial == Screen::Game) {
         const auto finished = Clock::now();
+        if (!sink)
+          milliHz = refreshMilliHz.load();
         if (gpu && !sink && !swaps.needsTimer(finished - started, milliHz))
           continue;
         const auto wake =
