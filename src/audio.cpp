@@ -171,13 +171,21 @@ std::optional<int64_t> Engine::edge(int lane, bool up, int64_t captureUs,
   }
   return us;
 }
-void Engine::start(Clip clip) {
+void Engine::endpoint(int lane, bool up, int64_t scheduled, int64_t time,
+                      std::optional<bool> mute) {
+  const auto &groups = song.keys.at(lane + 8 * up);
+  auto it = groups.find(scheduled);
+  if (active() && it != groups.end() && !it->second.empty() &&
+      !commands.push({frame(time), &it->second, mute}))
+    lost = true;
+}
+void Engine::start(Clip clip, const Group *group) {
   if (clip.empty())
     return;
   if (live == voices.size())
     overloaded = true;
   else
-    voices[live++] = clip;
+    voices[live++] = {clip, group};
 }
 void Engine::mix(std::span<float> stereo, int64_t presentationUs) {
   // Only the input producer can request retry. It cannot enqueue again
@@ -208,19 +216,26 @@ void Engine::mix(std::span<float> stereo, int64_t presentationUs) {
       auto cmd = commands.front();
       if (!cmd || cmd->frame > submitted)
         break;
-      for (auto clip : *cmd->group)
-        start(clip);
+      if (cmd->mute) {
+        for (size_t j = 0; j < live; ++j)
+          if (voices[j].group == cmd->group)
+            voices[j].muted = *cmd->mute;
+      } else
+        for (auto clip : *cmd->group)
+          start(clip, cmd->group);
       commands.pop();
       ++inputs;
     }
     float l = 0, r = 0;
     for (size_t j = 0; j < live;) {
-      auto &v = voices[j];
-      l += v[0];
-      r += v[1];
+      auto &v = voices[j].clip;
+      if (!voices[j].muted) {
+        l += v[0];
+        r += v[1];
+      }
       v = v.subspan(2);
       if (v.empty())
-        v = voices[--live];
+        voices[j] = voices[--live];
       else
         ++j;
     }

@@ -80,17 +80,20 @@ skin::Sheet distribution(const Timeline &t, const Snapshot &s, int type,
           ++columns[i][base + 1];
     }
   } else {
-    std::vector<int> categories(t.notes.size());
+    std::vector<std::array<int, 2>> categories(t.notes.size());
     for (auto &event : *s.judgments) {
       if (event.grade == scoring::Grade::Empty)
         continue;
       int index = int(event.grade) + 1;
       if (type == 2 && index > 1 && event.offset < 0)
         index += 4;
-      categories.at(event.note) = index;
+      categories.at(event.note)[event.tail] = index;
     }
-    for (size_t i = 0; i < t.notes.size(); ++i)
-      ++columns[second(t.notes[i].start)][categories[i]];
+    for (size_t i = 0; i < t.notes.size(); ++i) {
+      ++columns[second(t.notes[i].start)][categories[i][0]];
+      if (t.notes[i].type != bms::Hold::LN)
+        ++columns[second(*t.notes[i].end)][categories[i][1]];
+    }
   }
   int rows = 20;
   for (auto &col : columns) {

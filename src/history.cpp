@@ -11,11 +11,20 @@ extern "C" {
 namespace history {
 namespace fs = std::filesystem;
 namespace {
-constexpr std::string_view prefix = "normal-ln-r";
+std::string_view rulePrefix(const bms::ChartRules &rules) {
+  if (rules.cn)
+    return rules.hcn ? "normal-cn-hcn-r" : "normal-cn-r";
+  return rules.hcn ? "normal-hcn-r" : "normal-ln-r";
+}
+std::string holdLabel(const bms::ChartRules &rules) {
+  if (rules.cn)
+    return rules.hcn ? "CN/HCN" : "CN";
+  return rules.hcn ? "HCN" : "LN";
+}
 std::string ruleKey(const bms::ChartRules &rules) {
   if (!rules.supported())
     throw std::runtime_error("Unsupported history rules");
-  return std::format("{}{}-t{}", prefix, rules.rank, rules.total);
+  return std::format("{}{}-t{}", rulePrefix(rules), rules.rank, rules.total);
 }
 
 std::string describe(std::string_view key) {
@@ -37,12 +46,19 @@ std::string describe(std::string_view key) {
     auto result = std::from_chars(part.data(), end, value);
     return result.ec == std::errc{} && result.ptr == end;
   };
+  rules.cn = key.starts_with("normal-cn-");
+  rules.hcn =
+      key.starts_with("normal-hcn-") || key.starts_with("normal-cn-hcn-");
+  auto prefix = rulePrefix(rules);
   auto split = key.find("-t", prefix.size());
   if (!key.starts_with(prefix) || split == key.npos ||
       !parse(key.substr(prefix.size(), split - prefix.size()), rules.rank) ||
       !parse(key.substr(split + 2), rules.total) || ruleKey(rules) != key)
     throw std::runtime_error("Unknown score rules");
-  return label.empty() ? conditions(rules) : label + rules.label();
+  return label.empty()
+             ? conditions(rules)
+             : label + (rules.cn || rules.hcn ? holdLabel(rules) + " " : "") +
+                   rules.label();
 }
 
 std::string digest(std::string_view data, const char *algorithm) {
@@ -218,7 +234,7 @@ Summary summarize(Database &db, const std::string &chart,
 }
 } // namespace
 std::string conditions(const bms::ChartRules &rules) {
-  return "Normal LN   " + rules.label();
+  return "Normal " + holdLabel(rules) + "   " + rules.label();
 }
 
 Totals totals(const fs::path &path) {

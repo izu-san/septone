@@ -192,7 +192,7 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
       frame.combo = s.last ? s.last->combo : 0;
       frame.gauge = s.last ? s.last->levels[active] : gauge;
       frame.gaugeType = active;
-      frame.notes = t.notes.size();
+      frame.notes = t.judgments;
       const auto &view = s.options.view;
       frame.lamp = skinLamp(s.lamp);
       frame.bestLamp = s.scores.bestLamp;
@@ -335,14 +335,34 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
           }
           if (n.end) {
             auto top = y(*n.end);
+            auto index = size_t(&n - t.notes.data());
+            bool active = s.activeHold(i, index);
+            auto available = [&](std::string kind) {
+              return items.contains(kind + number(i + 1));
+            };
+            bool hell = n.type == bms::Hold::HCN && available("hcnbody");
+            std::string body =
+                active && available("lnactive") ? "lnactive" : "lnbody";
+            if (hell) {
+              bool modern = available("hcnbodyActive");
+              body = modern ? (active ? "hcnbodyActive" : "hcnbody")
+                            : (active ? "hcnbody" : "hcnactive");
+              if (!active && s.passing[i] == index)
+                body = modern
+                           ? (s.gaining[i] ? "hcnbodyReactive" : "hcnbodyMiss")
+                           : (s.gaining[i] ? "hcndamage" : "hcnreactive");
+              if (!available(body))
+                body = "hcnbody";
+            } else if (n.type == bms::Hold::CN) {
+              if (available("lnbodyActive"))
+                body = active ? "lnbodyActive" : "lnbody";
+              else
+                body = !active && available("lnactive") ? "lnactive" : "lnbody";
+            }
             if (top > bottom)
-              tile(s.activeHold(i, size_t(&n - t.notes.data())) &&
-                           items.contains("lnactive" + number(i + 1))
-                       ? "lnactive"
-                       : "lnbody",
-                   bottom, top - bottom);
-            tile("lnend", top);
-            tile("lnstart", bottom);
+              tile(body, bottom, top - bottom);
+            tile(hell ? "hcnend" : "lnend", top);
+            tile(hell ? "hcnstart" : "lnstart", bottom);
           } else
             tile("note", bottom);
         };

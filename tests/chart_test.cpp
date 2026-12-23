@@ -286,5 +286,5 @@ TEST(Chart, OrdinaryHeadCount) {
   EXPECT_EQ(chart.rules.total, 330.6521739130435);
   EXPECT_EQ(parse("#LNMODE 3\n#LNMODE 0\n" + text, 0).rules, chart.rules);
   EXPECT_THROW(parse("#LNMODE ２\n" + text, 0), std::runtime_error);
-  EXPECT_THROW(parse("#LNMODE 2\n" + text, 0), std::runtime_error);
+  EXPECT_GT(parse("#LNMODE 2\n" + text, 0).rules.total, chart.rules.total);
 }

@@ -47,3 +47,23 @@ At the same pinned revision, compile the self-authored SkinTrace.java against th
 Click rows follow the geometry samples. They contain the click type, button (0 left, 1 right), x, y and action argument. Test both axes independently in a 10 by 20 region at the origin. Zero denotes no dispatch. The native test observes the argument through a Lua callback.
 
 See [paired scene frames](frames/README.md) for offscreen image and object comparisons, limitations and the initial difference inventory.
+
+## Charge endpoints
+
+[Charge specification](../../docs/specs/charge.md) and pinned revision above. The parser jar SHA-256 is 3aab146969095074114501dc84673a0b4920866471640f0a189771070cc6daa2. With the same offline classpath run the following in this directory.
+
+```sh
+javac -d "$out" ChargeTrace.java
+for name in cn charge; do
+  for ext in bms bmson; do
+    java -Djava.awt.headless=true ChargeTrace "$name.$ext" > "$out/$name.$ext.txt"
+    diff -u "$name.txt" "$out/$name.$ext.txt"
+  done
+done
+```
+
+Identity placement, Normal, no shift. Both pairs have a key from 0.5 to 1.5 s, scratch from 2.5 to 3.5 s, then a tap at 4 s. Hit heads exactly. Each row gives key release and opposite scratch press in microseconds, then grade/combo/EX/BP/gauge hundredths per endpoint and tap. Release at 750001 breaks the hold. Press again at 1200002. Scratch reversal at 3800000 is after passive POOR expiry. Compare its grade only, as the oracle evaluates that offset directly.
+
+Following JudgeManager.advancePassing, use four half GREAT ticks per uninterrupted HCN at 200001, 400001, 600001 and 800001 us after start. On the broken key use one half GREAT before release, one half BAD before recovery and no further crossing. ChargeTrace calls the pinned decoder, rule validation, judgment windows, ScoreData and GrooveGauge with those explicit schedules. Combo and BP use the seven-key rule and counts. Reference.ChargeEndpoints matched all 36 schedules, including 180 grade and gauge observations. Native assertions check the derived final lamp. This probe isolates calculations, without running the Java graphical player, event loop, mixer or persistence. The C++ clock catches up on stalled frames. Strict layer validation and microsecond ordering are described in the specification.
+
+Reference.ChargeSoundAndRetry checks synthetic layered PCM. With SEPTONE_PLAY_ROOT set to a local skin directory, Reference.LocalChargeFrames compares offscreen play pixels across encodings for active, broken and recovered states. The body slots follow LaneRenderer.drawLongNote and JsonPlaySkinObjectLoader, including the legacy HCN slot names. These are paired native frames, not a full cross-player pixel comparison.

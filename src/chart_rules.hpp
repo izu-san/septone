@@ -4,6 +4,7 @@
 #include <string>
 
 namespace bms {
+enum class Hold { LN = 1, CN, HCN };
 enum class RankKind { Rank, DefExRank, Bmson };
 
 constexpr bool supportedRules(int rank, double total) {
@@ -16,6 +17,16 @@ struct ChartRules {
   std::optional<double> rawTotal;
   int rank = 0;
   double total = 0;
+  bool cn = false, hcn = false;
+  std::size_t count(auto const &notes) {
+    auto totalNotes = notes.size();
+    for (const auto &note : notes) {
+      cn |= note.type == Hold::CN;
+      hcn |= note.type == Hold::HCN;
+      totalNotes += note.type != Hold::LN;
+    }
+    return totalNotes;
+  }
   void resolve(std::size_t heads, std::size_t rankLine = 0);
   std::string label() const;
   bool supported() const { return supportedRules(rank, total); }

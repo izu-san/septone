@@ -185,3 +185,55 @@ TEST(Scoring, ShiftAndHoldTiming) {
       }
 }
 } // namespace
+
+TEST(Scoring, ChargeEnds) {
+  for (auto type : {bms::Hold::CN, bms::Hold::HCN}) {
+    std::vector<Note> notes{{0, 0, 1000000, type}};
+    for (auto [offset, grade] :
+         std::initializer_list<std::pair<int, Grade>>{{120000, Grade::PG},
+                                                      {120001, Grade::Great},
+                                                      {-160000, Grade::Great},
+                                                      {-160001, Grade::Good},
+                                                      {200001, Grade::Bad},
+                                                      {220001, Grade::Miss},
+                                                      {-280000, Grade::Bad},
+                                                      {-280001, Grade::Miss}}) {
+      auto r = run(notes, {{0, 0}, {0, 1000000 - offset, false}});
+      ASSERT_EQ(r.trace.size(), 2u);
+      EXPECT_EQ(r.trace[1].grade, grade);
+    }
+    auto missed = run(notes, {});
+    ASSERT_EQ(missed.trace.size(), 2u);
+    EXPECT_EQ(missed.trace[1].grade, Grade::Miss);
+  }
+}
+TEST(Scoring, HellChargeTicks) {
+  std::array notes{Note{7, 0, 1500000, bms::Hold::HCN}};
+  for (int dir : {1, -1}) {
+    Live live(notes, {40});
+    live.input({7, 0, true, dir});
+    live.advance(200000);
+    EXPECT_TRUE(live.result().ticks.empty());
+    live.advance(200001);
+    ASSERT_EQ(live.result().ticks.size(), 1u);
+    EXPECT_FLOAT_EQ(live.result().ticks.back().levels[2], 50);
+    live.input({7, 200002, false, dir});
+    live.advance(400002);
+    EXPECT_EQ(live.result().ticks.size(), 1u);
+    live.advance(400005);
+    ASSERT_EQ(live.result().ticks.size(), 2u);
+    EXPECT_FLOAT_EQ(live.result().ticks.back().levels[2], 42.5);
+    live.input({7, 500000, true, -dir});
+    live.advance(1500000);
+    EXPECT_EQ(live.result().ticks.size(), 6u);
+    EXPECT_FALSE(live.passing(7));
+    auto r = evaluate(
+        notes,
+        std::array{Edge{7, 0, true, dir}, Edge{7, 1400000, false, dir},
+                   Edge{7, 1410000, true, dir}, Edge{7, 1500000, true, -dir}},
+        {40});
+    ASSERT_EQ(r.trace.size(), 2u);
+    EXPECT_EQ(r.lamp, Lamp::Max);
+    EXPECT_EQ(r.trace.back().time, 1500000);
+  }
+}

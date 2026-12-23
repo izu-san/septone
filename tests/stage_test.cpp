@@ -154,7 +154,7 @@ TEST(Stage, LocalPlayback) {
                song.warnings.size());
   live.tick(t.finish + 30000);
   ASSERT_EQ(live.view.screen, Screen::Result);
-  EXPECT_EQ(live.result().trace.size(), t.notes.size());
+  EXPECT_EQ(live.result().trace.size(), t.judgments);
   for (int i = 0; i < 3; i++) {
     if (t.tracks[i].empty())
       continue;
@@ -188,7 +188,7 @@ TEST(Stage, LocalPlayback) {
     auto summary = history::read(db, id);
     ASSERT_TRUE(summary.previous);
     EXPECT_EQ(*summary.previous, attempt);
-    EXPECT_EQ(summary.previous->bp, t.notes.size());
+    EXPECT_EQ(summary.previous->bp, t.judgments);
     EXPECT_TRUE(summary.heading().contains(t.rules.label()));
     Selection first(fs::path(root) / "WMII_FHD/result/result.luaskin", {},
                     {attempt.ex, attempt.bp});
@@ -227,7 +227,7 @@ TEST(Stage, LocalPlayback) {
     stage.state.screen = screen;
     stage.state.records = records;
     stage.state.scores = scores;
-    stage.state.bp = t.notes.size();
+    stage.state.bp = t.judgments;
     stage.state.now =
         t.tracks[0].empty() ? 0 : t.tracks[0].front().time + 100000;
     stage.state.miss = stage.state.now;

@@ -60,7 +60,8 @@ Timeline::Timeline(const bms::Chart &chart, int assist)
     };
     for (auto &n : chart.notes)
       notes.push_back({n.lane, time(n.start),
-                       n.end ? std::optional(time(*n.end)) : std::nullopt});
+                       n.end ? std::optional(time(*n.end)) : std::nullopt,
+                       n.type});
   } else {
     if (images.contains(0))
       tracks[2].push_back({0, 0});
@@ -68,7 +69,7 @@ Timeline::Timeline(const bms::Chart &chart, int assist)
       tracks[track].push_back({us, id});
     for (size_t i = 0; i < chart.notes.size(); ++i)
       notes.push_back({chart.notes[i].lane, chart.times.at(i).first,
-                       chart.times.at(i).second});
+                       chart.times.at(i).second, chart.notes[i].type});
   }
   hasHolds =
       std::ranges::any_of(notes, [](auto &n) { return n.end.has_value(); });
@@ -82,8 +83,12 @@ Timeline::Timeline(const bms::Chart &chart, int assist)
       variableSpeed = true;
   }
   if (assist & 8)
-    for (auto &n : notes)
+    for (auto &n : notes) {
       n.end.reset();
+      n.type = bms::Hold::LN;
+    }
+  for (const auto &n : notes)
+    judgments += 1 + (n.type != bms::Hold::LN);
   if ((assist & 2) && !scroll.empty()) {
     double bpm = segment(0).running;
     scroll = {{0, bpm, 0, bpm}};

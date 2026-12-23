@@ -171,6 +171,7 @@ struct Trigger {
   uint32_t y, end;
   int lane, channel;
   bool continuation, release;
+  Hold hold;
 };
 
 std::vector<Trigger> triggers(const Json &root, Chart &chart) {
@@ -184,13 +185,14 @@ std::vector<Trigger> triggers(const Json &root, Chart &chart) {
       auto y = integer(note, "y");
       auto x = note.at("x").is_null() ? 0 : integer(note, "x");
       auto length = note.contains("l") ? integer(note, "l") : 0;
+      Hold hold = Hold::LN;
       if (length) {
         const int type = note.contains("t") ? signedField(note, "t") : 0;
         int effective = type;
         if ((type < 1 || type > 3) && info.contains("ln_type"))
           effective = signedField(info, "ln_type");
         if (effective == 2 || effective == 3)
-          invalid("unsupported CN/HCN at pulse " + std::to_string(y));
+          hold = Hold(effective);
       }
       auto tail = uint64_t{y} + length;
       bool up = flag(note, "up");
@@ -199,7 +201,7 @@ std::vector<Trigger> triggers(const Json &root, Chart &chart) {
       p.points[y];
       p.points[tail];
       result.push_back({y, static_cast<uint32_t>(tail), static_cast<int>(x) - 1,
-                        channel, flag(note, "c"), up});
+                        channel, flag(note, "c"), up, hold});
     }
   }
   // Input is channel-major. Stability keeps each simultaneous group contiguous.
@@ -239,8 +241,10 @@ void assemble(const std::vector<Trigger> &input, Chart &chart) {
         Note n{grid(t.y, p.resolution), t.lane, t.channel, {}};
         if (t.end > t.y)
           n.end = grid(t.end, p.resolution);
+        n.type = t.hold;
         chart.notes.push_back(n);
-      } else if (t.y != lane->start || t.end != lane->end) {
+      } else if (t.y != lane->start || t.end != lane->end ||
+                 chart.notes[lane->note].type != t.hold) {
         invalid("overlapping notes at pulse " + std::to_string(t.y));
       }
       e.note = lane->note;
@@ -310,7 +314,7 @@ Chart parseBmson(std::string_view text) {
         invalid("expected numeric info.total");
       chart.rules.rawTotal = info.at("total").get<double>();
     }
-    chart.rules.resolve(chart.notes.size());
+    chart.rules.resolve(chart.rules.count(chart.notes));
     return chart;
   } catch (const Json::exception &e) {
     invalid(e.what());

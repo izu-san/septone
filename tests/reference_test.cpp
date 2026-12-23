@@ -54,3 +54,138 @@ TEST(Reference, SevenKeyTaps) {
   }
 }
 } // namespace
+
+TEST(Reference, ChargeEndpoints) {
+  using scoring::Lamp;
+  for (std::string name : {"charge", "cn"})
+    for (std::string ext : {".bms", ".bmson"}) {
+      SCOPED_TRACE(name + ext);
+      auto chart = bms::load(directory / (name + ext), 0, true);
+      play::Timeline t(chart);
+      ASSERT_EQ(t.notes.size(), 3u);
+      ASSERT_EQ(t.judgments, 5u);
+      auto actual = std::format("{} {:.1f}\n", t.judgments, t.rules.total);
+      for (size_t i : {0, 1}) {
+        auto &n = t.notes[i];
+        ASSERT_TRUE(n.end);
+        EXPECT_EQ(chart.notes[i].release, 2);
+        for (auto time : {n.start, *n.end})
+          actual += std::format("{} {} {}\n", n.lane, time, int(n.type));
+      }
+      audio::Song song;
+      auto mapping = bms::layout(bms::Mode::Normal, 0);
+      for (int release : {1500000, 750001, 1670000})
+        for (int reverse : {3400000, 3680000, 3800000}) {
+          play::Attempt a(t, song, mapping, {.gauge = 2});
+          std::array<float, 2> out{};
+          a.engine.mix(out, 0);
+          a.input(0, true, 500000);
+          a.input(0, false, release);
+          if (release == 750001)
+            a.input(0, true, 1200002);
+          a.button(settings::Scratch, true, 2500000);
+          a.button(settings::SecondScratch, true, reverse);
+          a.input(6, true, 4000000);
+          a.tick(t.finish + 30000);
+          auto &r = a.result();
+          ASSERT_EQ(r.trace.size(), 5u);
+          actual += std::format("{} {}", release, reverse);
+          int bp = 0;
+          for (auto &e : r.trace) {
+            bp += e.grade >= scoring::Grade::Bad;
+            actual += std::format(" {}/{}/{}/{}/{}", int(e.grade), e.combo,
+                                  e.ex, bp, std::lround(e.levels[2] * 100));
+          }
+          actual += "\n";
+          auto record =
+              history::finish("charge", 0, 0, mapping, false, r, t.rules);
+          EXPECT_EQ(record.bp, bp);
+          EXPECT_EQ(r.lamp, r.trace.back().levels[2] < 80 ? Lamp::Failed
+                            : bp                          ? Lamp::Normal
+                            : r.trace.back().ex == 10     ? Lamp::Max
+                                                          : Lamp::FullCombo);
+        }
+      std::ifstream expected(directory / (name + ".txt"));
+      ASSERT_TRUE(expected);
+      EXPECT_EQ(actual,
+                std::string(std::istreambuf_iterator<char>(expected), {}));
+    }
+}
+
+TEST(Reference, ChargeSoundAndRetry) {
+  for (std::string name : {"charge", "cn"})
+    for (std::string ext : {".bms", ".bmson"}) {
+      auto chart = bms::load(directory / (name + ext), 0, true);
+      play::Timeline t(chart);
+      audio::Song song;
+      std::vector<float> head(120000, .125f), tail(2, .5f);
+      song.keys[0][500000] = {head, head};
+      song.keys[8][1500000] = {tail};
+      for (int retry = 0; retry < 2; retry++) {
+        play::Attempt a(t, song, bms::layout(bms::Mode::Normal, 0),
+                        {.gauge = 2});
+        std::vector<float> out(96000);
+        a.engine.mix(std::span(out).first(48000), 0);
+        ASSERT_TRUE(std::ranges::all_of(out, [](float v) { return v == 0; }));
+        EXPECT_TRUE(a.result().trace.empty());
+        a.input(0, true, 500000);
+        a.input(0, false, 750000);
+        a.tick(1000000);
+        EXPECT_FALSE(a.view.gaining[0]);
+        EXPECT_EQ(a.view.passing[0].has_value(), name == "charge");
+        if (name == "charge")
+          a.input(0, true, 1200000);
+        a.engine.mix(out, 500000);
+        EXPECT_EQ(out[0], .25f);
+        EXPECT_EQ(out[24000], .5f);
+        EXPECT_EQ(out[24002], 0);
+        EXPECT_EQ(out[67200], name == "charge" ? .25f : 0);
+      }
+    }
+}
+
+TEST(Reference, LocalChargeFrames) {
+  auto root = std::getenv("SEPTONE_PLAY_ROOT");
+  if (!root)
+    GTEST_SKIP();
+  for (std::string name : {"charge", "cn"}) {
+    std::vector<std::vector<uint32_t>> baseline;
+    for (std::string ext : {".bms", ".bmson"}) {
+      auto chart = bms::load(directory / (name + ext), 0, true);
+      play::Timeline t(chart);
+      auto mapping = bms::layout(bms::Mode::Normal, 0);
+      play::Stage stage;
+      auto &s = stage.state;
+      s.screen = play::Screen::Game;
+      s.skin.ready = 3501000;
+      s.skin.play = 4702000;
+      s.skin.us = 6002000;
+      s.now = 800000;
+      s.heldNotes[0] = 0;
+      s.passing[0] = 0;
+      std::stop_source stop;
+      int frame = 0;
+      stage.draw(stop.get_token(), 0, root, directory, t, mapping, 0,
+                 [&](auto pixels, const Selection &skin) {
+                   EXPECT_TRUE(std::ranges::any_of(skin.items(), [](auto &e) {
+                     return e.id == "@lane:hcnbody1";
+                   }));
+                   if (ext == ".bms")
+                     baseline.emplace_back(pixels.begin(), pixels.end());
+                   else
+                     EXPECT_TRUE(
+                         std::ranges::equal(pixels, baseline.at(frame)));
+                   s.heldNotes[0].reset();
+                   s.gaining[0] = frame == 1;
+                   if (++frame == 3)
+                     stop.request_stop();
+                 },
+                 {2560, 1440});
+      ASSERT_FALSE(stage.failed);
+      ASSERT_EQ(frame, 3);
+      EXPECT_NE(baseline[0], baseline[1]);
+      if (name == "charge")
+        EXPECT_NE(baseline[1], baseline[2]);
+    }
+  }
+}
