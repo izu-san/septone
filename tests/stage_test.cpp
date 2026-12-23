@@ -1173,3 +1173,34 @@ TEST(Stage, ReferenceCueBoundaries) {
     sample(0);
   }
 }
+
+TEST(Stage, FailureRetryButtons) {
+  for (int buttons = 0; buttons < 4; buttons++) {
+    Flow flow;
+    Snapshot s{Screen::Game};
+    flow.begin(0);
+    flow.edge(s, settings::Start, buttons & 1, false, 10);
+    flow.edge(s, settings::Select, buttons & 2, true, 10);
+    EXPECT_EQ(flow.failureRetry(), buttons == 1   ? Command::Reroll
+                                   : buttons == 2 ? Command::Retry
+                                                  : Command::None);
+  }
+}
+TEST(Stage, AssistTiming) {
+  auto chart = bms::parse("#BPM 120\n#00019:0001", 0, true);
+  for (int flags : {0, 1, 2, 8, 32, 64})
+    for (int mode : {0, 5})
+      for (int early : {-15000, 14999, 15000}) {
+        Timeline t(chart, flags);
+        audio::Song song;
+        Attempt a(
+            t, song, bms::layout(bms::Mode::Normal, 0),
+            {.mode = mode, .assist = flags, .autoTiming = true, .gauge = 2});
+        std::array<float, 2> out{};
+        a.engine.mix(out, 0);
+        a.input(6, true, 1000000 - early);
+        a.tick(t.finish + 30000);
+        EXPECT_EQ(a.view.options.view.offset, -early / 15000);
+        EXPECT_EQ(skinLamp(a.view.lamp), flags == 1 ? 2 : mode ? 3 : 10);
+      }
+}

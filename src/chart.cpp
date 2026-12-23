@@ -195,6 +195,7 @@ struct Timing {
     size_t line;
     std::optional<size_t> note;
     int lane = -1;
+    int64_t playback = 0;
   };
   double bpm = 0;
   std::array<double, 1000> scale;
@@ -284,7 +285,61 @@ struct Timing {
       events.push_back({{bar, i, count}, kind, value, line, {}, lane});
     }
   }
-  void finish(Chart &chart) {
+  // Section creates timing rows first, then fills objects in channel
+  // declaration order. The preceding cached section affects truncation at
+  // exact millisecond boundaries. Keep this clock out of audio and judging.
+  void shuffleClock(Chart &chart, double initial,
+                    const std::vector<Object> &objects) {
+    struct Point {
+      double us, bpm;
+    };
+    Point base{0, initial};
+    double section = 0;
+    size_t next = 0, object = 0;
+    for (size_t bar = 0; next < events.size(); ++bar) {
+      std::map<double, Point> rows{{section, base}};
+      auto point = [&](double at) -> Point & {
+        auto it = rows.lower_bound(at);
+        if (it != rows.end() && it->first == at)
+          return it->second;
+        auto [start, prev] = *std::prev(it);
+        prev.us += (at - start) * 240000000. / prev.bpm;
+        return rows.emplace_hint(it, at, prev)->second;
+      };
+      std::vector<Event *> channels;
+      auto position = [&](Position p) {
+        return section + scale[bar] * (double(p.numerator) / p.denominator);
+      };
+      while (next < events.size() && events[next].pos.measure == bar) {
+        auto &e = events[next++];
+        if (e.note)
+          e.line = objects.at(object++).line;
+        if (!View("389S").contains(e.kind)) {
+          channels.push_back(&e);
+          continue;
+        }
+        auto &p = point(position(e.pos));
+        if (e.kind == '3')
+          p.bpm = e.value;
+        if (e.kind == '8')
+          p.bpm = tempos.at(e.value);
+        if (e.kind == '9')
+          p.us += std::trunc(240000000. * (stops.at(e.value) / 192) / p.bpm);
+      }
+      std::stable_sort(channels.begin(), channels.end(),
+                       [](auto a, auto b) { return a->line < b->line; });
+      for (auto e : channels) {
+        double time = point(position(e->pos)).us;
+        if (std::isfinite(time) && time >= 0 && time <= 86400000000. &&
+            int64_t(time) / 1000 != e->playback / 1000)
+          chart.shuffleMillis[e->playback] = int64_t(time) / 1000;
+      }
+      section += scale[bar];
+      if (next < events.size())
+        base = point(section);
+    }
+  }
+  void finish(Chart &chart, const std::vector<Object> &objects) {
     if (!bpm)
       throw std::runtime_error("missing BPM");
     for (size_t i = 0; i < chart.notes.size(); i++) {
@@ -321,6 +376,7 @@ struct Timing {
       double pos = double(e.pos.numerator) / e.pos.denominator;
       advance((pos - prev) * scale[bar]);
       prev = pos;
+      e.playback = std::llround(us);
       if (e.lane >= 0) {
         bool mine = e.kind == 'D';
         chart.events.push_back({std::llround(us), e.lane, mine ? 0 : e.value,
@@ -359,6 +415,7 @@ struct Timing {
               {0, e.value, e.note, e.kind == 'R', std::llround(us), 0, {}});
       }
     }
+    shuffleClock(chart, chart.tempo.front().bpm, objects);
   }
 };
 
@@ -574,7 +631,7 @@ Chart parse(View text, uint32_t branchSeed, bool playback) {
     }
   chart.rules.resolve(chart.rules.count(chart.notes), rankLine);
   if (playback)
-    timing.finish(chart);
+    timing.finish(chart, objects);
   chart.validateEvents();
   return chart;
 }

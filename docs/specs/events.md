@@ -11,7 +11,7 @@ fixtures in tests/reference and separate decoder, gauge, sound and position chec
   (outside 0..100), missing scroll definitions, duplicate lane events of the
   same kind and mines overlapping playable objects including hold bodies.
   Report missing samples through audio diagnostics. Support static placement
-  including scratch shuffle. Reject dynamic placement with extra lane events.
+  including scratch shuffle. Dynamic placement maps hidden notes and mines with their row.
 * Preserve song times. At one position bind objects and scroll before BPM
   then STOP at the new BPM. Last scroll wins. Integrate the outgoing visual
   rate separately from musical distance, freezing during STOP. Constant
@@ -45,5 +45,5 @@ subsystem in tests/reference/README.md.
 
 Include the last remaining mine in the five-second finish margin. Only
 survival failure can end an attempt before that crossing. Validate before
-placement, including when removal is requested. Dynamic layouts reject
-source lane events before assists. WAV and SCROLL IDs use the active base.
+placement, including when removal is requested. Dynamic layouts skip
+removed mines before permutation. WAV and SCROLL IDs use the active base.

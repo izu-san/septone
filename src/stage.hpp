@@ -82,6 +82,7 @@ struct Flow {
   void adjust(settings::LaneView &, int direction);
   void edge(Snapshot &, int action, bool down, bool pad, int64_t now,
             bool carried = false);
+  Command failureRetry() const;
   Command advance(Snapshot &, int64_t now);
 };
 // Main thread owns each attempt. Song and timeline outlive it.

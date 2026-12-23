@@ -502,7 +502,7 @@ TEST(Reference, EventOrdering) {
   EXPECT_DOUBLE_EQ(t.distance(2000000), 1);
   EXPECT_DOUBLE_EQ(constant.distance(2000000), 0);
   EXPECT_DOUBLE_EQ(t.musicalDistance(2000000), 1);
-  EXPECT_THROW(play::arrange(chart, 5, 0), play::UnsupportedRules);
+  EXPECT_NO_THROW(play::arrange(chart, 5, 0));
   EXPECT_NO_THROW(play::arrange(chart, 8, 0));
   auto flat = bms::parse("#BPM 120\n#00019:01", 0, true);
   EXPECT_FALSE(play::Timeline(flat, 66).assisted(0, 66));
@@ -578,4 +578,43 @@ TEST(Reference, ScrollLeadInAndRests) {
     EXPECT_THROW(
         bms::parse(std::string("#BPM 120\n#00019:01\n") + line, 0, true),
         std::runtime_error);
+}
+
+TEST(Reference, Layouts) {
+  std::ifstream input(directory / "layout.txt");
+  auto source = bms::source(directory / "layout.bms");
+  for (int row = 0; row < 320; ++row) {
+    int branch, flags, mode;
+    uint32_t seed;
+    int assist;
+    ASSERT_TRUE(input >> branch >> seed >> flags >> mode >> assist);
+    SCOPED_TRACE(row);
+    auto chart = source.decode(branch, true);
+    ASSERT_EQ(chart.choices.at(0), branch + 1);
+    auto mapping = play::arrange(chart, mode, seed, flags);
+    play::Timeline t(chart, flags);
+    EXPECT_EQ(t.assistLevel(mode, flags), assist);
+    std::array<int, 13> lanes;
+    lanes.fill(-1);
+    for (auto e : chart.events)
+      if (!e.damage)
+        lanes[10] = mapping.at(e.lane);
+    for (auto &mine : t.mines)
+      lanes[11] = mapping.at(mine.lane);
+    for (auto &sound : chart.timed) {
+      if (!sound.note)
+        continue;
+      auto &n = t.notes.at(*sound.note);
+      if (!sound.release)
+        lanes.at(sound.channel - 1) = mapping.at(n.lane);
+    }
+    for (auto &n : t.notes)
+      if (n.end)
+        lanes[12] = mapping.at(n.lane);
+    for (int lane : lanes) {
+      int expected;
+      ASSERT_TRUE(input >> expected);
+      EXPECT_EQ(lane, expected);
+    }
+  }
 }

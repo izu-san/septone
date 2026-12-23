@@ -8,7 +8,7 @@ Attempt::Attempt(const Timeline &t, const audio::Song &song,
     : timeline(t),
       judge(t.notes, {t.rules.total, t.rules.rank, scoring::Gauge(v.gauge),
                       scoring::Shift(v.shift), scoring::Gauge::Assist,
-                      bool(v.assist & 1)}),
+                      bool(v.assist & 1), t.assistLevel(v.mode, v.assist)}),
       engine(song) {
   view.options.view = v;
   for (int i = 0; i < 8; i++)
@@ -527,7 +527,7 @@ Destination run(SDL_Window *selection, const fs::path &path,
   auto chart = source.decode(seed, true);
   std::optional<Timeline> prepared(std::in_place, chart);
   std::optional<audio::Song> samples(std::in_place);
-  RetrySeeds seeds{uint32_t(rng()), std::nullopt, true};
+  RetrySeeds seeds{uint32_t(rng() % 16777216), std::nullopt, true};
   // Keep the previous complete frame and input focus through preparation.
   SDL_Point viewport{};
   if (!SDL_GetWindowSizeInPixels(selection, &viewport.x, &viewport.y))
@@ -557,7 +557,8 @@ Destination run(SDL_Window *selection, const fs::path &path,
       if (seeds.branch)
         chart = source.decode(*seeds.branch, true);
       auto placed = chart;
-      mapping = arrange(placed, next.mode, seeds.placement);
+      mapping =
+          arrange(placed, next.mode, seeds.placement, next.options.view.assist);
       prepared.emplace(placed, next.options.view.assist);
       samples.reset();
       samples.emplace(audio::prepare(placed, path.parent_path()));
@@ -652,13 +653,12 @@ Destination run(SDL_Window *selection, const fs::path &path,
         bool failed = attempt.result().stopped;
         auto elapsed = now - end - (failed ? 0 : timing.margin);
         auto fade = failed ? timing.close : timing.fade;
-        bool startHeld = attempt.flow.pressed(settings::Start);
-        bool selectHeld = attempt.flow.pressed(settings::Select);
-        if (failed && startHeld != selectHeld) {
+        auto retry = attempt.flow.failureRetry();
+        if (failed && retry != Command::None) {
           if (editor)
             editor->remember(s.options.view, s.options.visible);
-          seeds = retrySeeds(seeds.placement, startHeld, assisted,
-                             !chart.choices.empty(), rng);
+          seeds = retrySeeds(seeds.placement, retry == Command::Reroll,
+                             assisted, !chart.choices.empty(), rng);
           s = Snapshot{Screen::Game, s.mode, s.options};
           s.hidden = !s.options.visible;
           break;

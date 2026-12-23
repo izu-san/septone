@@ -78,6 +78,8 @@ struct LaneEvent {
   bool operator==(const LaneEvent &) const = default;
 };
 struct Chart {
+  // Sparse differences from rounded playback time at shuffle boundaries.
+  std::map<int64_t, int64_t> shuffleMillis;
   std::vector<LaneEvent> events;
   std::vector<std::pair<int64_t, double>> rates;
   void validateEvents();

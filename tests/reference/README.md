@@ -93,7 +93,7 @@ through Mockito. The C++ tests use simulated input and in-memory stereo clips.
 
 This compares visual arithmetic and native frames, excluding upstream GPU
 pixels and device output. The supported subset rejects conflicts, reverse
-scroll, very large rates and dynamic placement with lane events. JudgeManager
+scroll and very large rates. JudgeManager
 samples pressure in advancePassing before processing key judgments. Native
 play commits ordered edges through the input watermark and applies damage
 after simultaneous judgments. Clamping can therefore differ on ties.
@@ -174,11 +174,12 @@ counts, best EX and combo after a worse result. At 50 ms early, widening
 changes eight Great to eight PG. BMSPlayer.java lines 216–223 and 980–1008
 (source inspection) disable competitive updates for widening and award
 AssistEasy on qualified runs, Failed otherwise. Standard qualified runs
-use combo or gauge lamps. Septone sets the assisted flag and stores separate
-local history but awards Max for the widened run. This lamp and score
-eligibility gap is tracked in [#70](https://github.com/izu-san/septone/issues/70#issuecomment-7979649131).
-The restart test also checks two BAD and four MISS after the lethal
-Hazard chord and confirms that LEGACY and widened attempts on the same LN
-chart share the assisted partition. #70 blocks sign-off on these assist
-conditions. The probe does
-not run upstream persistence or render a result screen.
+use combo or gauge lamps. Septone now matches those lamps. The restart test checks two BAD and four MISS after the lethal Hazard chord and confirms that LEGACY and widened attempts on the same LN chart share the new assisted partition. Historical assisted records remain separate. The probe does not run upstream persistence or render a result screen.
+
+## Placement and retry (#70)
+
+Use the revision above, JDK 21 and the same compiled player classes and dependencies as OutcomeTrace. From this directory compile LayoutTrace.java into a temporary classes directory on that classpath and run `java -Djava.awt.headless=true LayoutTrace`. Compare stdout with layout.txt. The columns are zero-based branch, unsigned seed, assist mask, option, effective level, destinations for WAV01 through WAV0A, hidden WAV0B, mine and LN end. A missing object gives -1. The native test reads the scheduled sounds by note index and applies the input mapping. No JVM runs in the client.
+
+Reference.Layouts matched all 32 rows per option, IDs 0–9, including both arms of layout.bms, seeds 0, 42, 5489 and 4294967295, LEGACY and mine removal independently and together. The BGM-only row skips permutation. A 0.16 measure puts rows on the 40 ms threshold. Section.java creates timing rows then processes channels in declaration order. Truncating the third head row gives 119999 µs while playback rounds to 120000. Keep that distinction for placement. The trace checks logical sound routing, without waveform decoding.
+
+Source checks at the same revision cover BMSPlayer modifier order, assist, failure and replay data, AbstractJudgeManager timing adjustment, MusicResult fade key order and PlayerResource reload. Eligible reuse restores replay.rand after reload. Play.RetrySeeds checks native draw order, Play.EffectiveAssist forces a coincident reroll and Stage tests exercise held buttons, offset rounding and fresh engine state. Native entropy and branch selection are independent of JVM entropy. Comparisons fix the branch decisions and lane seeds. These are simulated transitions, without upstream window or device automation.

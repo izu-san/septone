@@ -486,16 +486,20 @@ TEST_F(History, OutcomeRestart) {
   auto worse = playTaps(0, 50000);
   auto widened = playTaps(1, 50000);
   auto failed = playTaps(0, -1);
+  auto old = playTaps(0, 0);
+  old.rules = "assist-" + perfect.rules;
+  EXPECT_FALSE(save(path, old).previous);
+  EXPECT_EQ(read(path, "chart").lamp, old);
+  EXPECT_FALSE(read(path, "chart", true).previous);
   EXPECT_EQ(perfect.rules, "g41-normal-ln-r125-t104");
-  EXPECT_EQ(widened.rules, "assist-" + perfect.rules);
+  EXPECT_EQ(widened.rules, "assist-v2-" + perfect.rules);
   EXPECT_EQ(perfect.ex, 16);
   EXPECT_EQ(worse.ex, 8);
   EXPECT_EQ(widened.ex, 16);
   EXPECT_EQ(widened.counts[0], 8);
   EXPECT_EQ(worse.counts[1], 8);
   EXPECT_EQ(failed.counts[4], 7);
-  // #70 tracks the widened preset's ordinary lamp in assisted history.
-  EXPECT_EQ(widened.lamp, scoring::Lamp::Max);
+  EXPECT_EQ(skinLamp(widened.lamp), 2);
   EXPECT_EQ(worse.lamp, scoring::Lamp::Perfect);
   EXPECT_EQ(failed.lamp, scoring::Lamp::Failed);
   auto chords =
@@ -551,6 +555,12 @@ TEST_F(History, OutcomeRestart) {
   auto assisted = read(path, "chart");
   EXPECT_EQ(assisted.previous, widened);
   EXPECT_EQ(assisted.plays, 1);
+  EXPECT_EQ(assisted.lamp, widened);
+  EXPECT_EQ(assisted.ex, widened);
+  EXPECT_EQ(read(path, "chart", true).lamp, perfect);
+  EXPECT_EQ(read(path, "chart", true).previous, perfect);
+  EXPECT_FALSE(save(path, old).previous);
+  EXPECT_EQ(playTaps(1, -1).lamp, scoring::Lamp::Failed);
   auto prior = save(path, failed);
   EXPECT_EQ(prior.previous, perfect);
   EXPECT_EQ(prior.plays, 2);
