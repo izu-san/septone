@@ -36,7 +36,13 @@ renegotiation and repeat incomplete runs. Report missing fields as unverified.
 Use generation and sequence IDs from the stimulus ledger through enqueue and
 first mixed marker frame. Preserve raw timestamps before judgment correction.
 Bracket SDL clock reads with monotonic reads at start and end and every second.
-Interpolate offsets and report bracket half-width plus observed offset variation.
+Interpolate offsets for event timing. The owner retained the conservative
+clock check. Add the largest bracket half-width to the full range of offsets
+across the recording, including gradual drift. Reject totals above 500,000 ns.
+Report the maximum leave-one-out interpolation residual for diagnostics only.
+Even a zero residual cannot qualify a recording that exceeds this limit.
+Electrical qualification still requires common-clock capture and a total
+uncertainty budget covering all sources.
 Reject discontinuities and missing anchors. Report capture to dispatch, dispatch
 to enqueue and enqueue to callback consumption separately in microseconds.
 Record the first mixed frame index within its block. Estimate presentation from
