@@ -1103,7 +1103,7 @@ if playing or result or deciding then
             flags[335]=flags[330] and score*9//maximum>math.max(0,bestEx)*9//maximum
         else
             flags[1242],flags[1243]=f.grade>0 and f.fast,f.grade>0 and not f.fast
-            timers[140]=f.play>=0 and f.rhythm or nil
+            timers[140]=f.playing and f.rhythm or nil
             timers[143]=f.ended>=0 and f.ended or nil
             timers[44]=f.maximum>0 and f.maximum-1 or nil
             timers[48]=f.fullCombo>0 and f.fullCombo-1 or nil
@@ -1119,6 +1119,7 @@ if playing or result or deciding then
     end
     return function(f)
         settings(f)
+        if playing then flags[32], flags[33] = not f.autoplay, f.autoplay end
         flags[90],flags[91]=f.clear,not f.clear
         refs[74],refs[75]=f.notes,f.maxCombo
         if playing or result then
@@ -1142,7 +1143,7 @@ if playing or result or deciding then
         timers[2]=not f.failed and f.fade>=0 and f.fade or nil
         timers[3]=f.failed and f.fade>=0 and f.fade or nil
         timers[40]=f.ready>=0 and f.ready or nil
-        timers[41]=f.play>=0 and f.play or nil
+        timers[41]=f.playing and f.play or nil
         if result then
             timers[150],timers[151]=0,0
             if (skin.ranktime or 0)==0 then timers[152]=0 end

@@ -532,6 +532,7 @@ void Selection::update(int step, const char *action, int panel, float x,
     integer("fade", f.fade);
     integer("ready", f.ready);
     integer("play", f.play);
+    flag("playing", f.playing());
     integer("ex", f.ex);
     integer("combo", f.combo);
     integer("maxCombo", f.maxCombo);
@@ -563,6 +564,7 @@ void Selection::update(int step, const char *action, int panel, float x,
     number("progress", f.progress);
     const auto &stats = f.statistics;
     flag("restarted", f.restarted);
+    flag("autoplay", f.autoplay);
     if (f.notes > 0) {
       int64_t remaining = f.notes;
       for (int i = 0; i < 5; ++i)

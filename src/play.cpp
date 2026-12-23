@@ -21,8 +21,8 @@ double Timeline::distance(int64_t time) const {
   auto &r = *std::prev(it);
   return r.position + (bars - r.bars) * r.multiplier;
 }
-Timeline::Timeline(const bms::Chart &chart, int assist)
-    : rules(chart.rules), images(chart.images) {
+Timeline::Timeline(const bms::Chart &chart, int assist, bool automatic)
+    : rules(chart.rules), autoplay(automatic), images(chart.images) {
   if (!rules.supported())
     throw UnsupportedRules(
         "Unsupported " + rules.label() +
@@ -139,6 +139,26 @@ Timeline::Timeline(const bms::Chart &chart, int assist)
     base[3] = std::ranges::max_element(counts, {}, [](auto &e) {
                 return e.second;
               })->first;
+  if (autoplay) {
+    for (size_t i = 0; i < notes.size(); ++i) {
+      actions.push_back({notes[i].start, i, false});
+      if (notes[i].end)
+        actions.push_back({*notes[i].end, i, true});
+    }
+    std::stable_sort(actions.begin(), actions.end(), [](auto a, auto b) {
+      return a.time != b.time ? a.time < b.time : a.tail > b.tail;
+    });
+    for (auto &e : chart.events)
+      if (!e.damage)
+        finish = std::max(finish, e.time);
+    for (auto &e : chart.pulses ? chart.pulses->sounds : chart.timed)
+      if (!e.note)
+        finish = std::max(finish, e.timeUs);
+    for (int i : {0, 1})
+      for (auto cue : tracks[i])
+        finish = std::max(finish, cue.time);
+    finish -= finish % 1000;
+  }
   finish += 5000000;
 }
 int Timeline::assistLevel(int mode, int flags) const {

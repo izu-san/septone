@@ -209,7 +209,8 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
       frame.adjusting = s.adjusting;
       // Skin properties are sampled before the lane renderer advances.
       frame.bpm = laneBpm;
-      auto elapsed = frame.play < 0 ? 0 : std::max<int64_t>(0, s.now + 500000);
+      auto elapsed =
+          !frame.playing() ? 0 : std::max<int64_t>(0, s.now + 500000);
       frame.progress =
           std::clamp(double(elapsed) / (t.finish + 500000), 0., 1.);
       frame.remaining =
@@ -222,7 +223,9 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
                 : v.speed / 100.;
       frame.speed = std::lround(speed * 100);
       if (initial == Screen::Game) {
-        auto scene = [&](int64_t song) { return s.sceneTime(song); };
+        auto scene = [&](int64_t song) {
+          return t.autoplay ? song : s.sceneTime(song);
+        };
         if (s.last) {
           frame.grade = int(s.last->grade);
           frame.fast = s.last->offset >= 0;

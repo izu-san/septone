@@ -11,6 +11,7 @@
 #include <mutex>
 #include <thread>
 namespace play {
+void scheduleAutoplay(audio::Song &, const Timeline &);
 // Scale fresh PCM once on the main thread before any attempts borrow it.
 void applyVolume(audio::Song &, int volume);
 enum class Screen { Decide, Game, Result };
@@ -102,7 +103,10 @@ class Attempt {
   void edge(int lane, bool down, int64_t us, bool silent, int direction,
             bool otherHeld = false);
   void scratch(int attack, int64_t us, bool silent = false);
-  size_t seen = 0, nextMine = 0;
+  size_t seen = 0, nextMine = 0, nextAction = 0;
+  unsigned speeds = 0;
+  bms::Mapping destination;
+  void automate(int64_t);
   unsigned pressure = 0;
   void advanceJudge(int64_t);
   void emptyKey(int lane, int64_t at, int64_t time);

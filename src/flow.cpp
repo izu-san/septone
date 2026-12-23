@@ -79,6 +79,8 @@ void Flow::edge(Snapshot &s, int action, bool down, bool pad, int64_t now,
     } else if (closeRequested < 0)
       closeRequested = now;
   } else if (s.screen == Screen::Game) {
+    if (s.skin.autoplay)
+      return;
     auto &v = s.options.view;
     if (action == Start && !pressed(Select)) {
       if (lastStart >= 0 && now - lastStart < 500000) {
@@ -118,6 +120,9 @@ Command Flow::advance(Snapshot &s, int64_t now) {
   auto elapsed = now - since;
   bool chord = pressed(Start) && pressed(Select);
   if (s.screen == Screen::Game) {
+    if (s.skin.autoplay && s.skin.fullCombo &&
+        (pressed(Start) || pressed(Select)))
+      return Command::Leave;
     if (!chord)
       both = -1;
     else if (both < 0)

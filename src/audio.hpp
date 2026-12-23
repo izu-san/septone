@@ -15,6 +15,7 @@ struct Song {
   Song() = default;
   Song(Song &&) = default;
 };
+int64_t frame(int64_t us);
 Song prepare(const bms::Chart &, const std::filesystem::path &);
 std::array<int, 26> bindings(std::string_view);
 int64_t origin(int64_t nowUs, int64_t delay, unsigned num, unsigned den,
@@ -56,25 +57,45 @@ class Engine {
   std::atomic<unsigned> requested{1}, ready{};
   std::atomic<int64_t> anchor{};
   int64_t previous = std::numeric_limits<int64_t>::min(); // input only
-  // Callback only
-  int64_t submitted = 0;
+  // Main thread requests a rate. The callback publishes the rate actually
+  // applied with the presentation timestamp of each queued buffer.
+  const bool automatic;
+  std::atomic<unsigned> requestedStep{4};
+  struct Clock {
+    int64_t presentation, song;
+    unsigned step, generation;
+  };
+  Ring<Clock> clocks;
+  std::optional<Clock> current; // main thread
+  // Callback only, in quarter frames at 48 kHz.
+  unsigned step = 4;
+  int64_t quarters = 0;
   size_t background = 0;
   struct Voice {
     Clip clip;
     const Group *group;
     bool muted = false;
+    unsigned phase = 0;
   };
   std::array<Voice, 512> voices{};
   size_t live = 0;
   void start(Clip, const Group *group = nullptr);
 
 public:
-  explicit Engine(const Song &s) : song(s) {}
+  explicit Engine(const Song &s, bool autoplay = false)
+      : song(s), automatic(autoplay) {}
+  void speed(unsigned held) {
+    requestedStep = held & 1   ? 1
+                    : held & 2 ? 2
+                    : held & 4 ? 8
+                    : held & 8 ? 12
+                               : 4;
+  }
   std::atomic<bool> overloaded{};
   bool lost = false;
   unsigned generation() const { return requested.load(); }
   bool active() const { return ready == requested.load(); }
-  int64_t songTime(int64_t now) const { return now - anchor.load(); }
+  int64_t songTime(int64_t now);
   void retry();
   std::optional<int64_t> edge(int lane, bool up, int64_t captureUs,
                               int offsetUs, bool audition = true);

@@ -48,7 +48,10 @@ struct SkinFrame {
   struct Statistics {
     int64_t absoluteUs{}, samples{}, sumMs{}, squaresMs{};
   } statistics;
-  bool restarted{};
+  bool restarted{}, autoplay{};
+  // Fast playback can move the play origin before scene entry.
+  bool shiftedPlay{};
+  bool playing() const { return shiftedPlay || play >= 0; }
 };
 struct Element {
   std::string id;
