@@ -139,8 +139,8 @@ TEST(Bmson, ChartRules) {
   EXPECT_EQ(zero.rawTotal, 0);
   EXPECT_EQ(zero.total, 260);
   EXPECT_EQ(rules(R"(,"total":1e-310)").total, 1e-310 / 100. * 260.);
-  EXPECT_THROW(rules("", R"(,"t":2)"), std::runtime_error);
-  EXPECT_THROW(rules(R"(,"ln_type":3)"), std::runtime_error);
+  EXPECT_EQ(rules("", R"(,"t":2)").total, 260);
+  EXPECT_EQ(rules(R"(,"ln_type":3)").total, 260);
   EXPECT_EQ(rules("").rank, 100);
   EXPECT_EQ(rules("").total, 260);
   auto r = rules(R"(,"judge_rank":0,"total":50)");
@@ -155,12 +155,26 @@ TEST(Bmson, ChartRules) {
   EXPECT_FALSE(rules(R"(,"judge_rank":170)").supported());
   EXPECT_EQ(rules(R"(,"total":-1)").total, 260);
   EXPECT_EQ(rules(R"(,"ln_type":2)", R"(,"t":1)").total, 260);
-  EXPECT_THROW(rules("", R"(,"t":3)"), std::runtime_error);
+  EXPECT_EQ(rules("", R"(,"t":3)").total, 260);
   for (auto bad :
-       {R"(,"ln_type":2)", R"(,"judge_rank":100.0)", R"(,"judge_rank":1e2)",
+       {R"(,"ln_type":null)", R"(,"judge_rank":100.0)", R"(,"judge_rank":1e2)",
         R"(,"judge_rank":null)", R"(,"judge_rank":2147483648)",
         R"(,"judge_rank":-2147483649)", R"(,"total":null)", R"(,"total":"10")",
         R"(,"total":1e400)", R"(,"total":1e308)", R"(,"total":5e-324)",
         R"(,"total":1,"total":2)"})
     EXPECT_THROW(rules(bad), std::runtime_error) << bad;
+}
+
+TEST(Bmson, MixedHoldTypes) {
+  auto chart = parseBmson(
+      R"({"version":"1.0.0","info":{"init_bpm":120,"ln_type":2},"sound_channels":[{"name":"a","notes":[{"x":1,"y":0,"l":240,"t":0},{"x":2,"y":0,"l":240,"t":3},{"x":3,"y":0,"l":240,"t":1}]}]})");
+  ASSERT_EQ(chart.notes.size(), 3u);
+  EXPECT_EQ(chart.notes[0].type, Hold::CN);
+  EXPECT_EQ(chart.notes[1].type, Hold::HCN);
+  EXPECT_EQ(chart.notes[2].type, Hold::LN);
+  EXPECT_TRUE(chart.rules.cn && chart.rules.hcn);
+  EXPECT_THROW(
+      parseBmson(
+          R"({"version":"1.0.0","info":{"init_bpm":120,"ln_type":2},"sound_channels":[{"name":"a","notes":[{"x":1,"y":0,"l":240}]},{"name":"b","notes":[{"x":1,"y":0,"l":240,"t":3}]}]})"),
+      std::runtime_error);
 }

@@ -20,11 +20,55 @@ void Attempt::input(int lane, bool down, int64_t captureUs, bool focus) {
   unsigned bit = 1u << lane;
   if (bool(view.held & bit) == down)
     return;
-  if (auto time = engine.edge(source[lane], !down, captureUs, 0, !focus)) {
+  edge(lane, down, captureUs, focus, lane == 7 && lastAttack < 0 ? -1 : 1);
+}
+void Attempt::edge(int lane, bool down, int64_t captureUs, bool focus,
+                   int direction, bool otherHeld) {
+  unsigned bit = 1u << lane;
+  int src = source[lane];
+  if (auto time = engine.edge(src, !down, captureUs, 0, false)) {
     if (*time <= watermark)
       view.loss = true;
-    judge.input({source[lane], std::max(*time, watermark + 1), down});
-    view.held ^= bit;
+    auto at = std::max(*time, watermark + 1);
+    judge.advance(at - 1);
+    auto held = judge.heldNote(src);
+    bool charge = held && timeline.notes[*held].type != bms::Hold::LN;
+    auto &early = earlyAudio[src];
+    if (early && at > timeline.notes[*early].start)
+      early.reset();
+    auto before = judge.result().trace.size();
+    judge.input({src, at, down, direction}, otherHeld);
+    const auto &trace = judge.result().trace;
+    bool hit =
+        trace.size() > before && trace.back().grade != scoring::Grade::Empty;
+    if (hit && timeline.notes[trace.back().note].type != bms::Hold::LN) {
+      auto &event = trace.back();
+      auto &note = timeline.notes[event.note];
+      if (event.tail && event.grade >= scoring::Grade::Bad &&
+          note.type == bms::Hold::HCN && at <= note.start)
+        early = event.note;
+      if (event.tail && !down && event.grade >= scoring::Grade::Bad &&
+          event.offset > 0 && !(otherHeld && note.type == bms::Hold::HCN))
+        engine.endpoint(src, false, note.start, *time, true);
+      if (!focus)
+        engine.endpoint(src, event.tail, event.tail ? *note.end : note.start,
+                        *time);
+    } else if (!charge && !focus && ((!early && !judge.passing(src)) || hit) &&
+               (down || held || !(timeline.rules.cn || timeline.rules.hcn)))
+      engine.edge(src, !down, captureUs, 0);
+    if (early && (!hit || trace.back().note != *early))
+      engine.endpoint(src, false, timeline.notes[*early].start, *time,
+                      !(down || otherHeld));
+    if (auto body = judge.passing(src);
+        body && body != judge.heldNote(src) &&
+        (!hit || trace.back().note != *body ||
+         trace.back().grade >= scoring::Grade::Bad))
+      engine.endpoint(src, false, timeline.notes[*body].start, *time,
+                      !judge.gaining(src));
+    if (down || otherHeld)
+      view.held |= bit;
+    else
+      view.held &= ~bit;
     (down ? view.skin.presses : view.skin.releases)[lane] = *time + 1;
   }
 }
@@ -46,22 +90,36 @@ void Attempt::scratch(int attack, int64_t us, bool silent) {
     if (auto time = engine.edge(7, false, us, 0, false))
       judge.advance(std::max(*time, watermark + 1) - 1);
   }
-  if (judge.holdingScratch()) {
-    if (lastAttack > 0 ? positive : negative)
-      return;
-    input(7, false, us, silent);
-    lastAttack = 0;
-    if (held) {
-      lastAttack = positive ? 1 : -1;
-      view.held |= 1u << 7;
+  if (auto index = judge.heldNote(7);
+      index && timeline.notes[*index].type != bms::Hold::LN) {
+    if (attack) {
+      edge(7, true, us, silent, attack);
+      // The scorer keeps the original owner independently of current pressure.
+      lastAttack = attack;
+    } else if ((view.held & (1u << 7)) &&
+               (!held ||
+                (lastAttack && !(lastAttack > 0 ? positive : negative)))) {
+      edge(7, false, us, silent, lastAttack < 0 ? -1 : 1, held);
+      lastAttack = 0;
     }
     return;
   }
-  if (attack && lastAttack && attack != lastAttack && (view.held & (1u << 7)))
+  if (judge.holdingScratch()) {
+    if (lastAttack > 0 ? positive : negative)
+      return;
+    edge(7, false, us, silent, lastAttack < 0 ? -1 : 1, held);
+    lastAttack = 0;
+    return;
+  }
+  if (attack && attack != lastAttack && (view.held & (1u << 7)))
     input(7, false, us, true);
-  if (attack || !held)
+  if (attack)
     lastAttack = attack;
   input(7, held, us, silent);
+  if (!held)
+    lastAttack = 0;
+  else if (!attack && !(lastAttack > 0 ? positive : negative))
+    lastAttack = 0; // The surviving source did not make a new attack.
 }
 void Attempt::expireMotion(int64_t us) {
   if (motion.expire(us))
@@ -137,10 +195,11 @@ void Attempt::disconnect(int64_t captureUs) {
 void Attempt::blur(int64_t captureUs) {
   expireMotion(captureUs);
   motion = {};
-  lastAttack = 0;
   buttonHeld = keyboardHeld = enterHeld = 0;
   for (int i = 0; i < 8; i++)
     input(i, false, captureUs, true);
+  if (!judge.holdingScratch())
+    lastAttack = 0;
 }
 void Snapshot::observe(const scoring::Outcome &event,
                        const Timeline &timeline) {
@@ -152,7 +211,7 @@ void Snapshot::observe(const scoring::Outcome &event,
     skin.maximum = 0;
   else if (!skin.maximum)
     skin.maximum = skin.us + 1;
-  if (!skin.fullCombo && event.combo == int(timeline.notes.size()))
+  if (!skin.fullCombo && event.combo == int(timeline.judgments))
     skin.fullCombo = skin.us + 1;
   // AbstractResult uses a +/-150 ms timing histogram. The duration
   // average instead charges a full second for a missed note.
@@ -220,10 +279,21 @@ void Attempt::tick(int64_t nowUs) {
   }
   if (timeline.hasHolds)
     for (int lane = 0; lane < 8; ++lane) {
+      view.passing[lane] = judge.passing(source[lane]);
+      view.gaining[lane] = judge.gaining(source[lane]);
       view.heldNotes[lane] = judge.heldNote(source[lane]);
       view.skin.holds[lane] =
           view.heldNotes[lane] ? view.skin.presses[lane] : 0;
     }
+  if (view.last && !result.ticks.empty() &&
+      result.ticks.back().time > view.last->time) {
+    view.last->levels = result.ticks.back().levels;
+    view.last->active = result.ticks.back().active;
+    if (view.last->levels[int(view.last->active)] < 100)
+      view.skin.maximum = 0;
+    else if (!view.skin.maximum)
+      view.skin.maximum = view.skin.us + 1;
+  }
   view.loss |= engine.lost || engine.overloaded;
   if (result.stopped || watermark >= timeline.finish) {
     view.graph = view.last ? int(view.last->active) : view.options.view.gauge;
@@ -233,13 +303,18 @@ void Attempt::tick(int64_t nowUs) {
             : std::max<int64_t>(0, 1000000 - timeline.notes.front().start);
     auto samples = std::make_shared<Snapshot::Graph>(
         1 + (timeline.finish + margin) / 500000);
-    size_t cursor = 0;
+    size_t cursor = 0, tick = 0;
     for (size_t i = 0; i < samples->size(); ++i) {
       auto time = int64_t(i) * 500000 - margin;
       while (cursor < result.trace.size() && result.trace[cursor].time <= time)
         ++cursor;
       (*samples)[i] = cursor ? result.trace[cursor - 1].levels
                              : std::array<float, 6>{20, 20, 20, 100, 100, 100};
+      while (tick < result.ticks.size() && result.ticks[tick].time <= time)
+        ++tick;
+      if (tick && (!cursor ||
+                   result.ticks[tick - 1].time > result.trace[cursor - 1].time))
+        (*samples)[i] = result.ticks[tick - 1].levels;
     }
     view.levels = std::move(samples);
     view.judgments =
@@ -459,7 +534,7 @@ Destination run(SDL_Window *selection, const fs::path &path,
       if (s.screen == Screen::Game && engine.active() &&
           std::ranges::count_if(attempt.result().trace, [](auto &hit) {
             return hit.grade != scoring::Grade::Empty;
-          }) < std::ssize(timeline.notes)) {
+          }) < static_cast<std::ptrdiff_t>(timeline.judgments)) {
         device.reset();
         attempt.flow.cue(audio::Stop);
       }
@@ -612,7 +687,7 @@ Destination run(SDL_Window *selection, const fs::path &path,
       pending = history::finish(chartId, seeds.placement, s.mode, mapping,
                                 s.loss, attempt.result(), timeline.rules,
                                 s.options.view.gauge, s.options.view.shift,
-                                assisted, timeline.notes.size());
+                                assisted, timeline.judgments);
       s.bp = pending->bp;
       persist(s, pending);
     }

@@ -20,6 +20,7 @@ struct Note {
   int lane, sound;
   std::optional<Position> end;
   int release = 0;
+  Hold type = Hold::LN;
   bool operator==(const Note &) const = default;
 };
 

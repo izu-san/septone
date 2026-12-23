@@ -1,4 +1,5 @@
 #pragma once
+#include "chart_rules.hpp"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -33,11 +34,13 @@ struct Note {
   int lane;
   int64_t start;
   std::optional<int64_t> end = {};
+  bms::Hold type = bms::Hold::LN;
 };
 struct Edge {
   int lane;
   int64_t time;
   bool down = true;
+  int direction = 1;
 };
 struct Outcome {
   std::size_t note;
@@ -46,16 +49,23 @@ struct Outcome {
   int combo, ex;
   std::array<float, 6> levels;
   Gauge active;
+  bool tail = false;
   bool operator==(const Outcome &) const = default;
+};
+struct Tick {
+  int64_t time;
+  std::array<float, 6> levels;
+  Gauge active;
 };
 struct Result {
   std::vector<Outcome> trace;
   bool stopped = false;
   Lamp lamp = Lamp::Failed;
+  std::vector<Tick> ticks;
 };
 // Borrows ordered notes for the session. Feed ordered alternating edges
 // before committing silent deadlines through their timestamp. Live scratch
-// reversals may press again while down only outside a pending LN.
+// input reports aggregate pressure with the attacking direction.
 class Live {
   struct State;
   std::unique_ptr<State> state;
@@ -64,8 +74,10 @@ public:
   Live(std::span<const Note>, Rules);
   ~Live();
   void advance(int64_t);
-  void input(Edge);
+  void input(Edge, bool otherHeld = false);
   bool holdingScratch() const;
+  std::optional<size_t> passing(int lane) const;
+  bool gaining(int lane) const;
   std::optional<size_t> heldNote(int lane) const;
   const Result &result() const;
 };

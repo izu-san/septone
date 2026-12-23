@@ -444,7 +444,8 @@ Chart parse(View text, uint32_t branchSeed, bool playback) {
   Branches branches(branchSeed);
   std::vector<Object> objects;
   int marker = 0;
-  size_t chargeLine = 0, rankLine = 0, invalidModeLine = 0;
+  Hold type = Hold::LN;
+  size_t rankLine = 0, invalidModeLine = 0;
   size_t line = 0;
   while (!text.empty()) {
     ++line;
@@ -495,7 +496,7 @@ Chart parse(View text, uint32_t branchSeed, bool playback) {
         chart.rules.rawTotal = total;
     } else if (cmd == "LNMODE") {
       if (auto mode = decimal<int>(arg); mode && *mode >= 0 && *mode <= 3)
-        chargeLine = *mode <= 1 ? 0 : line;
+        type = *mode <= 1 ? Hold::LN : Hold(*mode);
       else
         invalidModeLine = line;
     }
@@ -530,14 +531,13 @@ Chart parse(View text, uint32_t branchSeed, bool playback) {
   if (!branches.balanced())
     fail(line, "unterminated IF");
   chart.notes = pairNotes(objects, marker);
-  if ((chargeLine || invalidModeLine) &&
-      std::ranges::any_of(chart.notes,
-                          [](const Note &n) { return n.end.has_value(); })) {
-    if (invalidModeLine)
-      fail(invalidModeLine, "invalid LNMODE for a chart with holds");
-    fail(chargeLine, "unsupported CN/HCN LNMODE");
-  }
-  chart.rules.resolve(chart.notes.size(), rankLine);
+  for (auto &note : chart.notes)
+    if (note.end) {
+      if (invalidModeLine)
+        fail(invalidModeLine, "invalid LNMODE for a chart with holds");
+      note.type = type;
+    }
+  chart.rules.resolve(chart.rules.count(chart.notes), rankLine);
   if (playback)
     timing.finish(chart);
   return chart;

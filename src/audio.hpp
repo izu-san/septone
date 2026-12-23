@@ -49,6 +49,7 @@ class Engine {
   struct Command {
     int64_t frame;
     const Group *group;
+    std::optional<bool> mute = {};
   };
   Ring<Command> commands;
   std::atomic<unsigned> requested{1}, ready{};
@@ -57,9 +58,14 @@ class Engine {
   // Callback only
   int64_t submitted = 0;
   size_t background = 0;
-  std::array<Clip, 512> voices{};
+  struct Voice {
+    Clip clip;
+    const Group *group;
+    bool muted = false;
+  };
+  std::array<Voice, 512> voices{};
   size_t live = 0;
-  void start(Clip);
+  void start(Clip, const Group *group = nullptr);
 
 public:
   explicit Engine(const Song &s) : song(s) {}
@@ -71,6 +77,8 @@ public:
   void retry();
   std::optional<int64_t> edge(int lane, bool up, int64_t captureUs,
                               int offsetUs, bool audition = true);
+  void endpoint(int lane, bool up, int64_t scheduled, int64_t time,
+                std::optional<bool> mute = {});
   void mix(std::span<float> stereo, int64_t presentationUs);
 };
 int probe(int argc, char **argv);

@@ -48,7 +48,7 @@ SongDetails::SongDetails(const bms::Chart &chart, bool graphs) {
   subartist = label(chart.subartist);
   genre = label(chart.genre);
   total = static_cast<int>(chart.rules.total);
-  notes = static_cast<int>(timeline.notes.size());
+  notes = static_cast<int>(timeline.judgments);
   difficulty = chart.difficulty;
   if (!difficulty)
     difficulty = namedDifficulty(chart.subtitle);
@@ -73,7 +73,8 @@ SongDetails::SongDetails(const bms::Chart &chart, bool graphs) {
   }
   seconds = static_cast<int>(std::min<int64_t>(last / 1000000, INT32_MAX));
   for (const auto &note : timeline.notes)
-    ++types[(note.lane == 7 ? 2 : 0) + note.end.has_value()];
+    types[(note.lane == 7 ? 2 : 0) + note.end.has_value()] +=
+        1 + (note.type != bms::Hold::LN);
   if (!graphs || seconds > 3600 || timeline.notes.empty())
     return;
 
@@ -91,6 +92,8 @@ SongDetails::SongDetails(const bms::Chart &chart, bool graphs) {
     int end = (note.end.value_or(note.start) + margin) / 1000000;
     int base = note.lane == 7 ? 0 : 3;
     ++heads.at(start);
+    if (note.type != bms::Hold::LN)
+      ++heads.at(end);
     ++counts.at(start)[base + (note.end ? 0 : 2)];
     for (int t = start + 1; t <= end; t++)
       ++counts.at(t)[base + 1];

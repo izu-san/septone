@@ -975,7 +975,7 @@ if playing or result or deciding then
         for i,lane in ipairs(lanesByIndex) do
             if visible(lane) then
                 paint(lane)
-                for _,kind in ipairs({"note","lnstart","lnend","lnbody","lnactive","processed"}) do
+                for _,kind in ipairs({"note","lnstart","lnend","lnbody","lnactive","lnbodyActive","hcnstart","hcnend","hcnbody","hcnactive","hcndamage","hcnreactive","hcnbodyActive","hcnbodyReactive","hcnbodyMiss","processed"}) do
                     local id=notes[kind] and notes[kind][i]
                     local img,source=imageCell(images[id])
                     if img then

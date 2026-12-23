@@ -26,6 +26,8 @@ struct Snapshot {
   }
   unsigned held = 0;
   std::array<std::optional<size_t>, 8> heldNotes{};
+  std::array<std::optional<size_t>, 8> passing{};
+  std::array<bool, 8> gaining{};
   bool activeHold(int lane, size_t index) const {
     return heldNotes.at(lane) == index;
   }
@@ -91,6 +93,10 @@ class Attempt {
   unsigned enterHeld = 0;
   settings::Turntable motion;
   int lastAttack = 0;
+  // A failed early HCN can have a live head voice before its body begins.
+  std::array<std::optional<size_t>, 8> earlyAudio{};
+  void edge(int lane, bool down, int64_t us, bool silent, int direction,
+            bool otherHeld = false);
   void scratch(int attack, int64_t us, bool silent = false);
   size_t seen = 0;
 

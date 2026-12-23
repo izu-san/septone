@@ -452,3 +452,13 @@ draw=function() return s.number(177)==9 and s.number(176)==9 and s.number(84)==1
   skin.sample({.notes = 8, .counts = {0, 0, 0, 0, 1, 1}});
   EXPECT_TRUE(skin.visible("summary"));
 }
+TEST_F(History, ChargeConditions) {
+  for (bool cn : {true, false})
+    for (bool hcn : {true, false}) {
+      bms::ChartRules rules{.rank = 100, .total = 300, .cn = cn, .hcn = hcn};
+      auto record = finish("same", 0, 0, bms::layout(bms::Mode::Normal, 0),
+                           false, {}, rules);
+      EXPECT_FALSE(save(path, record).previous);
+      EXPECT_TRUE(read(path, "same").heading().contains(conditions(rules)));
+    }
+}
