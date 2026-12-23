@@ -4,6 +4,8 @@
 See the [ten-return baseline](../19/README.md#repeated-samples-per-return).
 This opt-in experiment changes only a disposable client.
 
+See also the [follow-up heap profiles](heap.md) for allocation sites and Lua collection controls.
+
 ## Protocol
 
 Use [#19's environment, assets and isolation](../19/README.md#reproduction)
