@@ -94,9 +94,13 @@ public:
     }
     fprintf(file,
             "# skipped=%u rejected=%u voice_loss=%u start_us=%" PRId64
-            " warmup_skips=%u\n",
+            " warmup_skips=%u late_audition=%" PRIu64 " late_endpoint=%" PRIu64
+            " late_bgm=%" PRIu64 " deferred_input=%" PRIu64
+            " deferred_bgm=%" PRIu64 "\n",
             data->skipped, data->rejected, data->voiceLoss,
-            data->measurementStart, data->warmupSkips);
+            data->measurementStart, data->warmupSkips, data->lateAudition,
+            data->lateEndpoint, data->lateBgm, data->deferredInput,
+            data->deferredBgm);
     fprintf(file, "# events=%u dropped=%u\n", data->count, data->dropped);
     bool failed = ferror(file);
     if (fclose(file) || failed || data->dropped)

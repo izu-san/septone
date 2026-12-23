@@ -39,6 +39,8 @@ target_link_libraries(septone PRIVATE window chart PkgConfig::Audio)
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(poll_comparison EXCLUDE_FROM_ALL tests/experiments/47/poll.cpp)
+    target_link_libraries(poll_comparison PRIVATE window chart PkgConfig::Media)
     add_executable(output_comparison EXCLUDE_FROM_ALL tests/experiments/46/output.cpp)
     target_link_libraries(output_comparison PRIVATE chart SDL3::SDL3 PkgConfig::Audio)
     add_executable(audio_device EXCLUDE_FROM_ALL tests/audio_device.cpp src/probe.cpp)

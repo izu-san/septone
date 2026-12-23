@@ -5,8 +5,8 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
-#include <ctime>
 #include <cstdlib>
+#include <ctime>
 #include <memory>
 #include <sndfile.h>
 namespace audio {
@@ -240,7 +240,8 @@ void Engine::auditionKey(int lane, bool up, int64_t scheduled, int64_t time) {
        scheduled - std::prev(it)->first <= it->first - scheduled))
     --it;
   if (!it->second.empty())
-    submit({frame(time), &it->second}, it->first, up ? -1 : lane);
+    submit({.frame = frame(time), .group = &it->second, .audition = true},
+           it->first, up ? -1 : lane);
 }
 void Engine::extra(int lane, bool mine, int64_t scheduled, int64_t time) {
   const auto &groups = (mine ? song.mines : song.hidden).at(lane);
@@ -309,19 +310,26 @@ void Engine::mix(std::span<float> stereo, int64_t presentationUs) {
   unsigned bg = 0, inputs = 0;
   for (size_t i = 0; i < stereo.size(); i += 2, quarters += step) {
     auto submitted = quarters / 4;
-    while (background < song.bgm.size() &&
+    while (bg < 256 && background < song.bgm.size() &&
            song.bgm[background].first <= submitted) {
-      if (bg == 256) {
-        overloaded = true;
-        break;
-      }
+      if (trace && song.bgm[background].first < submitted)
+        ++trace->lateBgm;
       start(song.bgm[background++].second);
       ++bg;
+    }
+    if (bg == 256 && background < song.bgm.size() &&
+        song.bgm[background].first <= submitted) {
+      overloaded = true;
+      if (trace)
+        ++trace->deferredBgm;
+      ++bg; // Count this block once.
     }
     while (inputs < 256) {
       auto cmd = commands.front();
       if (!cmd || cmd->frame > submitted)
         break;
+      if (trace && cmd->frame < submitted)
+        ++(cmd->audition ? trace->lateAudition : trace->lateEndpoint);
       if (cmd->mute) {
         for (size_t j = 0; j < live; ++j)
           if (voices[j].group == cmd->group)
@@ -345,6 +353,11 @@ void Engine::mix(std::span<float> stereo, int64_t presentationUs) {
       }
       commands.pop();
       ++inputs;
+    }
+    if (trace && i + 2 == stereo.size()) {
+      auto next = commands.front();
+      trace->finishInputBlock(inputs, submitted,
+                              next ? std::optional(next->frame) : std::nullopt);
     }
     float l = 0, r = 0;
     for (size_t j = 0; j < live;) {

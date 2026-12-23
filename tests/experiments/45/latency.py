@@ -174,7 +174,9 @@ def software(lines, ledger=None, *, diagnostic=False):
     lines = lines[len(stalls):]
     if len(lines) < 3 or lines[-1] != f"# events={len(lines)-3} dropped=0\n":
         raise ValueError("Incomplete latency trace")
-    counters = re.fullmatch(r"# skipped=(\d+) rejected=(\d+) voice_loss=(\d+)(?: start_us=(\d+) warmup_skips=(\d+))?\n", lines.pop(-2))
+    counters = re.fullmatch(r"# skipped=(\d+) rejected=(\d+) voice_loss=(\d+)(?: start_us=(\d+) warmup_skips=(\d+))?"
+                            r"(?: late_audition=(\d+) late_endpoint=(\d+) late_bgm=(\d+)"
+                            r" deferred_input=(\d+) deferred_bgm=(\d+))?\n", lines.pop(-2))
     if not counters:
         raise ValueError("Missing callback counters")
     records = []
@@ -192,6 +194,9 @@ def software(lines, ledger=None, *, diagnostic=False):
     if len(records) != len(lines) - 2:
         raise ValueError("Missing event")
     result = {"counters": {"skipped": int(counters[1]), "rejected": int(counters[2]), "voice_loss": int(counters[3])}}
+    if counters[6] is not None:
+        names = ("late_audition", "late_endpoint", "late_bgm", "deferred_input", "deferred_bgm")
+        result["counters"].update(zip(names, map(int, counters.groups()[5:])))
     if formats:
         result["audio"] = {"requested_frames": 256, "requested_hz": 48000,
                            "history": formats, "changed": len(formats) > 1}

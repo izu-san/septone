@@ -5,6 +5,9 @@
 #include <limits>
 #include <span>
 namespace audio {
+constexpr unsigned pollDelayMs(bool active, bool autoplay, bool replay) {
+  return active && !autoplay && !replay ? 1 : 2;
+}
 enum class Health { Starting, Live, Waiting, Stalled, Failed };
 inline Health health(bool failed, uint64_t stamp, uint64_t opened,
                      uint64_t now) {
@@ -130,6 +133,13 @@ struct LatencyTrace {
     history[formats++] = {blocks, num, den, frames, rate, frames};
   }
   unsigned skipped = 0, voiceLoss = 0, warmupSkips = 0;
+  uint64_t lateAudition{}, lateEndpoint{}, lateBgm{};
+  uint64_t deferredInput{}, deferredBgm{};
+  void finishInputBlock(unsigned consumed, int64_t lastFrame,
+                        std::optional<int64_t> nextFrame) {
+    if (consumed == 256 && nextFrame && *nextFrame <= lastFrame)
+      ++deferredInput;
+  }
   int64_t measurementStart = 0;
   bool warming = true;
   void callback(int64_t now) {
@@ -152,6 +162,7 @@ class Engine {
     const Group *group;
     std::optional<bool> mute = {};
     unsigned tag = 0;
+    bool audition = false;
   };
   Ring<Command> commands;
   LatencyTrace *trace;

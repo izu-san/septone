@@ -123,3 +123,25 @@ Keep combined signals below clipping. Cross-check fixture sequence, delivered
 edge and selected note ID one to one against the chart. Reject drift causing
 a different selection, repeated IDs or ambiguous mappings. The electrical
 result describes the designated lane only.
+
+## Software tuning before qualification
+
+[Issue #47](https://github.com/izu-san/septone/issues/47) uses a
+[paired virtual comparison](../../tests/experiments/47/README.md).
+During active manual playback the session requests a 1 ms sleep after
+publishing state. Retain 2 ms for inactive playback, autoplay and replay.
+Keep judgment clocks, timestamp correction, queue budgets and output
+settings unchanged. More frequent wakeups may increase CPU use.
+
+After playback stops the trace footer reports cumulative callback counters
+across generations. Count each command whose target frame precedes its
+consumption frame. Split audition commands (`late_audition`), endpoints
+including mute changes and extra sounds (`late_endpoint`), and background
+starts (`late_bgm`). These include immediate commands and do not imply
+audio loss. At accelerated speeds a skipped song frame can count as late
+even at the first available output frame. Count buffers with due commands
+remaining at the final frame
+after the 256-command budget separately for input (`deferred_input`) and
+background (`deferred_bgm`). A deferred command can later count as late.
+Older files omit these counters. Rejected commands and voice losses remain
+separate. Hardware limits and final qualification stay with #109.
