@@ -9,7 +9,7 @@ F2 opens an opaque settings screen in the selection window. Scale the 960 by 540
 | Song selection | Move up, Move down, Open, Parent folder |
 | Play keys | Keys 1 through 7, Scratch |
 | Commands | START, SELECT, Leave song |
-| Playback | Master volume, Show BGA, SUDDEN+, LIFT, Gauge floor |
+| Playback | Master volume, Show BGA, SUDDEN+, LIFT, Input timing, Display timing, Gauge floor |
 
 Left and Right jump to the first row of the adjacent category. Up and Down step across category boundaries. Both wrap. Enter starts capture, decreases volume by ten points (zero wraps to 100) or toggles BGA. Valid edits save immediately. F5 stages a full reset. Escape returns without reverting saved edits. F10 applies pending changes and closes. See [controller setup](controller-ux.md). Bindings and prompts update immediately. Media changes take effect at the next chart load. Keep the draft open on save failure. These editor controls are fixed.
 
@@ -28,9 +28,9 @@ See [single-song navigation](play.md) for screen transitions. Keep the original 
 
 Use `$XDG_CONFIG_HOME/septone/settings.conf` with an absolute base, falling back to `$HOME/.config` with an absolute home. Missing files use defaults without writing. Invalid, unreadable or symlink files and unresolved paths use defaults with a visible warning to repair settings.conf and restart. F10 refuses to write or apply and keeps the draft and warning visible and Escape remains available.
 
-Write version 7 with at most 2048 ASCII bytes. After the version store 17 scancodes (Up, Down, Open, Parent, reserved, START, SELECT, Leave, seven keys, Scratch, reserved), reserved zero, BGA flag, volume and map flag. A map contains its GUID and 17 button slots in keyboard order plus Scratch 2 (18 total). Only START, SELECT, play keys and scratch buttons can be bound. Append calibration count and records, then mode (0–9), duration (1–10000 ms), cover and lift (0–1000 each), SUD+ and LIFT flags. Append gauge, shift, HS-FIX, unlocked speed in hundredths, assist flags, display timing plus 500, auto timing, automatic BGA and gauge floor (0–2).
+Write version 8 with at most 2048 ASCII bytes. After the version store 17 scancodes (Up, Down, Open, Parent, reserved, START, SELECT, Leave, seven keys, Scratch, reserved), reserved zero, BGA flag, volume and map flag. A map contains its GUID and 17 button slots in keyboard order plus Scratch 2 (18 total). Only START, SELECT, play keys and scratch buttons can be bound. Append calibration count and records, then mode (0–9), duration (1–10000 ms), cover and lift (0–1000 each), SUD+ and LIFT flags. Append gauge, shift, HS-FIX, unlocked speed in hundredths, assist flags, display timing plus 500, auto timing, automatic BGA, gauge floor (0–2) and Input timing plus 500 (0–1000). Versions 1–7 retain their existing Display setting and default Input to zero.
 
-Read versions 1–6 in their original field order. Retain device choice, lane bindings, digital scratch, keyboard navigation, media and calibration. Discard obsolete command slots. Avoid guessing system buttons on a controller. Prompt for binding in selection. Pick unused keyboard bindings if defaults conflict. F10 or changing play options migrates the file. Older clients reject version 7.
+Read versions 1–7 in their original field order. Retain device choice, lane bindings, digital scratch, keyboard navigation, media and calibration. Discard obsolete command slots. Avoid guessing system buttons on a controller. Prompt for binding in selection. Pick unused keyboard bindings if defaults conflict. F10 or changing play options migrates the file. Older clients reject version 8.
 
 Create missing directories with the process umask. Check existing file writability with access(W_OK) before creating the temporary file. Refuse to save on that failure or a read-only directory. Write a private sibling with mkstemp, check write, sync and close, then atomically rename before publishing. On failure remove the temporary file and retain the old profile and active settings. Replacement publishes a new private inode (0600 subject to umask). Existing hard links keep the old contents. Use a trusted directory. Parent symlinks and concurrent path substitution are outside the protection provided here. Concurrent writers are unsupported and the last save may win. No crash durability guarantee.
 
@@ -136,3 +136,9 @@ keys. Old profiles and replays default to Assist Easy. Unlike upstream
 configuration clamping, reject missing or invalid new fields through the
 existing profile warning and replay error paths. Never overwrite invalid
 profiles or save invalid options.
+
+Enter on either timing row opens an editor. Use arrows for 1 ms,
+Shift with arrows for 10 ms, Home for zero, Enter to accept or Esc to
+cancel. Blur cancels the numeric edit. A manual Display edit disables
+auto timing. F5 outside the editor resets both offsets and auto timing
+on confirmation. See [timing signs and limits](compatibility.md#independent-timing-controls-44).

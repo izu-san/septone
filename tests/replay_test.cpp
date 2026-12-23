@@ -98,11 +98,15 @@ TEST_F(Replay, IntegrityAndCompatibility) {
   std::ifstream in(file);
   std::string bytes(std::istreambuf_iterator<char>(in), {});
   auto old = bytes.substr(65);
+  old.replace(0, 9, "septone-2");
+  old.erase(old.find('\n', old.find('\n') + 1) - 2, 2);
+  std::ofstream(file) << history::sha256(old) << '\n' << old;
+  EXPECT_EQ(replay::load(root, id, 0).inputMs, 0);
   old.replace(0, 9, "septone-1");
   old.erase(old.find('\n', old.find('\n') + 1) - 2, 2);
   std::ofstream(file) << history::sha256(old) << '\n' << old;
   EXPECT_EQ(replay::load(root, id, 0).view.bottom, 0);
-  for (auto token : {"seven-1", "septone-2"}) {
+  for (auto token : {"seven-1", "septone-3"}) {
     auto body = bytes.substr(65);
     body.at(body.find(token)) = 'X';
     std::ofstream(file) << history::sha256(body) << '\n' << body;
@@ -233,4 +237,59 @@ TEST(ReplayInput, PresentedButtons) {
   EXPECT_EQ(stage.replayButton(.8f, .9f), -1);
   stage.buttons.push_back({{0, 0, 1, 1}, 42});
   EXPECT_EQ(stage.replayButton(.25f, .25f), -1);
+}
+
+TEST_F(Replay, SignedTiming) {
+  auto chart =
+      bms::source(fs::path(REFERENCE_DIR) / "charge.bms").decode(0, true);
+  play::Timeline t(chart);
+  audio::Song song;
+  auto layout = bms::layout(bms::Mode::Normal, 0);
+  for (int ms : {-500, -30, 0, 30, 500}) {
+    auto raw = [&](int time) { return time - ms * 1000; };
+    play::Attempt a(t, song, layout, {.offset = -ms}, nullptr, ms);
+    a.engine.mix({}, 0);
+    a.tick(raw(500000));
+    a.input(0, true, raw(500000));
+    a.input(0, false, raw(1500000));
+    a.button(settings::Scratch, true, raw(2500000));
+    a.button(settings::SecondScratch, true, raw(3500000));
+    a.tick(t.finish + 30000);
+    ASSERT_GE(a.result().trace.size(), 4u);
+    for (int i = 0; i < 4; i++) {
+      EXPECT_EQ(a.result().trace[i].offset, 0);
+      EXPECT_EQ(a.result().trace[i].grade, scoring::Grade::PG);
+    }
+    a.recording.utc = 1;
+    replay::save(root, id, 0, a.recording);
+    auto saved = replay::load(root, id, 0);
+    ASSERT_EQ(saved.inputMs, ms);
+    EXPECT_EQ(saved.events.front().time, raw(500000));
+    play::Attempt b(t, song, layout, saved.view, &saved, -ms);
+    b.engine.mix({}, 0);
+    for (int us = 0; us < t.finish + 100000; us += 37000)
+      b.tick(us);
+    EXPECT_EQ(a.result().trace, b.result().trace);
+  }
+}
+TEST_F(Replay, TimingWatermark) {
+  play::Timeline t(bms::parse("#BPM 120\n#00019:0001", 0, true));
+  audio::Song song;
+  auto layout = bms::layout(bms::Mode::Normal, 0);
+  for (int ms : {-500, 0, 500})
+    for (int delta : {-1, 0, 1}) {
+      int w = 1000000 - ms * 1000;
+      play::Attempt a(t, song, layout, {}, nullptr, ms);
+      a.engine.mix({}, 0);
+      a.tick(w + 20000);
+      a.input(6, true, w + delta);
+      a.tick(t.finish + 30000);
+      EXPECT_EQ(a.view.loss, delta <= 0);
+      ASSERT_EQ(a.result().trace.size(), 1u);
+      EXPECT_EQ(a.result().trace.front().offset, -1);
+      play::Attempt b(t, song, layout, {}, &a.recording);
+      b.engine.mix({}, 0);
+      b.tick(t.finish + 30000);
+      EXPECT_EQ(a.result().trace, b.result().trace);
+    }
 }

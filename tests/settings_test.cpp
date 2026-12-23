@@ -485,7 +485,7 @@ TEST_F(Profile, DropLegacyLayout) {
   e.press(SDL_SCANCODE_F10);
   std::string current;
   std::getline(std::ifstream(file), current);
-  EXPECT_TRUE(current.starts_with("7 "));
+  EXPECT_TRUE(current.starts_with("8 "));
   Options migrated;
   migrated.view.gauge = 2;
   EXPECT_EQ(Editor(file).active, migrated);
@@ -519,7 +519,9 @@ TEST_F(Profile, GaugeFloor) {
   }
   std::string line;
   std::getline(std::ifstream(file), line);
-  ASSERT_TRUE(line.starts_with("7 "));
+  ASSERT_TRUE(line.starts_with("8 "));
+  line.erase(line.rfind(' '));
+  line[0] = '7';
   line.erase(line.rfind(' '));
   for (auto tail : {"", " -1", " 3", " x"}) {
     std::ofstream(file) << line << tail;
@@ -538,6 +540,10 @@ TEST_F(Profile, PreviousCategory) {
   e.press(SDL_SCANCODE_F2);
   e.press(SDL_SCANCODE_UP);
   EXPECT_EQ(e.selected(), GaugeFloor);
+  e.press(SDL_SCANCODE_UP);
+  EXPECT_EQ(e.selected(), DisplayTiming);
+  e.press(SDL_SCANCODE_UP);
+  EXPECT_EQ(e.selected(), InputTiming);
   e.press(SDL_SCANCODE_UP);
   EXPECT_EQ(e.selected(), LaneLift);
   e.press(SDL_SCANCODE_UP);
@@ -967,7 +973,7 @@ TEST_F(Profile, ControllerCaptureAndOff) {
   for (auto k :
        {SDL_SCANCODE_F2, SDL_SCANCODE_F3, SDL_SCANCODE_TAB, SDL_SCANCODE_F10})
     e.press(k);
-  EXPECT_EQ(std::ifstream(file).get(), '7');
+  EXPECT_EQ(std::ifstream(file).get(), '8');
   Editor again(file);
   EXPECT_TRUE(again.warning.empty());
   EXPECT_TRUE(again.active.pad.guid.empty());
@@ -1415,8 +1421,8 @@ TEST_F(Profile, CoverAndLiftSwitches) {
   for (bool lifted : {true, false}) {
     Editor e(file);
     for (auto key : {SDL_SCANCODE_F2, SDL_SCANCODE_UP, SDL_SCANCODE_UP,
-                     SDL_SCANCODE_RETURN, SDL_SCANCODE_UP, SDL_SCANCODE_RETURN,
-                     SDL_SCANCODE_F10})
+                     SDL_SCANCODE_UP, SDL_SCANCODE_UP, SDL_SCANCODE_RETURN,
+                     SDL_SCANCODE_UP, SDL_SCANCODE_RETURN, SDL_SCANCODE_F10})
       e.press(key);
     auto v = Editor(file).active.view;
     EXPECT_EQ(v.lifted, lifted);
@@ -1464,4 +1470,53 @@ TEST_F(Profile, CoverScratchJudgments) {
   EXPECT_EQ(edited.view.options.view.cover, 211);
   ASSERT_EQ(baseline.result().trace.size(), 2u);
   EXPECT_EQ(edited.result().trace, baseline.result().trace);
+}
+
+TEST_F(Profile, TimingEditor) {
+  Editor e(file);
+  e.active.view.autoTiming = true;
+  for (auto key : {SDL_SCANCODE_F2, SDL_SCANCODE_UP, SDL_SCANCODE_UP,
+                   SDL_SCANCODE_RETURN, SDL_SCANCODE_LEFT, SDL_SCANCODE_RETURN})
+    e.press(key);
+  EXPECT_EQ(Editor(file).active.view.offset, -1);
+  EXPECT_FALSE(e.active.view.autoTiming);
+}
+
+TEST_F(Profile, TimingPersistenceAndMigration) {
+  Options o;
+  o.view.offset = -42;
+  o.view.autoTiming = true;
+  save(file, o);
+  std::string line;
+  std::getline(std::ifstream(file), line);
+  ASSERT_TRUE(line.ends_with(" 500"));
+  line.erase(line.rfind(' '));
+  line[0] = '7';
+  std::ofstream(file) << line;
+  Editor e(file);
+  EXPECT_EQ(e.active, o);
+  for (auto key : {SDL_SCANCODE_F2, SDL_SCANCODE_UP, SDL_SCANCODE_UP,
+                   SDL_SCANCODE_UP, SDL_SCANCODE_RETURN})
+    e.press(key);
+  for (int i = 0; i < 51; i++)
+    e.press(SDL_SCANCODE_RIGHT, true);
+  e.press(SDL_SCANCODE_RETURN);
+  o.inputMs = 500;
+  EXPECT_EQ(Editor(file).active, o);
+  e.press(SDL_SCANCODE_RETURN);
+  e.press(SDL_SCANCODE_HOME);
+  e.press(SDL_SCANCODE_F5);
+  e.press(SDL_SCANCODE_ESCAPE);
+  EXPECT_EQ(e.values(), o);
+  e.press(SDL_SCANCODE_RETURN);
+  for (int i = 0; i < 101; i++)
+    e.press(SDL_SCANCODE_DOWN, true);
+  e.press(SDL_SCANCODE_RETURN);
+  o.inputMs = -500;
+  EXPECT_EQ(Editor(file).active, o);
+  e.press(SDL_SCANCODE_F5);
+  e.press(SDL_SCANCODE_F10);
+  EXPECT_EQ(Editor(file).active, Options{});
+  o.inputMs = 501;
+  EXPECT_THROW(save(file, o), std::exception);
 }

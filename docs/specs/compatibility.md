@@ -135,3 +135,34 @@ preload. Keep the skin sample order unchanged. Suppress the panel if
 a relocated lane, gauge or BGA intersects it. Close on START release,
 SELECT, focus or device loss and scene changes. START alone and a tap
 released before the next frame leave no overlay.
+
+### Independent timing controls (#44)
+
+Use signed milliseconds from −500 to +500, zero by default. Input timing
+is shared by keyboard and controller in a profile. Add it once to the
+ordered song time of every edge including scratch, releases and loss of
+focus. Positive judges later. A hit 30 ms FAST becomes exact at +30,
+one 30 ms SLOW at −30. Keep scheduled minus judged time for FAST/SLOW
+and the result histogram. Check both labels and the timing graph with
+the installed WMII_FHD skin. Auto timing changes Display only.
+Positive Display timing advances the lane clock, including scroll and
+duration. Never shift the audio anchor, BGM, BGA clock or score with it.
+
+Use signed microseconds internally. Preserve the 20 ms late-delivery
+watermark W on the unadjusted clock. Clamp incoming time to at least
+W + 1 before recording. Process deadlines through W plus Input, or
+strictly before the corrected edge on input. Shift mine and hold checks
+with the judge. Use the original event clock for keysound submission
+and press animation. Convert judgment timestamps back for miss effects.
+Keep observation-based animations on the scene clock. Finish on the
+original clock with the existing five seconds of padding and flush the
+judge through chart end. Failure still follows actual judgments.
+
+Ignore input before the first audio anchor. A callback stall keeps the
+last anchor until playback aborts, so releases still count. No added
+preroll. The earliest reachable judgment is the first accepted capture
+plus Input. At +500 ms with capture starting at zero, notes at 0 or
+100 ms cannot be hit exactly. A note at 500 ms can.
+Verify fixed traces for keys, scratch and holds at both limits and zero,
+including late delivery, retry and replay. Compare isolated impulse
+latency and BGM PCM independently of the configured offset.

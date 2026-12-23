@@ -156,6 +156,12 @@ struct Prism {
         return std::to_string(c.stopMs);
       }
     }
+    if (id == InputTiming || id == DisplayTiming) {
+      int ms = id == InputTiming ? draft.inputMs : draft.view.offset;
+      if (id == item)
+        ms = editor.editingTiming().value_or(ms);
+      return std::format("{:+} ms", ms);
+    }
     if (id == LaneCover || id == LaneLift) {
       bool cover = id == LaneCover;
       bool enabled = cover ? draft.view.sudden : draft.view.lifted;
@@ -200,7 +206,7 @@ struct Prism {
         box(240, y + 19, 276, 1, divider);
       auto key = value(id);
       double w = key != "—" && key.size() > 2 ? 68 : 40;
-      if (id == LaneCover || id == LaneLift)
+      if (id >= LaneCover && id <= DisplayTiming)
         w = 104;
       label(259, y + 6, 240 - w, 17, caption(id), current ? onFocus : text,
             current);
@@ -324,7 +330,10 @@ struct Prism {
     else if (item >= Volume && item <= GaugeFloor) {
       label(568, 111, 310, 12, "PLAYBACK DEFAULTS", secondary, true);
       label(746, 222, 290, 42, value(item), text, true, Center);
-      if (item == Volume) {
+      if (item == InputTiming || item == DisplayTiming) {
+        label(746, 266, 324, 16, "Range   -500 to +500 ms", secondary, false,
+              Center);
+      } else if (item == Volume) {
         for (int i = 0; i < 10; ++i)
           box(610 + i * 28, 252, 21, 14,
               i < draft.volume / 10 ? focus : divider, 3);
@@ -347,6 +356,10 @@ struct Prism {
       help = "Enter lowers volume by 10%. Zero wraps to 100%.";
     if (item == LaneCover || item == LaneLift)
       help = "Enter toggles. Stored amount in thousandths.";
+    if (item == InputTiming)
+      help = "Positive judges later. Negative judges earlier.";
+    if (item == DisplayTiming)
+      help = "Positive advances notes. Editing turns off Auto.";
     if (item == GaugeFloor)
       help = "Enter cycles the Best and Under gauge floor.";
     if (item == ShowBga)
@@ -377,6 +390,14 @@ struct Prism {
   void footer() {
     box(0, 480, 960, 60, panel);
     box(0, 480, 960, 1, divider);
+    if (editor.editingTiming()) {
+      hint(23, 68, "Arrows", "1 ms");
+      hint(175, 120, "Shift + arrows", "10 ms");
+      hint(420, 60, "Home", "Zero");
+      hint(606, 60, "Enter", "Accept");
+      hint(788, 46, "Esc", "Cancel");
+      return;
+    }
     if (editor.capturing()) {
       hint(23, 42, "F2", "Cancel");
       if (editor.controller)

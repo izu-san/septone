@@ -18,6 +18,7 @@ void check(bool ok) {
 void validate(const Data &d) {
   settings::Options options;
   options.view = d.view;
+  options.inputMs = d.inputMs;
   check(options.error().empty() && d.utc > 0 && d.utc <= 253402300799LL &&
         d.placement < 16777216 && d.events.size() <= limit &&
         d.choices.size() <= limit);
@@ -32,18 +33,20 @@ void validate(const Data &d) {
     previous = e.time;
   }
 }
-std::string encode(const std::string &id, const Data &d, bool legacy = false) {
+std::string encode(const std::string &id, const Data &d, int version = 3) {
   validate(d);
   std::ostringstream o;
   auto &v = d.view;
-  o << (legacy ? "septone-1" : "septone-2") << " seven-1 " << id << ' ' << d.utc
-    << ' ' << d.placement << ' ' << d.branch << '\n'
+  o << "septone-" << version << " seven-1 " << id << ' ' << d.utc << ' '
+    << d.placement << ' ' << d.branch << '\n'
     << v.mode << ' ' << v.duration << ' ' << v.cover << ' ' << v.lift << ' '
     << v.sudden << ' ' << v.lifted << ' ' << v.assist << ' ' << v.offset << ' '
     << v.autoTiming << ' ' << v.autoBga << ' ' << v.gauge << ' ' << v.shift
     << ' ' << v.fix << ' ' << v.speed;
-  if (!legacy)
+  if (version >= 2)
     o << ' ' << v.bottom;
+  if (version >= 3)
+    o << ' ' << d.inputMs;
   o << '\n';
   for (auto n : d.counts)
     o << n << ' ';
@@ -90,7 +93,8 @@ Data load(const Path &root, const std::string &id, int slot) {
   auto body = bytes.substr(65);
   check(bytes.substr(0, 65) == history::sha256(body) + "\n" &&
         (body.starts_with("septone-1 seven-1 " + id + " ") ||
-         body.starts_with("septone-2 seven-1 " + id + " ")));
+         body.starts_with("septone-2 seven-1 " + id + " ") ||
+         body.starts_with("septone-3 seven-1 " + id + " ")));
   std::istringstream in(body);
   std::string format, rules, chart;
   Data d;
@@ -99,8 +103,11 @@ Data load(const Path &root, const std::string &id, int slot) {
       v.mode >> v.duration >> v.cover >> v.lift >> v.sudden >> v.lifted >>
       v.assist >> v.offset >> v.autoTiming >> v.autoBga >> v.gauge >> v.shift >>
       v.fix >> v.speed;
-  if (format == "septone-2")
+  int version = format.back() - '0';
+  if (version >= 2)
     in >> v.bottom;
+  if (version >= 3)
+    in >> d.inputMs;
   for (auto &n : d.counts)
     in >> n;
   size_t count{};
@@ -119,7 +126,7 @@ Data load(const Path &root, const std::string &id, int slot) {
   }
   // Reject noncanonical numbers (including signed unsigned fields) and trailing
   // bytes.
-  check(encode(id, d, format == "septone-1") == body);
+  check(encode(id, d, version) == body);
   return d;
 }
 void save(const Path &root, const std::string &id, int slot, const Data &d) {
