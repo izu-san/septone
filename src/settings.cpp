@@ -41,6 +41,9 @@ constexpr Field fields[] = {{"Move up", select},
                             {"Input timing", 0},
                             {"Display timing", 0},
                             {"Gauge floor", 0},
+                            {"Output", 0},
+                            {"Request", 0},
+                            {"Reconnect", 0},
                             {"Axis", 0},
                             {"Direction", 0},
                             {"Travel (counts)", 0},
@@ -60,6 +63,7 @@ constexpr int playItems[] = {Key1, Key2, Key3, Key4, Key5, Key6, Key7, Scratch};
 constexpr int commands[] = {Start, Select, Leave};
 constexpr int media[] = {Volume,      ShowBga,       LaneCover, LaneLift,
                          InputTiming, DisplayTiming, GaugeFloor};
+constexpr int audioItems[] = {Sink, Buffer, RetryAudio};
 constexpr Category groups[] = {{"Song selection", selectionItems},
                                {"Play keys", playItems},
                                {"Commands", commands},
@@ -119,7 +123,7 @@ Options read(const fs::path &file) {
   in.imbue(std::locale::classic());
   Options o;
   int version;
-  if (!(in >> version) || version < 1 || version > 8 ||
+  if (!(in >> version) || version < 1 || version > 9 ||
       (version < 3 && raw.size() > 512))
     throw std::runtime_error("Unknown settings version");
   constexpr int legacy[] = {
@@ -213,6 +217,15 @@ Options read(const fs::path &file) {
       throw std::runtime_error("Invalid input timing");
     o.inputMs = offset - 500;
   }
+  if (version == 9) {
+    std::string encoded;
+    if (!(in >> o.bufferFrames >> encoded) || encoded.size() % 2 ||
+        !encoded.starts_with("00"))
+      throw std::runtime_error("Invalid audio request");
+    auto digit = [](char c) { return c <= '9' ? c - '0' : c - 'a' + 10; };
+    for (size_t i = 2; i < encoded.size(); i += 2)
+      o.sink += char(16 * digit(encoded[i]) + digit(encoded[i + 1]));
+  }
   if (version == 5 && v.mode > 2)
     throw std::runtime_error("Invalid legacy layout");
   if (!(in >> std::ws).eof() || !o.error().empty())
@@ -220,7 +233,10 @@ Options read(const fs::path &file) {
   return o;
 }
 } // namespace
-std::span<const Category> categories(bool controller) {
+std::span<const Category> categories(bool controller, bool audioPage) {
+  static constexpr Category outputs[] = {{"Audio", audioItems}};
+  if (audioPage)
+    return outputs;
   if (controller)
     return padGroups;
   return groups;
@@ -267,6 +283,16 @@ std::string Options::error() const {
     return "Invalid lane settings";
   if (inputMs < -500 || inputMs > 500)
     return "Invalid input timing";
+  if ((bufferFrames != 64 && bufferFrames != 128 && bufferFrames != 256 &&
+       bufferFrames != 512) ||
+      sink.size() > 255 || std::ranges::any_of(sink, [](unsigned char c) {
+        return c < 32 || c == 127;
+      }))
+    return "Invalid audio request";
+  const char *cursor = sink.c_str();
+  while (*cursor)
+    if (SDL_StepUTF8(&cursor, nullptr) == 0xfffd)
+      return "Invalid output name";
   if (volume < 0 || volume > 100 || volume % 10)
     return "Invalid volume";
   for (int i = 0; i < Count; ++i) {
@@ -330,7 +356,18 @@ void save(const fs::path &file, const Options &o) {
         v.gauge, v.shift, v.fix, v.speed, v.assist, v.offset + 500,
         int(v.autoTiming), int(v.autoBga), v.bottom, o.inputMs + 500})
     data += " " + std::to_string(value);
+  if (!o.sink.empty() || o.bufferFrames != 256) {
+    data[0] = '9';
+    data += " " + std::to_string(o.bufferFrames) + " 00";
+    constexpr char hex[] = "0123456789abcdef";
+    for (unsigned char c : o.sink) {
+      data += hex[c >> 4];
+      data += hex[c % 16];
+    }
+  }
   data += "\n";
+  if (data.size() > 2048)
+    throw std::runtime_error("Settings too large");
   auto temp = file.string() + ".XXXXXX";
   int fd = mkstemp(temp.data());
   if (fd < 0)
@@ -392,6 +429,8 @@ bool Editor::apply(Edit edit) {
     candidate.pad = active.pad;
   try {
     save(file, candidate);
+    retryAudio |= active.sink != candidate.sink ||
+                  active.bufferFrames != candidate.bufferFrames;
     active = std::move(candidate);
     if (includePad)
       chosen = pending;
@@ -438,6 +477,26 @@ void Editor::blur() {
   capture = false;
   message.clear();
 }
+void Editor::selectTab(size_t index) {
+  if (!draft || capture || timing || index >= 8)
+    return;
+  bool enterController = !controller && index >= 5;
+  controller = index >= 5;
+  audioPage = index == 4;
+  section = controller ? index - 5 : audioPage ? 0 : index;
+  row = 0;
+  if (enterController)
+    preselect();
+}
+void Editor::clickTab(float x, float y, int width, int height) {
+  if (width <= 0 || height <= 0)
+    return;
+  double scale = std::min(width / 960., height / 540.);
+  double u = (x - width / 2.) / scale + 480,
+         v = (y - height / 2.) / scale + 270;
+  if (u >= 14 && u < 196 && v >= 113 && v < 465)
+    selectTab(size_t((v - 113) / 44));
+}
 void Editor::press(SDL_Scancode code, bool shift) {
   code = normalize(code);
   message.clear();
@@ -449,6 +508,7 @@ void Editor::press(SDL_Scancode code, bool shift) {
       browsed = false;
       cache.clear();
       controller = false;
+      audioPage = false;
       for (auto &[_, device] : devices.connected) {
         device.button.clear();
         device.axis.clear();
@@ -497,7 +557,7 @@ void Editor::press(SDL_Scancode code, bool shift) {
     }
     return;
   }
-  auto sections = categories(controller);
+  auto sections = categories(controller, audioPage);
   auto n = sections.size();
   switch (code) {
   case SDL_SCANCODE_ESCAPE:
@@ -505,8 +565,7 @@ void Editor::press(SDL_Scancode code, bool shift) {
     break;
   case SDL_SCANCODE_LEFT:
   case SDL_SCANCODE_RIGHT:
-    section = (section + (code == SDL_SCANCODE_LEFT ? n - 1 : 1)) % n;
-    row = 0;
+    selectTab((tab() + (code == SDL_SCANCODE_LEFT ? 7 : 1)) % 8);
     break;
   case SDL_SCANCODE_UP:
     if (!row) {
@@ -522,10 +581,7 @@ void Editor::press(SDL_Scancode code, bool shift) {
     }
     break;
   case SDL_SCANCODE_F3:
-    controller = !controller;
-    if (controller)
-      preselect();
-    section = row = 0;
+    selectTab(controller ? 0 : 5);
     break;
   case SDL_SCANCODE_TAB:
     if (controller) {
@@ -572,6 +628,20 @@ void Editor::press(SDL_Scancode code, bool shift) {
     } else if (selected() == GaugeFloor) {
       draft->view.bottom = (draft->view.bottom + 1) % 3;
       apply();
+    } else if (selected() == Sink) {
+      auto it = sinks.find(draft->sink);
+      if (draft->sink.empty())
+        it = sinks.begin();
+      else if (it != sinks.end())
+        ++it;
+      draft->sink = it == sinks.end() ? "" : *it;
+      apply();
+    } else if (selected() == Buffer) {
+      draft->bufferFrames =
+          draft->bufferFrames == 512 ? 64 : draft->bufferFrames * 2;
+      apply();
+    } else if (selected() == RetryAudio) {
+      retryAudio = true;
     } else if (selected() == Volume) {
       draft->volume = draft->volume ? draft->volume - 10 : 100;
       apply();
@@ -613,9 +683,9 @@ std::string Editor::footer() const {
   if (offerSetup())
     return "Press a controller button to set up your deck";
   if (active.pad.guid.empty() && !devices.connected.empty())
-    return "F2 then F3    Choose a controller and assign buttons";
+    return "F2   Controller    Choose a controller and assign buttons";
   if (!active.pad.guid.empty() && !current())
-    return "Controller unavailable. F2 then F3 to choose a device.";
+    return "Controller unavailable. Choose a device in F2 settings.";
   if (!active.pad.guid.empty() &&
       (!active.pad.buttons[Start] || !active.pad.buttons[Select]))
     return "F2 Settings    Bind START and SELECT in Controller > System "
@@ -624,8 +694,8 @@ std::string Editor::footer() const {
       (!active.pad.buttons[Key1] ||
        (!active.calibration().axis &&
         !(active.pad.buttons[Scratch] && active.pad.buttons[SecondScratch]))))
-    return "F2 then F3    Assign Key 1 and turn the platter on Scratch in Play "
-           "keys";
+    return "F2   Controller keys    Assign Key 1 and turn the platter on "
+           "Scratch";
   return {};
 }
 } // namespace settings

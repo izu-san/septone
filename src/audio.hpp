@@ -5,6 +5,19 @@
 #include <limits>
 #include <span>
 namespace audio {
+enum class Health { Starting, Live, Waiting, Stalled, Failed };
+inline Health health(bool failed, uint64_t stamp, uint64_t opened,
+                     uint64_t now) {
+  if (failed)
+    return Health::Failed;
+  auto since = stamp ? stamp : opened;
+  auto age = now > since ? now - since : 0;
+  if (age > 5000)
+    return Health::Stalled;
+  if (!stamp)
+    return Health::Starting;
+  return age > 500 ? Health::Waiting : Health::Live;
+}
 using Clip = std::span<const float>;
 using Group = std::vector<Clip>;
 struct Song {
@@ -90,7 +103,8 @@ struct LatencyTrace {
       auto &last = history[formats - 1];
       if (last.numerator == num && last.denominator == den &&
           last.streamRate == rate &&
-          std::max(last.maxFrames, frames) - std::min(last.frames, frames) <= 1) {
+          std::max(last.maxFrames, frames) - std::min(last.frames, frames) <=
+              1) {
         last.frames = std::min(last.frames, frames);
         last.maxFrames = std::max(last.maxFrames, frames);
         return;

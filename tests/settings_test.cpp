@@ -85,7 +85,8 @@ TEST_F(Setup, TurnOnScratch) {
 TEST_F(Setup, MediaAndKeyboardAutoSave) {
   Editor e(file);
   for (auto key : {SDL_SCANCODE_F2, SDL_SCANCODE_RETURN, SDL_SCANCODE_P,
-                   SDL_SCANCODE_LEFT, SDL_SCANCODE_RETURN, SDL_SCANCODE_ESCAPE})
+                   SDL_SCANCODE_RIGHT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RIGHT,
+                   SDL_SCANCODE_RETURN, SDL_SCANCODE_ESCAPE})
     e.press(key);
   EXPECT_EQ(e.active.keys[Up], SDL_SCANCODE_P);
   EXPECT_EQ(e.active.volume, 90);
@@ -183,7 +184,8 @@ TEST_F(Setup, PreserveOffAcrossTabsAndCalibration) {
   setup(again);
   EXPECT_EQ(again.current(), 0u);
   again.press(SDL_SCANCODE_TAB);
-  again.press(SDL_SCANCODE_LEFT);
+  again.press(SDL_SCANCODE_RIGHT);
+  again.press(SDL_SCANCODE_RIGHT);
   again.press(SDL_SCANCODE_RETURN);
   again.press(SDL_SCANCODE_ESCAPE);
   auto saved = Editor(file).active;
@@ -219,7 +221,8 @@ TEST_F(Setup, DeleteOnTwinDoesNotSwitchInstance) {
 TEST_F(Setup, NoStaleLearning) {
   Editor e(file);
   setup(e);
-  for (auto k : {SDL_SCANCODE_LEFT, SDL_SCANCODE_UP, SDL_SCANCODE_RETURN})
+  for (auto k : {SDL_SCANCODE_RIGHT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_UP,
+                 SDL_SCANCODE_RETURN})
     e.press(k);
   ASSERT_EQ(e.selected(), SecondScratch);
   turn(0);
@@ -463,7 +466,7 @@ TEST_F(Profile, SessionEvents) {
 TEST_F(Profile, CategoriesAndMedia) {
   Editor e(file);
   for (auto k : {SDL_SCANCODE_F2, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RETURN,
-                 SDL_SCANCODE_LEFT, SDL_SCANCODE_LEFT, SDL_SCANCODE_LEFT,
+                 SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RIGHT,
                  SDL_SCANCODE_RETURN, SDL_SCANCODE_DOWN, SDL_SCANCODE_RETURN,
                  SDL_SCANCODE_F10})
     e.press(k);
@@ -494,8 +497,8 @@ TEST_F(Profile, DropLegacyLayout) {
 TEST_F(Profile, VolumeWrap) {
   Editor e(file);
   for (int step = 1; step <= 11; ++step) {
-    for (auto k : {SDL_SCANCODE_F2, SDL_SCANCODE_LEFT, SDL_SCANCODE_RETURN,
-                   SDL_SCANCODE_F10})
+    for (auto k : {SDL_SCANCODE_F2, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RIGHT,
+                   SDL_SCANCODE_RIGHT, SDL_SCANCODE_RETURN, SDL_SCANCODE_F10})
       e.press(k);
     EXPECT_EQ(e.active.volume, step == 11 ? 100 : 100 - 10 * step);
   }
@@ -507,6 +510,90 @@ TEST_F(Profile, CanonicalEnter) {
                  SDL_SCANCODE_KP_ENTER, SDL_SCANCODE_F10})
     e.press(k);
   EXPECT_EQ(Editor(file).active.keys[Key1], SDL_SCANCODE_RETURN);
+}
+
+TEST_F(Profile, UnifiedSettings) {
+  Editor e(file);
+  e.press(SDL_SCANCODE_F2);
+  for (int i = 0; i < 4; i++)
+    e.press(SDL_SCANCODE_RIGHT);
+  EXPECT_EQ(e.selected(), Sink);
+  e.press(SDL_SCANCODE_RIGHT);
+  EXPECT_TRUE(e.controller);
+  e.press(SDL_SCANCODE_LEFT);
+  EXPECT_EQ(e.selected(), Sink);
+}
+TEST_F(Profile, SidebarDraftAndCapture) {
+  Editor e(file);
+  e.press(SDL_SCANCODE_F2);
+  e.press(SDL_SCANCODE_RETURN);
+  e.clickTab(90, 311, 960, 540);
+  e.press(SDL_SCANCODE_F3);
+  EXPECT_TRUE(e.capturing());
+  EXPECT_EQ(e.selected(), Up);
+  e.press(SDL_SCANCODE_F2);
+  for (int i = 0; i < 8; i++) {
+    e.clickTab(240, (135 + 44 * i) * 8.f / 3, 2560, 1440);
+    EXPECT_EQ(e.tab(), i);
+    ASSERT_TRUE(settings::render(e));
+  }
+  e.press(SDL_SCANCODE_RIGHT);
+  EXPECT_EQ(e.selected(), Up);
+  e.clickTab(96, 428, 1024, 768);
+  ASSERT_EQ(e.selected(), Sink);
+  e.sinks = {"Device A"};
+  e.press(SDL_SCANCODE_F5);
+  e.press(SDL_SCANCODE_RETURN);
+  EXPECT_FALSE(e.retryAudio);
+  e.press(SDL_SCANCODE_RIGHT);
+  EXPECT_TRUE(e.dirty());
+  e.press(SDL_SCANCODE_ESCAPE);
+  EXPECT_TRUE(e.active.sink.empty());
+}
+TEST_F(Profile, AudioSaveFailureAndRecovery) {
+  Editor e(file);
+  e.press(SDL_SCANCODE_F2);
+  e.clickTab(100, 311, 960, 540);
+  e.sinks = {"Device A"};
+  std::ofstream(file.parent_path()) << "Blocked";
+  e.press(SDL_SCANCODE_RETURN);
+  EXPECT_FALSE(e.retryAudio);
+  EXPECT_TRUE(e.dirty());
+  EXPECT_TRUE(e.active.sink.empty());
+  fs::remove(file.parent_path());
+  e.press(SDL_SCANCODE_RIGHT);
+  e.press(SDL_SCANCODE_F10);
+  EXPECT_TRUE(e.retryAudio);
+  Editor restored(file);
+  EXPECT_EQ(restored.active.sink, "Device A");
+  restored.press(SDL_SCANCODE_F2);
+  restored.clickTab(100, 311, 960, 540);
+  restored.press(SDL_SCANCODE_RETURN);
+  EXPECT_TRUE(restored.active.sink.empty());
+  for (int frames : {512, 64, 128, 256}) {
+    restored.clickTab(100, 311, 960, 540);
+    restored.press(SDL_SCANCODE_DOWN);
+    restored.press(SDL_SCANCODE_RETURN);
+    EXPECT_EQ(Editor(file).active.bufferFrames, frames);
+  }
+  restored.retryAudio = false;
+  restored.press(SDL_SCANCODE_DOWN);
+  restored.press(SDL_SCANCODE_RETURN);
+  EXPECT_TRUE(restored.retryAudio);
+}
+TEST_F(Profile, AudioRequest) {
+  Editor e(file);
+  e.sinks = {"Sink A", "Sink B"};
+  for (auto k : {SDL_SCANCODE_F2, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RIGHT,
+                 SDL_SCANCODE_RIGHT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RETURN,
+                 SDL_SCANCODE_DOWN, SDL_SCANCODE_RETURN})
+    e.press(k);
+  auto saved = Editor(file).active;
+  EXPECT_EQ(saved.sink, "Sink A");
+  EXPECT_EQ(saved.bufferFrames, 512);
+  saved.bufferFrames = 17;
+  EXPECT_THROW(save(file, saved), std::exception);
+  EXPECT_EQ(Editor(file).active.bufferFrames, 512);
 }
 
 TEST_F(Profile, GaugeFloor) {
@@ -553,6 +640,9 @@ TEST_F(Profile, PreviousCategory) {
   e.press(SDL_SCANCODE_UP);
   EXPECT_EQ(e.selected(), Volume);
   e.press(SDL_SCANCODE_RIGHT);
+  EXPECT_EQ(e.selected(), Sink);
+  for (int i = 0; i < 4; i++)
+    e.press(SDL_SCANCODE_RIGHT);
   EXPECT_EQ(e.selected(), Up);
   e.press(SDL_SCANCODE_RIGHT);
   e.press(SDL_SCANCODE_UP);
@@ -1056,7 +1146,7 @@ TEST_F(Profile, TurntableDraftRoutingAndPersistence) {
   e.devices.add(1, id, "Test");
   e.devices.add(2, other, "Other");
   for (auto key : {SDL_SCANCODE_F2, SDL_SCANCODE_F3, SDL_SCANCODE_TAB,
-                   SDL_SCANCODE_LEFT, SDL_SCANCODE_RETURN})
+                   SDL_SCANCODE_RIGHT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RETURN})
     e.press(key);
   ASSERT_EQ(e.selected(), Axis);
   EXPECT_FALSE(e.capturing());
@@ -1096,8 +1186,9 @@ TEST_F(Profile, TurntableDraftRoutingAndPersistence) {
   EXPECT_EQ(again.active.calibrations.at(id).axis, 1);
   EXPECT_EQ(again.active.calibrations.at(other).stopMs, 150);
   again.devices.add(3, id, "Reconnected");
-  for (auto key : {SDL_SCANCODE_F2, SDL_SCANCODE_F3, SDL_SCANCODE_TAB,
-                   SDL_SCANCODE_LEFT, SDL_SCANCODE_DELETE, SDL_SCANCODE_ESCAPE})
+  for (auto key :
+       {SDL_SCANCODE_F2, SDL_SCANCODE_F3, SDL_SCANCODE_TAB, SDL_SCANCODE_RIGHT,
+        SDL_SCANCODE_RIGHT, SDL_SCANCODE_DELETE, SDL_SCANCODE_ESCAPE})
     again.press(key);
   EXPECT_TRUE(again.active.pad.guid.empty());
   EXPECT_FALSE(again.active.calibrations.contains(id));

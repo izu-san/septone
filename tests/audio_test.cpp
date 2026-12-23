@@ -441,3 +441,12 @@ TEST(Audio, MemoryHeadroom) {
   EXPECT_EQ(available(), 0);
   fs::remove_all(proc);
 }
+TEST(Audio, OutputHealth) {
+  EXPECT_EQ(health(false, 0, 100, 5100), Health::Starting);
+  EXPECT_EQ(health(false, 0, 100, 5101), Health::Stalled);
+  EXPECT_EQ(health(false, 100, 50, 600), Health::Live);
+  EXPECT_EQ(health(false, 100, 50, 601), Health::Waiting);
+  EXPECT_EQ(health(false, 100, 50, 5101), Health::Stalled);
+  EXPECT_EQ(health(true, 5100, 50, 5101), Health::Failed);
+  EXPECT_EQ(health(false, 5101, 50, 5101), Health::Live);
+}

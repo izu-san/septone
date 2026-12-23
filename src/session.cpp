@@ -887,7 +887,7 @@ Destination run(SDL_Window *selection, const fs::path &path,
         if (editor && !saved)
           editor->remember(s.options.view, s.options.visible);
         device.emplace(engine);
-        device->open();
+        device->open(options.sink, options.bufferFrames);
         last = SDL_GetTicks();
       }
       if (device) {
