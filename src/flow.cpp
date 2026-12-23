@@ -16,6 +16,8 @@ void Flow::prepared(const Snapshot &s) {
 }
 void Flow::release(bool pad) {
   held[pad] = 0;
+  showAmounts = false;
+  repeatDirection = 0;
   earlyResult &= held[!pad];
   lastStart = both = -1;
   if (pad)
@@ -30,6 +32,8 @@ void Flow::begin(int64_t now) {
   cancelled = false;
   fade = ready = both = lastStart = -1;
   released = now;
+  showAmounts = false;
+  repeatDirection = 0;
   for (auto &mask : held)
     mask &= (1u << Start) | (1u << Select);
   motion = {};
@@ -40,15 +44,26 @@ void Flow::configureSpeed(const Timeline &t, const LaneView &v) {
 }
 void Flow::adjust(Snapshot &s, int direction) {
   auto &v = s.options.view;
+  if (closing || pressed(Start) == pressed(Select))
+    return;
   if (pressed(Select)) {
     v.duration = std::clamp(v.duration + direction, 1, 10000);
     s.manualSpeed = 0;
-  } else if (pressed(Start)) {
-    if (v.sudden || !v.lifted) {
-      v.cover = std::clamp(v.cover + direction, 0, 1000);
-      s.manualSpeed = 0;
+  } else {
+    showAmounts = true;
+    int before = v.effectiveCover();
+    if (v.sudden) {
+      int next = std::clamp(before + direction, 0, v.coverLimit());
+      if (next != before)
+        v.cover = next;
+    } else if (v.lifted) {
+      int next = std::clamp(v.effectiveLift() - direction, 0, 900);
+      if (next != v.effectiveLift())
+        v.lift = next;
     } else
-      v.lift = std::clamp(v.lift - direction, 0, 1000);
+      v.cover = std::clamp(v.cover + direction, 0, 1000);
+    if (before != v.effectiveCover())
+      s.manualSpeed = 0;
   }
 }
 void Flow::edge(Snapshot &s, int action, bool down, bool pad, int64_t now,
@@ -64,8 +79,15 @@ void Flow::edge(Snapshot &s, int action, bool down, bool pad, int64_t now,
   if (carried || old == pressed(action))
     return;
   bool system = action == Start || action == Select;
-  if (system)
+  if (system) {
     released = now;
+    showAmounts = false;
+  }
+  bool scratch = action == Scratch || action == SecondScratch;
+  if (system || scratch)
+    repeatDirection = 0;
+  if (action == Select && down)
+    lastStart = -1;
   if (!down) {
     earlyResult &= ~bit;
     return;
@@ -83,21 +105,35 @@ void Flow::edge(Snapshot &s, int action, bool down, bool pad, int64_t now,
     } else if (closeRequested < 0)
       closeRequested = now;
   } else if (s.screen == Screen::Game) {
-    if (s.skin.autoplay || s.skin.playback)
+    if (closing || s.skin.autoplay || s.skin.playback)
       return;
     auto &v = s.options.view;
     if (action == Start && !pressed(Select)) {
-      if (lastStart >= 0 && now - lastStart < 500000) {
+      if (startPad == pad && lastStart >= 0 && now >= lastStart &&
+          now - lastStart < 500000) {
+        showAmounts = true;
+        int before = v.effectiveCover();
         v.sudden = !v.sudden;
-        s.manualSpeed = 0;
+        if (before != v.effectiveCover())
+          s.manualSpeed = 0;
         lastStart = -1;
-      } else
+      } else {
+        startPad = pad;
         lastStart = now;
+      }
     }
     if (pressed(Start) == pressed(Select))
       return;
-    if (action == Scratch || action == SecondScratch)
-      adjust(s, action == Scratch ? 1 : -1);
+    if (scratch) {
+      int direction = action == Scratch ? 1 : -1;
+      if (pressed(Start)) {
+        if (pressed(Scratch) && pressed(SecondScratch))
+          return;
+        repeatDirection = direction;
+        repeatStart = repeatStep = now;
+      }
+      adjust(s, direction);
+    }
     if (lane) {
       int step = (action - Key1) % 2 ? 1 : -1;
       if (pressed(Select))
@@ -155,6 +191,11 @@ Command Flow::advance(Snapshot &s, int64_t now) {
       both = now;
     else if (now - both > 1000000)
       return Command::Leave;
+    if (repeatDirection && now - repeatStep > 50000) {
+      adjust(s, repeatDirection * (now - repeatStart > 500000 ? 10 : 1));
+      repeatStep = now;
+    }
+    s.showAmounts = showAmounts;
     s.adjusting = pressed(Start) || pressed(Select);
     if (ready < 0 && !s.adjusting && elapsed > timing.load &&
         now - released > 1000000) {

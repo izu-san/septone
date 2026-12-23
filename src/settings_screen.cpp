@@ -156,6 +156,12 @@ struct Prism {
         return std::to_string(c.stopMs);
       }
     }
+    if (id == LaneCover || id == LaneLift) {
+      bool cover = id == LaneCover;
+      bool enabled = cover ? draft.view.sudden : draft.view.lifted;
+      return (enabled ? "On  " : "Off  ") +
+             std::to_string(cover ? draft.view.cover : draft.view.lift);
+    }
     if (id == GaugeFloor) {
       constexpr const char *names[]{"Assist Easy", "Easy", "Normal"};
       return names[draft.view.bottom];
@@ -194,6 +200,8 @@ struct Prism {
         box(240, y + 19, 276, 1, divider);
       auto key = value(id);
       double w = key != "—" && key.size() > 2 ? 68 : 40;
+      if (id == LaneCover || id == LaneLift)
+        w = 104;
       label(259, y + 6, 240 - w, 17, caption(id), current ? onFocus : text,
             current);
       box(509 - w, y - 13, w, 26, current ? onFocus : keycap, 4,
@@ -313,7 +321,7 @@ struct Prism {
     }
     if (item >= Key1 && item <= Scratch)
       controller();
-    else if (item == Volume || item == ShowBga || item == GaugeFloor) {
+    else if (item >= Volume && item <= GaugeFloor) {
       label(568, 111, 310, 12, "PLAYBACK DEFAULTS", secondary, true);
       label(746, 222, 290, 42, value(item), text, true, Center);
       if (item == Volume) {
@@ -337,6 +345,8 @@ struct Prism {
       help = "Press a key to bind it, or F2 to cancel.";
     if (item == Volume)
       help = "Enter lowers volume by 10%. Zero wraps to 100%.";
+    if (item == LaneCover || item == LaneLift)
+      help = "Enter toggles. Stored amount in thousandths.";
     if (item == GaugeFloor)
       help = "Enter cycles the Best and Under gauge floor.";
     if (item == ShowBga)

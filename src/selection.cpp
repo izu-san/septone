@@ -527,8 +527,9 @@ void Selection::update(int step, const char *action, int panel, float x,
     flag("autoTiming", v.autoTiming);
     flag("autoBga", v.autoBga);
     integer("speed", v.speed);
-    number("lift", v.lifted ? v.lift / 1000. : 0);
-    number("cover", v.sudden ? v.cover / 1000. : 0);
+    integer("liftAmount", v.effectiveLift());
+    integer("coverAmount", v.effectiveCover());
+    integer("storedCover", v.cover);
     integer("us", f.us);
     integer("inputStart", f.inputStart);
     flag("retained", f.retained && bool(skin.record.details));

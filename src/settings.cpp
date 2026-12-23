@@ -36,6 +36,8 @@ constexpr Field fields[] = {{"Move up", select},
 
                             {"Master volume", 0},
                             {"Show BGA", 0},
+                            {"SUDDEN+", 0},
+                            {"LIFT", 0},
                             {"Gauge floor", 0},
                             {"Axis", 0},
                             {"Direction", 0},
@@ -54,7 +56,7 @@ static_assert(std::size(fields) == Stop + 1);
 constexpr int selectionItems[] = {Up, Down, Open, Parent};
 constexpr int playItems[] = {Key1, Key2, Key3, Key4, Key5, Key6, Key7, Scratch};
 constexpr int commands[] = {Start, Select, Leave};
-constexpr int media[] = {Volume, ShowBga, GaugeFloor};
+constexpr int media[] = {Volume, ShowBga, LaneCover, LaneLift, GaugeFloor};
 constexpr Category groups[] = {{"Song selection", selectionItems},
                                {"Play keys", playItems},
                                {"Commands", commands},
@@ -523,6 +525,11 @@ void Editor::press(SDL_Scancode code) {
       message = "Use Tab to choose a connected device.";
     else if (selected() >= Axis) {
       calibrate();
+      apply();
+    } else if (selected() == LaneCover || selected() == LaneLift) {
+      auto &enabled =
+          selected() == LaneCover ? draft->view.sudden : draft->view.lifted;
+      enabled = !enabled;
       apply();
     } else if (selected() == GaugeFloor) {
       draft->view.bottom = (draft->view.bottom + 1) % 3;

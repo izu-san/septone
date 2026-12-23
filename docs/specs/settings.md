@@ -9,7 +9,7 @@ F2 opens an opaque settings screen in the selection window. Scale the 960 by 540
 | Song selection | Move up, Move down, Open, Parent folder |
 | Play keys | Keys 1 through 7, Scratch |
 | Commands | START, SELECT, Leave song |
-| Playback | Master volume, Show BGA, Gauge floor |
+| Playback | Master volume, Show BGA, SUDDEN+, LIFT, Gauge floor |
 
 Left and Right jump to the first row of the adjacent category. Up and Down step across category boundaries. Both wrap. Enter starts capture, decreases volume by ten points (zero wraps to 100) or toggles BGA. Valid edits save immediately. F5 stages a full reset. Escape returns without reverting saved edits. F10 applies pending changes and closes. See [controller setup](controller-ux.md). Bindings and prompts update immediately. Media changes take effect at the next chart load. Keep the draft open on save failure. These editor controls are fixed.
 

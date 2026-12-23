@@ -539,6 +539,10 @@ TEST_F(Profile, PreviousCategory) {
   e.press(SDL_SCANCODE_UP);
   EXPECT_EQ(e.selected(), GaugeFloor);
   e.press(SDL_SCANCODE_UP);
+  EXPECT_EQ(e.selected(), LaneLift);
+  e.press(SDL_SCANCODE_UP);
+  EXPECT_EQ(e.selected(), LaneCover);
+  e.press(SDL_SCANCODE_UP);
   EXPECT_EQ(e.selected(), ShowBga);
   e.press(SDL_SCANCODE_UP);
   EXPECT_EQ(e.selected(), Volume);
@@ -1405,4 +1409,59 @@ TEST(Controller, AxisReversalSound) {
     EXPECT_EQ(samples[head * 96 / 1000], .25f);
     EXPECT_EQ(samples[970 * 96], head ? .5f : 0.f);
   }
+}
+
+TEST_F(Profile, CoverAndLiftSwitches) {
+  for (bool lifted : {true, false}) {
+    Editor e(file);
+    for (auto key : {SDL_SCANCODE_F2, SDL_SCANCODE_UP, SDL_SCANCODE_UP,
+                     SDL_SCANCODE_RETURN, SDL_SCANCODE_UP, SDL_SCANCODE_RETURN,
+                     SDL_SCANCODE_F10})
+      e.press(key);
+    auto v = Editor(file).active.view;
+    EXPECT_EQ(v.lifted, lifted);
+    EXPECT_NE(v.sudden, lifted);
+    EXPECT_EQ(v.cover, 200);
+    EXPECT_EQ(v.lift, 100);
+  }
+}
+TEST_F(Profile, CoverScratchJudgments) {
+  play::Timeline t(bms::parse("#BPM 120\n#00016:0101\n#00119:01", 0, true));
+  audio::Song song;
+  auto layout = bms::layout(bms::Mode::Normal, 0);
+  play::Attempt baseline(t, song, layout), edited(t, song, layout);
+  for (auto a : {&baseline, &edited}) {
+    Editor e(file);
+    auto &pad = e.active.pad;
+    pad.guid = std::string(32, 'a');
+    pad.buttons[Start] = 1;
+    pad.buttons[Scratch] = 2;
+    pad.buttons[SecondScratch] = 3;
+    e.devices.add(1, pad.guid, "Pad");
+    a->view.options = e.active;
+    a->view.screen = play::Screen::Game;
+    auto send = [&](int button, bool down, int time) {
+      SDL_Event event{};
+      event.type =
+          down ? SDL_EVENT_JOYSTICK_BUTTON_DOWN : SDL_EVENT_JOYSTICK_BUTTON_UP;
+      event.jbutton.which = 1;
+      event.jbutton.button = button;
+      play::joystick(*a, e, event, true, time);
+    };
+    if (a == &edited)
+      send(0, true, 0);
+    send(1, true, 0);
+    send(1, false, 1);
+    EXPECT_EQ(a->view.held, 0u);
+    a->engine.mix({}, 0);
+    send(1, true, 10);
+    a->flow.advance(a->view, 600010);
+    send(1, false, 700000);
+    send(2, true, 1000000);
+    send(2, false, 1000010);
+    a->tick(1200000);
+  }
+  EXPECT_EQ(edited.view.options.view.cover, 211);
+  ASSERT_EQ(baseline.result().trace.size(), 2u);
+  EXPECT_EQ(edited.result().trace, baseline.result().trace);
 }
