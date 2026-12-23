@@ -403,3 +403,52 @@ TEST_F(History, OrphanTimingConflictRollsBack) {
   save(path, make(1, 0, scoring::Lamp::Normal));
   EXPECT_EQ(totals(path).plays, 1);
 }
+
+TEST_F(History, StoppedRunCannotImproveBPWithUnjudgedHeads) {
+  auto completed = make(6, 2, scoring::Lamp::Normal);
+  save(path, completed);
+  scoring::Result stopped{.trace = {{.grade = scoring::Grade::Empty},
+                                    {.grade = scoring::Grade::Miss}},
+                          .stopped = true};
+  auto record =
+      finish("chart", 42, 0, bms::layout(bms::Mode::Normal, 0), false, stopped,
+             bms::ChartRules{.rank = 100, .total = 300}, 2, 0, false, 8);
+  EXPECT_EQ(record.bp, 9);
+  EXPECT_EQ(record.counts[4], 8);
+  EXPECT_EQ(stopped.trace.size(), 2u);
+  save(path, record);
+  EXPECT_EQ(read(path, "chart").bp, completed);
+  auto legacy = make(0, 1, scoring::Lamp::Failed);
+  save(path, legacy);
+  save(path, make(6, 2, scoring::Lamp::Normal));
+  EXPECT_EQ(read(path, "chart").bp, legacy);
+}
+
+TEST_F(History, StoppedSummaryHasSeparateEventCountsAndRecordBP) {
+  scoring::Result stopped{.trace = {{.grade = scoring::Grade::Empty},
+                                    {.grade = scoring::Grade::Miss}},
+                          .stopped = true};
+  auto makeStopped = [&]() {
+    return finish("chart", 42, 0, bms::layout(bms::Mode::Normal, 0), false,
+                  stopped, bms::ChartRules{.rank = 100, .total = 300}, 3, 0,
+                  false, 8);
+  };
+  play::Snapshot s{play::Screen::Result};
+  std::optional<Record> pending = makeStopped();
+  play::persist(s, pending, path);
+  EXPECT_EQ(s.scores.bp, 9);
+  EXPECT_EQ(read(path, "chart").bp->bp, 9);
+  pending = makeStopped();
+  play::persist(s, pending, path);
+  EXPECT_EQ(s.scores.bestBp, 9);
+  auto file = path.parent_path() / "result.luaskin";
+  std::ofstream(file) << R"(
+local s=require("main_state")
+return {w=1920,h=1080,destination={{id="summary",dst={{x=0,y=0,w=1,h=1}},
+draw=function() return s.number(177)==9 and s.number(176)==9 and s.number(84)==1 and
+ s.number(114)==1 and s.number(425)==1 and s.number(426)==2 end}}}
+)";
+  Selection skin(file, {}, s.scores);
+  skin.sample({.notes = 8, .counts = {0, 0, 0, 0, 1, 1}});
+  EXPECT_TRUE(skin.visible("summary"));
+}

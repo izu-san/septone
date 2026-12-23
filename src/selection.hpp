@@ -18,6 +18,10 @@
 struct SkinTiming {
   int64_t input{}, scene{}, fade{}, load{}, play{}, close{}, margin{};
 };
+constexpr int skinLamp(scoring::Lamp lamp) {
+  constexpr int ids[] = {1, 3, 4, 5, 6, 7, 8, 9, 10};
+  return ids[static_cast<int>(lamp)];
+}
 struct SkinFrame {
   int64_t us{}, fade = -1, ready = -1, play = -1;
   int ex{}, combo{}, notes{}, maxCombo{}, gaugeType{};
@@ -26,6 +30,25 @@ struct SkinFrame {
   int64_t inputStart = -1;
   // Direct Decide entry can retain chart data without a selected song bar.
   bool retained = false;
+  int lamp{}, bestLamp{}, bpm{}, remaining{}, grade = -1;
+  bool unsaved{}, failed{}, adjusting{};
+  int64_t judgment = -1;
+  std::array<int, 6> counts{};
+  // Event times use microseconds plus one so zero can mean inactive.
+  // Bombs use the scene clock at publication. Only input times need
+  // translation from song to scene time on the render thread.
+  std::array<int64_t, 8> bombs{}, presses{}, releases{};
+  double progress{};
+  int early{}, late{}, speed{};
+  std::array<int, 8> layout{};
+  int64_t rhythm = -1, ended = -1, maximum{}, fullCombo{};
+  bool fast{}, scratch{};
+  std::array<int, 6> fastCounts{};
+  std::array<int64_t, 8> holds{};
+  struct Statistics {
+    int64_t absoluteUs{}, samples{}, sumMs{}, squaresMs{};
+  } statistics;
+  bool restarted{};
 };
 struct Element {
   std::string id;
@@ -52,6 +75,8 @@ struct Element {
 // Negative best values indicate unavailable history. Zero is a real score.
 struct ResultScores {
   int64_t ex = 0, bp = 0, bestEx = -1, bestBp = -1;
+  int bestLamp{}, breaks{};
+  int64_t bestCombo = -1;
 };
 
 struct TempoGraph {
@@ -114,6 +139,8 @@ struct SelectionStart {
   std::vector<std::string> containerPaths;
   // Offline capture may need the scene entry tick before any callbacks run.
   bool deferFirstSample{};
+  // Use the reference integer draws for reproducible offline result artwork.
+  std::optional<uint32_t> decorationSeed;
 };
 
 // One owner thread per VM. Items live until the next evaluation.

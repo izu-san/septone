@@ -1,4 +1,5 @@
 #include "selection.hpp"
+#include "lane_random.hpp"
 #include "preview.hpp"
 #include <algorithm>
 #include <cmath>
@@ -58,6 +59,20 @@ float coordinate(lua_State *L, int index) {
 struct Selection::Script {
   fs::path root, resolved;
   std::vector<Element> pending;
+  std::optional<bms::LaneRandom> decorations;
+  static int randomDecoration(lua_State *L) {
+    int count = lua_gettop(L);
+    if (!count) {
+      lua_pushnumber(L, self(L).decorations->fraction());
+      return 1;
+    }
+    auto low = count == 1 ? 1 : luaL_checkinteger(L, 1);
+    auto high = luaL_checkinteger(L, count);
+    if (low < INT_MIN || high > INT_MAX || high < low || high - low >= INT_MAX)
+      return luaL_error(L, "Invalid decoration range");
+    lua_pushinteger(L, low + self(L).decorations->bounded(int(high - low + 1)));
+    return 1;
+  }
   std::unique_ptr<lua_State, decltype(&lua_close)> vm{luaL_newstate(),
                                                       lua_close};
 
@@ -73,8 +88,16 @@ struct Selection::Script {
     bool image = lua_toboolean(L, 2);
     try {
       std::string path(name, length);
-      if (image && host.root.filename() == "decide" &&
-          path == "../customize/decide_bg/*.png")
+      if (lua_toboolean(L, 3) && path.starts_with("../_font/") &&
+          path.ends_with(".fnt") &&
+          (host.root.filename() == "play" ||
+           host.root.filename() == "result")) {
+        auto fonts = host.root.parent_path() / "_font";
+        if (fs::canonical(fonts) != fonts)
+          return 0;
+        host.resolved = resolve(fonts, path.substr(9), false);
+      } else if (image && host.root.filename() == "decide" &&
+                 path == "../customize/decide_bg/*.png")
         host.resolved = resolve(host.root.parent_path(), path.substr(3), true);
       else
         host.resolved = resolve(host.root, path, image);
@@ -196,9 +219,16 @@ struct Selection::Script {
       lua_pushboolean(state, lstat(path, &info) == 0 && S_ISREG(info.st_mode));
       return 1;
     });
-    for (int i = 4; i <= 9; ++i)
+    for (int i = 4; i <= 10; ++i)
       lua_pushvalue(L, i);
-    lua_call(L, 11, 1);
+    auto script = static_cast<Script *>(lua_touserdata(L, 2));
+    if (script->decorations) {
+      lua_pushvalue(L, 2);
+      lua_pushcclosure(L, randomDecoration, 1);
+    } else
+      lua_pushnil(L);
+    lua_pushvalue(L, 11);
+    lua_call(L, 14, 1);
     return 1;
   }
   void check(int status) {
@@ -222,6 +252,8 @@ Selection::Selection(const fs::path &entry, const fs::path &tables,
   auto *L = script->vm.get();
   if (!L)
     throw std::bad_alloc();
+  if (start.decorationSeed)
+    script->decorations.emplace(*start.decorationSeed);
   script->root = fs::canonical(fs::absolute(entry).parent_path());
   lua_pushcfunction(L, Script::setup);
   lua_pushstring(L, entry.filename().c_str());
@@ -236,7 +268,9 @@ Selection::Selection(const fs::path &entry, const fs::path &tables,
     throw std::invalid_argument("invalid initial selection state");
   lua_pushinteger(L, start.folderDepth);
   lua_pushinteger(L, start.barMovedUs);
-  script->check(lua_pcall(L, 9, 1, 0));
+  lua_pushinteger(L, scores.breaks);
+  lua_pushinteger(L, scores.bestCombo);
+  script->check(lua_pcall(L, 11, 1, 0));
   if (!start.deferFirstSample)
     sample({.us = start.us});
 }
@@ -505,6 +539,56 @@ void Selection::update(int step, const char *action, int panel, float x,
     integer("gaugeType", f.gaugeType);
     number("level", f.gauge);
     flag("clear", f.clear);
+    integer("lampNow", f.lamp);
+    integer("lampBefore", f.bestLamp);
+    integer("bpm", f.bpm);
+    integer("remaining", f.remaining);
+    integer("grade", f.grade);
+    integer("judgment", f.judgment);
+    integer("early", f.early);
+    integer("late", f.late);
+    flag("unsaved", f.unsaved);
+    flag("failed", f.failed);
+    flag("scratch", f.scratch);
+    flag("adjusting", f.adjusting);
+    auto series = [&](const char *name, const auto &values) {
+      lua_newtable(L);
+      int i = 0;
+      for (auto value : values) {
+        lua_pushinteger(L, value);
+        lua_rawseti(L, -2, ++i);
+      }
+      lua_setfield(L, -2, name);
+    };
+    number("progress", f.progress);
+    const auto &stats = f.statistics;
+    flag("restarted", f.restarted);
+    if (f.notes > 0) {
+      int64_t remaining = f.notes;
+      for (int i = 0; i < 5; ++i)
+        remaining -= f.counts[i];
+      auto total = stats.absoluteUs + std::max<int64_t>(0, remaining) * 1000000;
+      integer("meanDuration", total / f.notes / 10);
+    }
+    if (stats.samples > 0) {
+      double mean = double(stats.sumMs) / stats.samples;
+      double variance = double(stats.squaresMs) / stats.samples - mean * mean;
+      integer("meanTiming", int(mean * 100));
+      integer("deviation", int(std::sqrt(std::max(0., variance)) * 100));
+    }
+    integer("effectiveSpeed", f.speed);
+    integer("rhythm", f.rhythm);
+    integer("ended", f.ended);
+    flag("fast", f.fast);
+    series("fastCounts", f.fastCounts);
+    integer("maximum", f.maximum);
+    integer("fullCombo", f.fullCombo);
+    series("layout", f.layout);
+    series("holds", f.holds);
+    series("counts", f.counts);
+    series("bombs", f.bombs);
+    series("presses", f.presses);
+    series("releases", f.releases);
     for (int i = 3; i <= 7; ++i)
       lua_pushvalue(L, i);
     lua_call(L, 6, 19);

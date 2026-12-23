@@ -66,6 +66,7 @@ public:
   void advance(int64_t);
   void input(Edge);
   bool holdingScratch() const;
+  std::optional<size_t> heldNote(int lane) const;
   const Result &result() const;
 };
 // All times are song microseconds. Invalid traces throw std::invalid_argument.

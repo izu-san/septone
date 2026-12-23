@@ -13,6 +13,7 @@ void Flow::release(bool pad) {
 }
 void Flow::begin(int64_t now) {
   closing = false;
+  graphBeforeInput.reset();
   earlyResult = 0;
   closeRequested = -1;
   since = now;
@@ -61,9 +62,11 @@ void Flow::edge(Snapshot &s, int action, bool down, bool pad, int64_t now,
       return;
     if (now - since <= timing.input)
       earlyResult |= bit;
-    else if (action == Key6)
+    else if (action == Key6) {
+      if (!graphBeforeInput)
+        graphBeforeInput = s.graph;
       s.graph = (s.graph + 1) % 6;
-    else if (closeRequested < 0)
+    } else if (closeRequested < 0)
       closeRequested = now;
   } else if (s.screen == Screen::Game) {
     auto &v = s.options.view;
@@ -116,6 +119,11 @@ Command Flow::advance(Snapshot &s, int64_t now) {
     return Command::None;
   }
   bool decide = s.screen == Screen::Decide;
+  if (!decide) {
+    s.displayedGraph = graphBeforeInput.value_or(s.graph);
+    graphBeforeInput.reset();
+    s.skin.fade = fade < 0 ? -1 : fade - since;
+  }
   // Commit close after draining the pump so a simultaneous graph change
   // works in either event order. Early taps must still be held at the gate.
   if (!decide && fade < 0 && elapsed > timing.input) {

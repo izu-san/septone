@@ -18,7 +18,16 @@ struct Snapshot {
   int mode = 0;
   settings::Options options;
   int64_t now = -1;
+  // Freeze the clock relationship even when audio stops during close.
+  int64_t songOrigin{};
+  int64_t sceneTime(int64_t songUs) const {
+    return std::max<int64_t>(0, songOrigin + songUs);
+  }
   unsigned held = 0;
+  std::array<std::optional<size_t>, 8> heldNotes{};
+  bool activeHold(int lane, size_t index) const {
+    return heldNotes.at(lane) == index;
+  }
   bool hidden = false, loss = false;
   std::optional<scoring::Outcome> last;
   std::optional<int64_t> miss;
@@ -28,9 +37,17 @@ struct Snapshot {
   bool unsaved = false, ready = false, adjusting = false;
   double fade = 0;
   int graph = 2;
+  // State shown before the current pump commits result inputs.
+  std::optional<int> displayedGraph;
   SkinFrame skin;
-  using Graph = std::array<std::array<float, 6>, 500>;
+  // Extend the display counters in trace order without rescanning the attempt.
+  void observe(const scoring::Outcome &, const Timeline &);
+  int64_t previousPlayTick = -1, rhythmOrigin{};
+  int nextMeasure{};
+  void advanceTimers(const Timeline &, bool laneActive = true);
+  using Graph = std::vector<std::array<float, 6>>;
   std::shared_ptr<const Graph> levels;
+  std::shared_ptr<const std::vector<scoring::Outcome>> judgments;
   scoring::Lamp lamp = scoring::Lamp::Failed;
 };
 // Main thread only. Keep the frozen record until a successful save.
@@ -44,6 +61,7 @@ struct Flow {
   bool cancelled = false, closing = false;
   int64_t closeRequested = -1;
   unsigned earlyResult = 0;
+  std::optional<int> graphBeforeInput;
   unsigned held[2]{};
   int speedSteps = 0, baseDuration = 0;
   int64_t since = 0, fade = -1, ready = -1, both = -1, lastStart = -1,
@@ -105,6 +123,8 @@ struct Stage {
   std::optional<SongDetails> decided;
   SkinTiming timing;
   std::atomic<bool> ready{}, failed{};
+  // The lane supplies BPM only after its first draw.
+  std::atomic<bool> laneActive{};
   void draw(std::stop_token, uint32_t, const std::filesystem::path &,
             const std::filesystem::path &, const Timeline &, bms::Mapping,
             size_t, Sink = {}, SDL_Point size = {960, 540});

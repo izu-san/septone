@@ -1154,7 +1154,9 @@ return skin
   EXPECT_THROW(Selection(file, {}, {23, 0}, {.folderDepth = 1}),
                std::invalid_argument);
   Selection first(file, {}, {23, 0});
-  ASSERT_EQ(first.items().size(), 8u);
+  ASSERT_EQ(first.items().size(), 12u);
+  EXPECT_EQ(first.items()[7].sx, 5);
+  EXPECT_FALSE(first.visible("176"));
   EXPECT_EQ(first.items()[0].x, 20);
   EXPECT_EQ(first.items()[0].sx, 105);
   EXPECT_EQ(first.items()[1].sx, 105);
@@ -1165,9 +1167,13 @@ return skin
   ASSERT_EQ(next.items().size(), 16u);
   EXPECT_EQ(next.items()[7].sx, 5);
   EXPECT_EQ(next.items()[10].sx, 45);
+  next.sample({.unsaved = true});
+  EXPECT_FALSE(next.visible("170"));
+  EXPECT_FALSE(next.visible("176"));
+  EXPECT_TRUE(next.visible("177"));
 }
 
-TEST_F(SelectionTest, ResultSkipsUnsupportedOrMissingDigitSheets) {
+TEST_F(SelectionTest, ResultDrawsAllSupportedDigitDestinations) {
   auto file = root / "result.luaskin";
   std::ofstream(root / "sheet.png") << "geometry only";
   std::ofstream(file) << R"(
@@ -1186,12 +1192,13 @@ destination={{id="missing",dst=rect},{id="stack",dst=rect},
 {id="ex",dst=rect},{id="ex",dst={{x=90,y=20,w=10,h=12}}}}}
 )";
   Selection skin(file, {}, {12, 0});
-  ASSERT_EQ(skin.items().size(), 4u);
-  EXPECT_EQ(skin.items()[0].sx, 100);
-  EXPECT_EQ(skin.items()[1].sx, 100);
-  EXPECT_EQ(skin.items()[2].sx, 10);
-  EXPECT_EQ(skin.items()[3].sx, 20);
-  EXPECT_EQ(skin.items()[3].x, 40);
+  ASSERT_EQ(skin.items().size(), 18u);
+  EXPECT_EQ(skin.items()[0].sx, 700);
+  EXPECT_EQ(skin.items()[3].sx, 620);
+  EXPECT_EQ(skin.items()[4].sx, 210);
+  EXPECT_EQ(skin.items()[10].x, 10);
+  EXPECT_EQ(skin.items()[14].x, 90);
+  EXPECT_EQ(skin.items()[17].sx, 20);
 }
 
 TEST_F(SelectionTest, DirectOptionClick) {
@@ -1567,4 +1574,97 @@ TEST(Sprites, ClippedDiagonal) {
   EXPECT_EQ(col(790, 1013), 648u);
   EXPECT_EQ(col(789, 990), 647u);
   EXPECT_EQ(col(791, 990), 648u);
+}
+
+TEST_F(SelectionTest, StageDispatchPreservesRepeatedLayersAndClocks) {
+  for (auto entry : {"result.luaskin", "play7ac.luaskin"}) {
+    auto file = root / entry;
+    std::ofstream(file) << R"(
+local box={{x=1,y=2,w=3,h=4}}
+return {w=1920,h=1080,destination={
+{id="back",dst=box},{id="front",dst=box,timer=2},
+{id="back",dst=box},{id="rank",dst=box,timer=152}}}
+)";
+    Selection skin(file);
+    skin.sample({.us = 19000, .fade = 18000});
+    ASSERT_EQ(skin.items().size(),
+              file.filename() == "result.luaskin" ? 4u : 3u);
+    EXPECT_EQ(skin.items()[1].id, "front");
+    skin.sample({.us = 20000});
+    EXPECT_FALSE(skin.visible("front"));
+    EXPECT_EQ(skin.visible("rank"), file.filename() == "result.luaskin");
+  }
+}
+
+TEST_F(SelectionTest, ResultUpdatesRespectMissingHistoryAndTies) {
+  auto file = root / "result.luaskin";
+  std::ofstream(file) << R"(
+local state=require("main_state")
+local r={{x=0,y=0,w=1,h=1}}
+return {w=1920,h=1080,destination={
+{id="score",op={330},dst=r},{id="bp",op={332},dst=r},
+{id="lamp",draw=function() return state.number(370)>state.number(371) end,dst=r},
+{id="break",draw=function() return state.number(425)==1 end,dst=r}}}
+)";
+  Selection first(file, {}, {0, 4});
+  first.sample({.lamp = 1, .counts = {0, 0, 0, 1}});
+  EXPECT_TRUE(first.visible("break"));
+  EXPECT_FALSE(first.visible("score"));
+  EXPECT_TRUE(first.visible("bp"));
+  EXPECT_TRUE(first.visible("lamp"));
+  Selection tie(file, {}, {4, 0, 4, 0});
+  tie.sample({.lamp = 5, .bestLamp = 5});
+  EXPECT_TRUE(tie.items().empty());
+  Selection improved(file, {}, {6, 0, 4, 1});
+  improved.sample({.lamp = 6, .bestLamp = 5});
+  EXPECT_EQ(improved.items().size(), 3u);
+  improved.sample({.lamp = 6, .unsaved = true});
+  EXPECT_TRUE(improved.items().empty());
+}
+
+TEST_F(SelectionTest, LaneArtAndCoverUseSkinGeometry) {
+  auto file = root / "play7ac.luaskin";
+  std::ofstream(root / "sheet.png") << "geometry only";
+  std::ofstream(file) << R"(
+return {w=1920,h=1080,source={{id=1,path="sheet.png"}},
+ image={{id="cap",src=1,x=42,y=0,w=20,h=10}},
+ note={id="notes",dst={{x=70,y=40,w=60,h=800}},size={17},
+       note={"cap"},lnstart={"cap"},lnend={"cap"},lnbody={"cap"}},
+ slider={{id="shade",src=1,w=60,h=800,type=5,range=800,angle=2}},
+ destination={{id="notes"},{id="shade",dst={{x=70,y=840,w=60,h=800}}}}}
+)";
+  Selection scene(file);
+  scene.sample({}, 0,
+               {.cover = 500, .lift = 250, .sudden = true, .lifted = true});
+  auto &items = scene.items();
+  ASSERT_EQ(items.size(), 7u);
+  EXPECT_EQ(items.front().id, "@notes");
+  EXPECT_EQ(items[1].y, 540);
+  EXPECT_EQ(items[2].h, 800);
+  for (int i = 3; i < 7; ++i) {
+    EXPECT_EQ(items[i].sx, 42);
+    EXPECT_EQ(items[i].h, 17);
+  }
+}
+
+TEST_F(SelectionTest, ResultComboAndRankUseFrozenHistory) {
+  auto file = root / "result.luaskin";
+  std::ofstream(file) << R"(
+local state=require("main_state")
+local r={{x=0,y=0,w=1,h=1}}
+return {w=1920,h=1080,destination={
+{id="combo",op={331},dst=r},{id="rank",op={335},dst=r},
+{id="prior",op={324},dst=r},
+{id="delta",draw=function() return state.number(173)==5 and state.number(174)==6 and state.number(175)==1 end,dst=r}}}
+)";
+  Selection improved(file, {}, {.ex = 12, .bestEx = 8, .bestCombo = 5});
+  improved.sample({.notes = 8, .maxCombo = 6});
+  EXPECT_EQ(improved.items().size(), 4u);
+  improved.sample({.notes = 8, .maxCombo = 6, .unsaved = true});
+  EXPECT_TRUE(improved.items().empty());
+  Selection tie(file, {}, {.ex = 8, .bestEx = 8, .bestCombo = 5});
+  tie.sample({.notes = 8, .maxCombo = 5});
+  EXPECT_FALSE(tie.visible("combo"));
+  EXPECT_FALSE(tie.visible("rank"));
+  EXPECT_TRUE(tie.visible("prior"));
 }

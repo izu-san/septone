@@ -31,8 +31,7 @@ SongRecord MenuRecords::load(const ConfirmedChart &chart,
     data.plays = best.plays;
     data.clears = best.clears;
     if (best.lamp) {
-      constexpr int lamps[] = {1, 3, 4, 5, 6, 7, 8, 9, 10};
-      data.lamp = lamps[static_cast<int>(best.lamp->lamp)];
+      data.lamp = skinLamp(best.lamp->lamp);
     }
     if (best.ex) {
       data.ex = best.ex->ex;

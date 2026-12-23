@@ -86,7 +86,7 @@ def main(root, native, output, selected=None):
             actual = json.loads((native / dest.name / f"{name}.json").read_text())
             primitives = actual
             drawn = scene
-            if scene == "decide":
+            if scene in ("decide", "result"):
                 drawn, us = (native / dest.name / f"{name}.scene").read_text().splitlines()
                 if int(us) != (state_ms := (f["ms"] * 1000 if observed == scene else 0)):
                     raise ValueError(f"expected scene clock {state_ms} for {name}")

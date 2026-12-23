@@ -5,7 +5,8 @@
 #include <optional>
 
 namespace skin {
-// Text-format BMFont with unpacked PNG pages. Decode pages on first use.
+// Text-format BMFont with unpacked PNG or BGRA TGA pages. Decode pages on first
+// use.
 class BitmapFont {
 public:
   explicit BitmapFont(const std::filesystem::path &);

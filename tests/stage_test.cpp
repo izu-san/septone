@@ -1,5 +1,6 @@
 #include "audio.hpp"
 #include "menu.hpp"
+#include "result_graph.hpp"
 #include "selection.hpp"
 #include "stage.hpp"
 #include "video.hpp"
@@ -192,7 +193,7 @@ TEST(Stage, LocalPlayback) {
                     {attempt.ex, attempt.bp});
     first.sample({.us = 2000000});
     EXPECT_TRUE(first.visible("whiteBar"));
-    EXPECT_FALSE(first.visible("score:176:1"));
+    EXPECT_FALSE(first.visible("best_miss"));
     play::Snapshot replay{Screen::Result};
     std::optional<history::Record> pending =
         history::finish(id, 0, 2, mapping, false, live.result(), t.rules);
@@ -204,10 +205,8 @@ TEST(Stage, LocalPlayback) {
                      scores);
     result.sample({.us = 2000000});
     EXPECT_FALSE(result.visible("whiteBar"));
-    for (auto ref : {101, 170, 176, 177}) {
-      auto value = ref == 101 || ref == 170 ? attempt.ex : attempt.bp;
-      EXPECT_EQ(result.visible(std::format("score:{}:1", ref)), value < 10000);
-    }
+    for (auto field : {"now_exscore", "best_exscore", "best_miss", "now_miss"})
+      EXPECT_TRUE(result.visible(field)) << field;
     fs::remove_all(name);
   }
   for (auto screen : {Screen::Decide, Screen::Game, Screen::Result}) {
@@ -363,6 +362,12 @@ TEST(Stage, StalledRendererPreservesMixAndJudgment) {
   std::array<float, 2> clip{.5, .5}, samples{};
   song.keys[6][0].push_back(clip);
   Attempt attempt(t, song, mapping);
+  Attempt control(t, song, mapping);
+  std::array<float, 2> expected{};
+  control.engine.mix(expected, 0);
+  control.input(mapping[6], true, 21);
+  control.engine.mix(expected, 21);
+  control.tick(50000);
   Stage stage;
   stage.state = attempt.view;
   std::binary_semaphore entered(0), resume(0);
@@ -386,6 +391,8 @@ TEST(Stage, StalledRendererPreservesMixAndJudgment) {
     attempt.engine.mix(samples, 21);
     EXPECT_EQ(samples[0], .5);
     attempt.tick(50000);
+    EXPECT_EQ(samples, expected);
+    EXPECT_EQ(attempt.result().trace, control.result().trace);
     EXPECT_TRUE(attempt.view.last);
     if (attempt.view.last) {
       EXPECT_EQ(attempt.view.last->time, 21);
@@ -409,10 +416,11 @@ TEST(Stage, Composition) {
   std::ofstream(dir / "play7ac.luaskin") << R"(
  local lanes={}
  for i=1,8 do lanes[i]={x=i*80,y=200,w=80,h=800} end
- return {type=0,w=1920,h=1080,source={{id=1,path="base.png"}},
- image={{id="background",src=1}},note={dst=lanes},
+ return {type=0,w=1920,h=1080,source={{id=1,path="base.png"},{id=2,path="tap.png"}},
+ image={{id="background",src=1},{id="tap",src=2}},
+ note={id="notes",dst=lanes,note={[7]="tap"},size={[7]=18}},
  destination={{id="background",dst={{x=0,y=0,w=1920,h=1080}}},
- {id="bga",dst={{x=1200,y=200,w=400,h=400}}}}}
+ {id="notes"},{id="bga",dst={{x=1200,y=200,w=400,h=400}}}}}
  )";
   auto png = [&](const char *file, double r, double g, double b) {
     auto surface = cairo_image_surface_create(CAIRO_FORMAT_RGB24, 8, 8);
@@ -425,6 +433,7 @@ TEST(Stage, Composition) {
     cairo_surface_destroy(surface);
   };
   png("base.png", 0, 0, 0);
+  png("tap.png", 1, 0, 1);
   png("main.png", 1, 0, 0);
   png("poor.png", 0, 1, 0);
   Timeline t(bms::parse(
@@ -444,7 +453,7 @@ TEST(Stage, Composition) {
                  FAIL() << "wrong surface size";
                }
                auto color = pixels[907 * 2560 + 1867] & 0xffffff;
-               EXPECT_EQ(pixels[1160 * 2560 + 800] & 0xffffff, 0xffffff);
+               EXPECT_EQ(pixels[1160 * 2560 + 800] & 0xffffff, 0xff00ff);
                if (color == 0xff0000) {
                  main = true;
                  stage.state.miss = 0;
@@ -458,6 +467,23 @@ TEST(Stage, Composition) {
   EXPECT_FALSE(stage.failed);
   EXPECT_TRUE(main);
   EXPECT_TRUE(poor);
+  std::ofstream(dir / "tap.png") << "corrupt";
+  std::stop_source again;
+  testing::internal::CaptureStderr();
+  frames = 0;
+  stage.draw(again.get_token(), 0, root, dir, t,
+             bms::layout(bms::Mode::Normal, 0), 0,
+             [&](auto pixels, const Selection &) {
+               EXPECT_EQ(pixels[1160 * 2560 + 800] & 0xffffff, 0);
+               if (++frames == 2)
+                 again.request_stop();
+             },
+             {2560, 1440});
+  auto errors = testing::internal::GetCapturedStderr();
+  EXPECT_NE(errors.find("Missing lane sheet"), std::string::npos);
+  EXPECT_EQ(errors.find("Missing lane sheet"),
+            errors.rfind("Missing lane sheet"));
+  EXPECT_FALSE(stage.failed);
   fs::remove_all(root);
 }
 
@@ -671,6 +697,11 @@ TEST(Stage, ResultInputGateAndSimultaneousGraph) {
     f.edge(s, graphFirst ? Key7 : Key6, true, true, 121);
     f.advance(s, 122);
     EXPECT_EQ(s.graph, 4);
+    EXPECT_EQ(s.displayedGraph, 3);
+    EXPECT_EQ(s.skin.fade, -1);
+    f.advance(s, 123);
+    EXPECT_EQ(s.displayedGraph, 4);
+    EXPECT_EQ(s.skin.fade, graphFirst ? 121 : 120);
     EXPECT_EQ(f.advance(s, 322), Command::Retry);
     f.begin(330);
     f.edge(s, Key5, true, true, 340);
@@ -860,5 +891,218 @@ TEST(Stage, SystemHoldsDuringDecideFade) {
     f.release(!padFirst);
     f.advance(loading, 2301000);
     EXPECT_FALSE(loading.adjusting);
+  }
+}
+
+TEST(Stage, TimingSummaryExcludesMissesFromDistribution) {
+  Timeline t(bms::parse("#BPM 120\n#00019:0101\n", 0, true));
+  Snapshot s;
+  s.observe({0, 25000, -25000, scoring::Grade::Great}, t);
+  s.observe({1, 1300000, -300000, scoring::Grade::Miss}, t);
+  EXPECT_EQ(s.skin.statistics.samples, 1);
+  EXPECT_EQ(s.skin.statistics.sumMs, -25);
+  EXPECT_EQ(s.skin.statistics.absoluteUs, 1025000);
+}
+
+TEST(Stage, SkinTimerStartsRemainStableDuringClose) {
+  Timeline t(bms::parse("#BPM 120\n#00019:0101\n", 0, true));
+  Snapshot s;
+  s.songOrigin = 4702000;
+  scoring::Outcome event{0, 1000, 0, scoring::Grade::PG, 1};
+  event.levels.fill(100);
+  s.skin.us = 4703000;
+  s.observe(event, t);
+  event.note = 1;
+  event.time = 1001000;
+  event.combo = 2;
+  s.skin.us = 5703000;
+  s.observe(event, t);
+  EXPECT_EQ(s.skin.maximum, 4703001);
+  EXPECT_EQ(s.skin.judgment, 5703000);
+  EXPECT_EQ(s.skin.bombs[t.notes[1].lane], 5703001);
+  EXPECT_EQ(s.skin.fullCombo, 5703001);
+  event.grade = scoring::Grade::Empty;
+  event.time += 2000;
+  event.levels.fill(98);
+  s.observe(event, t);
+  EXPECT_EQ(s.skin.maximum, 0);
+  EXPECT_EQ(s.skin.fullCombo, 5703001);
+  s.skin.us = 6000000;
+  EXPECT_EQ(s.sceneTime(event.time), 5705000);
+  s.skin.us += 200000;
+  EXPECT_EQ(s.sceneTime(event.time), 5705000);
+}
+
+TEST(Stage, ResultGraphUsesClipTintAndOpacity) {
+  char name[] = "/tmp/septone-XXXXXX";
+  ASSERT_TRUE(mkdtemp(name));
+  fs::path root = name, dir = root / "WMII_FHD/result";
+  fs::create_directories(dir);
+  std::ofstream(dir / "result.luaskin") << R"(
+local colors={}
+for i=1,24 do colors[i]="ffffff" end
+return {w=1920,h=1080,gaugegraph={{id="plot",color=colors}},
+destination={{id="plot",loop=2,dst={{x=0,y=0,w=600,h=300,r=0,a=0,
+clip_x=0,clip_y=0,clip_w=300,clip_h=300},{time=1,a=128},{time=2,a=255}}}}}
+)";
+  Timeline t(bms::parse("#BPM 120\n#00019:01\n", 0, true));
+  Stage stage;
+  stage.state.screen = Screen::Result;
+  stage.state.levels = std::make_shared<Snapshot::Graph>();
+  std::stop_source stop;
+  int i = 0;
+  stage.draw(stop.get_token(), 0, root, dir, t,
+             bms::layout(bms::Mode::Normal, 0), 0,
+             [&](auto pixels, const Selection &) {
+               EXPECT_EQ(pixels[1200 * 2560 + 500] & 0xffffff, 0);
+               auto color = pixels[1200 * 2560 + 100] & 0xffffff;
+               // SpriteBatch restores seven-bit alpha (128 / 254) on unfiltered
+               // quads.
+               EXPECT_EQ(color, i == 0 ? 0 : i == 1 ? 0x8181 : 0xffff);
+               stage.state.skin.us = ++i * 1000;
+               if (i == 3)
+                 stop.request_stop();
+             },
+             {2560, 1440});
+  EXPECT_EQ(i, 3);
+  fs::remove_all(root);
+}
+
+TEST(Stage, HoldIdentityDoesNotExtendToNextNote) {
+  Timeline t(bms::parse("#BPM 120\n#00059:01010101\n", 0, true));
+  ASSERT_EQ(t.notes.size(), 2u);
+  audio::Song song;
+  Attempt a(t, song, bms::layout(bms::Mode::Normal, 0), {.gauge = 3});
+  std::array<float, 2> samples{};
+  a.engine.mix(samples, 0);
+  a.input(6, true, 0);
+  a.tick(50000);
+  EXPECT_TRUE(a.view.activeHold(6, 0));
+  EXPECT_FALSE(a.view.activeHold(6, 1));
+  EXPECT_EQ(a.view.skin.maximum, 1);
+  a.input(6, false, 500000);
+  a.tick(550000);
+  EXPECT_FALSE(a.view.activeHold(6, 0));
+  EXPECT_EQ(a.view.skin.maximum, 1);
+}
+
+TEST(Stage, SkippedResultFrameRetainsBothGraphEdgesAndFinalHoldState) {
+  using namespace settings;
+  Flow flow;
+  Snapshot s{Screen::Result};
+  flow.timing = {100, 5000, 200};
+  flow.begin(0);
+  for (int i : {110, 120}) {
+    flow.edge(s, Key6, true, false, i);
+    flow.edge(s, Key6, false, false, i + 1);
+  }
+  flow.edge(s, Key7, true, false, 130);
+  EXPECT_EQ(flow.advance(s, 131), Command::None);
+  EXPECT_EQ(s.displayedGraph, 2);
+  EXPECT_EQ(s.graph, 4);
+  flow.edge(s, Key7, false, false, 331);
+  EXPECT_EQ(flow.advance(s, 332), Command::Leave);
+  EXPECT_EQ(s.displayedGraph, 4);
+}
+
+TEST(Stage, KeyTimersWaitForAudioAndKeepCapturedTime) {
+  Timeline t(bms::parse("#BPM 120\n#00019:01\n", 0, true));
+  audio::Song song;
+  Attempt a(t, song, bms::layout(bms::Mode::Normal, 0));
+  a.view.adjusting = true;
+  a.input(0, true, 1000);
+  a.input(0, false, 2000);
+  a.view.adjusting = false;
+  a.view.ready = true;
+  a.input(0, true, 3000);
+  std::array<float, 2> samples{};
+  a.engine.mix(samples, 4000);
+  a.view.songOrigin = 4000;
+  a.tick(4001);
+  EXPECT_EQ(a.view.skin.presses[0], 0);
+  EXPECT_EQ(a.view.skin.releases[0], 0);
+  a.input(0, false, 4010);
+  a.input(0, true, 4021);
+  a.tick(100000);
+  EXPECT_EQ(a.view.sceneTime(a.view.skin.presses[0] - 1), 4021);
+  Attempt retry(t, song, bms::layout(bms::Mode::Normal, 0));
+  EXPECT_EQ(retry.view.skin.presses[0], 0);
+  EXPECT_EQ(retry.view.songOrigin, 0);
+}
+
+TEST(Stage, ResultGateUsesEdgeThenPumpTime) {
+  using namespace settings;
+  for (int at : {99, 100, 101}) {
+    Flow f;
+    Snapshot s{Screen::Result};
+    f.timing = {100, 5000, 200};
+    f.begin(0);
+    f.edge(s, Key6, true, false, at);
+    f.edge(s, Key6, false, false, 102);
+    f.advance(s, 150);
+    EXPECT_EQ(s.graph, at > 100 ? 3 : 2);
+  }
+}
+
+TEST(Stage, MeasureAndEndTimersAdvanceAcrossSkippedDraws) {
+  Timeline t(bms::parse("#BPM 120\n#00019:01\n#00211:01\n", 0, true));
+  Snapshot s{Screen::Game};
+  s.skin.play = 1000;
+  auto tick = [&](int64_t song) {
+    s.skin.us = 501000 + song;
+    s.now = song;
+    s.advanceTimers(t);
+  };
+  tick(-500000);
+  EXPECT_EQ(s.skin.rhythm, 1000);
+  tick(0);
+  EXPECT_EQ(s.skin.rhythm, 501000);
+  // Skip presentation across two measure boundaries and the last note.
+  tick(4000000);
+  EXPECT_EQ(s.skin.rhythm, 4501000);
+  EXPECT_EQ(s.skin.ended, -1);
+  tick(4000001);
+  EXPECT_EQ(s.skin.rhythm, 4501001);
+  EXPECT_EQ(s.skin.ended, 4501001);
+  tick(4001001);
+  EXPECT_EQ(s.skin.rhythm, 4500001);
+  EXPECT_EQ(s.skin.ended, 4501001);
+  Snapshot retry{Screen::Game};
+  EXPECT_EQ(retry.skin.ended, -1);
+  EXPECT_EQ(retry.skin.rhythm, -1);
+}
+
+TEST(Stage, LeaveOnlyAbandonsBeforeClosing) {
+  Timeline t(bms::parse("#BPM 120\n#00019:01\n", 0, true));
+  audio::Song song;
+  Attempt a(t, song, bms::layout(bms::Mode::Normal, 0));
+  SDL_Event event{};
+  event.type = SDL_EVENT_KEY_DOWN;
+  event.key.down = true;
+  event.key.scancode = SDL_SCANCODE_ESCAPE;
+  EXPECT_EQ(dispatch(a, event, 0, 0), Command::Leave);
+  std::array<float, 2> out{};
+  a.engine.mix(out, 0);
+  a.tick(t.finish + 30000);
+  ASSERT_TRUE(a.flow.closing);
+  EXPECT_EQ(dispatch(a, event, 0, t.finish + 31000), Command::None);
+  EXPECT_EQ(a.view.screen, Screen::Result);
+}
+
+TEST(Stage, EqualSizedResultGraphsRespectEachPalette) {
+  Snapshot s{Screen::Result};
+  s.levels = std::make_shared<Snapshot::Graph>(2);
+  std::vector<uint32_t> pixels(2560 * 1440);
+  skin::Target target{pixels.data(), 2560,         1440, 2560,
+                      2560. / 1920,  1440. / 1080, true};
+  ResultGraphs graphs;
+  Element e{.id = "@gaugegraph", .w = 200, .h = 120, .sw = -1, .sh = -1};
+  for (auto color : {"ff0000", "00ff00"}) {
+    e.text.clear();
+    for (int i = 0; i < 24; ++i)
+      e.text += std::string(color) + ",";
+    graphs.gauge(target, e, s);
+    EXPECT_EQ(pixels[1400 * 2560 + 50] & 0xffffff,
+              std::stoul(color, nullptr, 16));
   }
 }

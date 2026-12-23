@@ -25,6 +25,7 @@ void Attempt::input(int lane, bool down, int64_t captureUs, bool focus) {
       view.loss = true;
     judge.input({source[lane], std::max(*time, watermark + 1), down});
     view.held ^= bit;
+    (down ? view.skin.presses : view.skin.releases)[lane] = *time + 1;
   }
 }
 
@@ -141,6 +142,58 @@ void Attempt::blur(int64_t captureUs) {
   for (int i = 0; i < 8; i++)
     input(i, false, captureUs, true);
 }
+void Snapshot::observe(const scoring::Outcome &event,
+                       const Timeline &timeline) {
+  skin.judgment = skin.us;
+  ++skin.counts[int(event.grade)];
+  if (event.offset >= 0)
+    ++skin.fastCounts[int(event.grade)];
+  if (event.levels[int(event.active)] < 100)
+    skin.maximum = 0;
+  else if (!skin.maximum)
+    skin.maximum = skin.us + 1;
+  if (!skin.fullCombo && event.combo == int(timeline.notes.size()))
+    skin.fullCombo = skin.us + 1;
+  // AbstractResult uses a +/-150 ms timing histogram. The duration
+  // average instead charges a full second for a missed note.
+  if (event.grade != scoring::Grade::Empty) {
+    auto &stats = skin.statistics;
+    auto ms = event.offset / 1000;
+    bool miss = event.grade == scoring::Grade::Miss;
+    stats.absoluteUs += miss ? 1000000 : std::abs(event.offset);
+    if (!miss && ms >= -150 && ms <= 150) {
+      ++stats.samples;
+      stats.sumMs += ms;
+      stats.squaresMs += ms * ms;
+    }
+  }
+  if (event.grade != scoring::Grade::PG)
+    ++(event.offset >= 0 ? skin.early : skin.late);
+  if (event.grade <= scoring::Grade::Great)
+    skin.bombs[timeline.notes[event.note].lane] = skin.us + 1;
+  skin.maxCombo = std::max(skin.maxCombo, event.combo);
+}
+void Snapshot::advanceTimers(const Timeline &timeline, bool laneActive) {
+  if (skin.play < 0)
+    return;
+  // Advance on the publisher clock even when presentation drops a frame.
+  if (previousPlayTick < 0 || skin.us == skin.play)
+    skin.rhythm = skin.play;
+  else if (skin.us > previousPlayTick) {
+    auto bpm =
+        laneActive ? timeline.segment(std::max<int64_t>(0, now)).running : 0.;
+    bpm = std::clamp(bpm, 0., 1000000.);
+    rhythmOrigin += int64_t((skin.us - previousPlayTick) * (1 - bpm / 60.));
+    if (now >= 0 && timeline.distance(now) >= nextMeasure) {
+      ++nextMeasure;
+      rhythmOrigin = skin.us;
+    }
+    skin.rhythm = rhythmOrigin;
+  }
+  previousPlayTick = skin.us;
+  if (skin.ended < 0 && now > timeline.finish - 5000000)
+    skin.ended = skin.us;
+}
 void Attempt::tick(int64_t nowUs) {
   if (view.screen != Screen::Game || !engine.active())
     return;
@@ -149,9 +202,11 @@ void Attempt::tick(int64_t nowUs) {
   watermark = std::max(watermark, view.now - 20000);
   judge.advance(watermark);
   auto &result = judge.result();
+  if (!seen && view.options.view.gauge >= 3)
+    view.skin.maximum = 1;
   while (seen < result.trace.size()) {
     view.last = result.trace[seen++];
-    view.skin.maxCombo = std::max(view.skin.maxCombo, view.last->combo);
+    view.observe(*view.last, timeline);
     auto &v = view.options.view;
     auto offset = view.last->offset;
     if (v.autoTiming && view.last->grade <= scoring::Grade::Good &&
@@ -163,19 +218,32 @@ void Attempt::tick(int64_t nowUs) {
         view.last->grade == scoring::Grade::Miss)
       view.miss = view.last->time;
   }
+  if (timeline.hasHolds)
+    for (int lane = 0; lane < 8; ++lane) {
+      view.heldNotes[lane] = judge.heldNote(source[lane]);
+      view.skin.holds[lane] =
+          view.heldNotes[lane] ? view.skin.presses[lane] : 0;
+    }
   view.loss |= engine.lost || engine.overloaded;
   if (result.stopped || watermark >= timeline.finish) {
     view.graph = view.last ? int(view.last->active) : view.options.view.gauge;
-    auto samples = std::make_shared<Snapshot::Graph>();
+    auto margin =
+        timeline.notes.empty()
+            ? 0
+            : std::max<int64_t>(0, 1000000 - timeline.notes.front().start);
+    auto samples = std::make_shared<Snapshot::Graph>(
+        1 + (timeline.finish + margin) / 500000);
     size_t cursor = 0;
     for (size_t i = 0; i < samples->size(); ++i) {
-      auto time = timeline.finish * int64_t(i + 1) / int64_t(samples->size());
+      auto time = int64_t(i) * 500000 - margin;
       while (cursor < result.trace.size() && result.trace[cursor].time <= time)
         ++cursor;
       (*samples)[i] = cursor ? result.trace[cursor - 1].levels
                              : std::array<float, 6>{20, 20, 20, 100, 100, 100};
     }
     view.levels = std::move(samples);
+    view.judgments =
+        std::make_shared<const std::vector<scoring::Outcome>>(result.trace);
     // Gameplay still owns the window through its closing animation.
     flow.closing = true;
     view.screen = Screen::Result;
@@ -193,8 +261,11 @@ void persist(Snapshot &view, std::optional<history::Record> &pending,
     auto prior =
         history::save(path.empty() ? history::database() : path, *pending);
     view.records = prior.lines();
+    view.scores.bestCombo = prior.combo.value_or(-1);
     if (prior.ex)
       view.scores.bestEx = prior.ex->ex;
+    if (prior.lamp)
+      view.scores.bestLamp = skinLamp(prior.lamp->lamp);
     if (prior.bp)
       view.scores.bestBp = prior.bp->bp;
     view.unsaved = false;
@@ -368,14 +439,18 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
     auto &song = *samples;
     bool assisted = timeline.assisted(next.mode, next.options.view.assist);
     Stage stage;
-    if (next.screen != Screen::Result)
-      stage.decided = selected;
+    stage.decided = selected;
     Attempt attempt(timeline, song, mapping, next.options.view);
     auto &s = attempt.view;
     if (next.screen == Screen::Result)
-      next.skin = {.maxCombo = next.skin.maxCombo};
+      next.skin = {.maxCombo = next.skin.maxCombo,
+                   .counts = next.skin.counts,
+                   .early = next.skin.early,
+                   .late = next.skin.late,
+                   .fastCounts = next.skin.fastCounts,
+                   .statistics = next.skin.statistics};
     else
-      next.skin = {};
+      next.skin = {.restarted = generation > 0};
     s = stage.state = next;
     auto &engine = attempt.engine;
     std::optional<audio::Device> device;
@@ -449,6 +524,7 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
           s.screen = Screen::Result;
           break;
         }
+        s.skin.failed = failed;
         if (elapsed >= 0)
           s.skin.fade = s.skin.us - elapsed;
         s.fade = fade ? std::clamp(double(elapsed) / fade, 0., 1.) : 1.;
@@ -462,8 +538,7 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
       auto command = attempt.flow.advance(s, now);
       if (attempt.flow.ready >= 0)
         s.skin.ready = attempt.flow.ready - attempt.flow.since;
-      if (s.screen != Screen::Decide && attempt.flow.fade >= 0)
-        s.skin.fade = attempt.flow.fade - attempt.flow.since;
+
       if (command == Command::Leave)
         return;
       if (command == Command::Play || command == Command::Retry ||
@@ -492,8 +567,12 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
           throw std::runtime_error("PipeWire playback unavailable");
         if (engine.active()) {
           attempt.tick(audio::capture(pump));
-          if (s.skin.play < 0)
+          if (s.skin.play < 0) {
             s.skin.play = s.skin.us;
+            s.songOrigin = audio::capture(pump) - attempt.flow.since -
+                           engine.songTime(audio::capture(pump));
+          }
+          s.advanceTimers(timeline, stage.laneActive);
           if (s.screen == Screen::Result) {
             std::fprintf(stderr,
                          "Result after %lld frames, %lld non-silent blocks\n",
@@ -516,9 +595,10 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
       device.reset();
       if (editor)
         editor->remember(s.options.view, s.options.visible);
-      pending = history::finish(
-          chartId, seeds.placement, s.mode, mapping, s.loss, attempt.result(),
-          timeline.rules, s.options.view.gauge, s.options.view.shift, assisted);
+      pending = history::finish(chartId, seeds.placement, s.mode, mapping,
+                                s.loss, attempt.result(), timeline.rules,
+                                s.options.view.gauge, s.options.view.shift,
+                                assisted, timeline.notes.size());
       s.bp = pending->bp;
       persist(s, pending);
     }
