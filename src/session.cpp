@@ -1,22 +1,26 @@
 #include "device.hpp"
 #include "stage.hpp"
 #include <algorithm>
+#include <utility>
 namespace play {
 namespace fs = std::filesystem;
 Attempt::Attempt(const Timeline &t, const audio::Song &song,
-                 bms::Mapping mapping, settings::LaneView v)
+                 bms::Mapping mapping, settings::LaneView v,
+                 const replay::Data *data)
     : timeline(t),
       judge(t.notes, {t.rules.total, t.rules.rank, scoring::Gauge(v.gauge),
                       scoring::Shift(v.shift), scoring::Gauge::Assist,
                       bool(v.assist & 1), t.assistLevel(v.mode, v.assist)}),
-      destination(mapping), engine(song, t.autoplay) {
+      playback(data), destination(mapping), engine(song, t.autoplay || data) {
   view.skin.autoplay = t.autoplay;
+  view.skin.playback = bool(data);
+  recording.view = v;
   view.options.view = v;
   for (int i = 0; i < 8; i++)
     source.at(mapping[i]) = i;
 }
 void Attempt::input(int lane, bool down, int64_t captureUs, bool focus) {
-  if (timeline.autoplay)
+  if (timeline.autoplay || playback)
     return;
   if (lane < 0 || lane >= 8 || view.screen != Screen::Game)
     return;
@@ -94,66 +98,81 @@ void Attempt::emptyKey(int lane, int64_t at, int64_t time) {
 }
 void Attempt::edge(int lane, bool down, int64_t captureUs, bool focus,
                    int direction, bool otherHeld) {
-  unsigned bit = 1u << lane;
-  int src = source[lane];
-  if (auto time = engine.edge(src, !down, captureUs, 0, false)) {
+  if (auto time = engine.edge(source[lane], !down, captureUs, 0, false)) {
     if (*time <= watermark)
       view.loss = true;
-    auto at = std::max(*time, watermark + 1);
-    advanceJudge(at - 1);
-    if (down || otherHeld)
-      pressure |= 1u << src;
+    replay::Event e{std::max(*time, watermark + 1),
+                    lane,
+                    down,
+                    direction,
+                    focus,
+                    otherHeld};
+    if (!overflow && recording.events.size() < replay::limit &&
+        e.time >= -10000000 && e.time <= 86400000000LL)
+      recording.events.push_back(e);
     else
-      pressure &= ~(1u << src);
-    auto held = judge.heldNote(src);
-    bool charge = held && timeline.notes[*held].type != bms::Hold::LN;
-    auto &early = earlyAudio[src];
-    if (early && at > timeline.notes[*early].start)
-      early.reset();
-    auto before = judge.result().trace.size();
-    judge.input({src, at, down, direction}, otherHeld);
-    const auto &trace = judge.result().trace;
-    bool hit =
-        trace.size() > before && trace.back().grade != scoring::Grade::Empty;
-    if (hit && timeline.notes[trace.back().note].type != bms::Hold::LN) {
-      auto &event = trace.back();
-      auto &note = timeline.notes[event.note];
-      if (event.tail && event.grade >= scoring::Grade::Bad &&
-          note.type == bms::Hold::HCN && at <= note.start)
-        early = event.note;
-      if (event.tail && !down && event.grade >= scoring::Grade::Bad &&
-          event.offset > 0 && !(otherHeld && note.type == bms::Hold::HCN))
-        engine.endpoint(src, false, note.start, *time, true);
-      if (!focus)
-        engine.endpoint(src, event.tail, event.tail ? *note.end : note.start,
-                        *time);
-    } else if (down && !focus && !held && !early && !judge.passing(src)) {
-      if (trace.size() > before)
-        engine.auditionKey(src, false, timeline.notes[trace.back().note].start,
-                           *time);
-      else if (auto head = judge.heldNote(src))
-        engine.auditionKey(src, false, timeline.notes[*head].start, *time);
-      else
-        emptyKey(src, at, *time);
-    } else if (!charge && !focus && !(down && held) &&
-               ((!early && !judge.passing(src)) || hit) &&
-               (down || held || !(timeline.rules.cn || timeline.rules.hcn)))
-      engine.edge(src, !down, captureUs, 0);
-    if (early && (!hit || trace.back().note != *early))
-      engine.endpoint(src, false, timeline.notes[*early].start, *time,
-                      !(down || otherHeld));
-    if (auto body = judge.passing(src);
-        body && body != judge.heldNote(src) &&
-        (!hit || trace.back().note != *body ||
-         trace.back().grade >= scoring::Grade::Bad))
-      engine.endpoint(src, false, timeline.notes[*body].start, *time,
-                      !judge.gaining(src));
-    if (down || otherHeld)
-      view.held |= bit;
-    else
-      view.held &= ~bit;
-    (down ? view.skin.presses : view.skin.releases)[lane] = *time + 1;
+      overflow = true;
+    apply(e);
   }
+}
+void Attempt::apply(replay::Event event) {
+  // The replay timestamp already includes the live late-delivery clamp.
+  auto [at, lane, down, direction, focus, otherHeld] = event;
+  unsigned bit = 1u << lane;
+  int src = source[lane];
+  advanceJudge(at - 1);
+  if (down || otherHeld)
+    pressure |= 1u << src;
+  else
+    pressure &= ~(1u << src);
+  auto held = judge.heldNote(src);
+  bool charge = held && timeline.notes[*held].type != bms::Hold::LN;
+  auto &early = earlyAudio[src];
+  if (early && at > timeline.notes[*early].start)
+    early.reset();
+  auto before = judge.result().trace.size();
+  judge.input({src, at, down, direction}, otherHeld);
+  const auto &trace = judge.result().trace;
+  bool hit =
+      trace.size() > before && trace.back().grade != scoring::Grade::Empty;
+  if (hit && timeline.notes[trace.back().note].type != bms::Hold::LN) {
+    auto &event = trace.back();
+    auto &note = timeline.notes[event.note];
+    if (event.tail && event.grade >= scoring::Grade::Bad &&
+        note.type == bms::Hold::HCN && at <= note.start)
+      early = event.note;
+    if (event.tail && !down && event.grade >= scoring::Grade::Bad &&
+        event.offset > 0 && !(otherHeld && note.type == bms::Hold::HCN))
+      engine.endpoint(src, false, note.start, at, true);
+    if (!focus)
+      engine.endpoint(src, event.tail, event.tail ? *note.end : note.start, at);
+  } else if (down && !focus && !held && !early && !judge.passing(src)) {
+    if (trace.size() > before)
+      engine.auditionKey(src, false, timeline.notes[trace.back().note].start,
+                         at);
+    else if (auto head = judge.heldNote(src))
+      engine.auditionKey(src, false, timeline.notes[*head].start, at);
+    else
+      emptyKey(src, at, at);
+  } else if (!charge && !focus && !(down && held) &&
+             ((!early && !judge.passing(src)) || hit) &&
+             (down || held || !(timeline.rules.cn || timeline.rules.hcn)))
+    engine.auditionKey(src, !down, at, at);
+  if (early && (!hit || trace.back().note != *early))
+    engine.endpoint(src, false, timeline.notes[*early].start, at,
+                    !(down || otherHeld));
+  if (auto body = judge.passing(src);
+      body && body != judge.heldNote(src) &&
+      (!hit || trace.back().note != *body ||
+       trace.back().grade >= scoring::Grade::Bad))
+    engine.endpoint(src, false, timeline.notes[*body].start, at,
+                    !judge.gaining(src));
+  if (down || otherHeld)
+    view.held |= bit;
+  else
+    view.held &= ~bit;
+  (down ? view.skin.presses : view.skin.releases)[lane] =
+      (playback ? view.skin.us : at) + 1;
 }
 
 namespace {
@@ -213,7 +232,7 @@ void Attempt::expireMotion(int64_t us) {
     scratch(0, motion.deadline);
 }
 void Attempt::axis(int value, int64_t us) {
-  if (timeline.autoplay)
+  if (timeline.autoplay || playback)
     return;
   expireMotion(us);
   if (view.screen != Screen::Game || !engine.active())
@@ -229,7 +248,7 @@ void Attempt::key(SDL_Scancode code, bool down, int64_t captureUs,
   expireMotion(captureUs);
   if (repeat)
     return;
-  if (timeline.autoplay) {
+  if (timeline.autoplay || playback) {
     if (code >= SDL_SCANCODE_1 && code <= SDL_SCANCODE_4) {
       unsigned bit = 1u << (code - SDL_SCANCODE_1);
       speeds = down ? speeds | bit : speeds & ~bit;
@@ -261,7 +280,7 @@ void Attempt::key(SDL_Scancode code, bool down, int64_t captureUs,
   input(lane, down || (buttonHeld & controllerMask(lane)), captureUs);
 }
 void Attempt::button(int action, bool down, int64_t captureUs) {
-  if (timeline.autoplay)
+  if (timeline.autoplay || playback)
     return;
   expireMotion(captureUs);
   int lane = action == settings::SecondScratch ? 7 : action - settings::Key1;
@@ -283,7 +302,7 @@ void Attempt::button(int action, bool down, int64_t captureUs) {
   input(lane, held, captureUs);
 }
 void Attempt::disconnect(int64_t captureUs) {
-  if (timeline.autoplay)
+  if (timeline.autoplay || playback)
     return;
   expireMotion(captureUs);
   motion = {};
@@ -294,7 +313,7 @@ void Attempt::disconnect(int64_t captureUs) {
       input(i, false, captureUs, true);
 }
 void Attempt::blur(int64_t captureUs) {
-  if (timeline.autoplay) {
+  if (timeline.autoplay || playback) {
     speeds = 0;
     engine.speed(0);
     return;
@@ -357,7 +376,7 @@ void Snapshot::advanceTimers(const Timeline &timeline, bool laneActive) {
     skin.rhythm = rhythmOrigin;
   }
   previousPlayTick = skin.us;
-  if (timeline.autoplay) {
+  if (timeline.autoplay || skin.playback) {
     skin.play = skin.us - std::max<int64_t>(0, now);
     skin.shiftedPlay = true;
   }
@@ -372,6 +391,11 @@ void Attempt::tick(int64_t nowUs) {
   if (timeline.autoplay)
     automate(view.now);
   else {
+    if (playback) {
+      while (cursor < playback->events.size() &&
+             playback->events[cursor].time <= view.now)
+        apply(playback->events[cursor++]);
+    }
     watermark = std::max(watermark, view.now - 20000);
     advanceJudge(watermark);
   }
@@ -453,7 +477,7 @@ void Attempt::tick(int64_t nowUs) {
 }
 void persist(Snapshot &view, std::optional<history::Record> &pending,
              const fs::path &path) {
-  if (view.skin.autoplay || !pending)
+  if (view.skin.autoplay || view.skin.playback || !pending)
     return;
   view.scores = {pending->ex, pending->bp};
   try {
@@ -490,6 +514,13 @@ Command dispatch(Attempt &attempt, const SDL_Event &e, SDL_WindowID window,
   using namespace settings;
   auto code = normalize(e.key.scancode);
   auto &keys = s.options.keys;
+  if (e.key.down && s.screen == Screen::Result && code >= SDL_SCANCODE_1 &&
+      code <= SDL_SCANCODE_4) {
+    if (!attempt.flow.closing && attempt.flow.fade < 0 &&
+        captureUs - attempt.flow.since > attempt.flow.timing.input)
+      attempt.saveSlot = code - SDL_SCANCODE_1;
+    return Command::None;
+  }
   if (e.key.down && code == keys[Leave] && s.screen == Screen::Game)
     return Command::Leave;
   int action = -1;
@@ -500,7 +531,8 @@ Command dispatch(Attempt &attempt, const SDL_Event &e, SDL_WindowID window,
       (s.screen == Screen::Result && code == SDL_SCANCODE_RETURN))
     action = Open;
   attempt.flow.edge(s, action, e.key.down, false, captureUs, carried);
-  if (s.screen == Screen::Game && (s.skin.autoplay || attempt.engine.active()))
+  if (s.screen == Screen::Game &&
+      (s.skin.autoplay || s.skin.playback || attempt.engine.active()))
     attempt.key(e.key.scancode, e.key.down, captureUs);
   return Command::None;
 }
@@ -513,6 +545,7 @@ Command joystick(Attempt &attempt, settings::Editor &editor,
       editor.acceptsAxis(event.jaxis, focused)) {
     auto &flow = attempt.flow;
     if (attempt.view.screen == Screen::Game && !attempt.view.skin.autoplay &&
+        !attempt.view.skin.playback &&
         (flow.pressed(Start) || flow.pressed(Select))) {
       flow.motion.expire(time);
       int direction = flow.motion.sample(attempt.view.options.calibration(),
@@ -597,12 +630,20 @@ Destination run(SDL_Window *selection, const fs::path &path,
                 const fs::path &root, const bms::Source &source,
                 const std::string &chartId, const settings::Options &options,
                 uint64_t returnedAt, settings::Editor *editor, int confirmation,
-                bool pad, std::string tableLabel, audio::Sounds *sounds) {
+                bool pad, std::string tableLabel, audio::Sounds *sounds,
+                int slot) {
+  std::optional<replay::Data> saved, candidate;
+  if (slot >= 0)
+    saved = replay::load(history::database().parent_path(), chartId, slot);
+  bool playback = false;
   const bool autoplay = confirmation == settings::Key5;
-  auto seed = std::random_device{}();
-  std::seed_seq lanes{seed, 0x4c414e45u};
+  auto freshSeed = std::random_device{}();
+  uint32_t seed = saved ? saved->branch : freshSeed;
+  std::seed_seq lanes{freshSeed, 0x4c414e45u};
   std::mt19937 rng(lanes);
   auto chart = source.decode(seed, true);
+  if (saved && chart.choices != saved->choices)
+    throw std::runtime_error("Invalid replay branch");
   std::optional<Timeline> prepared(std::in_place, chart);
   std::optional<audio::Song> samples(std::in_place);
   RetrySeeds seeds{uint32_t(rng() % 16777216), std::nullopt, true};
@@ -632,8 +673,10 @@ Destination run(SDL_Window *selection, const fs::path &path,
     // PipeWire stops before the engine or borrowed PCM can be released.
     if (next.screen == Screen::Game && seeds.reload) {
       // PlayerResource reloads chart branches independently of lane seeds.
-      if (seeds.branch)
-        chart = source.decode(*seeds.branch, true);
+      if (seeds.branch) {
+        seed = *seeds.branch;
+        chart = source.decode(seed, true);
+      }
       auto placed = chart;
       mapping =
           arrange(placed, next.mode, seeds.placement, next.options.view.assist);
@@ -655,7 +698,8 @@ Destination run(SDL_Window *selection, const fs::path &path,
     bool assisted = timeline.assisted(next.mode, next.options.view.assist);
     Stage stage;
     stage.decided = selected;
-    Attempt attempt(timeline, song, mapping, next.options.view);
+    Attempt attempt(timeline, song, mapping, next.options.view,
+                    playback ? &*saved : nullptr);
     auto &s = attempt.view;
     if (next.screen == Screen::Result)
       next.skin = {.maxCombo = next.skin.maxCombo,
@@ -663,9 +707,11 @@ Destination run(SDL_Window *selection, const fs::path &path,
                    .early = next.skin.early,
                    .late = next.skin.late,
                    .fastCounts = next.skin.fastCounts,
-                   .statistics = next.skin.statistics};
+                   .statistics = next.skin.statistics,
+                   .slots = next.skin.slots};
     else
       next.skin = {.restarted = generation > 0, .autoplay = autoplay};
+    next.skin.playback = playback;
     s = stage.state = next;
     auto &engine = attempt.engine;
     std::optional<audio::Device> device;
@@ -717,6 +763,35 @@ Destination run(SDL_Window *selection, const fs::path &path,
           return Destination::Quit;
         auto command =
             sessionEvent(attempt, editor, focus, e, start, returnedAt);
+        if (candidate && e.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
+            e.button.windowID == focus.window && focus.accepts(e, start) &&
+            (e.button.button == SDL_BUTTON_LEFT ||
+             e.button.button == SDL_BUTTON_RIGHT) &&
+            attempt.flow.fade < 0 &&
+            audio::capture(e.common.timestamp) - attempt.flow.since >
+                attempt.flow.timing.input) {
+          int w, h, pw, ph;
+          if (SDL_GetWindowSize(selection, &w, &h) && w > 0 && h > 0 &&
+              SDL_GetWindowSizeInPixels(selection, &pw, &ph) &&
+              pw == viewport.x && ph == viewport.y)
+            attempt.saveSlot =
+                stage.replayButton(e.button.x / w, 1 - e.button.y / h);
+        }
+        if (attempt.saveSlot >= 0) {
+          int index = std::exchange(attempt.saveSlot, -1);
+          if (candidate && !(s.skin.saved & (1u << index))) {
+            try {
+              replay::save(history::database().parent_path(), chartId, index,
+                           *candidate);
+              s.replayError = false;
+              s.skin.saved |= 1u << index;
+              s.skin.slots |= 1u << index;
+            } catch (const std::exception &ex) {
+              s.replayError = true;
+              std::fprintf(stderr, "Replay save failed: %s\n", ex.what());
+            }
+          }
+        }
         if (command == Command::Leave) {
           leave();
           return Destination::Selection;
@@ -734,8 +809,8 @@ Destination run(SDL_Window *selection, const fs::path &path,
         auto elapsed = now - end - (failed ? 0 : timing.margin);
         auto fade = failed ? timing.close : timing.fade;
         auto retry = attempt.flow.failureRetry();
-        if (!autoplay && failed && retry != Command::None) {
-          if (editor)
+        if (!autoplay && !playback && failed && retry != Command::None) {
+          if (editor && !saved)
             editor->remember(s.options.view, s.options.visible);
           restart(s, seeds, retry, assisted, !chart.choices.empty(), rng);
           break;
@@ -767,12 +842,25 @@ Destination run(SDL_Window *selection, const fs::path &path,
       }
       if (command == Command::Play || command == Command::Retry ||
           command == Command::Reroll) {
+        if (command == Command::Play && saved) {
+          auto mode = attempt.flow.replayOptions(s.options.view, saved->view);
+          playback = mode == ReplayMode::Playback;
+          if (mode == ReplayMode::Fresh) {
+            seed = freshSeed;
+            chart = source.decode(seed, true);
+          } else
+            seeds.placement = saved->placement;
+          s.mode = s.options.view.mode;
+        }
+        candidate.reset();
         restart(s, seeds, command, assisted, !chart.choices.empty(), rng);
         pending.reset();
         break;
       }
       if (!device && command == Command::Audio) {
-        if (editor)
+        if (!playback)
+          attempt.recording.view = s.options.view;
+        if (editor && !saved)
           editor->remember(s.options.view, s.options.visible);
         device.emplace(engine);
         device->open();
@@ -816,14 +904,35 @@ Destination run(SDL_Window *selection, const fs::path &path,
     if (!autoplay && end >= 0 && s.screen == Screen::Result) {
       s.fade = 0;
       device.reset();
-      if (editor)
+      if (editor && !saved)
         editor->remember(s.options.view, s.options.visible);
+      if (playback && s.options.view.gauge == saved->view.gauge &&
+          s.skin.counts != saved->counts)
+        throw std::runtime_error("Divergent replay counts");
       pending = history::finish(chartId, seeds.placement, s.mode, mapping,
                                 s.loss, attempt.result(), timeline.rules,
                                 s.options.view.gauge, s.options.view.shift,
                                 assisted, timeline.judgments);
       s.bp = pending->bp;
-      persist(s, pending);
+      if (!playback && !assisted && !attempt.overflow) {
+        candidate = std::move(attempt.recording);
+        candidate->utc = pending->utc;
+        candidate->placement = seeds.placement;
+        candidate->branch = seed;
+        candidate->choices = chart.choices;
+        candidate->counts = s.skin.counts;
+      }
+      try {
+        s.skin.slots =
+            replay::slots(history::database().parent_path(), chartId);
+      } catch (const std::exception &ex) {
+        std::fprintf(stderr, "Replay slots: %s\n", ex.what());
+      }
+      if (playback) {
+        s.scores = {pending->ex, pending->bp};
+        pending.reset();
+      } else
+        persist(s, pending);
     }
     flow = attempt.flow;
     next = s;

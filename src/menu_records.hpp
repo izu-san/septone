@@ -1,5 +1,6 @@
 #pragma once
 #include "history.hpp"
+#include "replay.hpp"
 #include "selection.hpp"
 #include <future>
 
@@ -10,6 +11,7 @@ class MenuRecords {
   std::future<SongRecord> pending;
   std::optional<ConfirmedChart> requested;
   bool dirty = false;
+  unsigned cycles{};
   static SongRecord load(const ConfirmedChart &, const std::filesystem::path &,
                          bool full);
   // At most one additional read for the visible neighbors. Never cache
@@ -28,7 +30,25 @@ public:
   std::optional<history::Totals> totals;
   SongRecord current;
   void updateBars(Selection &skin, const std::filesystem::path &database = {});
+  // A launch can beat the asynchronous metadata read.
+  int selectedReplay(unsigned mask) const {
+    if (current.selectedSlot >= 0)
+      return current.selectedSlot;
+    int slot = replay::next(mask, -1);
+    for (unsigned i = 0; i < cycles; ++i)
+      slot = replay::next(mask, slot);
+    return slot;
+  }
+  void cycleReplay() {
+    if (!requested)
+      return;
+    if (dirty || pending.valid())
+      ++cycles;
+    else
+      current.selectedSlot = replay::next(current.slots, current.selectedSlot);
+  }
   void reset() {
+    cycles = 0;
     ++generation;
     bars.clear();
     discard = nearby.valid();
@@ -63,6 +83,7 @@ public:
     }
     if (row != requested) {
       requested = row;
+      cycles = 0;
       current = {};
       dirty = true;
     }
@@ -71,8 +92,11 @@ public:
           std::future_status::ready)
         return;
       auto data = pending.get();
-      if (!dirty)
-        current = data;
+      if (!dirty) {
+        current = std::move(data);
+        current.selectedSlot = selectedReplay(current.slots);
+        cycles = 0;
+      }
     }
     if (!dirty || !row)
       return;

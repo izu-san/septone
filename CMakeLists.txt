@@ -26,7 +26,7 @@ target_link_libraries(chart PRIVATE PkgConfig::SndFile nlohmann_json::nlohmann_j
 target_include_directories(chart PUBLIC src)
 set_source_files_properties(src/scoring.cpp src/chart.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 
-add_library(window STATIC src/controller.cpp src/settings.cpp src/settings_screen.cpp src/history.cpp src/flow.cpp src/session.cpp src/stage.cpp src/result_graph.cpp src/video.cpp src/window.cpp src/selection.cpp src/song_details.cpp src/menu_records.cpp src/preview_renderer.cpp src/sprite.cpp src/bitmap_font.cpp src/text.cpp)
+add_library(window STATIC src/replay.cpp src/controller.cpp src/settings.cpp src/settings_screen.cpp src/history.cpp src/flow.cpp src/session.cpp src/stage.cpp src/result_graph.cpp src/video.cpp src/window.cpp src/selection.cpp src/song_details.cpp src/menu_records.cpp src/preview_renderer.cpp src/sprite.cpp src/bitmap_font.cpp src/text.cpp)
 # Keep per-pixel sampling practical in Debug captures too.
 set_source_files_properties(src/sprite.cpp PROPERTIES COMPILE_OPTIONS "-O2;-ffp-contract=off")
 target_include_directories(window PRIVATE ${LUA_INCLUDE_DIR} ${CMAKE_CURRENT_BINARY_DIR})
@@ -45,7 +45,7 @@ if(BUILD_TESTING)
     add_test(NAME audio_preflight COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tests/audio_check.py $<TARGET_FILE:septone>)
     add_test(NAME tables COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tests/tables_test.py)
     find_package(GTest CONFIG REQUIRED)
-    add_executable(stage_test tests/reference_test.cpp tests/outcome_test.cpp tests/graphics_environment.cpp tests/prism_test.cpp tests/settings_test.cpp tests/history_test.cpp tests/stage_test.cpp)
+    add_executable(stage_test tests/replay_test.cpp tests/reference_test.cpp tests/outcome_test.cpp tests/graphics_environment.cpp tests/prism_test.cpp tests/settings_test.cpp tests/history_test.cpp tests/stage_test.cpp)
     target_compile_definitions(stage_test PRIVATE REFERENCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/reference")
     target_link_libraries(stage_test PRIVATE PkgConfig::SQLite window PkgConfig::Media Fontconfig::Fontconfig GTest::gtest_main)
     add_executable(window_test tests/window_test.cpp)

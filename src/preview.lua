@@ -278,6 +278,15 @@ local function distribution(f,n)
 end
 local function settings(f)
     clock=f.us
+    for slot=0,3 do
+        local base=slot==0 and 196 or 1193+3*slot
+        local exists=f.slots & (1<<slot) ~= 0
+        local saved=f.saved & (1<<slot) ~= 0
+        local selectable=result or (not playing and not deciding and not folder(current))
+        flags[base]=selectable and not exists
+        flags[base+1],flags[base+2]=selectable and exists and not saved,result and saved
+        flags[1205+slot]=f.selectedSlot==slot
+    end
     gaugeType,gaugeLevel=f.gaugeType,f.level
     flags[41],flags[40]=f.bga,not f.bga
     indices = {[42]=f.mode,[40]=f.gauge,[55]=f.fix,[78]=f.shift,
@@ -750,9 +759,9 @@ local function imageCell(img,set)
     return cell(img,x,y,(n<groups and n or 0)*count+cycleIndex(img,count)),img.src
 end
 
-local function sprite(item)
+local function sprite(item,action)
     local r=item.rect
-    return r.angle,item.pivot,item.blend,item.filter,r.clip_x,r.clip_y,r.clip_w,r.clip_h,r.r,r.g,r.b,r.a,item.graph,item.fit,item.range or 0,item.position or 0
+    return r.angle,item.pivot,item.blend,item.filter,r.clip_x,r.clip_y,r.clip_w,r.clip_h,r.r,r.g,r.b,r.a,item.graph,item.fit,item.range or 0,item.position or 0,action or 0
 end
 
 local sliders=index(skin.slider)
@@ -780,7 +789,7 @@ local function label(item)
 end
 local function paint(item, text, selected, relative)
     local target=selectors[item.key] or images[item.key] or item.image
-    if target and target.act then hits[#hits+1]={item=item,target=target} end
+    if not result and not playing and target and target.act then hits[#hits+1]={item=item,target=target} end
     local style = relative or item.label or {}
     local box = relative and style.rect or item.rect
     local x = box.x + (relative and item.x or 0)
@@ -792,7 +801,7 @@ local function paint(item, text, selected, relative)
          selected or false, style.align or 0, style.font or "", style.size or 0,
          style.overflow or 0, x, y, box.w, box.h, field(item, box, "r", 255),
          field(item, box, "g", 255), field(item, box, "b", 255),
-         field(item, box, "a", 255), style.filter or false,sprite(item))
+         field(item, box, "a", 255), style.filter or false,sprite(item,target and target.act))
 end
 
 local function observe(item,text,cells)
@@ -1057,7 +1066,7 @@ if playing or result or deciding then
         if f.effectiveSpeed>0 then refs[310],refs[311]=f.effectiveSpeed//100,f.effectiveSpeed%100 end
         for i=0,4 do flags[180+i]=metadata and metadata.rank==i or false end
         if result then for i=1,7 do indices[449+i]=f.layout[i] end end
-        flags[196],flags[1196],flags[1199],flags[1202]=result,result,result,result
+
         indices[40]=f.gaugeType
         local rank=math.max(0,8-score*9//maximum)
         for i=0,8 do flags[300+i]=rank==i end
@@ -1119,7 +1128,10 @@ if playing or result or deciding then
     end
     return function(f)
         settings(f)
-        if playing then flags[32], flags[33] = not f.autoplay, f.autoplay end
+        if playing then
+            flags[32], flags[33] = not f.autoplay, f.autoplay
+            flags[82],flags[84]=not f.playback and not f.autoplay,f.playback
+        end
         flags[90],flags[91]=f.clear,not f.clear
         refs[74],refs[75]=f.notes,f.maxCombo
         if playing or result then
@@ -1323,7 +1335,7 @@ for i,d in ipairs(list.lamp or {}) do
     if ok then lamps[i]=item end
 end
 local direct={}
-for _,id in ipairs{40,42,55,59,72,74,75,78,301,302,303,304,305,306,307,330,331} do direct[id]=true end
+for _,id in ipairs{19,316,317,318,40,42,55,59,72,74,75,78,301,302,303,304,305,306,307,330,331} do direct[id]=true end
 
 local graph=list.graph
 local source=graph and index(skin.graph)[graph.id]

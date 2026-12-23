@@ -126,6 +126,15 @@ struct Canvas {
 };
 std::string number(int v) { return std::to_string(v); }
 } // namespace
+int Stage::replayButton(float x, float y) {
+  std::lock_guard lock(mutex);
+  for (auto it = buttons.rbegin(); it != buttons.rend(); ++it) {
+    auto r = it->rect;
+    if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h)
+      return replay::button(it->action);
+  }
+  return -1;
+}
 void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
                  const fs::path &dir, const Timeline &t, bms::Mapping mapping,
                  size_t warnings, Sink sink, SDL_Point size) {
@@ -167,6 +176,7 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
     skin.record.details = decided;
     if (sink)
       skin.trace.emplace();
+    std::vector<Button> targets;
     Video tracks[3];
     int laneBpm = 0;
     auto passed = t.notes.begin();
@@ -224,7 +234,7 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
       frame.speed = std::lround(speed * 100);
       if (initial == Screen::Game) {
         auto scene = [&](int64_t song) {
-          return t.autoplay ? song : s.sceneTime(song);
+          return (t.autoplay || s.skin.playback) ? song : s.sceneTime(song);
         };
         if (s.last) {
           frame.grade = int(s.last->grade);
@@ -480,6 +490,8 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
         target.draw(sheet, e);
       }
       cairo_surface_mark_dirty(canvas.buffer.get());
+      if (initial == Screen::Result && s.replayError)
+        canvas.label(25, 130, 32, "Replay save failed. Try again.");
       if (initial == Screen::Result && s.unsaved)
         canvas.label(25, 90, 32, "Score save failed");
       if (initial == Screen::Game && s.adjusting && s.now < 0 && !s.ready &&
@@ -499,6 +511,23 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
              skin);
       } else
         canvas.present();
+      if (initial == Screen::Result) {
+        targets.clear();
+        // Ignore an oversized hit list instead of passing a click through
+        // an omitted control to a save button behind it.
+        for (auto &e : skin.items()) {
+          if (!e.action)
+            continue;
+          if (targets.size() == 4096) {
+            targets.clear();
+            break;
+          }
+          targets.push_back(
+              {{e.x / 1920, e.y / 1080, e.w / 1920, e.h / 1080}, e.action});
+        }
+        std::lock_guard lock(mutex);
+        buttons.swap(targets);
+      }
       ready = true;
       std::this_thread::sleep_for(std::chrono::milliseconds(12));
     }

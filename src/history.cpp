@@ -347,6 +347,7 @@ fs::path database() {
     throw std::runtime_error("Missing history directory");
   return fs::path(home) / ".local/share/septone/history.sqlite3";
 }
+std::string sha256(std::string_view data) { return digest(data, "sha256"); }
 std::string identity(std::string_view bytes, const std::string &expected) {
   auto sha = digest(bytes, "sha256");
   if ((expected.size() == 32 ? digest(bytes, "md5") : sha) != expected)

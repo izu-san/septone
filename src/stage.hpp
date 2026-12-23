@@ -2,6 +2,7 @@
 #include "audio.hpp"
 #include "history.hpp"
 #include "play.hpp"
+#include "replay.hpp"
 #include "selection.hpp"
 #include "settings.hpp"
 #include "sounds.hpp"
@@ -39,6 +40,7 @@ struct Snapshot {
   history::Lines records{};
   ResultScores scores;
   int64_t bp = 0;
+  bool replayError = false;
   bool unsaved = false, ready = false, adjusting = false;
   double fade = 0;
   int graph = 2;
@@ -58,6 +60,7 @@ struct Snapshot {
 // Main thread only. Keep the frozen record until a successful save.
 void persist(Snapshot &, std::optional<history::Record> &,
              const std::filesystem::path &path = {});
+enum class ReplayMode { Playback, Pattern, Fresh };
 enum class Command { None, Leave, Play, Retry, Reroll, Audio };
 void restart(Snapshot &, RetrySeeds &, Command, bool assisted, bool branches,
              std::mt19937 &);
@@ -85,6 +88,8 @@ struct Flow {
   void adjust(settings::LaneView &, int direction);
   void edge(Snapshot &, int action, bool down, bool pad, int64_t now,
             bool carried = false);
+  ReplayMode replayOptions(settings::LaneView &,
+                           const settings::LaneView &) const;
   Command failureRetry() const;
   Command advance(Snapshot &, int64_t now);
 };
@@ -92,6 +97,9 @@ struct Flow {
 class Attempt {
   const Timeline &timeline;
   scoring::Live judge;
+  const replay::Data *playback; // Borrowed through the Game attempt.
+  size_t cursor{};
+  void apply(replay::Event);
   std::array<int, 8> source{};
   int64_t watermark = -1000000000000LL;
   unsigned keyboardHeld = 0, buttonHeld = 0;
@@ -112,11 +120,14 @@ class Attempt {
   void emptyKey(int lane, int64_t at, int64_t time);
 
 public:
+  replay::Data recording;
+  bool overflow{};
+  int saveSlot = -1;
   Flow flow;
   Snapshot view{Screen::Game};
   audio::Engine engine;
   Attempt(const Timeline &, const audio::Song &, bms::Mapping,
-          settings::LaneView = {});
+          settings::LaneView = {}, const replay::Data * = nullptr);
   void key(SDL_Scancode, bool, int64_t captureUs, bool repeat = false);
   void button(int action, bool down, int64_t captureUs);
   void expireMotion(int64_t captureUs);
@@ -146,6 +157,14 @@ struct Stage {
   std::atomic<bool> ready{}, failed{};
   // The lane supplies BPM only after its first draw.
   std::atomic<bool> laneActive{};
+  // Published with mutex after each Result presentation. The Stage
+  // and its targets are discarded together on every scene change.
+  struct Button {
+    SDL_FRect rect;
+    int action;
+  };
+  std::vector<Button> buttons;
+  int replayButton(float x, float y);
   void draw(std::stop_token, uint32_t, const std::filesystem::path &,
             const std::filesystem::path &, const Timeline &, bms::Mapping,
             size_t, Sink = {}, SDL_Point size = {960, 540});

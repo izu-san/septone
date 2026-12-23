@@ -7,12 +7,12 @@ inline int navigation(int action, bool folder) {
   switch (action) {
   case Key1:
   case Key5:
+  case Key7:
     return Open;
   case Key2:
   case Key4:
     return Parent;
   case Key3:
-  case Key7:
     return folder ? Open : -1;
   case Scratch:
     return Down;

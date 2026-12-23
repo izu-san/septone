@@ -172,6 +172,7 @@ struct Selection::Script {
     bool fit = lua_toboolean(L, 39);
     float range = coordinate(L, 40), position = coordinate(L, 41);
     bool textFilter = lua_toboolean(L, 25);
+    auto action = lua_tointeger(L, 42);
     try {
       host.pending.push_back(
           {id,
@@ -197,7 +198,8 @@ struct Selection::Script {
            graph,
            fit,
            range,
-           position});
+           position,
+           action > 0 && action <= INT_MAX ? int(action) : 0});
       return 0;
     } catch (...) {
     }
@@ -565,6 +567,10 @@ void Selection::update(int step, const char *action, int panel, float x,
     const auto &stats = f.statistics;
     flag("restarted", f.restarted);
     flag("autoplay", f.autoplay);
+    flag("playback", f.playback);
+    integer("slots", f.slots | skin.record.slots);
+    integer("saved", f.saved);
+    integer("selectedSlot", skin.record.selectedSlot);
     if (f.notes > 0) {
       int64_t remaining = f.notes;
       for (int i = 0; i < 5; ++i)

@@ -763,7 +763,7 @@ TEST(Stage, MenuActions) {
   for (int lane : {Key1, Key3, Key5, Key7}) {
     EXPECT_EQ(navigation(lane, true), Open);
     EXPECT_EQ(navigation(lane, false),
-              lane == Key1 || lane == Key5 ? Open : -1);
+              lane == Key1 || lane == Key5 || lane == Key7 ? Open : -1);
   }
   for (bool folder : {true, false}) {
     EXPECT_EQ(navigation(Key2, folder), Parent);

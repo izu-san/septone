@@ -77,5 +77,6 @@ Destination run(SDL_Window *selection, const std::filesystem::path &,
                 const std::string &, const settings::Options &,
                 uint64_t returnedAt, settings::Editor * = nullptr,
                 int confirmation = -1, bool pad = false,
-                std::string tableLabel = {}, audio::Sounds *sounds = nullptr);
+                std::string tableLabel = {}, audio::Sounds *sounds = nullptr,
+                int slot = -1);
 } // namespace play
