@@ -223,3 +223,10 @@ For the tie case keep the header through WAV01 and replace the note rows
 with `#00019:00010001`, `#00003:0000F000` and `#00103:F1F2F3F4F5F6F7`.
 The reference returns Main 240 at entry. Both 120 and 240 have one tap.
 The seven note-free changes cause an early bucket split on Java 21.
+
+For the crowded tree case use header BPM 240 and define BPM01 through
+BPM10 in half steps from 240.5 to 245. Use `#00019:0001`,
+`#00108:01020304050607080910` and `#00119:01010101010101010101`.
+LaneRenderer returns 240.5. MainTempoTreeGrowth separately inserts the
+specified sequence into a Java 21 HashMap with Double keys and integer
+counts and checks the first maximum at each recorded prefix.

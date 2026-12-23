@@ -70,8 +70,8 @@ BMSPlayer.saveConfig and IntegerPropertyFactory at e58f5f88. Use the
 header for Start and include it in Min and Max even with a change at zero.
 Main counts taps, heads and explicit CN and HCN tails at their own BPM.
 Ordinary LN tails and mines do not count. Resolve equal counts in the
-order of the pinned Java 21 Double map buckets, using insertion order
-within a bucket. Fall back to the header if no note counts.
+order of the pinned Java 21 Double map buckets, including early splits and
+the root-first iteration of crowded tree buckets. Fall back to the header if no note counts.
 
 Panel 1 key 5 cycles Off, Start, Max, Main and Min. Panel 3 keys 4 and 6
 edit the duration in milliseconds. Off uses saved hundredths. Fixed speed

@@ -1,4 +1,6 @@
+#include "main_bpm.hpp"
 #include "play.hpp"
+#include <format>
 #include <gtest/gtest.h>
 
 TEST(Play, Timeline) {
@@ -195,4 +197,30 @@ TEST(Play, MainTempoBucketSplit) {
   for (int i = 0; i < 8; ++i)
     chart.tempo.push_back({1000000 + i * 10000, 240. + i});
   EXPECT_EQ(play::Timeline(chart).base[3], 240);
+}
+
+TEST(Play, MainTempoTreeTie) {
+  std::string text = "#BPM 240\n";
+  for (int i = 1; i <= 10; ++i)
+    text += std::format("#BPM{:02} {}\n", i, 240 + i * .5);
+  auto chart = bms::parse(text + "#00019:0001\n#00108:01020304050607080910\n#"
+                                 "00119:01010101010101010101",
+                          0, true);
+  EXPECT_DOUBLE_EQ(play::Timeline(chart).base[3], 240.5);
+}
+
+TEST(Play, MainTempoTreeGrowth) {
+  // First maximum in Java 21 for each prefix, including table expansion.
+  play::detail::TempoOrder order;
+  std::map<double, int> counts;
+  const std::map<int, double> expected{{11, 262.8125}, {25, 244.5},
+                                       {49, 244.5},    {97, 243.9375},
+                                       {193, 244.125}, {385, 246.5}};
+  for (int i = 0; i < 385; ++i) {
+    double bpm = 240. + (i * 73 % 512) / 16.;
+    counts[bpm] = i % 3;
+    order.add(bpm);
+    if (expected.contains(i + 1))
+      EXPECT_DOUBLE_EQ(order.first(counts, 2), expected.at(i + 1));
+  }
 }
