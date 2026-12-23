@@ -74,7 +74,7 @@ public:
   Live(std::span<const Note>, Rules);
   ~Live();
   void advance(int64_t);
-  void input(Edge);
+  void input(Edge, bool otherHeld = false);
   bool holdingScratch() const;
   std::optional<size_t> passing(int lane) const;
   bool gaining(int lane) const;

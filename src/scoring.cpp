@@ -139,8 +139,10 @@ struct Replay {
   std::array<Lane, 8> lanes{};
   std::vector<bool> done;
   // Merge silent deadlines with input, including tails with no release.
-  using Deadline = std::tuple<int64_t, int, size_t, bool>;
+  enum class Event { Begin, Head, Tail };
+  using Deadline = std::tuple<int64_t, int, size_t, Event>;
   std::vector<Deadline> deadlines;
+  std::vector<bool> cleared;
 
   // Merge signed HCN crossings across lanes before the next discrete event.
   void sustain(int64_t time) {
@@ -184,11 +186,12 @@ struct Replay {
   }
   void startBody(size_t i, int64_t time) {
     const auto &n = notes[i];
-    if (n.type == bms::Hold::HCN && time < *n.end)
-      lanes[n.lane].body = Body{i, std::max(time, n.start)};
+    if (n.type == bms::Hold::HCN && time >= n.start && time < *n.end)
+      lanes[n.lane].body = Body{i, time, 0, cleared[i]};
   }
   void prepare(std::span<const Edge> edges) {
     constexpr int64_t bound = 1000000000000;
+    cleared.resize(notes.size());
     int64_t previous = 0;
     for (size_t i = 0; i < notes.size(); ++i) {
       auto [lane, start, end, type] = notes[i];
@@ -204,14 +207,17 @@ struct Replay {
       }
       ids.push_back(i);
       previous = start;
-      deadlines.emplace_back(
-          start + Windows{score.rules.rank, lane}.us(280) + 1, lane, i, false);
+      deadlines.emplace_back(start + Windows{score.rules.rank, lane}.us(280) +
+                                 1,
+                             lane, i, Event::Head);
+      if (type == bms::Hold::HCN)
+        deadlines.emplace_back(start, lane, i, Event::Begin);
       bool charge = type != bms::Hold::LN;
       score.count += charge;
       if (end)
         deadlines.emplace_back(
             *end + 1 + (charge ? Windows{score.rules.rank, lane}.us(280) : 0),
-            lane, i, true);
+            lane, i, Event::Tail);
     }
     previous = -bound;
     std::array<unsigned, 8> down{};
@@ -259,17 +265,9 @@ struct Replay {
     return best;
   }
 
-  void input(Edge edge, bool aggregate = false) {
+  void input(Edge edge) {
     auto [lane, time, press, direction] = edge;
-    sustain(time);
-    if (score.result.stopped)
-      return;
     auto &state = lanes[lane];
-    unsigned bit = aggregate || direction > 0 ? 1 : 2;
-    if (press)
-      state.pressed |= bit;
-    else
-      state.pressed &= ~bit;
     Windows w{score.rules.rank, lane, score.rules.custom};
     auto &hold = lanes[lane].hold;
     if (hold && notes[hold->index].type != bms::Hold::LN) {
@@ -284,8 +282,9 @@ struct Replay {
           (direction != state.owner || grade != Grade::Miss))
         return;
       score.record(i, time, offset, grade, true);
+      cleared[i] = grade <= Grade::Good;
       if (state.body && state.body->index == i)
-        state.body->cleared = grade <= Grade::Good;
+        state.body->cleared = cleared[i];
       hold.reset();
       return;
     }
@@ -324,12 +323,15 @@ struct Replay {
   }
 
   void expire(Deadline event) {
-    auto [time, lane, i, tail] = event;
+    auto [time, lane, i, kind] = event;
     sustain(time);
     if (score.result.stopped)
       return;
     auto &hold = lanes[lane].hold;
-    if (tail) {
+    if (kind == Event::Begin) {
+      if (done[i])
+        startBody(i, time);
+    } else if (kind == Event::Tail) {
       if (hold && hold->index == i) {
         if (notes[i].type == bms::Hold::LN)
           score.record(i, time, hold->offset, hold->grade);
@@ -392,14 +394,16 @@ std::optional<size_t> Live::heldNote(int lane) const {
     return {};
   return hold->index;
 }
-void Live::input(Edge e) {
+void Live::input(Edge e, bool otherHeld) {
   if ((e.direction != 1 && (e.lane != 7 || e.direction != -1)) || e.lane < 0 ||
       e.lane >= 8 || e.time < -1000000000000LL || e.time > 1000000000000LL)
     throw std::invalid_argument("Invalid live edge");
   advance(e.time - 1);
   auto &r = state->replay;
+  r.lanes[e.lane].pressed = e.down || otherHeld;
+  r.sustain(e.time);
   if (!r.score.result.stopped)
-    r.input(e, true);
+    r.input(e);
   r.score.result.lamp = r.score.lamp();
 }
 const Result &Live::result() const { return state->replay.score.result; }
@@ -416,8 +420,27 @@ Result evaluate(std::span<const Note> notes, std::span<const Edge> edges,
         (next != end && std::get<0>(*next) < edges.front().time))
       replay.expire(*next++);
     else {
-      replay.input(edges.front());
-      edges = edges.subspan(1);
+      const auto time = edges.front().time;
+      replay.sustain(time - 1);
+      size_t count = 0;
+      for (auto e : edges) {
+        if (e.time != time)
+          break;
+        auto &pressed = replay.lanes[e.lane].pressed;
+        unsigned bit = e.direction > 0 ? 1 : 2;
+        if (e.down)
+          pressed |= bit;
+        else
+          pressed &= ~bit;
+        ++count;
+      }
+      replay.sustain(time);
+      for (auto e : edges.first(count)) {
+        if (replay.score.result.stopped)
+          break;
+        replay.input(e);
+      }
+      edges = edges.subspan(count);
     }
   }
   replay.score.result.lamp = replay.score.lamp();

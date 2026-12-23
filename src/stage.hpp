@@ -93,7 +93,8 @@ class Attempt {
   unsigned enterHeld = 0;
   settings::Turntable motion;
   int lastAttack = 0;
-  void edge(int lane, bool down, int64_t us, bool silent, int direction);
+  void edge(int lane, bool down, int64_t us, bool silent, int direction,
+            bool otherHeld = false);
   void scratch(int attack, int64_t us, bool silent = false);
   size_t seen = 0;
 

@@ -237,3 +237,41 @@ TEST(Scoring, HellChargeTicks) {
     EXPECT_EQ(r.trace.back().time, 1500000);
   }
 }
+TEST(Scoring, AdjacentHellChargeBodies) {
+  std::array notes{Note{0, 0, 300000, bms::Hold::HCN},
+                   Note{0, 310000, 1500000, bms::Hold::HCN}};
+  Live live(notes, {40});
+  live.input({0, 170000});
+  live.advance(290000);
+  EXPECT_EQ(live.passing(0), 0);
+  live.advance(510001);
+  EXPECT_EQ(live.passing(0), 1);
+  ASSERT_EQ(live.result().ticks.size(), 1u);
+  EXPECT_EQ(live.result().ticks.front().time, 510001);
+  Live early(notes, {40});
+  early.input({0, 0});
+  early.input({0, 150000, false});
+  early.input({0, 190000});
+  early.advance(200001);
+  EXPECT_EQ(early.passing(0), 0);
+  // The release checkpoint spends one microsecond under negative pressure
+  // before the GOOD tail enables gain again.
+  EXPECT_TRUE(early.result().ticks.empty());
+  early.advance(200003);
+  ASSERT_EQ(early.result().ticks.size(), 1u);
+  EXPECT_EQ(early.result().ticks.front().time, 200003);
+}
+
+TEST(Scoring, MissedHellChargeSurvival) {
+  std::array notes{Note{0, 0, 6000000, bms::Hold::HCN}};
+  auto failed = evaluate(notes, {}, {40, 100, Gauge::ExHard});
+  EXPECT_TRUE(failed.stopped);
+  EXPECT_EQ(failed.lamp, Lamp::Failed);
+  ASSERT_EQ(failed.trace.size(), 2u);
+  ASSERT_FALSE(failed.ticks.empty());
+  EXPECT_EQ(failed.ticks.back().levels[4], 0);
+  auto recovered =
+      evaluate(notes, std::array{Edge{0, 600000}}, {40, 100, Gauge::ExHard});
+  EXPECT_FALSE(recovered.stopped);
+  EXPECT_EQ(recovered.lamp, Lamp::ExHard);
+}

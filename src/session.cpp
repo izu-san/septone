@@ -23,7 +23,7 @@ void Attempt::input(int lane, bool down, int64_t captureUs, bool focus) {
   edge(lane, down, captureUs, focus, lane == 7 && lastAttack < 0 ? -1 : 1);
 }
 void Attempt::edge(int lane, bool down, int64_t captureUs, bool focus,
-                   int direction) {
+                   int direction, bool otherHeld) {
   unsigned bit = 1u << lane;
   int src = source[lane];
   if (auto time = engine.edge(src, !down, captureUs, 0, false)) {
@@ -34,7 +34,7 @@ void Attempt::edge(int lane, bool down, int64_t captureUs, bool focus,
     auto held = judge.heldNote(src);
     bool charge = held && timeline.notes[*held].type != bms::Hold::LN;
     auto before = judge.result().trace.size();
-    judge.input({src, at, down, direction});
+    judge.input({src, at, down, direction}, otherHeld);
     const auto &trace = judge.result().trace;
     bool hit =
         trace.size() > before && trace.back().grade != scoring::Grade::Empty;
@@ -42,7 +42,7 @@ void Attempt::edge(int lane, bool down, int64_t captureUs, bool focus,
       auto &event = trace.back();
       auto &note = timeline.notes[event.note];
       if (event.tail && !down && event.grade >= scoring::Grade::Bad &&
-          event.offset > 0)
+          event.offset > 0 && !(otherHeld && note.type == bms::Hold::HCN))
         engine.endpoint(src, false, note.start, *time, true);
       if (!focus)
         engine.endpoint(src, event.tail, event.tail ? *note.end : note.start,
@@ -51,11 +51,12 @@ void Attempt::edge(int lane, bool down, int64_t captureUs, bool focus,
                (down || held || !(timeline.rules.cn || timeline.rules.hcn)))
       engine.edge(src, !down, captureUs, 0);
     if (auto body = judge.passing(src);
-        body && !judge.heldNote(src) &&
-        (!hit || trace.back().grade >= scoring::Grade::Bad))
+        body && body != judge.heldNote(src) &&
+        (!hit || trace.back().note != *body ||
+         trace.back().grade >= scoring::Grade::Bad))
       engine.endpoint(src, false, timeline.notes[*body].start, *time,
                       !judge.gaining(src));
-    if (down)
+    if (down || otherHeld)
       view.held |= bit;
     else
       view.held &= ~bit;
@@ -88,7 +89,7 @@ void Attempt::scratch(int attack, int64_t us, bool silent) {
         lastAttack = attack;
     } else if (!(lastAttack > 0 ? positive : negative) &&
                (view.held & (1u << 7))) {
-      edge(7, false, us, silent, lastAttack);
+      edge(7, false, us, silent, lastAttack, held);
     }
     return;
   }
@@ -188,7 +189,8 @@ void Attempt::blur(int64_t captureUs) {
   buttonHeld = keyboardHeld = enterHeld = 0;
   for (int i = 0; i < 8; i++)
     input(i, false, captureUs, true);
-  lastAttack = 0;
+  if (!judge.holdingScratch())
+    lastAttack = 0;
 }
 void Snapshot::observe(const scoring::Outcome &event,
                        const Timeline &timeline) {
@@ -278,6 +280,10 @@ void Attempt::tick(int64_t nowUs) {
       result.ticks.back().time > view.last->time) {
     view.last->levels = result.ticks.back().levels;
     view.last->active = result.ticks.back().active;
+    if (view.last->levels[int(view.last->active)] < 100)
+      view.skin.maximum = 0;
+    else if (!view.skin.maximum)
+      view.skin.maximum = view.skin.us + 1;
   }
   view.loss |= engine.lost || engine.overloaded;
   if (result.stopped || watermark >= timeline.finish) {

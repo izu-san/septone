@@ -189,3 +189,31 @@ TEST(Reference, LocalChargeFrames) {
     }
   }
 }
+
+TEST(Reference, ScratchPressureAndFocus) {
+  auto chart = bms::load(directory / "charge.bms", 0, true);
+  play::Timeline t(chart);
+  audio::Song song;
+  for (auto owner : {int(settings::Scratch), settings::SecondScratch}) {
+    auto other = owner == settings::Scratch ? settings::SecondScratch
+                                            : settings::Scratch;
+    std::array<float, 2> out{};
+    play::Attempt a(t, song, bms::layout(bms::Mode::Normal, 0));
+    a.engine.mix(out, 0);
+    a.button(other, true, 1900000);
+    a.button(owner, true, 2500000);
+    a.button(owner, false, 2600000);
+    a.tick(2900000);
+    EXPECT_EQ(a.result().trace.back().grade, scoring::Grade::Miss);
+    EXPECT_TRUE(a.view.gaining[7]);
+    EXPECT_TRUE(a.view.held & 128);
+    play::Attempt focus(t, song, bms::layout(bms::Mode::Normal, 0));
+    focus.engine.mix(out, 0);
+    focus.button(owner, true, 2500000);
+    focus.blur(3400000);
+    focus.button(owner, true, 3420000);
+    EXPECT_NO_THROW(focus.button(owner, false, 3430000));
+    focus.button(other, true, 3500000);
+    EXPECT_EQ(focus.result().trace.back().grade, scoring::Grade::PG);
+  }
+}
