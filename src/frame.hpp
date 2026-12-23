@@ -20,4 +20,17 @@ inline std::chrono::nanoseconds nextFrame(std::chrono::nanoseconds started,
       whole + nanoseconds(((slot + 1) * block + milliHz - 1) / milliHz);
   return std::max(finished, deadline);
 }
+
+// A driver may ignore interval one. Allow short swap queue bursts without
+// competing with vblank and guard sustained rates above 4/3 of refresh.
+class SwapGuard {
+  int fast{};
+
+public:
+  bool needsTimer(std::chrono::nanoseconds work, int milliHz) {
+    auto period = nextFrame({}, {}, milliHz);
+    fast = work < period * 3 / 4 ? std::min(8, fast + 1) : 0;
+    return fast == 8;
+  }
+};
 } // namespace play

@@ -262,6 +262,7 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
     auto passed = t.notes.begin();
     std::array<const scoring::Note *, 8> holds{};
     using Clock = std::chrono::steady_clock;
+    SwapGuard swaps;
     const auto epoch = Clock::now();
     while (!stop.stop_requested()) {
       const auto started = Clock::now();
@@ -638,11 +639,10 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
         buttons.swap(targets);
       }
       ready = true;
-      // Window swaps own GPU pacing. Software and captures have no vblank.
-      if (gpu && !sink)
-        continue;
       if (initial == Screen::Game) {
         const auto finished = Clock::now();
+        if (gpu && !sink && !swaps.needsTimer(finished - started, milliHz))
+          continue;
         const auto wake =
             epoch + nextFrame(started - epoch, finished - epoch, milliHz);
         if (wake > finished)

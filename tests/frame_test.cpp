@@ -31,4 +31,16 @@ TEST(Frame, NoDriftOrCatchUp) {
     start = nextFrame(start, start + 7500us, 144000);
   EXPECT_EQ(start, 1750ms);
 }
+TEST(Frame, SwapPacingOnlyGuardsSustainedRunaway) {
+  SwapGuard guard;
+  for (int i = 0; i < 7; ++i)
+    EXPECT_FALSE(guard.needsTimer(1ms, 144000));
+  EXPECT_TRUE(guard.needsTimer(1ms, 144000));
+  EXPECT_TRUE(guard.needsTimer(2ms, 144000));
+  EXPECT_FALSE(guard.needsTimer(7ms, 144000));
+  EXPECT_FALSE(guard.needsTimer(1ms, 144000));
+  EXPECT_FALSE(guard.needsTimer(30ms, 144000));
+  for (int i = 0; i < 1000; ++i)
+    EXPECT_FALSE(guard.needsTimer(6944us, 143970));
+}
 } // namespace play
