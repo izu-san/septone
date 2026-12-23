@@ -1,5 +1,7 @@
 #include "preview_renderer.hpp"
 #include "selection.hpp"
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <stdexcept>
 
@@ -44,15 +46,55 @@ bool PreviewRenderer::present(const Selection &skin,
                       surface->pitch / 4,
                       xs,
                       ys};
+  auto image = [&](const skin::Sheet &sheet, const Element &item) {
+    if (item.range) {
+      // Slider travel is quantized in viewport pixels before interpolation.
+      auto cursor = item;
+      cursor.y -= std::trunc(item.range * ys) * item.position / ys;
+      return target.draw(sheet, cursor);
+    }
+    if (!item.fit || !sheet.width || !sheet.height || item.w <= 0 ||
+        item.h <= 0)
+      return target.draw(sheet, item);
+    auto fitted = item;
+    double w = item.sw < 0 ? sheet.width : item.sw,
+           h = item.sh < 0 ? sheet.height : item.sh;
+    if (w <= 0 || h <= 0)
+      return;
+    auto scale = std::min(item.w * xs / w, item.h * ys / h);
+    fitted.w = w * scale / xs;
+    fitted.h = h * scale / ys;
+    fitted.x += (item.w - fitted.w) / 2;
+    fitted.y += (item.h - fitted.h) / 2;
+    target.draw(sheet, fitted);
+  };
   for (const auto &item : skin.items()) {
-    if (item.id == "-110") {
+    if (item.graph == 3) {
+      static const skin::Sheet empty(0xff000000u);
+      target.draw(empty, item);
+    } else if (item.graph && skin.media()) {
+      const auto &media = *skin.media();
+      if (item.graph == 1 && media.distribution)
+        target.draw(*media.distribution, item);
+      if (item.graph == 2 && media.tempo) {
+        int w = std::clamp(std::abs(item.w * xs), 1., 4096.);
+        int h = std::clamp(std::abs(item.h * ys), 2., 4096.);
+        if (tempo != media.tempo || graph.width != w || graph.height != h) {
+          graph = media.tempo->raster(w, h);
+          tempo = media.tempo;
+        }
+        target.draw(graph, item);
+      }
+    } else if (item.id == "-100" && skin.media() && skin.media()->stage) {
+      image(*skin.media()->stage, item);
+    } else if (item.id == "-110") {
       static const skin::Sheet black(0xff000000u);
       target.draw(black, item);
     } else if (!item.path.empty()) {
       auto [it, added] = sheets.try_emplace(item.path, item.path);
       if (added && it->second.pixels.empty())
         std::fprintf(stderr, "Cannot load skin PNG: %s\n", item.path.c_str());
-      target.draw(it->second, item);
+      image(it->second, item);
     }
     if (item.text.empty())
       continue;

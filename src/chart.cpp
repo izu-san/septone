@@ -468,7 +468,22 @@ Chart parse(View text, uint32_t branchSeed, bool playback) {
     auto arg = split == View::npos ? View{} : trim(s.substr(split));
     if (branches.control(cmd, arg, line, chart.choices) || !branches.active())
       continue;
-    if (cmd == "RANK" || cmd == "DEFEXRANK") {
+    if (cmd == "TITLE")
+      chart.title = arg;
+    else if (cmd == "SUBTITLE")
+      chart.subtitle = arg;
+    else if (cmd == "ARTIST")
+      chart.artist = arg;
+    else if (cmd == "SUBARTIST")
+      chart.subartist = arg;
+    else if (cmd == "GENRE")
+      chart.genre = arg;
+    else if (cmd == "STAGEFILE")
+      chart.stageFile = arg;
+    else if (cmd == "PLAYLEVEL" || cmd == "DIFFICULTY") {
+      if (auto n = decimal<int>(arg); n && *n >= 0 && *n <= 999)
+        (cmd == "PLAYLEVEL" ? chart.level : chart.difficulty) = *n;
+    } else if (cmd == "RANK" || cmd == "DEFEXRANK") {
       auto rank = decimal<int>(arg);
       if (rank && *rank >= 0 && (cmd == "RANK" ? *rank <= 4 : *rank > 0)) {
         chart.rules.kind = cmd == "RANK" ? RankKind::Rank : RankKind::DefExRank;

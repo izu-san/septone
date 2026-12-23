@@ -5,10 +5,12 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from route import entries, route, sizes
+from route import entries, groups, route, sizes
 
 
-def inventory(root):
+def inventory(root, selected=None):
+    if selected is None:
+        selected = list(route())
     print(
         "size scene frames different missing extra changed order transitions pixels (row-major)"
     )
@@ -16,7 +18,7 @@ def inventory(root):
         key = f"{size[0]}x{size[1]}"
         totals = {scene: Counter() for scene in entries}
         seen = set()
-        for scene, frames in route():
+        for scene, frames in selected:
             count = totals[scene]
             for state in frames:
                 name = state["name"]
@@ -56,4 +58,5 @@ def inventory(root):
 
 
 if __name__ == "__main__":
-    inventory(Path(sys.argv[1]))
+    selected = groups()
+    inventory(Path(sys.argv[1]), selected)

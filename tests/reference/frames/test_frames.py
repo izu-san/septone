@@ -114,8 +114,40 @@ class Frames(unittest.TestCase):
                            input=json.dumps(runs), text=True, check=True)
             for ms in (999, 500):
                 self.assertEqual(json.loads((root / f"{ms}.json").read_text()), [])
+                trace = json.loads((root / f"{ms}.objects.json").read_text())
+                self.assertEqual([r["id"] for r in trace], ["title"])
+                self.assertEqual(trace[0]["rgba"][3], 0)
+                self.assertEqual(trace[0]["value"], "Eight taps")
                 items = json.loads((root / f"{ms + 10}.json").read_text())
                 self.assertEqual(items[0]["box"][0], 120)
+
+    def test_grouped_number_dispatch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            skin = root / "Luxe_Flat"
+            skin.mkdir()
+            Image.new("RGB", (100, 10), "red").save(skin / "red.png")
+            (skin / "music_select.luaskin").write_text("""
+                local row={dst={{x=0,y=0,w=1,h=1,a=0}}}
+                return {type=5,w=1920,h=1080,
+                    songlist={center=0,liston={row},listoff={row}},
+                    source={{id=1,path="red.png"}},
+                    text={{id="title",ref=12}},
+                    value={{id="digits",src=1,x=0,y=0,w=100,h=10,
+                        divx=10,digit=2,value=function() return 123 end}},
+                    destination={{id="title",dst=row.dst},
+                        {id="digits",dst={{x=10,y=20,w=10,h=10}}}}}
+            """)
+            subprocess.run([capture, root, "2560", "1440"], cwd=root,
+                           input=json.dumps([dict(scene="select",
+                               frames=[dict(name="digits", ms=0)])]),
+                           text=True, check=True)
+            trace = json.loads((root / "digits.objects.json").read_text())
+            self.assertEqual([r["id"] for r in trace], ["title", "digits"])
+            self.assertEqual(trace[1]["value"], "123")
+            self.assertEqual(trace[1]["cell"], [20, 0, 10, 10, 30, 0, 10, 10])
+            draws = json.loads((root / "digits.json").read_text())
+            self.assertEqual([r["box"][0] for r in draws], [10, 20])
 
     def test_bitmap_font_pages_and_invalid_path(self):
         with tempfile.TemporaryDirectory() as tmp:

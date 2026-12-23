@@ -26,7 +26,8 @@ def audit(native, reference):
             name = state["name"]
             a = keyed(read(reference / SIZE / f"{name}.json"))
             b = keyed(read(native / SIZE / f"{name}.json"))
-            diff = read(reference / SIZE / f"{name}.diff.json")["diff"]
+            record = read(reference / SIZE / f"{name}.diff.json")
+            diff = record.get("primitives", record["diff"])
             if "transition" in diff:
                 counts["transition"] += 1
                 continue
@@ -39,11 +40,23 @@ def audit(native, reference):
                     if obj["cell"] == [0, 0, 1, 1] and other["cell"] == [0, 0, -1, -1]:
                         counts["black"] += 1
                         continue
-                if (scene == "select" and label.startswith("default_optionpanel_target_")
-                        and set(fields) == {"value"} and obj["value"] and not other["value"]):
-                    counts["target"] += 1
-                    continue
-                if scene == "select" and set(fields) == {"box", "cell", "value"}:
+                if scene == "select" and set(fields) == {"cell"}:
+                    # The loader expands a whole texture. Slider dispatches
+                    # have no source region in the Java object trace.
+                    if (label == "default_stagefile2_img"
+                            and obj["cell"] == [0, 0, 320, 240]
+                            and other["cell"] == [0, 0, -1, -1]):
+                        counts["whole"] += 1
+                        continue
+                    sliders = {"song_scroll_cursor": 0, "default_songlistscroll2_collision": 64}
+                    if (label in sliders and obj["cell"] == [0, 0, -1, -1]
+                            and other["cell"] == [0, sliders[label], 64, 64]):
+                        counts["slider"] += 1
+                        continue
+                if (scene == "select" and set(fields) in (
+                        {"box", "cell", "value"}, {"cell", "value"}, {"value"})
+                        and obj["value"].removeprefix("-").isdigit() and not other["value"]
+                        and (len(obj["cell"]) > 4 or label == "tn_count")):
                     digits = [v for v in b.values() if v["id"] == label]
                     slots = obj["cell"]
                     cells = [slots[i:i+4] for i in range(0, len(slots), 4)]
@@ -51,10 +64,16 @@ def audit(native, reference):
                     if not painted or len(digits) != len(painted):
                         raise ValueError(f"digit count in {name}")
                     x, y, w, h = obj["box"]
-                    # The signed timing bank centers its two occupied slots.
-                    shift = (len(cells) - len(digits)) / 2 if label.endswith("_judgetiming") else 0
+                    # The original skin centers density and timing fields,
+                    # left-aligns TOTAL and tightens BPM digit spacing.
+                    centered = {"note_count", "ln_count", "scr_count", "bss_count",
+                                "peak_count", "end_count", "ave_count",
+                                "default_optionpanel_judgetiming"}
+                    spare = len(cells) - len(digits)
+                    shift = spare / 2 if label in centered else spare if label == "total_count" else 0
+                    step = w - 1 if label == "bpm_max_count" else w
                     for digit, (i, cell) in zip(digits, painted, strict=True):
-                        box = (x + (i - shift) * w, y, w, h)
+                        box = (x + (i - shift) * step, y, w, h)
                         if (cell != digit["cell"] or digit["rgba"] != obj["rgba"]
                                 or any(abs(l - r) > .5 for l, r in zip(box, digit["box"], strict=True))):
                             raise ValueError(f"digit placement in {name}")

@@ -7,7 +7,7 @@ from pathlib import Path
 
 from compare import compare
 from PIL import Image, ImageChops
-from route import entries, route
+from route import entries, groups, route
 
 SIZE = (2560, 1440)
 
@@ -66,13 +66,15 @@ def load(root, state, source, terminal=False):
     return scene, image, objects(root / f"{name}.tsv")
 
 
-def main(root, native, output):
+def main(root, native, output, selected=None):
+    if selected is None:
+        selected = list(route())
     dest = output / "2560x1440"
     dest.mkdir(parents=True)
-    expected = [{"scene": s, "frames": fs} for s, fs in route()]
+    expected = [{"scene": s, "frames": fs} for s, fs in selected]
     if json.loads((native / dest.name / "runs.json").read_text()) != expected:
         raise ValueError("stale native route")
-    for i, (scene, frames) in enumerate(route()):
+    for i, (scene, frames) in enumerate(selected):
         run = json.loads((root / f"group-{i}.json").read_text())
         if run != {"scene": scene, "frames": frames}:
             raise ValueError("stale route")
@@ -82,6 +84,9 @@ def main(root, native, output):
             image.save(dest / f"{name}.bmp")
             (dest / f"{name}.json").write_text(json.dumps(layers))
             actual = json.loads((native / dest.name / f"{name}.json").read_text())
+            primitives = actual
+            if scene == "select":
+                actual = json.loads((native / dest.name / f"{name}.objects.json").read_text())
             with Image.open(native / dest.name / f"{name}.bmp") as bmp:
                 rgb = bmp.convert("RGB")
                 diff = compare(image, layers, rgb, actual)
@@ -89,9 +94,12 @@ def main(root, native, output):
             if observed != scene:
                 diff["transition"] = [observed, scene]
             record = {"scene": scene, "state": f, "size": SIZE, "diff": diff}
+            if scene == "select":
+                record["primitives"] = compare(image, layers, rgb, primitives)
             (dest / f"{name}.diff.json").write_text(json.dumps(record))
         print(scene, len(frames), flush=True)
 
 
 if __name__ == "__main__":
-    main(*(Path(arg).resolve() for arg in sys.argv[1:]))
+    selected = groups()
+    main(*(Path(arg).resolve() for arg in sys.argv[1:]), selected=selected)

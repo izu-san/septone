@@ -78,6 +78,8 @@ struct Chart {
   std::vector<Picture> visuals;
   std::optional<PulseTimeline> pulses;
   std::vector<SoundEvent> timed; // Text playback only, pulse unused.
+  std::string stageFile, title, subtitle, artist, subartist, genre;
+  int level{}, difficulty{};
   bool playerWarning = false;
   std::vector<uint32_t> choices;
   std::map<int, std::string> wav;

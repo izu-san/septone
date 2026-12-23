@@ -267,10 +267,14 @@ TEST_F(History, SelectionRecords) {
   records.poll(row, path);
   records.poll(std::nullopt, path);
   EXPECT_EQ(records.current.ex, -1);
-  for (int i = 0; i < 500 && records.current.ex < 0; ++i) {
+  for (auto until = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+       records.current.ex < 0 && std::chrono::steady_clock::now() < until;) {
     records.poll(row, path);
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
+  EXPECT_EQ(totals(path).plays, 10);
+  EXPECT_EQ(totals(path).clears, 10);
+  EXPECT_EQ(totals(path).notes, 263);
   EXPECT_EQ(records.current.plays, 10);
   EXPECT_EQ(records.current.clears, 10);
   EXPECT_EQ(records.current.lamp, 5);
@@ -278,4 +282,124 @@ TEST_F(History, SelectionRecords) {
   EXPECT_EQ(records.current.bp, 0);
   records.reset();
   EXPECT_EQ(records.current.lamp, 0);
+  auto better = make(35, 0, scoring::Lamp::Hard);
+  better.chart = identity("abc", row.digest);
+  save(path, better);
+  for (auto until = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+       (!records.totals || records.current.ex < 0) &&
+       std::chrono::steady_clock::now() < until;) {
+    records.poll(row, path);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  ASSERT_TRUE(records.totals);
+  EXPECT_EQ(records.totals->plays, 11);
+  EXPECT_EQ(records.current.lamp, 6);
+  EXPECT_EQ(records.current.ex, 35);
+}
+
+TEST_F(History, SelectionTimingAndIndependentCombo) {
+  scoring::Result result;
+  result.trace = {
+      {.offset = 0, .grade = scoring::Grade::PG, .combo = 1, .ex = 2},
+      {.offset = 12, .grade = scoring::Grade::Great, .combo = 2, .ex = 3},
+      {.time = 4000008, .offset = -8, .grade = scoring::Grade::Bad, .ex = 3}};
+  auto r = finish("chart", 42, 0, bms::layout(bms::Mode::Normal, 0), false,
+                  result, bms::ChartRules{.rank = 100, .total = 300});
+  save(path, r);
+  save(path, r);
+  auto best = read(path, "chart");
+  ASSERT_TRUE(best.ex && best.ex->timing);
+  EXPECT_EQ(best.ex->timing->early, 1);
+  EXPECT_EQ(best.ex->timing->late, 1);
+  EXPECT_EQ(totals(path).seconds, 4);
+  EXPECT_EQ(best.combo, 2);
+  ++r.timing->combo;
+  EXPECT_THROW(save(path, r), std::runtime_error);
+  auto better = make(4, 0, scoring::Lamp::Normal);
+  save(path, better);
+  best = read(path, "chart");
+  EXPECT_EQ(best.combo, 2);
+  EXPECT_EQ(best.ex, better);
+  EXPECT_EQ(best.plays, 2);
+  sqlite3 *db = nullptr;
+  ASSERT_EQ(sqlite3_open(path.c_str(), &db), SQLITE_OK);
+  ASSERT_EQ(
+      sqlite3_exec(db, "DROP TABLE attempt_timing", nullptr, nullptr, nullptr),
+      SQLITE_OK);
+  sqlite3_close(db);
+
+  EXPECT_FALSE(totals(path).seconds);
+  best = read(path, "chart");
+  ASSERT_TRUE(best.ex);
+  EXPECT_FALSE(best.ex->timing);
+  EXPECT_FALSE(best.combo);
+  EXPECT_EQ(best.plays, 2);
+  // Even a privileged CI process must leave legacy databases untouched.
+  {
+    ASSERT_EQ(sqlite3_open_v2(path.c_str(), &db, SQLITE_OPEN_READONLY, nullptr),
+              SQLITE_OK);
+    std::unique_ptr<sqlite3, decltype(&sqlite3_close)> reader(db,
+                                                              sqlite3_close);
+    sqlite3_stmt *stmt = nullptr;
+    ASSERT_EQ(sqlite3_prepare_v2(
+                  db, "SELECT 1 FROM sqlite_master WHERE name='attempt_timing'",
+                  -1, &stmt, nullptr),
+              SQLITE_OK);
+    std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> query(
+        stmt, sqlite3_finalize);
+    EXPECT_EQ(sqlite3_step(stmt), SQLITE_DONE);
+  }
+  auto tied = make(4, 1, scoring::Lamp::Normal);
+  tied.timing->combo = 3;
+  save(path, tied);
+  auto lower = make(3, 0, scoring::Lamp::Normal);
+  lower.timing->combo = 2;
+  save(path, lower);
+  best = read(path, "chart");
+  ASSERT_TRUE(best.ex);
+  EXPECT_EQ(best.ex->id, better.id);
+  EXPECT_FALSE(best.ex->timing);
+  EXPECT_EQ(best.combo, 3);
+  auto other = make(5, 0, scoring::Lamp::Normal);
+  other.rules = "assist-" + other.rules;
+  other.timing->combo = 5;
+  save(path, other);
+  // read() selects the latest completed attempt's rules.
+  EXPECT_EQ(read(path, "chart").combo, 5);
+  save(path, make(1, 0, scoring::Lamp::Normal));
+  EXPECT_EQ(read(path, "chart").combo, 3);
+}
+
+TEST_F(History, OrphanTimingConflictRollsBack) {
+  auto record = make(3, 0, scoring::Lamp::Normal);
+  record.timing->combo = 3;
+  save(path, record);
+  sqlite3 *raw = nullptr;
+  ASSERT_EQ(sqlite3_open(path.c_str(), &raw), SQLITE_OK);
+  std::unique_ptr<sqlite3, decltype(&sqlite3_close)> db(raw, sqlite3_close);
+  ASSERT_EQ(
+      sqlite3_exec(raw, "DELETE FROM attempts", nullptr, nullptr, nullptr),
+      SQLITE_OK);
+  for (bool timed : {true, false}) {
+    if (!timed)
+      record.timing.reset();
+    try {
+      save(path, record);
+      FAIL() << "Expected a conflict";
+    } catch (const std::runtime_error &e) {
+      EXPECT_STREQ(e.what(), "Conflicting attempt ID");
+    }
+    EXPECT_EQ(totals(path).plays, 0);
+    sqlite3_stmt *stmt = nullptr;
+    ASSERT_EQ(sqlite3_prepare_v2(raw, "SELECT combo FROM attempt_timing", -1,
+                                 &stmt, nullptr),
+              SQLITE_OK);
+    std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> query(
+        stmt, sqlite3_finalize);
+    ASSERT_EQ(sqlite3_step(stmt), SQLITE_ROW);
+    EXPECT_EQ(sqlite3_column_int(stmt, 0), 3);
+    EXPECT_EQ(sqlite3_step(stmt), SQLITE_DONE);
+  }
+  save(path, make(1, 0, scoring::Lamp::Normal));
+  EXPECT_EQ(totals(path).plays, 1);
 }

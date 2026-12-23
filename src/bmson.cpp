@@ -287,6 +287,21 @@ Chart parseBmson(std::string_view text) {
     auto input = triggers(root, chart);
     stamp(p);
     assemble(input, chart);
+    auto text = [&](const char *key, std::string &field) {
+      auto it = info.find(key);
+      if (it != info.end() && it->is_string())
+        field = it->get<std::string>();
+    };
+    text("title", chart.title);
+    text("subtitle", chart.subtitle);
+    text("artist", chart.artist);
+    text("genre", chart.genre);
+    text("eyecatch_image", chart.stageFile);
+    if (info.contains("level") && info["level"].is_number_integer()) {
+      auto value = info["level"].get<int64_t>();
+      if (value >= 0 && value <= 999)
+        chart.level = value;
+    }
     chart.rules.kind = RankKind::Bmson;
     if (info.contains("judge_rank"))
       chart.rules.rawRank = signedField(info, "judge_rank");

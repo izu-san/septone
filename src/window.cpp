@@ -46,10 +46,18 @@ int run_window(Selection *skin, const char *root,
   MenuRepeat repeat;
   unsigned modifiers[2]{};
   auto panel = [&] { return modifiers[0] | modifiers[1]; };
+  auto pointer = [&](float x, float y) -> std::optional<SDL_FPoint> {
+    int w, h;
+    if (!SDL_GetWindowSize(window.get(), &w, &h) || w <= 0 || h <= 0)
+      return {};
+    return SDL_FPoint{x * skin->width() / w, (1 - y / h) * skin->height()};
+  };
   auto showPanel = [&] {
     auto &v = editor.active.view;
     records.poll(skin->highlighted());
+    records.updateBars(*skin);
     skin->record = records.current;
+    skin->totals = records.totals;
     skin->panel(panel(), v, editor.active.visible);
   };
   auto option = [&](int id, int step = 1) {
@@ -214,15 +222,21 @@ int run_window(Selection *skin, const char *root,
       continue;
     }
     int confirmation = Open;
+    if (skin && event.type == SDL_EVENT_WINDOW_MOUSE_LEAVE &&
+        event.window.windowID == focus.window)
+      skin->pointer.reset();
+    if (skin && event.type == SDL_EVENT_MOUSE_MOTION &&
+        event.motion.windowID == focus.window) {
+      skin->pointer = pointer(event.motion.x, event.motion.y);
+    }
     if (skin && !editor.open() && event.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
         event.button.windowID == focus.window &&
         (event.button.button == SDL_BUTTON_LEFT ||
          event.button.button == SDL_BUTTON_RIGHT)) {
-      int w, h;
-      if (!SDL_GetWindowSize(window.get(), &w, &h) || w <= 0 || h <= 0)
+      skin->pointer = pointer(event.button.x, event.button.y);
+      if (!skin->pointer)
         continue;
-      int id = skin->click(event.button.x * skin->width() / w,
-                           (1 - event.button.y / h) * skin->height(),
+      int id = skin->click(skin->pointer->x, skin->pointer->y,
                            event.button.button == SDL_BUTTON_RIGHT);
       if (id == Selection::OpenBar || id == Selection::CloseBar) {
         confirmation = -1;

@@ -128,6 +128,13 @@ struct Statement {
              text(17)};
     for (int i = 0; i < 6; i++)
       r.counts[i] = number(11 + i);
+    if (sqlite3_column_count(stmt.get()) > 19 &&
+        sqlite3_column_type(stmt.get(), 19) != SQLITE_NULL) {
+      r.timing = Timing{number(19), number(20), number(21), number(22)};
+      for (int i = 19; i <= 22; ++i)
+        if (number(i) < 0 || number(i) > INT32_MAX)
+          throw std::runtime_error("Invalid attempt timing");
+    }
     auto lanes = r.mapping;
     std::ranges::sort(lanes);
     for (auto count : r.counts)
@@ -173,10 +180,21 @@ void schema(Database &db) {
  PRAGMA user_version=1;
  )");
 }
+bool hasTiming(Database &db) {
+  return scalar(db, "SELECT count(*) FROM sqlite_master WHERE type='table' AND "
+                    "name='attempt_timing'");
+}
 Summary summarize(Database &db, const std::string &chart,
                   const std::string &rules, int64_t before) {
-  Statement q(db, "SELECT * FROM attempts WHERE chart=? AND rules=? "
-                  "AND completed=1 AND seq<? ORDER BY seq");
+  bool detailed = hasTiming(db);
+  Statement q(
+      db,
+      detailed
+          ? "SELECT a.*, t.combo, t.early, t.late, t.seconds FROM attempts a "
+            "LEFT JOIN attempt_timing t ON t.id=a.id WHERE chart=? "
+            "AND rules=? AND completed=1 AND seq<? ORDER BY seq"
+          : "SELECT * FROM attempts WHERE chart=? AND rules=? AND "
+            "completed=1 AND seq<? ORDER BY seq");
   q.bind(1, chart);
   q.bind(2, rules);
   q.bind(3, before);
@@ -187,6 +205,8 @@ Summary summarize(Database &db, const std::string &chart,
     if (r.lamp != scoring::Lamp::Failed)
       ++s.clears;
     s.previous = r;
+    if (r.timing && (!s.combo || *s.combo < r.timing->combo))
+      s.combo = r.timing->combo;
     if (!s.ex || s.ex->ex < r.ex)
       s.ex = r;
     if (!s.bp || s.bp->bp > r.bp)
@@ -199,6 +219,30 @@ Summary summarize(Database &db, const std::string &chart,
 } // namespace
 std::string conditions(const bms::ChartRules &rules) {
   return "Normal LN   " + rules.label();
+}
+
+Totals totals(const fs::path &path) {
+  if (!fs::exists(path))
+    return {};
+  Database db(path, false);
+  if (!initialized(db))
+    return {};
+  Statement q(db, "SELECT count(*),coalesce(sum(lamp>0),0),"
+                  "coalesce(sum(pg+great+good+bad),0) "
+                  "FROM attempts WHERE completed=1");
+  if (!q.next())
+    throw std::runtime_error("Missing play totals");
+  Totals result{q.number(0), q.number(1), q.number(2)};
+  if (result.plays) {
+    result.seconds.reset();
+    if (hasTiming(db)) {
+      Statement timing(db, "SELECT count(*),sum(seconds) FROM attempts JOIN "
+                           "attempt_timing USING(id) WHERE completed=1");
+      if (timing.next() && timing.number(0) == result.plays)
+        result.seconds = timing.number(1);
+    }
+  }
+  return result;
 }
 
 Summary read(const fs::path &path, const std::string &chart) {
@@ -242,8 +286,28 @@ Summary save(const fs::path &path, const Record &r) {
     insert.bind(11 + i, r.counts[i]);
   insert.bind(17, r.rules);
   insert.next();
-  Statement find(db, "SELECT * FROM attempts WHERE id=? AND "
-                     "completed=1");
+  const bool added = sqlite3_changes(db.handle.get()) != 0;
+  // Keep the original v1 attempts layout readable by older clients.
+  db.exec(
+      "CREATE TABLE IF NOT EXISTS attempt_timing(id TEXT PRIMARY KEY, combo "
+      "INTEGER NOT NULL, early INTEGER NOT NULL, late INTEGER NOT NULL, "
+      "seconds INTEGER NOT NULL)");
+  if (added && r.timing) {
+    Statement timing(db, "INSERT INTO attempt_timing VALUES(?,?,?,?,?) ON "
+                         "CONFLICT(id) DO NOTHING");
+    timing.bind(1, r.id);
+    timing.bind(2, r.timing->combo);
+    timing.bind(3, r.timing->early);
+    timing.bind(4, r.timing->late);
+    timing.bind(5, r.timing->seconds);
+    timing.next();
+    if (!sqlite3_changes(db.handle.get()))
+      throw std::runtime_error("Conflicting attempt ID");
+  }
+  Statement find(db,
+                 "SELECT a.*, t.combo, t.early, t.late, t.seconds FROM "
+                 "attempts a LEFT JOIN "
+                 "attempt_timing t ON t.id=a.id WHERE a.id=? AND completed=1");
   find.bind(1, r.id);
   if (!find.next() || find.record() != r)
     throw std::runtime_error("Conflicting attempt ID");
@@ -288,8 +352,18 @@ Record finish(std::string chart, uint32_t seed, int mode, bms::Mapping mapping,
                ruleKey(rules)};
   for (int lane : mapping)
     r.mapping += char('0' + lane);
-  for (auto &o : result.trace)
+  auto &timing = r.timing.emplace();
+  for (auto &o : result.trace) {
     ++r.counts.at(int(o.grade));
+    timing.combo = std::max<int64_t>(timing.combo, o.combo);
+    // Offset is scheduled note time minus event time in microseconds.
+    int64_t scheduled;
+    if (o.grade != scoring::Grade::Empty &&
+        !__builtin_add_overflow(o.time, o.offset, &scheduled))
+      timing.seconds = std::max(timing.seconds, scheduled / 1000000);
+    if (o.grade != scoring::Grade::PG)
+      ++(o.offset >= 0 ? timing.early : timing.late);
+  }
   r.bp = r.counts[3] + r.counts[4] + r.counts[5];
   return r;
 }

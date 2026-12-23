@@ -1,5 +1,6 @@
 #pragma once
 #include "play.hpp"
+#include "sprite.hpp"
 #include <atomic>
 #include <condition_variable>
 #include <memory>
@@ -13,6 +14,8 @@ struct Pixels {
   std::vector<uint32_t> data;
 };
 using Image = std::shared_ptr<Pixels>;
+// One straight-alpha frame from a bounded local BMP or JPEG.
+std::shared_ptr<const skin::Sheet> artwork(const std::filesystem::path &);
 class Video {
   std::optional<Cue> current;
   // Renderer owns active. The worker takes only the newest pending cue.

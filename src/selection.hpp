@@ -1,9 +1,12 @@
 #pragma once
+#include "history.hpp"
 #include "lane_view.hpp"
+#include "sprite.hpp"
 #include "text.hpp"
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <ctime>
 
 #include <filesystem>
 #include <memory>
@@ -34,6 +37,9 @@ struct Element {
   SDL_Color tint{255, 255, 255, 255}; // Independent of the optional row label.
   // Skin traces round the interpolated color. Vertex packing truncates it.
   std::optional<SDL_Color> vertex;
+  int graph{};
+  bool fit{};
+  float range{}, position{};
   SDL_FPoint pivot() const {
     int key = center >= 1 && center <= 9 ? center - 1 : 4;
     return {(key % 3) * .5f, 1.f - (key / 3) * .5f};
@@ -45,10 +51,34 @@ struct ResultScores {
   int64_t ex = 0, bp = 0, bestEx = -1, bestBp = -1;
 };
 
+struct TempoGraph {
+  struct Step {
+    int64_t ms;
+    double height;
+    uint32_t color;
+  };
+  int64_t duration{};
+  std::vector<Step> steps;
+  skin::Sheet raster(int width, int height) const;
+};
+
+struct SongDetails {
+  std::shared_ptr<const skin::Sheet> stage, distribution;
+  std::shared_ptr<const TempoGraph> tempo;
+  int level{}, difficulty{}, peak{}, average{}, ending{};
+  int notes{}, seconds{}, rank{}, minimum{}, maximum{}, mainBpm{}, total{};
+  std::array<int, 4> types{};
+  std::string artist, subartist, genre;
+  explicit SongDetails(const bms::Chart &, bool graphs = true);
+};
+
 struct SongRecord {
   int lamp = 0;
   int64_t ex = -1, bp = -1, plays = 0, clears = 0;
   std::array<int64_t, 6> counts{};
+  std::optional<SongDetails> details;
+  bool available{};
+  int64_t combo = -1, early = -1, late = -1;
 };
 
 struct ConfirmedChart {
@@ -57,11 +87,28 @@ struct ConfirmedChart {
   std::string digest;
 };
 
+struct BarSummary {
+  ConfirmedChart row;
+  int lamp{}, level = -1, difficulty{};
+  bool available{}, holds{};
+};
+
 // Initialize a snapshot without evaluating intermediate folders at time zero.
 struct SelectionStart {
   int64_t us{};
   unsigned folderDepth{};
   int64_t barMovedUs{};
+  std::optional<std::time_t> utcEpoch;
+  // In-memory index for snapshots without filesystem identities, in TSV order.
+  struct Entry {
+    std::optional<SongDetails> details;
+    bool fresh{};
+    SongRecord score;
+  };
+  std::vector<Entry> catalog;
+  std::vector<std::string> containerPaths;
+  // Offline capture may need the scene entry tick before any callbacks run.
+  bool deferFirstSample{};
 };
 
 // One owner thread per VM. Items live until the next evaluation.
@@ -73,6 +120,23 @@ public:
   ~Selection();
   SkinTiming timing;
   SongRecord record;
+  // Offline snapshots can publish newly loaded artwork between samples.
+  std::vector<SelectionStart::Entry> catalog;
+  // Optional observer for top-level destination dispatch. Render primitives
+  // (including nested bar children and individual digits) remain in items().
+  struct Dispatch {
+    std::string id, value, path;
+    std::array<float, 4> box;
+    std::array<int, 4> rgba;
+    std::vector<float> cells;
+  };
+  std::optional<std::vector<Dispatch>> trace;
+  const auto &media() const { return displayed; }
+  std::vector<ConfirmedChart> neighbors;
+  std::vector<BarSummary> summaries;
+  unsigned generation{};
+  std::optional<history::Totals> totals;
+  std::optional<SDL_FPoint> pointer;
   // A script failure is terminal. Discard the preview if move throws.
   void move(int step);
   enum class Navigation { None, Open, Back };
@@ -99,6 +163,9 @@ private:
   void update(int step, const char *action, int panel = 0, float x = 0,
               float y = 0, bool right = false, bool sampled = false);
   SkinFrame frame;
+  std::optional<std::time_t> utcEpoch;
+  std::vector<std::string> containerPaths;
+  std::optional<SongDetails> displayed;
   int activePanel{}, event{};
   settings::LaneView view;
   bool bga = true;

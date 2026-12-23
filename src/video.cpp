@@ -27,7 +27,8 @@ struct Decoder {
     avformat_close_input(&file);
   }
   void run(const std::filesystem::path &path, bool layer, std::stop_token stop,
-           const std::atomic<int64_t> &target, std::atomic<Image> &out) {
+           const std::atomic<int64_t> &target, std::atomic<Image> &out,
+           skin::Sheet *still = nullptr) {
     file = avformat_alloc_context();
     require(file && packet && frame);
     file->interrupt_callback = {
@@ -36,10 +37,12 @@ struct Decoder {
         },
         &stop};
     require(av_dict_set(&options, "protocol_whitelist", "file", 0) >= 0);
-    require(av_dict_set(&options, "format_whitelist",
-                        "bmp_pipe,png_pipe,jpeg_pipe,avi,asf,mov,mp4,m4a,3gp,"
+    require(av_dict_set(
+                &options, "format_whitelist",
+                still ? "bmp_pipe,jpeg_pipe"
+                      : "bmp_pipe,png_pipe,jpeg_pipe,avi,asf,mov,mp4,m4a,3gp,"
                         "3g2,mj2,mpeg,mpegvideo,matroska,webm,ogg,flv,mpegts",
-                        0) >= 0);
+                0) >= 0);
     require(avformat_open_input(&file, path.c_str(), nullptr, &options) >= 0);
     // MPEG program streams may not advertise any tracks until probing.
     if (file->nb_streams == 0) {
@@ -108,8 +111,8 @@ struct Decoder {
         return;
       auto im = std::make_shared<Pixels>();
       im->timeUs = time;
-      im->width = std::min(frame->width, 960);
-      im->height = std::min(frame->height, 720);
+      im->width = still ? frame->width : std::min(frame->width, 960);
+      im->height = still ? frame->height : std::min(frame->height, 720);
       im->data.resize(im->width * im->height + 16);
       scale.reset(sws_getCachedContext(
           scale.release(), frame->width, frame->height,
@@ -120,6 +123,13 @@ struct Decoder {
       int stride[] = {4 * im->width, 0, 0, 0};
       require(scale && sws_scale(scale.get(), frame->data, frame->linesize, 0,
                                  frame->height, dst, stride) == im->height);
+      if (still) {
+        im->data.resize(im->width * im->height);
+        still->width = im->width;
+        still->height = im->height;
+        still->pixels = std::move(im->data);
+        return;
+      }
       for (auto &v : im->data) {
         auto a = v >> 24;
         if (layer && !(v & 0xffffff))
@@ -138,6 +148,13 @@ struct Decoder {
   }
 };
 } // namespace
+std::shared_ptr<const skin::Sheet> artwork(const std::filesystem::path &path) {
+  require(std::filesystem::file_size(path) <= 64u * 1024 * 1024);
+  auto sheet = std::make_shared<skin::Sheet>(0u);
+  std::atomic<Image> unused;
+  Decoder{}.run(path, false, {}, std::atomic<int64_t>{0}, unused, sheet.get());
+  return sheet;
+}
 struct Video::Job {
   uint32_t id;
   std::string name;
