@@ -99,3 +99,85 @@ play commits ordered edges through the input watermark and applies damage
 after simultaneous judgments. Clamping can therefore differ on ties.
 EmptyKeyPrecedence uses head assignments. Upstream also inspects long-note
 tail and processing state. TrailingMine checks native end and failure timing.
+
+## Judgment and gauge comparison (#69)
+
+Use only e58f5f889784d3efd5891bb98b1e1615f5faed30 here. The older
+[scoring specification](../../docs/specs/scoring.md) describes the native
+per-outcome sampling contract. This comparison also measures the differences
+from upstream FIFO checkpoints. Use the ChargeTrace classpath above, with the
+output directory first. From this directory in isolation run
+
+```sh
+javac -d "$out" ChargeTrace.java OutcomeTrace.java
+java -Djava.awt.headless=true bms.player.beatoraja.play.OutcomeTrace > "$out/outcomes.txt"
+diff -u outcomes.txt "$out/outcomes.txt"
+```
+
+Run the Linux presets from the repository root and filter CTest with
+`-R 'Reference.JudgmentOutcomes|History.OutcomeRestart'`. No Java is used by
+the client or CI. The self-authored inputs use identity placement and song
+microseconds. Read outcomes.txt in three sections.
+
+1. JudgeProperty.JudgeWindow gives signed late then early PG through BAD
+   limits for keys, scratches and their ends at rank 100. Rates are
+   100/100/100 or 400/400/100. The probe verifies exact linear scaling for
+   every integer rank 25 through 125 before emitting the compact table.
+   The native evaluator checks equality and both adjacent microseconds
+   for both head sides and early ordinary ends, 14,544 comparisons in all.
+   A held end settles at tail + 1 us before a late release. Outside BAD
+   the native test also applies the fixed empty window and expiry rules.
+2. Ten blocks start with resolved TOTAL. Each contains 24 rows of six
+   binary32 bit patterns in gauge order followed by a dot. The next 30
+   rows are selected gauge 0–5 then shift 0–4, each with six bottom columns
+   0–5. Each token contains consecutive active gauge IDs, stop flag and
+   ClearType ID separated by slashes. GrooveGauge receives a mocked model
+   with 24 heads. BMSPlayer.updateGaugeAutoShift runs after every outcome.
+   Use one key tap per second starting at 1 s. Play BAD, PG, Great, Good
+   (200, 0, 40, 100 ms early), miss 16, then hit four PG. Repeat at TOTAL
+   240 replacing the misses with PG. The first BAD rules out combo lamps,
+   so the probe reads qualification and gauge clear type directly. All
+   1,800 runs agreed on gauge bits through stop, active choices, stop index
+   and lamp. The bottom matrix exercises scoring directly. The live
+   Attempt uses Assist as its bottom. UI coverage belongs to #41.
+3. Each buttons.txt line starts a fresh run with preset (0 standard
+   outcomes.bms, 1 widened widened.bms) and gauge (2 Normal, 5 Hazard),
+   no shift. Each remaining triple gives time and two ordered signed
+   one-based buttons. Negative releases, zero skips, 8 and 9 are scratch.
+   Apply both states before JudgeManager.advancePassing, process the
+   edges in order and call finishTime once, then check failure. The native
+   path uses Attempt.button and tick with the 20 ms watermark allowance.
+   Output gives time, cumulative PG/Great/Good/BAD/MISS/empty counts,
+   combo, EX, active gauge hundredths and stop flag. This uses the same
+   headless mocks as ChargeTrace. It excludes OS event delivery, physical
+   calibration, #44 timing controls and the graphical player.
+
+### Open differences
+
+43 of 52 checkpoints agreed. The complete remaining pairs are in
+checkpoint-differences.txt with their input lines. The inventory test
+requires the exact difference set. Run with
+`SEPTONE_REQUIRE_JUDGMENT_PARITY=1` to require zero differences and print
+the failing pairs. This strict check fails pending [#94](https://github.com/izu-san/septone/issues/94),
+which blocks #74. Keep the reference rows fixed when correcting the client.
+
+- Both lethal chord orders count one BAD locally and two upstream.
+- Early key and scratch releases credit the native combo before the
+  reference settles it. Held ends and staggered ownership checks agree.
+- Releasing 9 and pressing 8 at 2700000 commits BAD locally. Upstream
+  cancels the pending release and gives PG after the tail.
+- Widened scratch candidate selection switches after 250000 us late
+  locally and after 280000 upstream. Two schedules diverge on both the
+  press and the subsequent miss check.
+
+History.OutcomeRestart plays taps.bms at rank 125, TOTAL 104, ExHard,
+Continue. The writer exits before another process reads the SQLite records.
+It checks assisted and standard partitions, exact previous records,
+counts, best EX and combo after a worse result. At 50 ms early, widening
+changes eight Great to eight PG. BMSPlayer.java lines 216–223 and 980–1008
+(source inspection) disable competitive updates for widening and award
+AssistEasy on qualified runs, Failed otherwise. Standard qualified runs
+use combo or gauge lamps. Septone sets the assisted flag and stores separate
+local history but awards Max for the widened run. This lamp and score
+eligibility gap is tracked in [#70](https://github.com/izu-san/septone/issues/70#issuecomment-7979649131).
+The probe does not run upstream persistence or render a result screen.

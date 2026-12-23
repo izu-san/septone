@@ -462,3 +462,61 @@ TEST_F(History, ChargeConditions) {
       EXPECT_TRUE(read(path, "same").heading().contains(conditions(rules)));
     }
 }
+
+TEST_F(History, OutcomeRestart) {
+  auto chart =
+      bms::load(std::filesystem::path(REFERENCE_DIR) / "taps.bms", 0, true);
+  play::Timeline timeline(chart);
+  auto mapping = bms::layout(bms::Mode::Normal, 0);
+  auto playTaps = [&](int assist, int early) {
+    audio::Song song;
+    play::Attempt attempt(timeline, song, mapping,
+                          {.assist = assist, .gauge = 4, .shift = 1});
+    std::array<float, 2> samples{};
+    attempt.engine.mix(samples, 0);
+    for (auto &note : timeline.notes)
+      if (early >= 0 || note.start == 500000)
+        attempt.input(note.lane, true, note.start - std::max(early, 0));
+    attempt.tick(timeline.finish + 30000);
+    return finish("chart", 0, 0, mapping, false, attempt.result(),
+                  timeline.rules, 4, 1, timeline.assisted(0, assist),
+                  timeline.judgments);
+  };
+  auto perfect = playTaps(0, 0);
+  auto worse = playTaps(0, 50000);
+  auto widened = playTaps(1, 50000);
+  auto failed = playTaps(0, -1);
+  EXPECT_EQ(perfect.rules, "g41-normal-ln-r125-t104");
+  EXPECT_EQ(widened.rules, "assist-" + perfect.rules);
+  EXPECT_EQ(perfect.ex, 16);
+  EXPECT_EQ(worse.ex, 8);
+  EXPECT_EQ(widened.ex, 16);
+  EXPECT_EQ(widened.counts[0], 8);
+  EXPECT_EQ(worse.counts[1], 8);
+  EXPECT_EQ(failed.counts[4], 7);
+  // #70 tracks the widened preset's ordinary lamp in assisted history.
+  EXPECT_EQ(widened.lamp, scoring::Lamp::Max);
+  EXPECT_EQ(worse.lamp, scoring::Lamp::Perfect);
+  EXPECT_EQ(failed.lamp, scoring::Lamp::Failed);
+  // Only the child opens the writer before the first reload.
+  GTEST_FLAG_SET(death_test_style, "fast");
+  ASSERT_EXIT(
+      {
+        save(path, worse);
+        save(path, perfect);
+        save(path, widened);
+        std::_Exit(0);
+      },
+      testing::ExitedWithCode(0), "");
+  auto assisted = read(path, "chart");
+  EXPECT_EQ(assisted.previous, widened);
+  EXPECT_EQ(assisted.plays, 1);
+  auto prior = save(path, failed);
+  EXPECT_EQ(prior.previous, perfect);
+  EXPECT_EQ(prior.plays, 2);
+  auto latest = read(path, "chart");
+  EXPECT_EQ(latest.previous, failed);
+  EXPECT_EQ(latest.ex, perfect);
+  EXPECT_EQ(latest.combo, 8);
+  EXPECT_EQ(latest.plays, 3);
+}
