@@ -9,7 +9,7 @@ public class LayoutTrace {
             for (long seed : new long[]{0, 42, 5489, 4294967295L})
                 for (int flags : new int[]{0, 8, 64, 72})
                     for (int mode = 0; mode < 10; mode++) {
-                        var path = Path.of("layout.bms");
+                        var path = Path.of(args[0]);
                         var info = new ChartInformation(path, 0, new int[]{branch + 1});
                         var model = ChartDecoder.getDecoder(path).decode(info);
                         int level = 0;

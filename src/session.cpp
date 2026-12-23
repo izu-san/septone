@@ -516,6 +516,15 @@ void applyVolume(audio::Song &song, int volume) {
       for (float &v : pcm)
         v *= volume / 100.f;
 }
+void restart(Snapshot &s, RetrySeeds &seeds, Command command, bool assisted,
+             bool branches, std::mt19937 &rng) {
+  if (command != Command::Play)
+    seeds = retrySeeds(seeds.placement, command == Command::Reroll, assisted,
+                       branches, rng);
+  // Quick retry enters Game directly and bypasses the Result save.
+  s = Snapshot{Screen::Game, s.mode, s.options};
+  s.hidden = !s.options.visible;
+}
 Destination run(SDL_Window *selection, const fs::path &path,
                 const fs::path &root, const bms::Source &source,
                 const std::string &chartId, const settings::Options &options,
@@ -657,10 +666,7 @@ Destination run(SDL_Window *selection, const fs::path &path,
         if (failed && retry != Command::None) {
           if (editor)
             editor->remember(s.options.view, s.options.visible);
-          seeds = retrySeeds(seeds.placement, retry == Command::Reroll,
-                             assisted, !chart.choices.empty(), rng);
-          s = Snapshot{Screen::Game, s.mode, s.options};
-          s.hidden = !s.options.visible;
+          restart(s, seeds, retry, assisted, !chart.choices.empty(), rng);
           break;
         }
         if (elapsed > fade) {
@@ -688,11 +694,7 @@ Destination run(SDL_Window *selection, const fs::path &path,
       }
       if (command == Command::Play || command == Command::Retry ||
           command == Command::Reroll) {
-        if (command != Command::Play)
-          seeds = retrySeeds(seeds.placement, command == Command::Reroll,
-                             assisted, !chart.choices.empty(), rng);
-        s = Snapshot{Screen::Game, s.mode, s.options};
-        s.hidden = !s.options.visible;
+        restart(s, seeds, command, assisted, !chart.choices.empty(), rng);
         pending.reset();
         break;
       }

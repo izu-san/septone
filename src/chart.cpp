@@ -291,7 +291,7 @@ struct Timing {
   void shuffleClock(Chart &chart, double initial,
                     const std::vector<Object> &objects) {
     struct Point {
-      double us, bpm;
+      double us, bpm, stop = 0;
     };
     Point base{0, initial};
     double section = 0;
@@ -303,6 +303,8 @@ struct Timing {
         if (it != rows.end() && it->first == at)
           return it->second;
         auto [start, prev] = *std::prev(it);
+        prev.us += prev.stop;
+        prev.stop = 0;
         prev.us += (at - start) * 240000000. / prev.bpm;
         return rows.emplace_hint(it, at, prev)->second;
       };
@@ -324,7 +326,7 @@ struct Timing {
         if (e.kind == '8')
           p.bpm = tempos.at(e.value);
         if (e.kind == '9')
-          p.us += std::trunc(240000000. * (stops.at(e.value) / 192) / p.bpm);
+          p.stop = std::trunc(240000000. * (stops.at(e.value) / 192) / p.bpm);
       }
       std::stable_sort(channels.begin(), channels.end(),
                        [](auto a, auto b) { return a->line < b->line; });

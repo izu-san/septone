@@ -581,40 +581,106 @@ TEST(Reference, ScrollLeadInAndRests) {
 }
 
 TEST(Reference, Layouts) {
-  std::ifstream input(directory / "layout.txt");
-  auto source = bms::source(directory / "layout.bms");
-  for (int row = 0; row < 320; ++row) {
-    int branch, flags, mode;
-    uint32_t seed;
-    int assist;
-    ASSERT_TRUE(input >> branch >> seed >> flags >> mode >> assist);
-    SCOPED_TRACE(row);
-    auto chart = source.decode(branch, true);
-    ASSERT_EQ(chart.choices.at(0), branch + 1);
-    auto mapping = play::arrange(chart, mode, seed, flags);
-    play::Timeline t(chart, flags);
-    EXPECT_EQ(t.assistLevel(mode, flags), assist);
-    std::array<int, 13> lanes;
-    lanes.fill(-1);
-    for (auto e : chart.events)
-      if (!e.damage)
-        lanes[10] = mapping.at(e.lane);
-    for (auto &mine : t.mines)
-      lanes[11] = mapping.at(mine.lane);
-    for (auto &sound : chart.timed) {
-      if (!sound.note)
-        continue;
-      auto &n = t.notes.at(*sound.note);
-      if (!sound.release)
-        lanes.at(sound.channel - 1) = mapping.at(n.lane);
-    }
-    for (auto &n : t.notes)
-      if (n.end)
-        lanes[12] = mapping.at(n.lane);
-    for (int lane : lanes) {
-      int expected;
-      ASSERT_TRUE(input >> expected);
-      EXPECT_EQ(lane, expected);
+  for (std::string name : {"layout", "layout-stop"}) {
+    SCOPED_TRACE(name);
+    std::ifstream input(directory / (name + ".txt"));
+    auto source = bms::source(directory / (name + ".bms"));
+    for (int row = 0; row < 320; ++row) {
+      int branch, flags, mode;
+      uint32_t seed;
+      int assist;
+      ASSERT_TRUE(input >> branch >> seed >> flags >> mode >> assist);
+      SCOPED_TRACE(row);
+      auto chart = source.decode(branch, true);
+      ASSERT_EQ(chart.choices.at(0), branch + 1);
+      auto mapping = play::arrange(chart, mode, seed, flags);
+      play::Timeline t(chart, flags);
+      EXPECT_EQ(t.assistLevel(mode, flags), assist);
+      std::array<int, 13> lanes;
+      lanes.fill(-1);
+      for (auto e : chart.events)
+        if (!e.damage)
+          lanes[10] = mapping.at(e.lane);
+      for (auto &mine : t.mines)
+        lanes[11] = mapping.at(mine.lane);
+      for (auto &sound : chart.timed) {
+        if (!sound.note)
+          continue;
+        auto &n = t.notes.at(*sound.note);
+        if (!sound.release)
+          lanes.at(sound.channel - 1) = mapping.at(n.lane);
+      }
+      for (auto &n : t.notes)
+        if (n.end)
+          lanes[12] = mapping.at(n.lane);
+      for (int lane : lanes) {
+        int expected;
+        ASSERT_TRUE(input >> expected);
+        EXPECT_EQ(lane, expected);
+      }
     }
   }
+}
+
+TEST(Reference, RetryRoutes) {
+  using namespace play;
+  using namespace settings;
+  auto src = bms::source(directory / "layout.bms");
+  for (int launch : {0, 1})
+    for (int mode = 0; mode < 10; mode++)
+      for (int flags : {0, 1, 8, 64})
+        for (int key : {Key5, Key7, Start, Select}) {
+          std::seed_seq lanes{unsigned(launch), 0x4c414e45u};
+          std::mt19937 rng(lanes);
+          RetrySeeds seeds{uint32_t(rng() % 16777216), {}, false};
+          auto chart = src.decode(launch, true), placed = chart;
+          auto map = arrange(placed, mode, seeds.placement, flags);
+          Timeline t(placed, flags);
+          Flow f;
+          f.begin(0);
+          f.timing = {100, 5000, 200};
+          Snapshot s{Screen::Result, mode};
+          s.held = 1;
+          s.loss = true;
+          s.options.view = {.mode = mode, .assist = flags};
+          f.closing = key == Start || key == Select;
+          f.edge(s, key, true, false, 101);
+          if (!f.closing)
+            EXPECT_EQ(f.advance(s, 301), Command::None);
+          auto command = f.closing ? f.failureRetry() : f.advance(s, 302);
+          ASSERT_EQ(command, (key == Key5 || key == Start) ? Command::Reroll
+                                                           : Command::Retry);
+          restart(s, seeds, command, t.assisted(mode, flags), true, rng);
+          EXPECT_EQ(s.screen, Screen::Game);
+          EXPECT_FALSE(s.loss);
+          EXPECT_EQ(s.held, 0u);
+          bool reuse = command == Command::Retry && flags == 0 && mode < 5;
+          ASSERT_EQ(seeds.reload, !reuse);
+          ASSERT_EQ(seeds.branch.has_value(), !reuse);
+          auto fresh = seeds.branch ? src.decode(*seeds.branch, true) : chart;
+          auto nextMap = arrange(fresh, mode, seeds.placement, flags);
+          if (reuse) {
+            EXPECT_EQ(placed, fresh);
+            EXPECT_EQ(map, nextMap);
+          }
+          Timeline after(fresh, flags);
+          for (auto pair : {std::pair{&t, map}, std::pair{&after, nextMap}}) {
+            audio::Song song;
+            auto &n = pair.first->notes.front();
+            ASSERT_EQ(n.start, 40000);
+            // Leave an active voice behind at the generation boundary.
+            std::array<float, 4> clip{.5, .5, .25, .25};
+            song.keys[n.lane][n.start].push_back(clip);
+            Attempt a(*pair.first, song, pair.second, s.options.view);
+            std::array<float, 3840> before{};
+            a.engine.mix(before, 0);
+            EXPECT_TRUE(
+                std::ranges::all_of(before, [](float x) { return x == 0; }));
+            EXPECT_TRUE(a.result().trace.empty());
+            a.input(pair.second[n.lane], true, n.start);
+            std::array<float, 2> out{};
+            a.engine.mix(out, n.start);
+            EXPECT_EQ(out[0], .5);
+          }
+        }
 }
