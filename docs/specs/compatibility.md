@@ -62,3 +62,32 @@ For completed manual single-song plays only, pool new assisted attempts under as
 Use level 2 for enabled widened preset (only custom choice), LEGACY with holds. Level 1 for CONSTANT with BPM/stop/scroll changes, mine removal with mines, guide with BPM variation, IDs 5–9 unconditionally. Other flags do not affect eligibility. Use chart-relative microseconds before lead-in. Preserve BGM and event times, apply display adjustment only for PG through Good within inclusive ±150 ms, signed nearest 30 ms steps. Route head, hidden and release by source sound at mapped lane including scratch. LEGACY removes releases.
 
 Use Java Random nextInt with unsigned 32-bit placement seeds (negative sentinel excluded), ordered free lanes, occupied rows only, including empty lane draws after heads. Compare zero and high seeds. New placement draws use 24 bits like PatternModifier. Native session entropy remains independent of Java. At fade end held 5 wins over 7. START alone during failure acts like 5, SELECT alone like 7, both or neither continue to Result. Quick retry bypasses saving, Result saves once. Eligible 7/SELECT retain branch and placement as BMSPlayer restores replay.rand after reload. Otherwise draw placement then branch seed if branched, including coincident outcomes. Fresh launch draws both independently. Report mismatches by option and remaining differences.
+
+## Lane speed and green number (#42)
+
+Compare LaneRenderer.init, resetHispeed, changeHispeed and drawLane,
+BMSPlayer.saveConfig and IntegerPropertyFactory at e58f5f88. Use the
+header for Start and include it in Min and Max even with a change at zero.
+Main counts taps, heads and explicit CN and HCN tails at their own BPM.
+Ordinary LN tails and mines do not count. Resolve equal counts in the
+order of the pinned Java 21 Double map buckets, using insertion order
+within a bucket. Fall back to the header if no note counts.
+
+Panel 1 key 5 cycles Off, Start, Max, Main and Min. Panel 3 keys 4 and 6
+edit the duration in milliseconds. Off uses saved hundredths. Fixed speed
+is 240000 times the uncovered fraction divided by reference BPM and
+configured duration. Disabled cover is zero. Use 0.01 at full cover.
+START and alternating keys subtract or add 0.25 in Off or a quarter of
+entry speed in fixed modes. Ignore steps reaching zero or 20 and beyond.
+Fixed steps are transient. Cover edits and SELECT duration edits reset
+them using the chosen reference BPM. Both retries and a new chart start
+from saved settings. Keep unlocked edits and configured duration.
+
+Display speed truncated to hundredths. At each lane draw use the running
+BPM and scroll at visual time, including events at equality. Divide 240000
+times the uncovered fraction by BPM, speed and scroll, rounding to the
+nearest millisecond. Nonpositive scroll yields zero. Expose this duration
+and its truncated three-fifths green number on the following skin sample,
+initially zero. STOP freezes distance. Sample hold endpoints and body
+within half a design unit at each boundary and one millisecond either
+side. Keep judgment and audio clocks independent.

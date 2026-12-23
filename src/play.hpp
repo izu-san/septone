@@ -1,5 +1,6 @@
 #pragma once
 #include "chart.hpp"
+#include "lane_view.hpp"
 #include "scoring.hpp"
 #include <random>
 #include <stdexcept>
@@ -59,6 +60,9 @@ struct Timeline {
   std::vector<Rate> rates;
   double musicalDistance(int64_t) const;
   double distance(int64_t) const;
+  static float fixedSpeed(const settings::LaneView &, double bpm);
+  float hispeed(const settings::LaneView &) const;
+  int durationAt(int64_t visualUs, float speed, double cover) const;
   explicit Timeline(const bms::Chart &, int assist = 0, bool autoplay = false);
   Frame at(int64_t now, std::optional<int64_t> miss) const;
 };

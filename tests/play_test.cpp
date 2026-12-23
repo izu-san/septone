@@ -132,3 +132,58 @@ TEST(Play, EffectiveAssist) {
   EXPECT_EQ(again.placement, seed);
   EXPECT_EQ(again.branch, expected());
 }
+
+TEST(Play, MainTempoCountsChargeTails) {
+  for (int mode : {1, 2, 3}) {
+    auto chart = bms::parse("#BPM 120\n#LNMODE " + std::to_string(mode) +
+                                "\n#00059:01\n#00051:01\n#00103:F0\n#00159:"
+                                "01\n#00151:01\n#00112:01",
+                            0, true);
+    play::Timeline t(chart);
+    EXPECT_EQ(t.base[3], mode == 1 ? 120 : 240);
+  }
+}
+TEST(Play, TempoExtremesIncludeHeader) {
+  for (auto [header, other] : {std::pair{120, 240}, std::pair{240, 120}}) {
+    auto chart = bms::parse("#BPM " + std::to_string(header) + "\n#00003:" +
+                                (other == 120 ? "78" : "F0") + "\n#00019:01",
+                            0, true);
+    play::Timeline t(chart);
+    EXPECT_EQ(t.base[1], header);
+    EXPECT_EQ(t.base[2], 240);
+    EXPECT_EQ(t.base[4], 120);
+    EXPECT_EQ(t.base[3], other);
+  }
+}
+
+TEST(Play, EffectiveSpeedAndDuration) {
+  auto chart = bms::parse("#BPM 120\n#00019:01", 0, true);
+  chart.tempo = {{0, 120}, {1000000, 0}, {1500000, 120}, {2000000, 240}};
+  chart.rates = {{2500000, 2}, {3000000, 0}};
+  play::Timeline t(chart);
+  settings::LaneView v{.fix = 1};
+  EXPECT_FLOAT_EQ(t.hispeed(v), 3.2f);
+  for (int time : {999999, 1000000, 1499999, 1500000, 1999999})
+    EXPECT_EQ(t.durationAt(time, t.hispeed(v), .2), 500);
+  EXPECT_EQ(t.durationAt(2000000, t.hispeed(v), .2), 250);
+  EXPECT_EQ(t.durationAt(2500000, t.hispeed(v), .2), 125);
+  EXPECT_EQ(t.durationAt(3000000, t.hispeed(v), .2), 0);
+  v.sudden = false;
+  EXPECT_FLOAT_EQ(t.hispeed(v), 4);
+  v.fix = 2;
+  EXPECT_FLOAT_EQ(t.hispeed(v), 2);
+  v.fix = 4;
+  EXPECT_FLOAT_EQ(t.hispeed(v), 4);
+  v.fix = 0;
+  v.speed = 225;
+  EXPECT_FLOAT_EQ(t.hispeed(v), 2.25f);
+}
+
+TEST(Play, MainTempoTie) {
+  // Java 21 Double buckets visit 180 before 120 and 120 before 240.
+  for (double next : {180., 240.}) {
+    auto chart = bms::parse("#BPM 120\n#00019:0101", 0, true);
+    chart.tempo.push_back({500000, next});
+    EXPECT_EQ(play::Timeline(chart).base[3], next == 180 ? 180 : 120);
+  }
+}

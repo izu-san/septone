@@ -1,7 +1,10 @@
 #include "play.hpp"
 #include "lane_random.hpp"
 #include <algorithm>
+#include <bit>
 #include <cmath>
+#include <limits>
+#include <tuple>
 namespace play {
 const Timeline::Segment &Timeline::segment(int64_t time) const {
   auto it = std::ranges::upper_bound(scroll, time, {}, &Segment::time);
@@ -21,6 +24,31 @@ double Timeline::distance(int64_t time) const {
   auto &r = *std::prev(it);
   return r.position + (bars - r.bars) * r.multiplier;
 }
+float Timeline::hispeed(const settings::LaneView &v) const {
+  if (!v.fix)
+    return v.speed / 100.f;
+  return fixedSpeed(v, base.at(v.fix));
+}
+float Timeline::fixedSpeed(const settings::LaneView &v, double bpm) {
+  float visible = v.sudden ? 1 - v.cover / 1000.f : 1.f;
+  if (!visible)
+    return .01f;
+  double value = 240000. / bpm / v.duration * visible;
+  return static_cast<float>(
+      std::clamp(value, double(std::numeric_limits<float>::min()),
+                 double(std::numeric_limits<float>::max())));
+}
+
+int Timeline::durationAt(int64_t visualUs, float speed, double cover) const {
+  auto it = std::ranges::upper_bound(rates, visualUs, {}, &Rate::time);
+  double scrollRate = it == rates.begin() ? 1. : std::prev(it)->multiplier;
+  if (scrollRate <= 0 || speed <= 0 || cover >= 1)
+    return 0;
+  double ms =
+      240000. / segment(visualUs).running / speed / scrollRate * (1 - cover);
+  return int(std::round(std::min(ms, double(std::numeric_limits<int>::max()))));
+}
+
 Timeline::Timeline(const bms::Chart &chart, int assist, bool automatic)
     : rules(chart.rules), autoplay(automatic), images(chart.images) {
   if (!rules.supported())
@@ -132,13 +160,34 @@ Timeline::Timeline(const bms::Chart &chart, int assist, bool automatic)
   }
   for (auto &n : notes)
     finish = std::max({finish, n.start, n.end.value_or(0)});
-  std::map<double, int> counts;
-  for (auto &n : notes)
-    ++counts[segment(n.start).running];
-  if (!counts.empty())
-    base[3] = std::ranges::max_element(counts, {}, [](auto &e) {
-                return e.second;
-              })->first;
+  // LaneRenderer counts timeline judgments, including charge releases.
+  // Equal totals keep the first BPM in Java Double hash bucket order.
+  struct Count {
+    int notes{};
+    int64_t first{};
+  };
+  std::map<double, Count> counts;
+  for (const auto &s : scroll)
+    if (s.bpm && segment(s.time).running == s.bpm)
+      counts.try_emplace(s.bpm, Count{0, s.time});
+  for (auto &n : notes) {
+    ++counts[segment(n.start).running].notes;
+    if (n.end && n.type != bms::Hold::LN)
+      ++counts[segment(*n.end).running].notes;
+  }
+  size_t capacity = 16;
+  while (counts.size() > capacity * 3 / 4)
+    capacity *= 2;
+  auto bucket = [capacity](double bpm) {
+    auto bits = std::bit_cast<uint64_t>(bpm);
+    uint32_t hash = uint32_t(bits) ^ uint32_t(bits >> 32);
+    return (hash ^ (hash >> 16)) & (capacity - 1);
+  };
+  if (!notes.empty())
+    base[3] =
+        std::ranges::min_element(counts, {}, [&](auto &e) {
+          return std::tuple{-e.second.notes, bucket(e.first), e.second.first};
+        })->first;
   if (autoplay) {
     for (size_t i = 0; i < notes.size(); ++i) {
       actions.push_back({notes[i].start, i, false});

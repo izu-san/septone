@@ -185,3 +185,36 @@ Reference.Layouts matched all 96 rows per option, IDs 0–9, including both arms
 Source checks at the same revision cover BMSPlayer modifier order, assist, failure and replay data, AbstractJudgeManager timing adjustment, MusicResult fade key order and PlayerResource reload. Eligible reuse restores replay.rand after reload. Play.RetrySeeds checks native draw order, Play.EffectiveAssist forces a coincident reroll and Stage tests exercise held buttons, offset rounding and fresh engine state. Native entropy and branch selection are independent of JVM entropy. Comparisons fix the branch decisions and lane seeds. Reference.RetryRoutes covers 320 simulated transitions through Flow, the session restart helper, placement and Attempt, without upstream window or device automation. The test constructs the two attempts and clips explicitly. The device teardown, live sample replacement and quick retry save bypass were checked by source inspection. Quick retry leaves the closing generation on Game, outside the Result save guard.
 
 ScoreData.update in the reference allows clear-only promotion even with updateScore disabled. Septone deliberately keeps assisted lamps in local history alongside assisted scores. Selection shows the competitive group only, so a chart with only assisted clears has no competitive lamp. This prevents old assisted Max records from promoting a standard best.
+
+## Seven-key speed (#42)
+
+Use the [frame harness](frames/README.md) at the same pinned e58f5f88
+with the first play group and Main fix. In the disposable test export
+append these lines to taps.bms.
+
+```text
+#STOP01 96
+#00009:0001
+#00103:F0
+```
+
+Tick at 0, 3500, 3501, 4702, 5202, 6201–6203, 7201–7203 and
+8201–8203 ms. Log getMainBPM, getHispeed and getCurrentDuration from
+BMSPlayer.getLanerender after app.render. After logging at 6202 call
+changeHispeed(true). After logging at 7202 call setDuration(500).
+The 500 ms lead-in puts the first chart measure at 5202 ms.
+
+| Through render (ms) | Main BPM | HS | Duration (ms) | Green |
+| --- | ---: | ---: | ---: | ---: |
+| 0–6202 | 240 | 1.60 | 1000 | 600 |
+| 6203–7202 | 240 | 2.00 | 800 | 480 |
+| 7203–8201 | 240 | 1.60 | 1000 | 600 |
+| 8202–8203 | 240 | 1.60 | 500 | 300 |
+
+Stage.LaneRendererTrace checks these samples from chart start. The
+renderer's post-draw values become skin properties on the next draw.
+Reference.LocalTempoFrames separately compares the center columns of
+two WMII_FHD lanes at 1920×1080 with an equivalent constant-tempo
+timeline and a deliberately displaced control. It covers a tap and a
+hold spanning both the stop and tempo change. This is a native geometry
+check. The original paired framebuffer route remains at 2560×1440.

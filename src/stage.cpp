@@ -6,6 +6,7 @@
 #include "video.hpp"
 #include <algorithm>
 #include <cairo-xcb.h>
+#include <limits>
 #include <numbers>
 #include <set>
 
@@ -178,7 +179,7 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
       skin.trace.emplace();
     std::vector<Button> targets;
     Video tracks[3];
-    int laneBpm = 0;
+    int laneBpm = 0, laneDuration = 0;
     auto passed = t.notes.begin();
     std::array<const scoring::Note *, 8> holds{};
     while (!stop.stop_requested()) {
@@ -227,12 +228,11 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
           std::max<int64_t>(0, t.finish + 500000 - elapsed + 1000000) / 1000000;
       const auto &v = view;
       double cover = v.sudden ? v.cover / 1000. : 0;
-      double speed =
-          v.fix ? std::clamp(240000. * (1 - cover) / t.base[v.fix] / v.duration,
-                             .01, 20.)
-                : v.speed / 100.;
-      frame.speed = std::lround(speed * 100);
+      float speed = s.manualSpeed ? s.manualSpeed : t.hispeed(v);
+      frame.speed =
+          int(std::min<double>(speed * 100.f, std::numeric_limits<int>::max()));
       if (initial == Screen::Game) {
+        frame.laneDuration = laneDuration;
         auto scene = [&](int64_t song) {
           return (t.autoplay || s.skin.playback) ? song : s.sceneTime(song);
         };
@@ -278,10 +278,10 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
         }
       };
       auto drawNotes = [&] {
-        laneBpm = int(std::clamp(t.segment(std::max<int64_t>(0, s.now)).running,
-                                 0., 1000000.));
         double lift = v.lifted ? v.lift / 1000. : 0;
         auto display = std::max<int64_t>(0, s.now) + v.offset * 1000;
+        laneBpm = int(std::clamp(t.segment(display).running, 0., 1000000.));
+        laneDuration = t.durationAt(display, speed, cover);
         double start = t.distance(display);
         auto offset = [&](int64_t us) {
           return (t.distance(us) - start) * speed;

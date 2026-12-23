@@ -514,7 +514,7 @@ void Selection::update(int step, const char *action, int panel, float x,
     integer("generation", skin.generation);
     integer("panel", skin.activePanel);
     integer("mode", v.mode);
-    integer("duration", v.duration);
+    integer("duration", f.laneDuration >= 0 ? f.laneDuration : v.duration);
     flag("sudden", v.sudden);
     flag("lifted", v.lifted);
     flag("bga", skin.bga);

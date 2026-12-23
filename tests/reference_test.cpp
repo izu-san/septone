@@ -855,3 +855,92 @@ TEST(Autoplay, PlayTimerTracksSongAcrossNegativeOrigins) {
     EXPECT_TRUE(s.skin.playing());
   }
 }
+
+TEST(Reference, LocalTempoFrames) {
+  auto root = std::getenv("SEPTONE_PLAY_ROOT");
+  if (!root)
+    GTEST_SKIP();
+  // Independent constant-tempo clock for a 250 ms STOP and a BPM doubling.
+  auto musical = [](int64_t us) {
+    return std::min<int64_t>(us, 500000) +
+           std::clamp<int64_t>(us - 750000, 0, 250000) +
+           2 * std::max<int64_t>(us - 1000000, 0);
+  };
+  std::vector<int64_t> times{200000, 300000};
+  for (int boundary : {500000, 750000, 1000000})
+    for (int delta : {-1000, 0, 1000})
+      times.push_back(boundary + delta);
+  for (double bpm : {90., 120.}) {
+    std::vector<std::vector<uint32_t>> expected;
+    for (int pass : {0, 1, 2}) {
+      bool variable = pass == 1;
+      auto chart = bms::parse("#BPM 120\n#00059:0101\n#00111:01", 0, true);
+      chart.tempo = {{0, bpm}};
+      if (variable)
+        chart.tempo.insert(chart.tempo.end(),
+                           {{500000, 0}, {750000, bpm}, {1000000, 2 * bpm}});
+      auto time = [&](int64_t us) { return variable ? us : musical(us); };
+      chart.times = {{time(480000), time(1200000)},
+                     {time(1150000), std::nullopt}};
+      play::Timeline t(chart);
+      // Negative control keeps all skin animation but shifts both notes.
+      if (pass == 2) {
+        for (auto &n : t.notes) {
+          n.start += 300000;
+          if (n.end)
+            *n.end += 300000;
+        }
+      }
+      play::Stage stage;
+      auto &s = stage.state;
+      s.screen = play::Screen::Game;
+      s.options.view.fix = 0;
+      s.options.view.sudden = false;
+      s.skin.ready = 3501000;
+      s.skin.play = 4702000;
+      size_t frame = 0;
+      std::stop_source stop;
+      auto step = [&] {
+        s.now = time(times.at(frame));
+        s.skin.us = 5202000 + times.at(frame);
+      };
+      step();
+      stage.draw(stop.get_token(), 0, root, directory, t,
+                 bms::layout(bms::Mode::Normal, 0), 0,
+                 [&](auto pixels, const Selection &skin) {
+                   std::vector<uint32_t> lanes;
+                   int columns = 0;
+                   for (auto &e : skin.items()) {
+                     if (e.id != "@lane:lane1" && e.id != "@lane:lane7")
+                       continue;
+                     ++columns;
+                     if (!(e.x >= 0 && e.x + e.w <= 1919 && e.y >= 0 &&
+                           e.y + e.h <= 1080)) {
+                       stop.request_stop();
+                       FAIL() << "Invalid lane geometry";
+                     }
+                     int x = std::lround(e.x + e.w / 2);
+                     for (int y = int(e.y); y < e.y + e.h; ++y)
+                       lanes.push_back(pixels[(1079 - y) * 1920 + x]);
+                   }
+                   EXPECT_EQ(columns, 2);
+                   EXPECT_FALSE(lanes.empty());
+                   if (pass == 2)
+                     EXPECT_NE(lanes, expected.at(frame));
+                   else if (variable)
+                     EXPECT_TRUE(lanes == expected.at(frame))
+                         << bpm << " at " << times[frame];
+                   else
+                     expected.push_back(lanes);
+                   if (++frame == times.size())
+                     stop.request_stop();
+                   else
+                     step();
+                 },
+                 {1920, 1080});
+      ASSERT_FALSE(stage.failed);
+      ASSERT_EQ(frame, times.size());
+    }
+    EXPECT_NE(expected[0], expected[1]);
+  }
+}

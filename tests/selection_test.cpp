@@ -1698,3 +1698,21 @@ return {w=1920,h=1080,image={{id="exists",act=316}},destination={
   ASSERT_EQ(skin.items().size(), 1u);
   EXPECT_TRUE(skin.visible("saved"));
 }
+
+TEST_F(SelectionTest, EffectiveSpeedNumbers) {
+  auto file = root / "play7ac.luaskin";
+  std::ofstream(file) << R"(
+local state=require("main_state")
+local r={{x=0,y=0,w=1,h=1}}
+return {w=1920,h=1080,destination={
+{id="speed",draw=function() return state.number(310)==1 and state.number(311)==60 end,dst=r},
+{id="green",draw=function() return state.number(312)==444 and state.number(313)==266 end,dst=r}}}
+)";
+  Selection skin(file);
+  skin.sample({.speed = 160, .laneDuration = 444});
+  EXPECT_TRUE(skin.visible("speed"));
+  EXPECT_TRUE(skin.visible("green"));
+  skin.sample({.speed = 200, .laneDuration = 500});
+  EXPECT_FALSE(skin.visible("speed"));
+  EXPECT_FALSE(skin.visible("green"));
+}

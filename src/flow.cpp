@@ -30,20 +30,24 @@ void Flow::begin(int64_t now) {
   cancelled = false;
   fade = ready = both = lastStart = -1;
   released = now;
-  speedSteps = 0;
-  baseDuration = 0;
   for (auto &mask : held)
     mask &= (1u << Start) | (1u << Select);
   motion = {};
 }
-void Flow::adjust(LaneView &v, int direction) {
+void Flow::configureSpeed(const Timeline &t, const LaneView &v) {
+  referenceBpm = t.base.at(v.fix);
+  entrySpeed = t.hispeed(v);
+}
+void Flow::adjust(Snapshot &s, int direction) {
+  auto &v = s.options.view;
   if (pressed(Select)) {
     v.duration = std::clamp(v.duration + direction, 1, 10000);
-    speedSteps = baseDuration = 0;
+    s.manualSpeed = 0;
   } else if (pressed(Start)) {
-    if (v.sudden || !v.lifted)
+    if (v.sudden || !v.lifted) {
       v.cover = std::clamp(v.cover + direction, 0, 1000);
-    else
+      s.manualSpeed = 0;
+    } else
       v.lift = std::clamp(v.lift - direction, 0, 1000);
   }
 }
@@ -85,6 +89,7 @@ void Flow::edge(Snapshot &s, int action, bool down, bool pad, int64_t now,
     if (action == Start && !pressed(Select)) {
       if (lastStart >= 0 && now - lastStart < 500000) {
         v.sudden = !v.sudden;
+        s.manualSpeed = 0;
         lastStart = -1;
       } else
         lastStart = now;
@@ -92,21 +97,23 @@ void Flow::edge(Snapshot &s, int action, bool down, bool pad, int64_t now,
     if (pressed(Start) == pressed(Select))
       return;
     if (action == Scratch || action == SecondScratch)
-      adjust(v, action == Scratch ? 1 : -1);
+      adjust(s, action == Scratch ? 1 : -1);
     if (lane) {
       int step = (action - Key1) % 2 ? 1 : -1;
       if (pressed(Select))
-        adjust(v, step);
-      else if (!v.fix)
-        v.speed = std::clamp(v.speed + step * 25, 1, 2000);
-      else {
-        if (!baseDuration)
-          baseDuration = v.duration;
-        // Fixed HS changes by one quarter of the initial speed per press.
-        speedSteps = std::clamp(speedSteps + step, -3, baseDuration * 4);
-        v.duration = std::clamp((baseDuration * 4 + (4 + speedSteps) / 2) /
-                                    (4 + speedSteps),
-                                1, 10000);
+        adjust(s, step);
+      else if (!v.fix) {
+        int next = v.speed + step * 25;
+        if (next > 0 && next < 2000)
+          v.speed = next;
+      } else {
+        float current = s.manualSpeed ? s.manualSpeed
+                                      : Timeline::fixedSpeed(v, referenceBpm);
+        if (!entrySpeed)
+          entrySpeed = current;
+        float next = current + step * entrySpeed * .25f;
+        if (next > 0 && next < 20)
+          s.manualSpeed = next;
       }
     }
   }
