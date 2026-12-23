@@ -182,6 +182,7 @@ void Snapshot::advanceTimers(const Timeline &timeline, bool laneActive) {
   else if (skin.us > previousPlayTick) {
     auto bpm =
         laneActive ? timeline.segment(std::max<int64_t>(0, now)).running : 0.;
+    bpm = std::clamp(bpm, 0., 1000000.);
     rhythmOrigin += int64_t((skin.us - previousPlayTick) * (1 - bpm / 60.));
     if (now >= 0 && timeline.distance(now) >= nextMeasure) {
       ++nextMeasure;

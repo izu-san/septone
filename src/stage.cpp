@@ -6,7 +6,6 @@
 #include "video.hpp"
 #include <algorithm>
 #include <cairo-xcb.h>
-#include <charconv>
 #include <numbers>
 #include <set>
 
@@ -410,13 +409,6 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
             text.draw(e.text, style, target, e.clip);
           }
         }
-        if (e.range && e.position && initial == Screen::Game) {
-          auto part = e;
-          part.y -= int(e.range * target.scaleY) * e.position / target.scaleY;
-          auto &sheet = sheets.try_emplace(e.path, e.path).first->second;
-          target.draw(sheet, part);
-          continue;
-        }
         const auto &path = e.path;
         if (path.empty())
           continue;
@@ -428,6 +420,12 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
             continue;
           }
           throw std::runtime_error("missing skin image: " + e.id);
+        }
+        if (e.range && e.position && initial == Screen::Game) {
+          auto part = e;
+          part.y -= int(e.range * target.scaleY) * e.position / target.scaleY;
+          target.draw(sheet, part);
+          continue;
         }
         target.draw(sheet, e);
       }

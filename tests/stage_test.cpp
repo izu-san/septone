@@ -1,5 +1,6 @@
 #include "audio.hpp"
 #include "menu.hpp"
+#include "result_graph.hpp"
 #include "selection.hpp"
 #include "stage.hpp"
 #include "video.hpp"
@@ -1086,4 +1087,22 @@ TEST(Stage, LeaveOnlyAbandonsBeforeClosing) {
   ASSERT_TRUE(a.flow.closing);
   EXPECT_EQ(dispatch(a, event, 0, t.finish + 31000), Command::None);
   EXPECT_EQ(a.view.screen, Screen::Result);
+}
+
+TEST(Stage, EqualSizedResultGraphsRespectEachPalette) {
+  Snapshot s{Screen::Result};
+  s.levels = std::make_shared<Snapshot::Graph>(2);
+  std::vector<uint32_t> pixels(2560 * 1440);
+  skin::Target target{pixels.data(), 2560,         1440, 2560,
+                      2560. / 1920,  1440. / 1080, true};
+  ResultGraphs graphs;
+  Element e{.id = "@gaugegraph", .w = 200, .h = 120, .sw = -1, .sh = -1};
+  for (auto color : {"ff0000", "00ff00"}) {
+    e.text.clear();
+    for (int i = 0; i < 24; ++i)
+      e.text += std::string(color) + ",";
+    graphs.gauge(target, e, s);
+    EXPECT_EQ(pixels[1400 * 2560 + 50] & 0xffffff,
+              std::stoul(color, nullptr, 16));
+  }
 }

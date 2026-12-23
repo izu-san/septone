@@ -5,6 +5,7 @@ namespace play {
 // Each stage owns a frozen attempt. Rasterize once on its render thread.
 class ResultGraphs {
   std::map<int, skin::Sheet> sheets;
+  std::string timingColor, gaugeColors;
   int gaugeType = -1;
   skin::Sheet background{0}, line{0};
 

@@ -118,10 +118,16 @@ void ResultGraphs::draw(const skin::Target &target, Element e,
   int type = e.id == "@timing" ? -1 : e.graph;
   if (type < -1 || type > 2)
     return;
-  if (!sheets.contains(type))
-    sheets.emplace(type, type < 0 ? timing(t, s, e.text)
-                                  : distribution(t, s, type, e.position != 0));
-  auto &image = sheets.at(type);
+  bool reverse = e.position != 0;
+  int key = type < 0 ? -1 : 2 * type + reverse;
+  if (type < 0 && e.text != timingColor) {
+    timingColor = e.text;
+    sheets.erase(key);
+  }
+  if (!sheets.contains(key))
+    sheets.emplace(key, type < 0 ? timing(t, s, e.text)
+                                 : distribution(t, s, type, reverse));
+  auto &image = sheets.at(key);
   if (type >= 0 && e.range > 0) {
     float fraction = std::clamp(s.skin.us / (1000.f * e.range), 0.f, 1.f);
     e.w *= fraction;
@@ -139,8 +145,8 @@ void ResultGraphs::gauge(const skin::Target &target, Element e,
       !s.levels)
     return;
   int width = int(w), height = int(h);
-  if (active != gaugeType || width != background.width ||
-      height != background.height) {
+  if (active != gaugeType || e.text != gaugeColors ||
+      width != background.width || height != background.height) {
     std::array<unsigned, 24> colors{};
     std::string_view rest = e.text;
     for (auto &color : colors) {
@@ -153,6 +159,7 @@ void ResultGraphs::gauge(const skin::Target &target, Element e,
       rest.remove_prefix(std::min(rest.size(), token.size() + 1));
     }
     auto palette = colors.data() + 4 * active;
+    gaugeColors = e.text;
     gaugeType = active;
     background = raster(width, height);
     line = raster(width, height);
