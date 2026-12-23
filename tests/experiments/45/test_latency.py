@@ -65,6 +65,10 @@ class LatencyTest(unittest.TestCase):
                               footer, "# events=1 dropped=0\n"])
         self.assertEqual(formatted["audio"]["history"][0]["stream_frames"], 128)
         self.assertTrue(formatted["audio"]["changed"])
+        stalled = software(["# stall=100,201\n", header, row, footer,
+                            "# events=1 dropped=0\n"])
+        self.assertEqual(stalled["stall"]["1"]["estimated"]["max_us"], 1100)
+        self.assertFalse(stalled["valid"])
         report = data["1"]
         self.assertEqual(report["max_half_width_ns"], 10000)
         self.assertEqual(report["delivery"]["observed"], 1)
@@ -82,9 +86,13 @@ class LatencyTest(unittest.TestCase):
 
         ledger = schedule("chords")
         rows = [dict(lane=lane, capture_us=100 + a["at_us"], generation=1,
-                     block=1, complete=1)
+                     block=1, complete=1, offset_frames=0, block_frames=256)
                 for a in ledger for lane in a["lanes"]]
         self.assertEqual(compare_schedule(rows, ledger)["matched_attacks"], 1000)
+        rows[6]["capture_us"] += 101
+        rows[6]["block"] = 2
+        self.assertEqual(compare_schedule(rows, ledger)["wide_chords"], 1)
+        self.assertEqual(compare_schedule(rows, ledger)["max_frame_spread"], 256)
         rows[6]["block"] = 3
         self.assertEqual(compare_schedule(rows, ledger)["split_chords"], 1)
         rows[0]["lane"] = 3
@@ -118,6 +126,7 @@ class LatencyTest(unittest.TestCase):
         self.assertFalse(report["within_budget"])
         self.assertEqual(report["offset_range_ns"], 780000)
         self.assertEqual(report["max_step_ns"], 20000)
+        self.assertEqual(report["max_residual_ns"], 0)
         with self.assertRaises(ValueError):
             align([], [(0, 0, 1), (1000000, 1000000, 3000000)], diagnostic=True)
 

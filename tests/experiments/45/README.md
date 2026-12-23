@@ -10,7 +10,7 @@ produce invalid delivery intervals. Never qualify from this stress run.
 
 After playback stops, process each private file independently.
 
-```sh
+```bash
 python3 -B tests/experiments/45/latency.py < "$trace"
 ```
 
@@ -60,7 +60,7 @@ From the source root, use a fresh directory for each run. Set `BUILD` to the
 isolated build directory. Choose `idle`, `chords` or `scratch`. For a stall run
 set `SEPTONE_PROBE_STALL=1` before launching. Unset it for ordinary runs.
 
-```sh
+```bash
 set -eu
 run=$(mktemp -d)
 python3 -B tests/experiments/45/workload.py scratch "$run/input"
@@ -90,7 +90,7 @@ interpolates offsets, refuses extrapolation and rejects gaps over one second.
 Offset range plus maximum bracket half-width must fit the 0.5 ms budget.
 Older traces without anchors retain their original mapped timestamps.
 The audio history records the first mixed block of each observed graph tick
-period, stream rate and stream frame count. A null stream rate is unknown.
+period, stream rate and stream frame count. Unknown or unexpected stream rates invalidate analysis.
 Stream block size alone cannot establish graph quantum. Investigate any
 configuration change before interpreting distributions.
 
@@ -101,3 +101,17 @@ reports `clock.within_budget=false` when that limit is exceeded. Such a
 result cannot qualify. A single adjacent offset step plus the largest
 half-width above the same limit still rejects the file in diagnostic mode.
 The clock check alone cannot validate the full uncertainty budget.
+
+Use the narrowest of three bounded clock reads at each anchor. The maximum
+leave-one-out interpolation residual compares each interior anchor against
+the line through its two neighbors. It is diagnostic only. The default
+budget continues to use the full offset range. Rate history stores the
+minimum and maximum stream frames per rate pair to handle alternating
+resampler requests. Reject rates other than the offered 48 kHz stream rate.
+
+The optional `stall` section groups events by actual renderer sleep windows.
+`max_capture_spread_us` describes synthetic event delivery. A spread over
+100 us increments `wide_chords`. When a chord spans more than adjacent
+blocks, frame spread is unavailable. `valid` applies only to software
+trace consistency. Inspect `issues` before using any distributions.
+No software report qualifies physical latency.

@@ -160,3 +160,13 @@ TEST(Latency, GraphChangesPreserveBlockBoundaries) {
   EXPECT_EQ(trace->history[1].denominator, 44100u);
   EXPECT_EQ(trace->history[1].frames, 128u);
 }
+
+TEST(Latency, ResamplingDoesNotExhaustHistory) {
+  auto trace = std::make_unique<audio::LatencyTrace>();
+  for (int i = 0; i < 2000; ++i)
+    trace->format(1, 44100, 278 + i % 2, 48000);
+  ASSERT_EQ(trace->formats, 1u);
+  EXPECT_EQ(trace->history[0].frames, 278u);
+  EXPECT_EQ(trace->history[0].maxFrames, 279u);
+  EXPECT_FALSE(trace->formatOverflow);
+}

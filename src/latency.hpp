@@ -22,13 +22,17 @@ class LatencyFile {
       ++data->dropped;
       return;
     }
-    auto before = SDL_GetTicksNS();
-    timespec now{};
-    clock_gettime(CLOCK_MONOTONIC, &now);
-    auto after = SDL_GetTicksNS();
-    anchors.push_back(
-        {0, before, after, now.tv_sec * 1000000000LL + now.tv_nsec});
-    nextAnchor = after + 500000000;
+    LatencyTrace::Stamp best{};
+    for (int i = 0; i < 3; ++i) {
+      auto before = SDL_GetTicksNS();
+      timespec now{};
+      clock_gettime(CLOCK_MONOTONIC, &now);
+      auto after = SDL_GetTicksNS();
+      if (!i || after - before < best.after - best.before)
+        best = {0, before, after, now.tv_sec * 1000000000LL + now.tv_nsec};
+    }
+    anchors.push_back(best);
+    nextAnchor = best.after + 500000000;
   }
 
 public:
@@ -64,10 +68,13 @@ public:
               point.before, point.after, point.monotonic);
     for (unsigned i = 0; i < data->formats; ++i) {
       auto &f = data->history[i];
-      fprintf(file, "# format=%" PRIu64 ",%u,%u,%u,%u\n", f.firstBlock,
-              f.numerator, f.denominator, f.frames, f.streamRate);
+      fprintf(file, "# format=%" PRIu64 ",%u,%u,%u,%u,%u\n", f.firstBlock,
+              f.numerator, f.denominator, f.frames, f.streamRate, f.maxFrames);
     }
-    if (data->formatOverflow)
+    for (unsigned i = 0; i < data->stallCount; ++i)
+      fprintf(file, "# stall=%" PRId64 ",%" PRId64 "\n", data->stalls[i].first,
+              data->stalls[i].second);
+    if (data->formatOverflow || data->stallOverflow)
       ++data->dropped;
     fprintf(file, "id,generation,lane,capture_us,dispatch_us,selected_song_us,"
                   "enqueue_us,accepted,consumed_us,block_presentation_us,"

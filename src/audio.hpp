@@ -1,5 +1,6 @@
 #pragma once
 #include "chart.hpp"
+#include <algorithm>
 #include <atomic>
 #include <limits>
 #include <span>
@@ -70,10 +71,14 @@ struct LatencyTrace {
   std::array<Event, capacity> events{};
   std::array<Mix, capacity> mixed{};
   unsigned count = 0, dropped = 0, rejected = 0; // Input only.
+  // Probe renderer only. Export after the renderer joins.
+  std::array<std::pair<int64_t, int64_t>, 64> stalls{};
+  unsigned stallCount = 0;
+  bool stallOverflow = false;
   // Callback only. A retry in the same stream does not restart warmup.
   struct Format {
     uint64_t firstBlock;
-    unsigned numerator, denominator, frames, streamRate;
+    unsigned numerator, denominator, frames, streamRate, maxFrames;
   };
   std::array<Format, 512> history{};
   unsigned formats = 0;
@@ -84,14 +89,17 @@ struct LatencyTrace {
     if (formats) {
       auto &last = history[formats - 1];
       if (last.numerator == num && last.denominator == den &&
-          last.frames == frames && last.streamRate == rate)
+          last.streamRate == rate) {
+        last.frames = std::min(last.frames, frames);
+        last.maxFrames = std::max(last.maxFrames, frames);
         return;
+      }
     }
     if (formats == history.size()) {
       formatOverflow = true;
       return;
     }
-    history[formats++] = {blocks, num, den, frames, rate};
+    history[formats++] = {blocks, num, den, frames, rate, frames};
   }
   unsigned skipped = 0, voiceLoss = 0, warmupSkips = 0;
   int64_t measurementStart = 0;

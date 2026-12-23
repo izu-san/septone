@@ -75,6 +75,12 @@ def align(rows, anchors, *, diagnostic=False):
         centers.append(center)
         offsets.append(mono - center)
         widths.append((after - before + 1) // 2)
+    residuals = []
+    for i in range(1, len(centers) - 1):
+        span = centers[i+1] - centers[i-1]
+        drift = (offsets[i+1] - offsets[i-1]) * (centers[i] - centers[i-1])
+        error = abs((offsets[i] - offsets[i-1]) * span - drift)
+        residuals.append((error + span - 1) // span)
     spread = max(offsets) - min(offsets)
     step = max(abs(b - a) for a, b in zip(offsets, offsets[1:]))
     if max(widths) + step > 500000:
@@ -92,7 +98,7 @@ def align(rows, anchors, *, diagnostic=False):
         drift = (offsets[i] - offsets[i-1]) * (tick - centers[i-1])
         row["aligned_ns"] = tick + offsets[i-1] + (drift + span // 2) // span
     return {"anchors": len(centers), "max_half_width_ns": max(widths),
-            "offset_range_ns": spread, "max_step_ns": step, "within_budget": within}
+            "max_residual_ns": max(residuals, default=None), "offset_range_ns": spread, "max_step_ns": step, "within_budget": within}
 
 
 def compare_schedule(rows, ledger):
@@ -105,18 +111,31 @@ def compare_schedule(rows, ledger):
         raise ValueError("Unexpected retry or lane sequence")
     start = rows[0]["capture_us"]
     position = matched = split = deviation = 0
+    wide = max_capture = max_frames = 0
     for attack in ledger:
         size = len(attack["lanes"])
         chord = rows[position:position + size]
         position += size
+        times = [e["capture_us"] for e in chord]
+        spread = max(times) - min(times)
+        max_capture = max(max_capture, spread)
+        wide += spread > 100
         delta = abs(chord[0]["capture_us"] - start - attack["at_us"])
         deviation = max(deviation, delta)
         if all(e["complete"] and e["block"] for e in chord):
             matched += 1
             blocks = [e["block"] for e in chord]
-            split += max(blocks) - min(blocks) > 1
+            first = min(blocks)
+            if max(blocks) - first > 1:
+                split += 1
+                max_frames = None
+            elif max_frames is not None:
+                width = next(e["block_frames"] for e in chord if e["block"] == first)
+                frames = [e["offset_frames"] + (e["block"] - first) * width for e in chord]
+                max_frames = max(max_frames, max(frames) - min(frames))
     return {"matched_attacks": matched, "incomplete_attacks": len(ledger) - matched,
-            "split_chords": split, "max_relative_deviation_us": deviation}
+            "wide_chords": wide, "max_capture_spread_us": max_capture,
+            "max_frame_spread": max_frames, "split_chords": split, "max_relative_deviation_us": deviation}
 
 
 def software(lines, ledger=None, *, diagnostic=False):
@@ -134,14 +153,25 @@ def software(lines, ledger=None, *, diagnostic=False):
     for line in lines[len(anchors):]:
         if not line.startswith("# format="):
             break
-        block, num, den, frames, rate = map(int, line[9:].split(","))
+        block, num, den, frames, rate, *limits = map(int, line[9:].split(","))
+        if len(limits) > 1 or (limits and limits[0] < frames) or rate != 48000:
+            raise ValueError("Unsupported or unknown stream configuration")
         if (not formats and block != 1) or (formats and block <= formats[-1]["first_block"]):
             raise ValueError("Invalid format sequence")
         if min(num, den, frames) <= 0 or rate < 0:
             raise ValueError("Invalid audio format")
         formats.append({"first_block": block, "graph_tick_seconds": [num, den],
-                        "stream_frames": frames, "stream_hz": rate or None})
+                        "stream_frames": frames, "max_stream_frames": limits[0] if limits else frames, "stream_hz": rate or None})
     lines = lines[len(anchors)+len(formats):]
+    stalls = []
+    for line in lines:
+        if not line.startswith("# stall="):
+            break
+        begin, end = map(int, line[8:].split(","))
+        if end <= begin or (stalls and begin < stalls[-1][1]):
+            raise ValueError("Invalid stall interval")
+        stalls.append((begin, end))
+    lines = lines[len(stalls):]
     if len(lines) < 3 or lines[-1] != f"# events={len(lines)-3} dropped=0\n":
         raise ValueError("Incomplete latency trace")
     counters = re.fullmatch(r"# skipped=(\d+) rejected=(\d+) voice_loss=(\d+)(?: start_us=(\d+) warmup_skips=(\d+))?\n", lines.pop(-2))
@@ -184,6 +214,27 @@ def software(lines, ledger=None, *, diagnostic=False):
                 result["schedule"] = compare_schedule(measured, ledger)
     if ledger is not None and "schedule" not in result:
         raise ValueError("No callback phase information")
+    if stalls:
+        result["stall"] = _stages(e for e in records if any(
+            begin <= e["capture_us"] < end for begin, end in stalls))
+    issues = []
+    if not result.get("clock", {}).get("within_budget"):
+        issues.append("unverified_clock")
+    if not formats or len(formats) != 1:
+        issues.append("unverified_format")
+    if any(result["counters"].values()):
+        issues.append("callback_or_command_loss")
+    if ledger is None:
+        issues.append("no_ledger")
+    else:
+        check = result["schedule"]
+        if check["incomplete_attacks"] or check["wide_chords"] or check["split_chords"]:
+            issues.append("incomplete_or_spread_attack")
+        if any(result["measured"]["1"][stage]["matched"] != len(measured)
+               for stage in ("delivery", "dispatch", "queue", "graph", "estimated")):
+            issues.append("incomplete_stages")
+    result["valid"] = not issues
+    result["issues"] = issues
     return result
 
 
