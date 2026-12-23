@@ -173,6 +173,26 @@ void Snapshot::observe(const scoring::Outcome &event,
     skin.bombs[timeline.notes[event.note].lane] = skin.us + 1;
   skin.maxCombo = std::max(skin.maxCombo, event.combo);
 }
+void Snapshot::advanceTimers(const Timeline &timeline, bool laneActive) {
+  if (skin.play < 0)
+    return;
+  // Advance on the publisher clock even when presentation drops a frame.
+  if (previousPlayTick < 0 || skin.us == skin.play)
+    skin.rhythm = skin.play;
+  else if (skin.us > previousPlayTick) {
+    auto bpm =
+        laneActive ? timeline.segment(std::max<int64_t>(0, now)).running : 0.;
+    rhythmOrigin += int64_t((skin.us - previousPlayTick) * (1 - bpm / 60.));
+    if (now >= 0 && timeline.distance(now) >= nextMeasure) {
+      ++nextMeasure;
+      rhythmOrigin = skin.us;
+    }
+    skin.rhythm = rhythmOrigin;
+  }
+  previousPlayTick = skin.us;
+  if (skin.ended < 0 && now > timeline.finish - 5000000)
+    skin.ended = skin.us;
+}
 void Attempt::tick(int64_t nowUs) {
   if (view.screen != Screen::Game || !engine.active())
     return;
@@ -551,6 +571,7 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
             s.songOrigin = audio::capture(pump) - attempt.flow.since -
                            engine.songTime(audio::capture(pump));
           }
+          s.advanceTimers(timeline, stage.laneActive);
           if (s.screen == Screen::Result) {
             std::fprintf(stderr,
                          "Result after %lld frames, %lld non-silent blocks\n",

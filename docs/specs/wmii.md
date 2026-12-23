@@ -161,3 +161,15 @@ when the audio anchor becomes available with a key already held.
 Result edges compare their capture time with the gate. An edge at or
 before the gate must still be held when the pump first passes the gate.
 A later tap counts even if released within the pump.
+
+Timers 140 and 143 belong to the input pump. As in the pinned rhythm
+processor, consume at most one pending measure boundary per pump.
+The renderer copies the resulting timer starts. A skipped draw cannot
+delay a boundary. Leave during closing keeps the frozen result. Only
+the explicit failure retry shortcut bypasses it.
+
+A stopped attempt shows actual observed counts for 84, 114, 425 and
+426. Field 177 also charges the remaining heads. The saved summary
+includes those heads in its miss column so the schema 1 BP sum stays
+consistent. No new events enter the timing distribution. Saving happens
+once on transition. The open stage never retries a failed transaction.

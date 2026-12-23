@@ -42,6 +42,9 @@ struct Snapshot {
   SkinFrame skin;
   // Extend the display counters in trace order without rescanning the attempt.
   void observe(const scoring::Outcome &, const Timeline &);
+  int64_t previousPlayTick = -1, rhythmOrigin{};
+  int nextMeasure{};
+  void advanceTimers(const Timeline &, bool laneActive = true);
   using Graph = std::vector<std::array<float, 6>>;
   std::shared_ptr<const Graph> levels;
   std::shared_ptr<const std::vector<scoring::Outcome>> judgments;
@@ -120,6 +123,8 @@ struct Stage {
   std::optional<SongDetails> decided;
   SkinTiming timing;
   std::atomic<bool> ready{}, failed{};
+  // The lane supplies BPM only after its first draw.
+  std::atomic<bool> laneActive{};
   void draw(std::stop_token, uint32_t, const std::filesystem::path &,
             const std::filesystem::path &, const Timeline &, bms::Mapping,
             size_t, Sink = {}, SDL_Point size = {960, 540});

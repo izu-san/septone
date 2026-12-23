@@ -1042,3 +1042,48 @@ TEST(Stage, ResultGateUsesEdgeThenPumpTime) {
     EXPECT_EQ(s.graph, at > 100 ? 3 : 2);
   }
 }
+
+TEST(Stage, MeasureAndEndTimersAdvanceAcrossSkippedDraws) {
+  Timeline t(bms::parse("#BPM 120\n#00019:01\n#00211:01\n", 0, true));
+  Snapshot s{Screen::Game};
+  s.skin.play = 1000;
+  auto tick = [&](int64_t song) {
+    s.skin.us = 501000 + song;
+    s.now = song;
+    s.advanceTimers(t);
+  };
+  tick(-500000);
+  EXPECT_EQ(s.skin.rhythm, 1000);
+  tick(0);
+  EXPECT_EQ(s.skin.rhythm, 501000);
+  // Skip presentation across two measure boundaries and the last note.
+  tick(4000000);
+  EXPECT_EQ(s.skin.rhythm, 4501000);
+  EXPECT_EQ(s.skin.ended, -1);
+  tick(4000001);
+  EXPECT_EQ(s.skin.rhythm, 4501001);
+  EXPECT_EQ(s.skin.ended, 4501001);
+  tick(4001001);
+  EXPECT_EQ(s.skin.rhythm, 4500001);
+  EXPECT_EQ(s.skin.ended, 4501001);
+  Snapshot retry{Screen::Game};
+  EXPECT_EQ(retry.skin.ended, -1);
+  EXPECT_EQ(retry.skin.rhythm, -1);
+}
+
+TEST(Stage, LeaveOnlyAbandonsBeforeClosing) {
+  Timeline t(bms::parse("#BPM 120\n#00019:01\n", 0, true));
+  audio::Song song;
+  Attempt a(t, song, bms::layout(bms::Mode::Normal, 0));
+  SDL_Event event{};
+  event.type = SDL_EVENT_KEY_DOWN;
+  event.key.down = true;
+  event.key.scancode = SDL_SCANCODE_ESCAPE;
+  EXPECT_EQ(dispatch(a, event, 0, 0), Command::Leave);
+  std::array<float, 2> out{};
+  a.engine.mix(out, 0);
+  a.tick(t.finish + 30000);
+  ASSERT_TRUE(a.flow.closing);
+  EXPECT_EQ(dispatch(a, event, 0, t.finish + 31000), Command::None);
+  EXPECT_EQ(a.view.screen, Screen::Result);
+}

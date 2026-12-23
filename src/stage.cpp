@@ -169,8 +169,7 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
     if (sink)
       skin.trace.emplace();
     Video tracks[3];
-    int64_t rhythm = 0, previous = -1, ended = -1;
-    int section = 0;
+    int laneBpm = 0;
     auto passed = t.notes.begin();
     std::array<const scoring::Note *, 8> holds{};
     while (!stop.stop_requested()) {
@@ -203,8 +202,8 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
           frame.layout[mapping[i]] = i + 1;
       frame.unsaved = s.unsaved;
       frame.adjusting = s.adjusting;
-      frame.bpm = int(std::clamp(t.segment(std::max<int64_t>(0, s.now)).running,
-                                 0., 1000000.));
+      // Skin properties are sampled before the lane renderer advances.
+      frame.bpm = laneBpm;
       auto elapsed = frame.play < 0 ? 0 : std::max<int64_t>(0, s.now + 500000);
       frame.progress =
           std::clamp(double(elapsed) / (t.finish + 500000), 0., 1.);
@@ -223,23 +222,6 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
           frame.grade = int(s.last->grade);
           frame.fast = s.last->offset >= 0;
         }
-        if (frame.play >= 0) {
-          if (previous < 0 || frame.us == frame.play)
-            frame.rhythm = frame.play;
-          else {
-            rhythm += int64_t((frame.us - previous) * (1 - frame.bpm / 60.));
-            if (s.now >= 0 && t.distance(s.now) >= section) {
-              ++section;
-              rhythm = frame.us;
-            }
-            frame.rhythm = rhythm;
-          }
-          previous = frame.us;
-          if (ended < 0 && s.now > t.finish - 5000000)
-            ended = frame.us;
-          frame.ended = ended;
-        }
-
         for (int i = 0; i < 8; ++i) {
           if (auto time = s.skin.bombs[i])
             frame.bombs[mapping[i]] = time;
@@ -278,6 +260,8 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
         }
       };
       auto drawNotes = [&] {
+        laneBpm = int(std::clamp(t.segment(std::max<int64_t>(0, s.now)).running,
+                                 0., 1000000.));
         double lift = v.lifted ? v.lift / 1000. : 0;
         auto display = std::max<int64_t>(0, s.now) + v.offset * 1000;
         double start = t.distance(display);
@@ -385,6 +369,8 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
         if (e.id == "@notes" && initial == Screen::Game) {
           cairo_surface_mark_dirty(canvas.buffer.get());
           drawNotes();
+          if (!laneActive)
+            laneActive = true;
           cairo_surface_mark_dirty(canvas.buffer.get());
           continue;
         }

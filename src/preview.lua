@@ -1064,7 +1064,7 @@ if playing or result or deciding then
         for i=0,7 do flags[200+i]=current>0 and math.max(0,math.min(7,8-score*9//math.max(1,current)))==i end
         for i=0,5 do flags[150+i]=(metadata and metadata.chartDifficulty or 0)==i end
         for _,id in ipairs({90,91,92,368,1163,1164}) do refs[id]=metadata and metadata[id] end
-        refs[96],refs[160]=metadata and metadata.level or 0,(initialized or f.ready>=0) and f.bpm or 0
+        refs[96],refs[160]=metadata and metadata.level or 0,f.bpm
         refs[101],refs[104],refs[105]=score,f.combo,f.maxCombo
         refs[102],refs[103]=rate//100,rate%100
         refs[115],refs[116]=refs[102],refs[103]

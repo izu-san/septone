@@ -223,6 +223,7 @@ void stageCapture(const fs::path &root, SDL_Point size, const Json &frames,
                                            : s.skin.us - s.skin.play - 500000;
     s.songOrigin = s.skin.us - s.now;
     s.last = last(s.now);
+    s.advanceTimers(timeline, stage.laneActive);
     if (screen == play::Screen::Game && s.now >= 0) {
       s.held = 0;
       for (int lane = 0; lane < 8; ++lane)

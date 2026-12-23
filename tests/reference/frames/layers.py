@@ -149,6 +149,7 @@ def instrument(work, dest):
 std::set<std::string> keep;
 void selectLayers(const nlohmann::json &f) {
   keep.clear();
+  if (!f.contains("name")) return;
   std::ifstream ids(std::filesystem::path(REFERENCE_DIR) / (f.at("name").get<std::string>() + ".ids"));
   if (!ids) throw std::runtime_error("missing mask");
   for (std::string line; std::getline(ids, line);) keep.insert(line);
@@ -160,7 +161,7 @@ namespace fs =""")
         path = dest / "src" / (file + ".cpp")
         path.write_text('#include <set>\n#include <string>\nextern std::set<std::string> keep;\n' + path.read_text())
         anchor = f"auto &{var} : skin.items()) {{"
-        edit(path, anchor, anchor + f"\n        if (!::keep.contains({var}.id)) continue;")
+        edit(path, anchor, anchor + f"\n        if (!::keep.empty() && !::keep.contains({var}.id)) continue;")
     for _, frames in route():
         for state in frames:
             filename = state["name"] + ".ids"
