@@ -1,5 +1,7 @@
 #include "video.hpp"
 #include "resolver.hpp"
+#include <fstream>
+#include <string_view>
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
@@ -10,6 +12,21 @@ namespace {
 void require(bool ok) {
   if (!ok)
     throw std::runtime_error("unsupported or corrupt visual");
+}
+// Large APP segments can push the JPEG scan beyond FFmpeg's probe window.
+// Open one still without allowing image2 to interpret a filename pattern.
+const AVInputFormat *jpegFormat(const std::filesystem::path &path) {
+  auto ext = assets::fold(path.extension().string());
+  if (ext != ".jpg" && ext != ".jpeg")
+    return nullptr;
+  char header[3];
+  std::ifstream file(path, std::ios::binary);
+  if (!file.read(header, sizeof header) ||
+      std::string_view(header, sizeof header) != "\xff\xd8\xff")
+    return nullptr;
+  auto format = av_find_input_format("jpeg_pipe");
+  require(format);
+  return format;
 }
 struct Decoder {
   AVFormatContext *file = nullptr;
@@ -43,7 +60,8 @@ struct Decoder {
                       : "bmp_pipe,png_pipe,jpeg_pipe,avi,asf,mov,mp4,m4a,3gp,"
                         "3g2,mj2,mpeg,mpegvideo,matroska,webm,ogg,flv,mpegts",
                 0) >= 0);
-    require(avformat_open_input(&file, path.c_str(), nullptr, &options) >= 0);
+    auto jpeg = jpegFormat(path);
+    require(avformat_open_input(&file, path.c_str(), jpeg, &options) >= 0);
     // MPEG program streams may not advertise any tracks until probing.
     if (file->nb_streams == 0) {
       file->max_analyze_duration = 1000000;
@@ -137,6 +155,10 @@ struct Decoder {
         else if (a != 255)
           v = (a << 24) | ((((v >> 16) & 255) * a / 255) << 16) |
               ((((v >> 8) & 255) * a / 255) << 8) | ((v & 255) * a / 255);
+      }
+      if (jpeg) {
+        out.store(std::move(im));
+        return;
       }
       if (time + 40000 < target.load())
         pending = std::move(im);

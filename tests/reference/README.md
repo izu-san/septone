@@ -259,3 +259,12 @@ Check the sink monitor for the impulses. With five repetitions at each
 of −30, 0 and +30 ms and a requested 256-frame period, the local run
 gave 6452–6458 µs over 15 presses. This is a callback presentation
 estimate at that phase, not a physical or acoustic measurement.
+
+## JPEG still fixture
+
+`red.jpg` is a generated solid red image for Stage.JpegMetadata. Recreate
+it with FFmpeg in isolation. The test adds APP1 segments in memory.
+
+```sh
+ffmpeg -f lavfi -i color=c=red:s=32x32 -frames:v 1 -c:v mjpeg -f image2pipe - > red.jpg
+```

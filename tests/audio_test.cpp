@@ -1,4 +1,5 @@
 #include "audio.hpp"
+#include "pcm_budget.hpp"
 #include "sounds.hpp"
 #include <fstream>
 #include <gtest/gtest.h>
@@ -139,6 +140,27 @@ TEST(Audio, ResampleAndSlice) {
   ASSERT_EQ(layers.warnings.size(), 1);
   ASSERT_EQ(layers.keys[6].at(0).size(), 1);
   EXPECT_EQ(layers.keys[6].at(0)[0].back(), 1);
+  auto continued =
+      bms::parseBmson(R"({"version":"1.0.0","info":{"init_bpm":120},
+     "sound_channels":[{"name":"key.wav","notes":[{"x":7,"y":0},
+       {"x":7,"y":240,"c":true},{"x":7,"y":480,"c":true},
+       {"x":0,"y":720,"c":true},{"x":7,"y":960,"c":true}]},
+       {"name":"key.wav","notes":[{"x":7,"y":480}]}]})");
+  auto tail = prepare(continued, temp.dir);
+  EXPECT_TRUE(tail.keys[6].at(500000).empty());
+  EXPECT_EQ(tail.keys[6].at(1000000).size(), 1);
+  EXPECT_TRUE(tail.bgm.empty());
+  EXPECT_TRUE(tail.keys[6].at(2000000).empty());
+  auto &slice = continued.pulses->sounds.at(1);
+  slice.offsetUs = 21;
+  EXPECT_EQ(prepare(continued, temp.dir).keys[6].at(500000).at(0).size(), 2);
+  slice.offsetUs = 42;
+  ASSERT_EQ(frame(42), 2);
+  EXPECT_TRUE(prepare(continued, temp.dir).keys[6].at(500000).empty());
+  slice.offsetUs = 63;
+  EXPECT_TRUE(prepare(continued, temp.dir).keys[6].at(500000).empty());
+  slice.durationUs = -1;
+  EXPECT_THROW(prepare(continued, temp.dir), std::runtime_error);
   auto mixed =
       bms::parse("#BPM 120\n#WAV01 Samples/KEY.ogg\n#00019:0102", 0, true);
   auto samples = temp.dir / "samples";
@@ -358,4 +380,64 @@ TEST(Audio, AutoplayRateAndOverflow) {
   EXPECT_TRUE(full.overloaded);
   full.mix(block, 1000);
   EXPECT_EQ(block[0], .25f);
+}
+
+TEST(Audio, PcmBudget) {
+  constexpr auto frames = PcmBudget::mib / (2 * sizeof(float));
+  auto plenty = []() { return UINT64_MAX; };
+  auto none = []() -> uint64_t { return 0; };
+  PcmBudget text(1024);
+  text.charge(1024 * frames, none);
+  EXPECT_THROW(text.charge(1, plenty), PcmError);
+  PcmBudget system(256);
+  system.charge(256 * frames, none);
+  EXPECT_THROW(system.charge(1, plenty), PcmError);
+
+  PcmBudget pulse(2560);
+  EXPECT_THROW(pulse.charge(UINT64_MAX, plenty), PcmError);
+  EXPECT_THROW(pulse.charge(1024 * frames + 1, plenty), PcmError);
+  pulse.charge(1024 * frames, none);
+  EXPECT_THROW(pulse.charge(1, none), PcmError);
+  EXPECT_THROW(
+      pulse.charge(1023 * frames,
+                   []() -> uint64_t { return 2111 * PcmBudget::mib - 1; }),
+      PcmError);
+  pulse.charge(1023 * frames,
+               []() -> uint64_t { return 2111 * PcmBudget::mib; });
+  pulse.charge(frames, plenty);
+  pulse.charge(157 * frames, plenty);
+  pulse.charge(355 * frames, plenty);
+  EXPECT_THROW(pulse.charge(1, plenty), PcmError);
+}
+
+TEST(Audio, MemoryHeadroom) {
+  char path[] = "/tmp/septone-memory-XXXXXX";
+  ASSERT_NE(mkdtemp(path), nullptr);
+  namespace fs = std::filesystem;
+  fs::path proc = path, groups = proc / "groups",
+           leaf = groups / "parent/child";
+  fs::create_directories(proc / "self");
+  auto available = [&] { return availableMemory(proc, groups); };
+  EXPECT_EQ(available(), 0);
+  std::ofstream(proc / "meminfo") << "MemAvailable: -2 kB\n";
+  EXPECT_EQ(available(), 0);
+  std::ofstream(proc / "meminfo")
+      << "MemTotal: 1000 kB\nMemAvailable: 500 kB\n";
+  std::ofstream(proc / "self/cgroup") << "0::/parent/child\n";
+  EXPECT_EQ(available(), 512000);
+  fs::create_directories(leaf);
+  std::ofstream(leaf / "memory.max") << "max\n";
+  EXPECT_EQ(available(), 512000);
+  std::ofstream(leaf.parent_path() / "memory.max") << "400000\n";
+  EXPECT_EQ(available(), 0);
+  std::ofstream(leaf.parent_path() / "memory.current") << "30000\n";
+  EXPECT_EQ(available(), 370000);
+  std::ofstream(leaf / "memory.max") << "600000\n";
+  std::ofstream(leaf / "memory.current") << "500000\n";
+  EXPECT_EQ(available(), 100000);
+  std::ofstream(leaf / "memory.current") << "600001\n";
+  EXPECT_EQ(available(), 0);
+  std::ofstream(leaf / "memory.current") << "unknown\n";
+  EXPECT_EQ(available(), 0);
+  fs::remove_all(proc);
 }
