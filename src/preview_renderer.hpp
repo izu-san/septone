@@ -8,6 +8,7 @@
 #include <unordered_map>
 
 class Selection;
+struct TempoGraph;
 namespace settings {
 class Editor;
 using Frame = std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)>;
@@ -30,6 +31,8 @@ private:
   std::unique_ptr<SDL_Renderer, decltype(&SDL_DestroyRenderer)> renderer;
   settings::Frame surface{nullptr, SDL_DestroySurface};
   TextRenderer text;
+  std::shared_ptr<const TempoGraph> tempo;
+  skin::Sheet graph{0u};
   Texture frame{nullptr, SDL_DestroyTexture};
   std::unordered_map<std::string, skin::Sheet> sheets;
 };

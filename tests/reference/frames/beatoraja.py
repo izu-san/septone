@@ -7,7 +7,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from route import route
+from route import groups, route
 
 here = Path(__file__).resolve().parent
 # This script runs inside bubblewrap. A failed preflight must never launch X.
@@ -29,6 +29,7 @@ ln -s /output images
 mkdir -p songs/Folder/Seven
 cp /tests/taps.bms songs/Folder/Seven/
 sed 's/Eight taps/Second song/' /tests/taps.bms >songs/Folder/Seven/second.bms
+if [ -f /variation.bms ]; then cp /variation.bms songs/Folder/Seven/second.bms; fi
 export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe DISPLAY=:93 ALSOFT_DRIVERS=null LC_ALL=C.UTF-8
 export __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json __GLX_VENDOR_LIBRARY_NAME=mesa
 /Xvfb :93 -nolisten tcp -screen 0 2560x1440x24 -noreset &
@@ -95,6 +96,8 @@ def capture(work, skins, jdk, xvfb, output, groups=None):
             spec,
             "/work/run.json",
         ]
+        if frames[0].get("variation"):
+            args.extend(["--ro-bind", here / "variation.bms", "/variation.bms"])
         for pack in ("Luxe_Flat", "WMII_FHD"):
             args.extend(["--ro-bind", skins / pack, "/work/skin/" + pack])
         # The selection skin opens its log for writing during both configuration passes.
@@ -136,4 +139,5 @@ def capture(work, skins, jdk, xvfb, output, groups=None):
 
 if __name__ == "__main__":
     os.umask(0o077)
-    capture(*(Path(p).resolve() for p in sys.argv[1:]))
+    selected = groups()
+    capture(*(Path(p).resolve() for p in sys.argv[1:]), groups=selected)

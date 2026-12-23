@@ -55,21 +55,54 @@ void selection(const fs::path &root, SDL_Point size, const Json &frames) {
   auto secondSource = firstSource;
   secondSource.bytes.replace(secondSource.bytes.find("Eight taps"), 10,
                              "Second song");
-  Selection skin(root / "Luxe_Flat/music_select.luaskin",
-                 fs::path(REFERENCE_DIR) / "frames/folders.tsv", {},
+  if (first.contains("variation"))
+    secondSource =
+        bms::source(fs::path(REFERENCE_DIR) / "frames/variation.bms");
+  auto snapshot = fs::path(REFERENCE_DIR) / "frames/folders.tsv";
+  bool table = first.contains("table");
+  if (table) {
+    snapshot = "table.tsv";
+    std::ofstream out(snapshot);
+    out.exceptions(std::ios::badbit | std::ios::failbit);
+    out << "Folder\tSeven\tEight taps\n"
+           "Folder\tSeven\tZ \u661f\u7a7a - A long multilingual title across "
+           "the entire selection bar\n";
+  }
+  Selection skin(root / "Luxe_Flat/music_select.luaskin", snapshot, {},
                  {start,
                   rootSelected ? 0u : 2u,
                   rootSelected ? start : 0,
                   1704067200,
                   {{SongDetails(firstSource.decode(42, true)), true},
                    {SongDetails(secondSource.decode(42, true)), true}},
-                  {"Folder", "Folder\tSeven"}});
-  skin.totals = history::Totals{};
+                  table ? std::vector<std::string>{}
+                        : std::vector<std::string>{"Folder", "Folder\tSeven"},
+                  start == 0});
+  if (table)
+    skin.catalog[1] = {};
+  if (first.contains("scored"))
+    skin.catalog[0].score = {.lamp = 5,
+                             .ex = 16,
+                             .bp = 0,
+                             .plays = 1,
+                             .clears = 1,
+                             .counts = {8},
+                             .combo = 8,
+                             .early = 0,
+                             .late = 0};
+  skin.totals = first.contains("scored") ? history::Totals{1, 1, 8, 4}
+                                         : history::Totals{};
+  skin.trace.emplace();
+  std::map<std::string, SDL_Point> sizes;
   for (auto &f : frames) {
+    if (f.contains("art"))
+      skin.catalog[0].details->stage =
+          std::make_shared<skin::Sheet>(0xff225588u);
     auto nav = f.value("nav", "");
     using Nav = Selection::Navigation;
     skin.sample({.us = f.at("ms").get<int64_t>() * 1000}, f.value("panel", 0),
-                {.mode = 2}, true, f.value("step", 0),
+                {.mode = 2, .offset = f.value("offset", 0)}, true,
+                f.value("step", 0),
                 nav == "open"   ? Nav::Open
                 : nav == "back" ? Nav::Back
                                 : Nav::None);
@@ -78,6 +111,30 @@ void selection(const fs::path &root, SDL_Point size, const Json &frames) {
     if (!renderer.present(skin))
       throw std::runtime_error(SDL_GetError());
     save(skin, target.get(), f.at("name"));
+    Json objects = Json::array();
+    for (const auto &object : *skin.trace) {
+      auto cells = object.cells;
+      if (!object.path.empty() && (cells[2] < 0 || cells[3] < 0)) {
+        auto [it, added] = sizes.try_emplace(object.path);
+        if (added) {
+          skin::Sheet image(object.path);
+          it->second = {image.width, image.height};
+        }
+        if (cells[2] < 0)
+          cells[2] = it->second.x;
+        if (cells[3] < 0)
+          cells[3] = it->second.y;
+      }
+      objects.push_back({{"id", object.id},
+                         {"box", object.box},
+                         {"rgba", object.rgba},
+                         {"cell", cells},
+                         {"value", object.value}});
+    }
+    std::ofstream out(f.at("name").get<std::string>() + ".objects.json");
+    out.exceptions(std::ios::badbit | std::ios::failbit);
+    out << objects;
+    out.close();
   }
 }
 

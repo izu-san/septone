@@ -1,5 +1,6 @@
 #include "preview_renderer.hpp"
 #include "selection.hpp"
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <stdexcept>
@@ -72,10 +73,18 @@ bool PreviewRenderer::present(const Selection &skin,
       static const skin::Sheet empty(0xff000000u);
       target.draw(empty, item);
     } else if (item.graph && skin.media()) {
-      const auto &sheet =
-          item.graph == 1 ? skin.media()->distribution : skin.media()->tempo;
-      if (sheet)
-        target.draw(*sheet, item);
+      const auto &media = *skin.media();
+      if (item.graph == 1 && media.distribution)
+        target.draw(*media.distribution, item);
+      if (item.graph == 2 && media.tempo) {
+        int w = std::clamp(std::abs(item.w * xs), 1., 4096.);
+        int h = std::clamp(std::abs(item.h * ys), 2., 4096.);
+        if (tempo != media.tempo || graph.width != w || graph.height != h) {
+          graph = media.tempo->raster(w, h);
+          tempo = media.tempo;
+        }
+        target.draw(graph, item);
+      }
     } else if (item.id == "-100" && skin.media() && skin.media()->stage) {
       image(*skin.media()->stage, item);
     } else if (item.id == "-110") {

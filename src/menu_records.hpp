@@ -15,6 +15,7 @@ class MenuRecords {
   // At most one additional read for the visible neighbors. Never cache
   // images or full records for these rows.
   std::future<BarSummary> nearby;
+  unsigned generation{};
   bool discard = false;
   std::vector<BarSummary> bars;
 
@@ -28,6 +29,7 @@ public:
   SongRecord current;
   void updateBars(Selection &skin, const std::filesystem::path &database = {});
   void reset() {
+    ++generation;
     bars.clear();
     discard = nearby.valid();
     requested.reset();

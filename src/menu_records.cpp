@@ -1,5 +1,6 @@
 #include "menu_records.hpp"
 #include "resolver.hpp"
+#include "video.hpp"
 #include <algorithm>
 
 SongRecord MenuRecords::load(const ConfirmedChart &chart,
@@ -27,12 +28,15 @@ SongRecord MenuRecords::load(const ConfirmedChart &chart,
       if (full && !decoded.stageFile.empty()) {
         assets::Resolver assets{
             std::filesystem::canonical(chart.path.parent_path())};
-        auto file = assets.resolve(decoded.stageFile, {"", ".png"});
+        auto file = assets.resolve(decoded.stageFile,
+                                   {"", ".png", ".bmp", ".jpg", ".jpeg"});
         if (!file.empty()) {
           auto sheet =
               std::make_shared<skin::Sheet>(file.string(), 4096u * 4096u);
           if (!sheet->pixels.empty())
             data.details->stage = std::move(sheet);
+          else
+            data.details->stage = play::artwork(file);
         }
       }
     } catch (const std::exception &) {
@@ -47,6 +51,11 @@ SongRecord MenuRecords::load(const ConfirmedChart &chart,
     if (best.ex) {
       data.ex = best.ex->ex;
       data.counts = best.ex->counts;
+      data.combo = best.combo.value_or(-1);
+      if (best.ex->timing) {
+        data.early = best.ex->timing->early;
+        data.late = best.ex->timing->late;
+      }
     }
     if (best.bp)
       data.bp = best.bp->bp;
@@ -68,6 +77,7 @@ void MenuRecords::updateBars(Selection &skin,
   std::erase_if(bars, [&](const auto &bar) {
     return !std::ranges::contains(skin.neighbors, bar.row);
   });
+  skin.generation = generation;
   skin.summaries = bars;
   if (nearby.valid())
     return;
@@ -80,6 +90,7 @@ void MenuRecords::updateBars(Selection &skin,
         BarSummary bar{std::move(row), data.lamp};
         bar.available = data.available;
         if (data.details) {
+          bar.holds = data.details->types[1] || data.details->types[3];
           bar.level = data.details->level;
           bar.difficulty = data.details->difficulty;
         }

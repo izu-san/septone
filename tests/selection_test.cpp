@@ -635,6 +635,9 @@ TEST(LocalSkin, LuxeFlat) {
   auto original = skin.title();
   skin.record = {5, 123, 0};
   skin.sample({.us = 1000000});
+  // The lamp predicate precedes the score callback in destination order.
+  EXPECT_FALSE(skin.visible("default_playerdata_state_clear"));
+  skin.sample({.us = 1016000});
   EXPECT_TRUE(skin.visible("default_playerdata_state_clear"));
   EXPECT_TRUE(skin.visible("default_playerdata_miss_count"));
   EXPECT_TRUE(skin.visible("default_playerdata_score_count"));
@@ -1184,6 +1187,21 @@ image={{id="hover"}},destination={{id="list",dst=row.dst},{id="title",dst=row.ds
   records.reset();
   poll();
   EXPECT_TRUE(skin.summaries.empty());
+
+  fs::remove(root / "cover.png");
+  auto *bitmap = SDL_CreateSurface(4, 2, SDL_PIXELFORMAT_XRGB8888);
+  ASSERT_NE(bitmap, nullptr);
+  ASSERT_TRUE(SDL_FillSurfaceRect(bitmap, nullptr, 0xff336699));
+  ASSERT_TRUE(SDL_SaveBMP(bitmap, (root / "cover.bmp").c_str()));
+  SDL_DestroySurface(bitmap);
+  skin.move(-1);
+  for (auto until = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+       !skin.record.details && std::chrono::steady_clock::now() < until;) {
+    poll();
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  ASSERT_TRUE(skin.record.details && skin.record.details->stage);
+  EXPECT_EQ(skin.record.details->stage->pixels.front(), 0xff336699u);
 }
 
 TEST(LocalSkin, SelectedChartDetails) {
@@ -1302,4 +1320,47 @@ TEST(Details, RejectInvalidTempoBeforeGraphGeneration) {
   }
   chart.tempo.clear();
   EXPECT_THROW(SongDetails{chart}, std::runtime_error);
+}
+
+TEST(Details, HoldSpansSecondsAndTempoChangesAfterTheLeadIn) {
+  SongDetails song(
+      bms::load(fs::path(REFERENCE_DIR) / "frames/variation.bms", 42, true));
+  EXPECT_EQ(song.seconds, 5);
+  EXPECT_EQ(song.peak, 3);
+  EXPECT_EQ(song.ending, 2);
+  EXPECT_EQ(song.types[1], 1);
+  ASSERT_TRUE(song.distribution);
+  EXPECT_TRUE(std::ranges::contains(song.distribution->pixels, 0xff222288u));
+}
+
+TEST_F(SelectionTest, LevelLampDistributionWaitsForCurrentGeneration) {
+  std::ofstream(entry()) << R"(
+local row={id="row",dst={{x=0,y=0,w=40,h=10}}}
+return {type=5,w=100,h=100,songlist={id="list",center=0,liston={row},listoff={row},
+graph={id="status",dst={{x=1,y=0,w=30,h=2}}}},
+source={{id=1,path="sheet.png"}},
+graph={{id="status",type=-1,src=1,w=11,h=1,divx=11}},
+text={{id="title",ref=12}},
+destination={{id="list",dst=row.dst},{id="title",dst=row.dst}}}
+)";
+  auto file = root / "songs";
+  auto digest = std::string(64, 'a');
+  std::ofstream(file) << "Pack\tLevel\tFirst\t" << digest
+                      << "\t2f61\nPack\tLevel\tSecond\t" << digest
+                      << "\t2f62\n";
+  Selection skin(entry(), file, {}, {.folderDepth = 1});
+  EXPECT_FALSE(skin.visible("status"));
+  skin.summaries = {{{"/a", digest}, 5, 0, 0, true}};
+  skin.move(0);
+  EXPECT_FALSE(skin.visible("status"));
+  skin.summaries = {{{"/b", digest}, 0, 0, 0, true}};
+  skin.move(0);
+  ASSERT_EQ(std::ranges::count(skin.items(), "status", &Element::id), 2);
+  auto bar = std::ranges::find(skin.items(), "status", &Element::id);
+  EXPECT_EQ(bar->sx, 5);
+  EXPECT_EQ(bar->w, 15);
+  skin.summaries.clear();
+  ++skin.generation;
+  skin.move(0);
+  EXPECT_FALSE(skin.visible("status"));
 }

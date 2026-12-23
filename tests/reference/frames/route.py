@@ -127,9 +127,56 @@ def route():
     yield "select", at("return", 0, 1)
 
 
+
+def supplemental():
+    yield "select", (
+        at("variation", 999, variation=True)
+        + at("hold", 1000, step=1)
+        + at("analyze", 1350, 1351, 1500)
+    )
+    yield "select", (
+        at("table", 999, nav="none", table=True, folder=True)
+        + at("hash", 1000, nav="open", folder=True)
+        + at("indexed", 1100, nav="open", folder=False)
+        + at("missing", 1101, step=1)
+        + at("missingidle", 1500)
+        + at("wrap", 1501, step=1)
+        + at("rapid", 1502, step=-1)
+        + at("recover", 1503, step=-1)
+        + at("cancel", 1504, nav="back", folder=True)
+    )
+    yield "select", (
+        at("switchstart", 999, panel=1)
+        + at("switchselect", 1100, 1401, panel=2)
+        + at("switchboth", 1402, 1703, panel=3)
+        + at("negative", 1704, panel=3, offset=-12)
+        + at("positive", 1705, panel=3, offset=17)
+        + at("switchclose", 1706, 2007)
+    )
+    yield "select", (
+        at("await", 999)
+        + at("published", 1000, art=True)
+        + at("away", 1001, step=1)
+        + at("again", 1002, step=-1)
+    )
+    yield "select", (
+        at("resume", 0, 999, scored=True)
+        + at("unplayed", 1000, step=1)
+        + at("restored", 1001, step=-1)
+    )
+
+
+def groups():
+    if "--supplemental" in sys.argv:
+        sys.argv.remove("--supplemental")
+        return list(supplemental())
+    return list(route())
+
+
 if __name__ == "__main__":
+    selected = groups()
     binary, root, output = map(Path, sys.argv[1:])
-    runs = [{"scene": s, "frames": f} for s, f in route()]
+    runs = [{"scene": s, "frames": f} for s, f in selected]
     for w, h in sizes:
         dest = output / f"{w}x{h}"
         dest.mkdir(parents=True)

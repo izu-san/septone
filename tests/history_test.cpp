@@ -296,3 +296,40 @@ TEST_F(History, SelectionRecords) {
   EXPECT_EQ(records.current.lamp, 6);
   EXPECT_EQ(records.current.ex, 35);
 }
+
+TEST_F(History, SelectionTimingAndIndependentCombo) {
+  scoring::Result result;
+  result.trace = {
+      {.offset = 0, .grade = scoring::Grade::PG, .combo = 1, .ex = 2},
+      {.offset = 12, .grade = scoring::Grade::Great, .combo = 2, .ex = 3},
+      {.time = 4000008, .offset = -8, .grade = scoring::Grade::Bad, .ex = 3}};
+  auto r = finish("chart", 42, 0, bms::layout(bms::Mode::Normal, 0), false,
+                  result, bms::ChartRules{.rank = 100, .total = 300});
+  save(path, r);
+  save(path, r);
+  auto best = read(path, "chart");
+  ASSERT_TRUE(best.ex && best.ex->timing);
+  EXPECT_EQ(best.ex->timing->early, 1);
+  EXPECT_EQ(best.ex->timing->late, 1);
+  EXPECT_EQ(totals(path).seconds, 4);
+  EXPECT_EQ(best.combo, 2);
+  ++r.timing->combo;
+  EXPECT_THROW(save(path, r), std::runtime_error);
+  auto better = make(4, 0, scoring::Lamp::Normal);
+  save(path, better);
+  best = read(path, "chart");
+  EXPECT_EQ(best.combo, 2);
+  EXPECT_EQ(best.ex, better);
+  EXPECT_EQ(best.plays, 2);
+  sqlite3 *db = nullptr;
+  ASSERT_EQ(sqlite3_open(path.c_str(), &db), SQLITE_OK);
+  ASSERT_EQ(
+      sqlite3_exec(db, "DROP TABLE attempt_timing", nullptr, nullptr, nullptr),
+      SQLITE_OK);
+  sqlite3_close(db);
+  best = read(path, "chart");
+  ASSERT_TRUE(best.ex);
+  EXPECT_FALSE(best.ex->timing);
+  EXPECT_FALSE(best.combo);
+  EXPECT_EQ(best.plays, 2);
+}

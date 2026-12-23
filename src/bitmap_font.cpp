@@ -192,6 +192,30 @@ std::optional<TextMetrics> BitmapFont::draw(const std::string &text,
                          (style.align == 2   ? 1.f
                           : style.align == 1 ? .5f
                                              : 0.f);
+  if (sx < scale) {
+    // GlyphLayout remeasures the shrunken line in single precision before
+    // aligning it. BitmapFontCache then accumulates the scaled advances.
+    float step = sx * target.scaleX;
+    float previous = 0, cursor = 0, extent = 0;
+    for (auto &letter : line) {
+      float pos = letter.x - letter.g->left;
+      letter.x = (pos - previous) * step;
+      previous = pos;
+      cursor += letter.x;
+      extent = std::max(
+          extent, cursor + (letter.g->left + letter.g->width - right) * step);
+    }
+    cursor = x * target.scaleX - extent * (style.align == 2   ? 1.f
+                                           : style.align == 1 ? .5f
+                                                              : 0.f);
+    for (auto &letter : line) {
+      cursor += letter.x;
+      letter.x = (cursor + letter.g->left * step) / target.scaleX;
+    }
+  } else {
+    for (auto &letter : line)
+      letter.x = origin + letter.x * sx;
+  }
   Element q{};
   q.tint = style.color;
   q.clip = clip;
@@ -203,7 +227,7 @@ std::optional<TextMetrics> BitmapFont::draw(const std::string &text,
     auto &g = *letter;
     if (!g.width || !g.height)
       continue;
-    q.x = origin + pos * sx;
+    q.x = pos;
     q.y = y + h + (ascent - g.top - g.height) * scale;
     q.w = g.width * sx;
     q.h = g.height * scale;

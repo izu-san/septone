@@ -2,6 +2,10 @@
 #include "chart.hpp"
 #include "scoring.hpp"
 namespace history {
+struct Timing {
+  int64_t combo{}, early{}, late{}, seconds{};
+  bool operator==(const Timing &) const = default;
+};
 struct Record {
   std::string id, chart;
   int64_t utc;
@@ -14,16 +18,19 @@ struct Record {
   scoring::Lamp lamp;
   std::array<int64_t, 6> counts{};
   std::string rules;
+  std::optional<Timing> timing;
   bool operator==(const Record &) const = default;
 };
 using Lines = std::array<std::string, 4>;
 struct Totals {
   int64_t plays{}, clears{}, notes{};
+  std::optional<int64_t> seconds = 0;
 };
 Totals totals(const std::filesystem::path &);
 struct Summary {
   std::optional<Record> previous, ex, bp, lamp;
   int64_t plays{}, clears{};
+  std::optional<int64_t> combo;
   std::string heading() const;
   Lines lines() const;
 };

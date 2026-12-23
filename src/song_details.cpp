@@ -60,64 +60,75 @@ SongDetails::SongDetails(const bms::Chart &chart, bool graphs) {
   minimum = bpm(timeline.base[4]);
   maximum = bpm(timeline.base[2]);
   mainBpm = bpm(timeline.base[3]);
-  std::map<int, int> buckets;
+  int64_t last = 0;
   for (const auto &note : timeline.notes) {
-    ++types[(note.lane == 7 ? 2 : 0) + note.end.has_value()];
-    seconds = std::max(
-        seconds, static_cast<int>(note.end.value_or(note.start) / 1000000));
-    peak = std::max(peak, ++buckets[static_cast<int>(note.start / 1000000)]);
+    if (note.start < 0 || note.end.value_or(note.start) < note.start)
+      throw std::runtime_error("Invalid chart time");
+    last = std::max(last, note.end.value_or(note.start));
   }
-  int threshold = notes / (seconds + 2) / 4;
-  int included = 0, heads = 0;
-  for (const auto &[second, count] : buckets) {
-    if (count >= threshold) {
-      included++;
-      heads += count;
+  seconds = static_cast<int>(std::min<int64_t>(last / 1000000, INT32_MAX));
+  for (const auto &note : timeline.notes)
+    ++types[(note.lane == 7 ? 2 : 0) + note.end.has_value()];
+  if (!graphs || seconds > 3600 || timeline.notes.empty())
+    return;
+
+  // The graph model has a one-second lead-in. Keep the indexed duration
+  // for the song clock. Each occupied second of a hold contributes once.
+  auto first =
+      std::ranges::min_element(timeline.notes, {}, &scoring::Note::start)
+          ->start;
+  auto margin = std::max<int64_t>(0, 1000000 - first);
+  int columns = (last + margin) / 1000000 + 2;
+  std::vector<std::array<int, 6>> counts(columns);
+  std::vector<int> heads(columns);
+  for (const auto &note : timeline.notes) {
+    int start = (note.start + margin) / 1000000;
+    int end = (note.end.value_or(note.start) + margin) / 1000000;
+    int base = note.lane == 7 ? 0 : 3;
+    ++heads.at(start);
+    ++counts.at(start)[base + (note.end ? 0 : 2)];
+    for (int t = start + 1; t <= end; t++)
+      ++counts.at(t)[base + 1];
+  }
+  int threshold = notes / columns / 4, included = 0, sum = 0;
+  int border = total > 100 ? int(notes * (1. - 100. / total)) : 0;
+  int begin = 0;
+  std::vector<int> density(columns);
+  for (int i = 0; i < columns; ++i) {
+    if (border > 0 && (border -= heads[i]) <= 0)
+      begin = i;
+    for (int count : counts[i])
+      density[i] += count;
+    peak = std::max(peak, density[i]);
+    if (density[i] >= threshold) {
+      ++included;
+      sum += density[i];
     }
   }
-  average = threshold ? heads / std::max(1, included) : notes / (seconds + 2);
-  int window = std::min(5, seconds + 1);
-  int tail = 0;
-  for (int i = 0; i < window; i++)
-    tail += buckets[seconds - i];
-  ending = tail / window;
-  // One column per song second, including a trailing empty column.
-  if (!graphs || seconds < 0 || seconds > 3600)
-    return;
-  // PlayerResource delays the first note to at least one second when
-  // loading the model for the graph. The indexed song length is unchanged.
-  int64_t margin = 0;
-  if (!timeline.notes.empty())
-    margin = std::max<int64_t>(
-        0, 1000000 - std::ranges::min_element(timeline.notes, {},
-                                              &scoring::Note::start)
-                         ->start);
-  int columns = seconds + 2;
-  for (const auto &note : timeline.notes)
-    columns = std::max(
-        columns, int((note.end.value_or(note.start) + margin) / 1000000) + 2);
-  std::vector<std::array<int, 4>> counts(columns);
-  for (const auto &note : timeline.notes) {
-    auto second = (note.start + margin) / 1000000;
-    if (second >= 0 && second < columns)
-      ++counts[second][(note.lane == 7 ? 0 : 2) + !note.end];
+  average = sum / std::max(1, included);
+  int window = std::min(5, columns - begin - 1);
+  for (int i = begin; i + window < columns; ++i) {
+    int tail = 0;
+    for (int j = 0; j < window; ++j)
+      tail += density[i + j];
+    ending = std::max(ending, tail / window);
   }
   int rows = peak <= 20 ? 20 : std::min(100, 10 * (peak / 10 + 1));
   auto graph = std::make_shared<skin::Sheet>(0u);
   graph->width = std::min(4096, columns * 5);
   graph->height = rows * 5;
   graph->pixels.resize(graph->width * graph->height);
-  constexpr uint32_t colors[] = {0xff44ff44, 0xffff4444, 0xff4444ff,
-                                 0xffcccccc};
+  constexpr uint32_t colors[] = {0xff44ff44, 0xff228822, 0xffff4444,
+                                 0xff4444ff, 0xff222288, 0xffcccccc};
   for (int x = 0; x < graph->width; x++) {
     int sourceX = x * columns * 5 / graph->width;
     auto column = counts[sourceX / 5];
     int category = 0;
     for (int y = 0; y < graph->height; y++) {
       if (y % 5 == 0) {
-        while (category < 4 && !column[category])
+        while (category < 6 && !column[category])
           ++category;
-        if (category < 4)
+        if (category < 6)
           --column[category];
       }
       unsigned shade = static_cast<unsigned>(17.85 * (y / 50));
@@ -125,7 +136,7 @@ SongDetails::SongDetails(const bms::Chart &chart, bool graphs) {
           y < 50 ? 0xcc000000 : 0xff000000 | (shade << 16) | (shade << 8);
       if (sourceX % 50 == 0)
         color = sourceX % 300 == 0 ? 0xff3f3f3f : 0xff1f1f1f;
-      if (category < 4 && sourceX % 5 != 4 && y % 5 != 4)
+      if (category < 6 && sourceX % 5 != 4 && y % 5 != 4)
         color = colors[category];
       graph->pixels[(graph->height - 1 - y) * graph->width + x] = color;
     }
@@ -133,30 +144,54 @@ SongDetails::SongDetails(const bms::Chart &chart, bool graphs) {
   distribution = std::move(graph);
 
   // Sample the scroll timeline on a logarithmic scale, +/- three octaves.
-  auto line = std::make_shared<skin::Sheet>(0u);
-  line->width = std::min(4096, columns * 100);
-  line->height = 120;
-  line->pixels.resize(line->width * line->height);
-  int previous = -1;
-  for (int x = 0; x < line->width; x++) {
-    double value =
-        timeline.segment(int64_t(x) * (seconds + 1) * 1000000 / line->width)
-            .bpm;
+  auto line = std::make_shared<TempoGraph>();
+  line->duration = (last + margin) / 1000 + 1000;
+  for (const auto &step : timeline.scroll) {
+    if (step.time < 0)
+      throw std::runtime_error("Negative tempo change");
+    if (step.time > last)
+      break;
+    double value = step.bpm;
     double octaves =
         value > 0 ? std::clamp(std::log2(value / timeline.base[3]), -3., 3.)
                   : -3.;
-    int y = 118 - static_cast<int>((octaves + 3) * 118 / 6);
     uint32_t color = value == 0                  ? 0xffff00ff
                      : value == timeline.base[3] ? 0xff00ff00
                      : value == timeline.base[4] ? 0xff0000ff
                      : value == timeline.base[2] ? 0xffff0000
                                                  : 0xffffff00;
-    if (previous >= 0)
-      for (int j = std::min(y, previous); j < std::max(y, previous); j++)
-        line->pixels[j * line->width + x] = 0xff7f7f7f;
-    for (int j = y; j < y + 2; j++)
-      line->pixels[j * line->width + x] = color;
-    previous = y;
+    line->steps.push_back({step.time == 0 ? 0 : (step.time + margin) / 1000,
+                           (octaves + 3) / 6, color});
   }
   tempo = std::move(line);
+}
+
+skin::Sheet TempoGraph::raster(int width, int height) const {
+  if (width < 1 || height < 2 || width > 4096 || height > 4096 ||
+      duration <= 0 || duration > INT64_MAX / width)
+    throw std::invalid_argument("Invalid tempo graph dimensions");
+  for (const auto &step : steps)
+    if (step.ms < 0 || step.ms > duration ||
+        !(step.height >= 0 && step.height <= 1))
+      throw std::invalid_argument("Invalid tempo graph step");
+  skin::Sheet line(0u);
+  line.width = width;
+  line.height = height;
+  line.pixels.resize(width * height);
+  int previous = -1;
+  for (size_t i = 0; i < steps.size(); ++i) {
+    const auto &step = steps[i];
+    int start = step.ms * width / duration;
+    int end = i + 1 < steps.size() ? steps[i + 1].ms * width / duration : width;
+    int y = height - 2 - static_cast<int>(step.height * (height - 2));
+    if (previous >= 0)
+      for (int j = std::min(y, previous) + 2; j < std::max(y, previous); ++j)
+        for (int x = start; x < std::min(width, start + 2); ++x)
+          line.pixels[j * width + x] = 0xff7f7f7f;
+    for (int j = y; j < y + 2; j++)
+      for (int x = start; x < std::min(end + 2, width); x++)
+        line.pixels[j * width + x] = step.color;
+    previous = y;
+  }
+  return line;
 }

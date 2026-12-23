@@ -51,8 +51,20 @@ struct ResultScores {
   int64_t ex = 0, bp = 0, bestEx = -1, bestBp = -1;
 };
 
+struct TempoGraph {
+  struct Step {
+    int64_t ms;
+    double height;
+    uint32_t color;
+  };
+  int64_t duration{};
+  std::vector<Step> steps;
+  skin::Sheet raster(int width, int height) const;
+};
+
 struct SongDetails {
-  std::shared_ptr<const skin::Sheet> stage, distribution, tempo;
+  std::shared_ptr<const skin::Sheet> stage, distribution;
+  std::shared_ptr<const TempoGraph> tempo;
   int level{}, difficulty{}, peak{}, average{}, ending{};
   int notes{}, seconds{}, rank{}, minimum{}, maximum{}, mainBpm{}, total{};
   std::array<int, 4> types{};
@@ -66,6 +78,7 @@ struct SongRecord {
   std::array<int64_t, 6> counts{};
   std::optional<SongDetails> details;
   bool available{};
+  int64_t combo = -1, early = -1, late = -1;
 };
 
 struct ConfirmedChart {
@@ -77,7 +90,7 @@ struct ConfirmedChart {
 struct BarSummary {
   ConfirmedChart row;
   int lamp{}, level = -1, difficulty{};
-  bool available{};
+  bool available{}, holds{};
 };
 
 // Initialize a snapshot without evaluating intermediate folders at time zero.
@@ -88,11 +101,14 @@ struct SelectionStart {
   std::optional<std::time_t> utcEpoch;
   // In-memory index for snapshots without filesystem identities, in TSV order.
   struct Entry {
-    SongDetails details;
+    std::optional<SongDetails> details;
     bool fresh{};
+    SongRecord score;
   };
   std::vector<Entry> catalog;
   std::vector<std::string> containerPaths;
+  // Offline capture may need the scene entry tick before any callbacks run.
+  bool deferFirstSample{};
 };
 
 // One owner thread per VM. Items live until the next evaluation.
@@ -104,9 +120,21 @@ public:
   ~Selection();
   SkinTiming timing;
   SongRecord record;
+  // Offline snapshots can publish newly loaded artwork between samples.
+  std::vector<SelectionStart::Entry> catalog;
+  // Optional observer for top-level destination dispatch. Render primitives
+  // (including nested bar children and individual digits) remain in items().
+  struct Dispatch {
+    std::string id, value, path;
+    std::array<float, 4> box;
+    std::array<int, 4> rgba;
+    std::vector<float> cells;
+  };
+  std::optional<std::vector<Dispatch>> trace;
   const auto &media() const { return displayed; }
   std::vector<ConfirmedChart> neighbors;
   std::vector<BarSummary> summaries;
+  unsigned generation{};
   std::optional<history::Totals> totals;
   std::optional<SDL_FPoint> pointer;
   // A script failure is terminal. Discard the preview if move throws.
@@ -136,7 +164,6 @@ private:
               float y = 0, bool right = false, bool sampled = false);
   SkinFrame frame;
   std::optional<std::time_t> utcEpoch;
-  std::vector<SelectionStart::Entry> catalog;
   std::vector<std::string> containerPaths;
   std::optional<SongDetails> displayed;
   int activePanel{}, event{};

@@ -82,6 +82,34 @@ struct Selection::Script {
     return 1;
   }
 
+  static int observe(lua_State *L) {
+    auto &skin =
+        *static_cast<Selection *>(lua_touserdata(L, lua_upvalueindex(1)));
+    auto id = luaL_checkstring(L, 1), value = luaL_checkstring(L, 2),
+         path = luaL_checkstring(L, 3);
+    std::array<float, 4> box;
+    std::array<int, 4> rgba;
+    for (int i = 0; i < 4; i++) {
+      box[i] = coordinate(L, 4 + i);
+      rgba[i] = std::lround(std::clamp(coordinate(L, 8 + i), 0.f, 255.f));
+    }
+    float cells[256];
+    auto n = lua_rawlen(L, 12);
+    if (!n || n > 256 || n % 4)
+      return luaL_error(L, "invalid dispatch cells");
+    for (size_t i = 0; i < n; ++i) {
+      lua_rawgeti(L, 12, i + 1);
+      cells[i] = coordinate(L, -1);
+      lua_pop(L, 1);
+    }
+    try {
+      skin.trace->push_back({id, value, path, box, rgba, {cells, cells + n}});
+      return 0;
+    } catch (...) {
+    }
+    return luaL_error(L, "cannot record destination");
+  }
+
   static int emit(lua_State *L) {
     auto &host = self(L);
     const char *id = luaL_checkstring(L, 1);
@@ -182,7 +210,7 @@ struct Selection::Script {
 
 Selection::Selection(const fs::path &entry, const fs::path &tables,
                      ResultScores scores, SelectionStart start)
-    : utcEpoch(start.utcEpoch), catalog(std::move(start.catalog)),
+    : catalog(std::move(start.catalog)), utcEpoch(start.utcEpoch),
       containerPaths(std::move(start.containerPaths)),
       script(std::make_unique<Script>()),
       cursorFile(tables.string() + ".cursor") {
@@ -204,7 +232,8 @@ Selection::Selection(const fs::path &entry, const fs::path &tables,
   lua_pushinteger(L, start.folderDepth);
   lua_pushinteger(L, start.barMovedUs);
   script->check(lua_pcall(L, 9, 1, 0));
-  sample({.us = start.us});
+  if (!start.deferFirstSample)
+    sample({.us = start.us});
 }
 Selection::~Selection() = default;
 
@@ -265,12 +294,19 @@ void Selection::update(int step, const char *action, int panel, float x,
                    .count();
   auto *L = script->vm.get();
   script->pending.clear();
+  if (trace)
+    trace->clear();
   lua_pushcfunction(L, [](lua_State *L) {
     const auto &skin = *static_cast<Selection *>(lua_touserdata(L, 2));
     const auto &v = skin.view;
     const auto &f = skin.frame;
     lua_pushvalue(L, 1);
     lua_createtable(L, 0, 36);
+    if (skin.trace) {
+      lua_pushvalue(L, 2);
+      lua_pushcclosure(L, Script::observe, 1);
+      lua_setfield(L, -2, "observe");
+    }
     auto number = [L](const char *name, lua_Number n) {
       lua_pushnumber(L, n);
       lua_setfield(L, -2, name);
@@ -292,6 +328,7 @@ void Selection::update(int step, const char *action, int panel, float x,
       lua_newtable(L);
       integer("lamp", summary.lamp);
       flag("available", summary.available);
+      flag("holds", summary.holds);
       integer("difficulty", summary.difficulty);
       integer("level", summary.level);
       lua_pushstring(L, summary.row.digest.c_str());
@@ -328,10 +365,27 @@ void Selection::update(int step, const char *action, int panel, float x,
     indexed(28, seconds / 60 % 60);
     indexed(29, seconds % 60);
     if (skin.totals) {
+      if (skin.totals->seconds)
+        integer("playtime", *skin.totals->seconds);
       integer("totalPlays", skin.totals->plays);
       integer("totalClears", skin.totals->clears);
       integer("totalNotes", skin.totals->notes);
     }
+    auto pushScore = [&](const SongRecord &record) {
+      integer("recordCombo", record.combo);
+      integer("early", record.early);
+      integer("late", record.late);
+      integer("empty", record.counts[5]);
+      integer("plays", record.plays);
+      integer("clears", record.clears);
+      integer("lamp", record.lamp);
+      integer("best", record.ex);
+      integer("minimum", record.bp);
+      for (int i = 0; i < 5; i++) {
+        lua_pushinteger(L, record.counts[i]);
+        lua_rawseti(L, -2, 80 + i);
+      }
+    };
     auto pushDetails = [&](const SongDetails &details) {
       lua_newtable(L);
       lua_pushstring(L, details.artist.c_str());
@@ -343,7 +397,12 @@ void Selection::update(int step, const char *action, int panel, float x,
       integer("rank", details.rank);
       integer("level", details.level);
       integer("difficulty", details.difficulty);
+      flag("holds", details.types[1] || details.types[3]);
       flag("stage", bool(details.stage));
+      if (details.stage) {
+        integer("stageWidth", details.stage->width);
+        integer("stageHeight", details.stage->height);
+      }
       indexed(74, details.notes);
       indexed(90, details.maximum);
       indexed(91, details.minimum);
@@ -360,7 +419,12 @@ void Selection::update(int step, const char *action, int panel, float x,
     lua_newtable(L);
     int id = 0;
     for (const auto &entry : skin.catalog) {
-      pushDetails(entry.details);
+      if (entry.details)
+        pushDetails(*entry.details);
+      else
+        lua_newtable(L);
+      flag("missing", !entry.details);
+      pushScore(entry.score);
       flag("fresh", entry.fresh);
       lua_rawseti(L, -2, ++id);
     }
@@ -369,15 +433,8 @@ void Selection::update(int step, const char *action, int panel, float x,
       pushDetails(*skin.record.details);
       lua_setfield(L, -2, "chart");
     }
-    integer("plays", skin.record.plays);
-    integer("clears", skin.record.clears);
-    integer("lamp", skin.record.lamp);
-    integer("best", skin.record.ex);
-    integer("minimum", skin.record.bp);
-    for (int i = 0; i < 5; i++) {
-      lua_pushinteger(L, skin.record.counts[i]);
-      lua_rawseti(L, -2, 80 + i);
-    }
+    pushScore(skin.record);
+    integer("generation", skin.generation);
     integer("panel", skin.activePanel);
     integer("mode", v.mode);
     integer("duration", v.duration);

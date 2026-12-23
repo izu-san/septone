@@ -100,7 +100,6 @@ if snapshot ~= "" then
             local n = (tracks.counts[digest] or 0) + 1
             tracks.counts[digest] = n
             tracks.charts[#tracks + 1] = {digest=digest, occurrence=n, path=decodePath(path)}
-            if path == "-" then title = "[Missing] " .. title end
         end
         tracks[#tracks + 1] = title
         if not modern then
@@ -147,7 +146,7 @@ local function selectionText(id)
     end
     if id==3 then return targets[11] end
     if type(id)=="number" and id>=200 and id<=219 then
-        return targets[id-(id<210 and 199 or 198)]
+        return targets[id-(id<210 and 199 or 198)] or ""
     end
     return ""
 end
@@ -234,6 +233,49 @@ local function container(f,n)
     if parents[1] then name=parents[1][1][parents[1][2]].."\t"..name end
     return f.containers[name]
 end
+-- Consume completed neighbor summaries in bounded batches. A level stays
+-- empty until its last chart has been checked. Changing the history
+-- generation invalidates both completed and in-flight distributions.
+local distributions={}
+local generation
+local function distribution(f,n)
+    if #parents~=1 or not folder(n) or container(f,n) then return end
+    local level=songs[songs[n]]
+    if not level then return end
+    if generation~=f.generation then generation,distributions=f.generation,{} end
+    local stats=distributions[level]
+    if not stats then
+        stats={next=1,count=0,lamps={}}
+        distributions[level]=stats
+    end
+    local function add(lamp)
+        stats.count=stats.count+1
+        stats.lamps[lamp]=(stats.lamps[lamp] or 0)+1
+    end
+    while stats.next<=#level do
+        local i=stats.next
+        if level.ordinals then
+            local entry=f.catalog[level.ordinals[i]]
+            if entry and not entry.missing then add(entry.lamp) end
+        else
+            local chart=level.charts[i]
+            if chart.path then
+                local bar=f.bars[chart.path]
+                if not bar or bar.digest~=chart.digest then
+                    if not f.seen[chart.path] and #f.requests<128 then
+                        f.seen[chart.path]=true
+                        table.insert(f.requests,chart.path)
+                        table.insert(f.requests,chart.digest)
+                    end
+                    return
+                end
+                if bar.available then add(bar.lamp) end
+            end
+        end
+        stats.next=i+1
+    end
+    return stats
+end
 local function settings(f)
     clock=f.us
     gaugeType,gaugeLevel=f.gaugeType,f.level
@@ -245,7 +287,12 @@ local function settings(f)
         if folder(current) then indices[89],indices[90],indices[55]=-1,-1,-1 end
         flags[50],flags[192]=true,true
         for id=21,29 do refs[id]=f[id] end
-        if songs.ordinals then f.chart=f.catalog[songs.ordinals[current]] end
+        local indexed=songs.ordinals and f.catalog[songs.ordinals[current]]
+        if indexed then
+            f.chart=not indexed.missing and indexed
+            f.lamp=indexed.lamp
+        end
+        local score=indexed or f
         local data=not folder(current) and f.chart
         metadata=data
         flags[191]=data and data.stage or false
@@ -260,12 +307,23 @@ local function settings(f)
             refs[id]=analyzed and data[id] or nil
         end
         refs[30],refs[31],refs[333]=f.totalPlays,f.totalClears,f.totalNotes
-        for id=17,19 do refs[id]=f.totalPlays==0 and 0 or nil end
-        refs[300]=container(f,current) and 0 or nil
-        refs[77],refs[78],refs[79]=f.plays,f.clears,f.plays-f.clears
-        indices[370],refs[370]=f.lamp,f.lamp
-        refs[71],refs[101],refs[76],refs[177]=f.best,f.best,f.minimum,f.minimum
-        for id=80,84 do refs[id]=f.best>=0 and f[id] or -1 end
+        refs[17]=f.playtime and f.playtime//3600
+        refs[18]=f.playtime and f.playtime//60%60
+        refs[19]=f.playtime and f.playtime%60
+        refs[300]=nil
+        refs[77],refs[78],refs[79]=score.plays,score.clears,score.plays-score.clears
+        indices[370],refs[370]=score.best>=0 and f.lamp or -1,f.lamp
+        refs[71],refs[101],refs[76],refs[177]=score.best,score.best,score.minimum,score.minimum
+        for id=80,84 do refs[id]=score.best>=0 and score[id] or -1 end
+        refs[75]=score.recordCombo
+        refs[420]=score.best>=0 and score.empty or nil
+        refs[423],refs[424]=score.early,score.late
+        refs[425]=score.best>=0 and score[83]+score[84] or nil
+        local rated=score.best>=0 and data and data[74]>0
+        local rate=rated and score.best/(2*data[74])
+        for i=0,7 do flags[200+i]=rated and math.max(0,math.min(7,8-math.floor(rate*9)))==i or false end
+        refs[102]=rated and math.floor(rate*100) or nil
+        refs[103]=rated and math.floor(rate*10000)%100 or nil
     end
     for i=1,7 do indices[300+i]=(f.assist >> (i-1)) & 1 end
     refs[12],refs[310],refs[311]=f.offset,f.speed//100,f.speed%100
@@ -570,7 +628,7 @@ local function layout(destination, id, rows)
             center=destination.offsetcenter or 0,draw=destination.draw,timer=destination.timer}
 end
 
-local function visible(item)
+local function visible(item, includeTransparent)
     local start = 0
     if type(item.timer)=="function" then start=invoke(item.timer)
     elseif item.timer and item.timer~=0 then start=timer(item.timer) end
@@ -622,7 +680,7 @@ local function visible(item)
         r.w,r.h,r.a=r.w+o.w,r.h+o.h,r.a+o.a
     end
     item.x,item.y,item.w,item.h=r.x,r.y,r.w,r.h
-    return r.a>0
+    return r.a>0 or includeTransparent
 end
 
 -- Sheets are indexed in row-major order before destination transforms.
@@ -910,6 +968,25 @@ end
 local direct={}
 for _,id in ipairs{40,42,55,59,72,74,75,78,301,302,303,304,305,306,307,330,331} do direct[id]=true end
 
+local function observe(item,text,cells)
+    local r=item.rect
+    local src=item.image
+    local path=""
+    if item.rows then
+        return item.observe(item.id,"","",0,0,0,0,255,255,255,0,{0,0,-1,-1})
+    elseif item.key==-100 and metadata then
+        cells={0,0,metadata.stageWidth,metadata.stageHeight}
+    elseif item.key==-110 then
+        cells={0,0,1,1}
+    elseif src and not sliders[item.key] then
+        if not item.path then return end
+        path=item.path
+        cells={src.x or 0,src.y or 0,src.w or -1,src.h or -1}
+    end
+    item.observe(item.id,text or "",path,item.x,item.y,item.w,item.h,
+                 r.r,r.g,r.b,r.a,cells or {0,0,-1,-1})
+end
+
 local function digits(item,value)
     local n=value.sample
     if n==nil then n=refs[value.ref] end
@@ -936,46 +1013,95 @@ local function digits(item,value)
     symbols=symbols:sub(-slots)
     local align=value.align or 0
     local pad=(slots-#symbols)*(align==0 and 1 or align==1 and 0 or .5)
+    local cells=item.observe and {}
+    if cells then
+        for i=1,slots-#symbols do
+            table.insert(cells,0)
+            table.insert(cells,0)
+            table.insert(cells,-1)
+            table.insert(cells,-1)
+        end
+    end
     for i=1,#symbols do
         local ch=symbols:sub(i,i)
         local digit=copy(item)
         digit.x=item.x+(pad+i-1)*(item.w+(value.space or 0))
         digit.image=cell(value,x,y,base+(tonumber(ch) or (ch=="S" and 11 or 10)))
         digit.path=imagePath(sources[value.src])
-        paint(digit)
+        if cells then
+            local c=digit.image
+            table.insert(cells,c.x)
+            table.insert(cells,c.y)
+            table.insert(cells,c.w)
+            table.insert(cells,c.h)
+        end
+        if item.rect.a>0 then paint(digit) end
     end
+    if cells then observe(item,tostring(n),cells) end
 end
 
 local function widget(item,text)
     local value=values[item.key]
     if value then return digits(item,value) end
     local set=selectors[item.key]
-    if not item.image and not set then return paint(item,text) end
+    if not item.image and not set then
+        if item.observe and (item.ref or item.key==-110 or item.key==-100) then observe(item,text) end
+        if item.rect.a>0 then paint(item,text) end
+        return
+    end
     local img,src=imageCell(item.image,set)
     if not img then return end
     local part=copy(item)
     part.image,part.path=img,imagePath(sources[src])
-    paint(part,text)
+    if part.observe then observe(part,text) end
+    if part.rect.a>0 then paint(part,text) end
 end
 
+local graph=list.graph
+local source=graph and index(skin.graph)[graph.id]
+local lampGraph=source and source.type==-1 and layout(graph,graph.id)
+local function drawDistribution(item,stats)
+    if not stats or stats.count==0 or not lampGraph or not visible(lampGraph) then return end
+    local x,y=grid(source)
+    if not x or x*y%11~=0 then return end
+    local frame=cycleIndex(source,x*y//11)
+    local offset=0
+    for lamp=10,0,-1 do
+        local count=stats.lamps[lamp]
+        if count then
+            local part=copy(lampGraph)
+            part.x=item.x+part.x+part.w*offset/stats.count
+            part.y=item.y+part.y
+            part.w=part.w*count/stats.count
+            part.image=cell(source,x,y,frame*11+lamp)
+            part.path=imagePath(sources[source.src])
+            paint(part)
+            offset=offset+count
+        end
+    end
+end
+local hold=list.label and list.label[1]
+local badge=hold and layout(hold,hold.id)
 local freshLabel=rowLabel(4)
 local function paintRows(display,f)
-    local lights,numbers={},{}
+    local lights,numbers,badges={},{},{}
     for i, row in ipairs(rows) do
         local n = (current - 1 + i - center) % #songs + 1
+        local indexed=songs.ordinals and f.catalog[songs.ordinals[n]]
         local kind=1
         if folder(n) then kind=container(f,n) and 6 or snapshot=="" and 2 or 3
+        elseif indexed and indexed.missing then kind=5
         elseif modern and (not songs.charts[n].path or (n==current and f.missing)) then kind=5 end
         local neighbor=modern and kind==1 and n~=current and songs.charts[n]
         local summary=neighbor and f.bars[neighbor.path]
         if summary and summary.digest~=neighbor.digest then summary=nil end
         if summary and not summary.available then kind=5 end
         local item = row and row[kind]
-        local indexed=songs.ordinals and f.catalog[songs.ordinals[n]]
         local style = indexed and indexed.fresh and freshLabel or labels[kind]
         if item and visible(item) then
             bars[i-1]=item
             paint(item, n == current and display or songs[n], i == center, style)
+            if kind==3 then drawDistribution(item,distribution(f,n)) end
             if neighbor and neighbor.digest then
                 local chart=neighbor
                 if not f.seen[chart.path] and #f.requests<128 then
@@ -984,7 +1110,7 @@ local function paintRows(display,f)
                     table.insert(f.requests,chart.digest)
                 end
             end
-            local lampIndex=kind==1 and (n==current and f.lamp or summary and summary.lamp) or 0
+            local lampIndex=kind==1 and (n==current and f.lamp or indexed and indexed.lamp or summary and summary.lamp) or 0
             local lamp=lamps[lampIndex+1]
             if lamp and visible(lamp) then
                 local part=copy(lamp)
@@ -992,6 +1118,11 @@ local function paintRows(display,f)
                 lights[#lights+1]=part
             end
             local data=kind==1 and (n==current and f.chart or indexed or summary)
+            if data and data.holds and badge and visible(badge) then
+                local part=copy(badge)
+                part.x,part.y=item.x+badge.x,item.y+badge.y
+                badges[#badges+1]=part
+            end
             local level=data and data.level>=0 and (levels[data.difficulty+1] or levels[1])
             if level and visible(level) then
                 local part,value=copy(level),copy(values[level.key])
@@ -1004,6 +1135,7 @@ local function paintRows(display,f)
     -- Lamp sprites overlap adjacent bars. Draw them above every background.
     for _,light in ipairs(lights) do widget(light) end
     for _,pair in ipairs(numbers) do digits(pair[1],pair[2]) end
+    for _,part in ipairs(badges) do widget(part) end
 end
 
 return function(f,step,action,x,y,direction)
@@ -1068,15 +1200,17 @@ return function(f,step,action,x,y,direction)
     if changed or (row and not available) then
         if changed then timers[11]=now end
         f.lamp,f.best,f.minimum,f.plays,f.clears=0,-1,-1,0,0
+        f.recordCombo,f.early,f.late=-1,-1,-1
         f.chart=nil
         settings(f)
     end
-    tick()
-    -- Value callbacks can set flags used by earlier draw predicates.
-    for _,v in ipairs(skin.value or {}) do
-        if type(v.value)=="function" then v.sample=invoke(v.value) end
+    if folder(current) then
+        local stats=distribution(f,current)
+        refs[300]=stats and stats.count or 0
     end
-    local display = prefix .. songs[current]
+    tick()
+    if row and not row.path then prefix="[Missing] " end
+    local display = songs[current]
     -- Legacy definitions omit the list destination. Insert their rows
     -- beneath the active panel without reordering any declared layers.
     local function hovered(item)
@@ -1095,7 +1229,12 @@ return function(f,step,action,x,y,direction)
     end
     local implicit=not has_list
     for _, item in ipairs(elements) do
-        if visible(item) and hovered(item) then
+        -- SkinNumber prepares the value before its own draw predicate.
+        -- Earlier destinations still see the preceding frame's callback state.
+        local v=values[item.key]
+        if v and type(v.value)=="function" then v.sample=invoke(v.value) end
+        item.observe=f.observe
+        if visible(item,true) and hovered(item) then
             local slider=sliders[item.key]
             if slider and slider.type==1 and slider.angle==2 then
                 item.range,item.position=slider.range,(current-1)/#songs
@@ -1104,24 +1243,28 @@ return function(f,step,action,x,y,direction)
                 paintRows(display,f)
                 implicit=false
             end
-            if item.rows then paintRows(display,f)
+            if item.rows then
+                if item.observe then observe(item) end
+                if item.rect.a>0 then paintRows(display,f) end
             elseif item.graph then
-                if f.chart and songs.loaded and songs.loaded[current] then paint(item)
-                elseif item.graph==1 then
+                if item.observe then observe(item) end
+                if item.rect.a>0 and f.chart and songs.loaded and songs.loaded[current] then paint(item)
+                elseif item.rect.a>0 and item.graph==1 then
                     local empty=copy(item)
                     empty.graph=3
                     paint(empty)
                 end
             elseif item.key==-100 then
-                if flags[191] then paint(item) end
+                if flags[191] then widget(item) end
             else
                 local value=item.title and display or selectionText(item.ref)
-                if not item.ref or item.title or value~="" then widget(item,value) end
+                if not item.ref or item.title or value~="" then widget(item,value)
+                elseif item.ref==30 and item.observe then observe(item,value) end
             end
         end
     end
     if implicit then paintRows(display,f) end
-    return skin.w, skin.h, display, position(),
+    return skin.w, skin.h, prefix .. display, position(),
            selected and selected.path, selected and selected.digest,
            available, row and row.digest,nil,nil,nil,nil,nil,nil,nil,folder(current),pending,f.requests,songs.ordinals and songs.ordinals[current]
 end

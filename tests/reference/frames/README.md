@@ -94,6 +94,21 @@ diff -qr "$OUT/native" "$TRACE/native"
 
 Keep logs private. Tab-separated TRACE records start with entry and category. Group section, destination, field and callback records by entry before counting distinct definitions. The Decide reader records the whole JSON before background extraction. Lua records the configured pass. Sample records include initial evaluations and navigation. Within each sample inspect condition, op, timer, custom, write, api, call, event, click, imageset, digits, text, unresolved and emit records. A registered callback need not execute. A dispatched object need not cover any pixels. Compare the uninstrumented captures before accepting the trace.
 
+### Selection dispatch and additional cases
+
+Selection writes the ordinary primitive array to each `NAME.json` and the top-level destination sequence to `NAME.objects.json`. The latter includes transparent dispatches, the song-list object and the numeric input and source cells before individual digit draws. The native observer receives no reference data. The paired report uses the dispatch array for `diff` and retains the comparison against the ungrouped log in `primitives` for the separate layer audit. All scenes use the same unmasked pixel comparison.
+
+Keep the 18 baseline groups. Run the following separately with fresh output directories and the same isolation as above.
+
+```sh
+python3 -B "$D/beatoraja.py" --supplemental "$WORK" "$SKINS" "$JDK" "$XVFB" "$OUT/extra-gl"
+python3 -B "$D/route.py" --supplemental build/linux/frame_capture "$SKINS" "$OUT/extra-native"
+python3 -B "$D/reference.py" --supplemental "$OUT/extra-gl" "$OUT/extra-native" "$OUT/extra-reference"
+python3 -B "$D/inventory.py" --supplemental "$OUT/extra-reference"
+```
+
+The five independent groups use the same pack, clock and viewport. The first replaces the second synthetic song with [a hold and tempo fixture](variation.bms). The table group waits for each reference directory worker before sampling the completed index. The native snapshot contains one fresh song and one missing entry. The panel group switches held buttons and tests negative and positive offsets. The media group publishes a solid one-pixel stage file after the first sample and checks it on departure and return. The score group starts a fresh scene with one completed eight-note clear and a second unplayed song. Both harnesses supply the same player totals and record. These are controlled publications. Native tests separately exercise the asynchronous loader and history persistence. See [baseline counts](regions84.txt) and [additional counts](supplemental84.txt).
+
 ### Isolating shared layers
 
 Keep the full comparison first. Use the same reference revision and the normal native and reference output directories above. Use a disposable copy of the patched WORK tree with its compiled classes and a fresh COPY directory. The following commands generate private masks and a second build. Keep both outside the checkout. Run builds and native programs in the isolated environment as above. Only the Java capture launcher needs access to the namespace tools.

@@ -5,6 +5,7 @@ import bms.player.beatoraja.play.BMSPlayer;
 import bms.player.beatoraja.select.MusicSelector;
 import bms.player.beatoraja.select.bar.*;
 import bms.player.beatoraja.skin.*;
+import bms.player.beatoraja.song.SongData;
 import bms.player.beatoraja.song.SQLiteSongDatabaseAccessor;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.*;
@@ -166,13 +167,43 @@ public class Frames extends com.badlogic.gdx.ApplicationAdapter {
         throw new IllegalStateException("fixture index");
       var tracks =
           new ContainerBar("Seven", new Bar[] {new SongBar(data[0]), new SongBar(second[0])});
-      var folder = new ContainerBar("Folder", new Bar[] {tracks});
+      DirectoryBar folder = new ContainerBar("Folder", new Bar[] {tracks});
+      if (first.has("table")) {
+        var absent = new SongData();
+        absent.setTitle("Z \u661f\u7a7a - A long multilingual title across " +
+                        "the entire selection bar");
+        absent.setMd5("0123456789abcdef0123456789abcdef");
+        var level = new TableData.TableFolder();
+        level.setName("Seven");
+        level.setSong(new SongData[] {data[0], absent});
+        var table = new TableData();
+        table.setName("Folder");
+        table.setFolder(new TableData.TableFolder[] {level});
+        folder = new TableBar(selector, table, null);
+      }
       var root = new ContainerBar("Root", new Bar[] {folder});
       bars.updateBar(root);
       if (!first.has("nav")) {
         bars.updateBar(folder);
         bars.updateBar(tracks);
         bars.setSelected(tracks.getChildren()[0]);
+      }
+      if (first.has("scored")) {
+        var player = app.getPlayerResource().getPlayerData();
+        player.setPlaycount(1);
+        player.setClear(1);
+        player.setEpg(8);
+        player.setPlaytime(4);
+        var score = new ScoreData();
+        score.setClear(5);
+        score.setNotes(8);
+        score.setCombo(8);
+        score.setPlaycount(1);
+        score.setClearcount(1);
+        score.addJudgeCount(0, true, 8);
+        score.setMinbp(0);
+        bars.getSelected().setScore(score);
+        bars.setSelected(bars.getSelected());
       }
       selector.selectedBarMoved();
       return;
@@ -237,11 +268,25 @@ public class Frames extends com.badlogic.gdx.ApplicationAdapter {
             case "open" -> bars.updateBar((DirectoryBar) bars.getSelected());
             case "back" -> bars.close();
           }
+          if (run.get("frames").child.has("table") && f.has("nav")) {
+            var loader = (Thread) field(bars, bars.getClass(), "loader");
+            loader.join(5000);
+            if (loader.isAlive())
+              throw new IllegalStateException("table load timed out");
+          }
           if (f.has("step"))
             bars.move(f.getInt("step") > 0);
           if (f.has("step") || f.has("nav"))
             selector.selectedBarMoved();
+          if (f.has("art")) {
+            var art = new com.badlogic.gdx.graphics.Pixmap(
+                1, 1, com.badlogic.gdx.graphics.Pixmap.Format.RGBA8888);
+            art.drawPixel(0, 0, 0x225588ff);
+            ((SongBar) bars.getSelected()).setStagefile(art);
+            selector.loadSelectedSongImages();
+          }
           System.err.println("SELECT " + name + " " + bars.getSelected().getTitle());
+          app.getPlayerResource().getPlayerConfig().setJudgetiming(f.getInt("offset", 0));
           int panel = f.getInt("panel", 0);
           input.startChanged(panel == 1 || panel == 3);
           input.setSelectPressed(panel >= 2);

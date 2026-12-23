@@ -26,7 +26,8 @@ def audit(native, reference):
             name = state["name"]
             a = keyed(read(reference / SIZE / f"{name}.json"))
             b = keyed(read(native / SIZE / f"{name}.json"))
-            diff = read(reference / SIZE / f"{name}.diff.json")["diff"]
+            record = read(reference / SIZE / f"{name}.diff.json")
+            diff = record.get("primitives", record["diff"])
             if "transition" in diff:
                 counts["transition"] += 1
                 continue
