@@ -13,6 +13,14 @@ SongRecord MenuRecords::load(const ConfirmedChart &chart,
       return data;
     auto source = bms::source(chart.path);
     auto id = history::identity(source.bytes, chart.digest);
+    if (full)
+      try {
+        data.slots = replay::slots(
+            (database.empty() ? history::database() : database).parent_path(),
+            id);
+      } catch (const std::exception &) {
+        // Launch rechecks availability synchronously.
+      }
     history::Summary best;
     try {
       best = history::read(database.empty() ? history::database() : database,

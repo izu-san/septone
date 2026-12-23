@@ -48,7 +48,8 @@ struct SkinFrame {
   struct Statistics {
     int64_t absoluteUs{}, samples{}, sumMs{}, squaresMs{};
   } statistics;
-  bool restarted{}, autoplay{};
+  bool restarted{}, autoplay{}, playback{};
+  unsigned slots{}, saved{};
   // Fast playback can move the play origin before scene entry.
   bool shiftedPlay{};
   bool playing() const { return shiftedPlay || play >= 0; }
@@ -112,6 +113,8 @@ struct SongRecord {
   std::optional<SongDetails> details;
   bool available{};
   int64_t combo = -1, early = -1, late = -1;
+  unsigned slots{};
+  int selectedSlot = -1;
 };
 
 struct ConfirmedChart {

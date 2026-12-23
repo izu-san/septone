@@ -224,7 +224,7 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
       frame.speed = std::lround(speed * 100);
       if (initial == Screen::Game) {
         auto scene = [&](int64_t song) {
-          return t.autoplay ? song : s.sceneTime(song);
+          return (t.autoplay || s.skin.playback) ? song : s.sceneTime(song);
         };
         if (s.last) {
           frame.grade = int(s.last->grade);

@@ -278,6 +278,15 @@ local function distribution(f,n)
 end
 local function settings(f)
     clock=f.us
+    for slot=0,3 do
+        local base=slot==0 and 196 or 1193+3*slot
+        local exists=f.slots & (1<<slot) ~= 0
+        local saved=f.saved & (1<<slot) ~= 0
+        local selectable=result or (not playing and not deciding and not folder(current))
+        flags[base]=selectable and not exists
+        flags[base+1],flags[base+2]=selectable and exists and not saved,result and saved
+        flags[1205+slot]=f.selectedSlot==slot
+    end
     gaugeType,gaugeLevel=f.gaugeType,f.level
     flags[41],flags[40]=f.bga,not f.bga
     indices = {[42]=f.mode,[40]=f.gauge,[55]=f.fix,[78]=f.shift,
@@ -1057,7 +1066,7 @@ if playing or result or deciding then
         if f.effectiveSpeed>0 then refs[310],refs[311]=f.effectiveSpeed//100,f.effectiveSpeed%100 end
         for i=0,4 do flags[180+i]=metadata and metadata.rank==i or false end
         if result then for i=1,7 do indices[449+i]=f.layout[i] end end
-        flags[196],flags[1196],flags[1199],flags[1202]=result,result,result,result
+
         indices[40]=f.gaugeType
         local rank=math.max(0,8-score*9//maximum)
         for i=0,8 do flags[300+i]=rank==i end
@@ -1119,7 +1128,10 @@ if playing or result or deciding then
     end
     return function(f)
         settings(f)
-        if playing then flags[32], flags[33] = not f.autoplay, f.autoplay end
+        if playing then
+            flags[32], flags[33] = not f.autoplay, f.autoplay
+            flags[82],flags[84]=not f.playback and not f.autoplay,f.playback
+        end
         flags[90],flags[91]=f.clear,not f.clear
         refs[74],refs[75]=f.notes,f.maxCombo
         if playing or result then

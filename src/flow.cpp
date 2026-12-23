@@ -79,7 +79,7 @@ void Flow::edge(Snapshot &s, int action, bool down, bool pad, int64_t now,
     } else if (closeRequested < 0)
       closeRequested = now;
   } else if (s.screen == Screen::Game) {
-    if (s.skin.autoplay)
+    if (s.skin.autoplay || s.skin.playback)
       return;
     auto &v = s.options.view;
     if (action == Start && !pressed(Select)) {
@@ -110,6 +110,25 @@ void Flow::edge(Snapshot &s, int action, bool down, bool pad, int64_t now,
       }
     }
   }
+}
+ReplayMode Flow::replayOptions(LaneView &view, const LaneView &saved) const {
+  if (!pressed(Key2) && !pressed(Key3) && !pressed(Key5)) {
+    view = saved;
+    view.gauge = std::min(5, view.gauge + pressed(Key6) + 2 * pressed(Key4));
+    return ReplayMode::Playback;
+  }
+  if (pressed(Key2) || pressed(Key3))
+    view.mode = saved.mode;
+  if (pressed(Key5)) {
+    view.speed = saved.speed;
+    view.fix = saved.fix;
+    view.duration = saved.duration;
+    view.sudden = saved.sudden;
+    view.lifted = saved.lifted;
+    view.cover = saved.cover;
+    view.lift = saved.lift;
+  }
+  return pressed(Key2) ? ReplayMode::Pattern : ReplayMode::Fresh;
 }
 Command Flow::failureRetry() const {
   if (pressed(Start) == pressed(Select))
@@ -188,6 +207,8 @@ Command Flow::advance(Snapshot &s, int64_t now) {
   if (decide)
     return cancelled ? Command::Leave : Command::Play;
   cue(audio::Silence);
+  if (s.skin.playback)
+    return Command::Leave;
   if (pressed(Key5))
     return Command::Reroll;
   if (pressed(Key7))

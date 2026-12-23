@@ -565,6 +565,10 @@ void Selection::update(int step, const char *action, int panel, float x,
     const auto &stats = f.statistics;
     flag("restarted", f.restarted);
     flag("autoplay", f.autoplay);
+    flag("playback", f.playback);
+    integer("slots", f.slots | skin.record.slots);
+    integer("saved", f.saved);
+    integer("selectedSlot", skin.record.selectedSlot);
     if (f.notes > 0) {
       int64_t remaining = f.notes;
       for (int i = 0; i < 5; ++i)

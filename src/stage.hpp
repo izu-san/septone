@@ -2,6 +2,7 @@
 #include "audio.hpp"
 #include "history.hpp"
 #include "play.hpp"
+#include "replay.hpp"
 #include "selection.hpp"
 #include "settings.hpp"
 #include "sounds.hpp"
@@ -58,6 +59,7 @@ struct Snapshot {
 // Main thread only. Keep the frozen record until a successful save.
 void persist(Snapshot &, std::optional<history::Record> &,
              const std::filesystem::path &path = {});
+enum class ReplayMode { Playback, Pattern, Fresh };
 enum class Command { None, Leave, Play, Retry, Reroll, Audio };
 void restart(Snapshot &, RetrySeeds &, Command, bool assisted, bool branches,
              std::mt19937 &);
@@ -85,6 +87,8 @@ struct Flow {
   void adjust(settings::LaneView &, int direction);
   void edge(Snapshot &, int action, bool down, bool pad, int64_t now,
             bool carried = false);
+  ReplayMode replayOptions(settings::LaneView &,
+                           const settings::LaneView &) const;
   Command failureRetry() const;
   Command advance(Snapshot &, int64_t now);
 };
@@ -92,6 +96,9 @@ struct Flow {
 class Attempt {
   const Timeline &timeline;
   scoring::Live judge;
+  const replay::Data *playback; // Borrowed through the Game attempt.
+  size_t cursor{};
+  void apply(replay::Event);
   std::array<int, 8> source{};
   int64_t watermark = -1000000000000LL;
   unsigned keyboardHeld = 0, buttonHeld = 0;
@@ -112,11 +119,14 @@ class Attempt {
   void emptyKey(int lane, int64_t at, int64_t time);
 
 public:
+  replay::Data recording;
+  bool overflow{};
+  int saveSlot = -1;
   Flow flow;
   Snapshot view{Screen::Game};
   audio::Engine engine;
   Attempt(const Timeline &, const audio::Song &, bms::Mapping,
-          settings::LaneView = {});
+          settings::LaneView = {}, const replay::Data * = nullptr);
   void key(SDL_Scancode, bool, int64_t captureUs, bool repeat = false);
   void button(int action, bool down, int64_t captureUs);
   void expireMotion(int64_t captureUs);

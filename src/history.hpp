@@ -35,6 +35,7 @@ struct Summary {
   Lines lines() const;
 };
 std::string conditions(const bms::ChartRules &);
+std::string sha256(std::string_view);
 std::string identity(std::string_view bytes, const std::string &expected);
 std::filesystem::path database();
 Record finish(std::string chart, uint32_t seed, int mode, bms::Mapping mapping,

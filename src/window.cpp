@@ -4,6 +4,7 @@
 #include "menu_records.hpp"
 #include "play.hpp"
 #include "preview_renderer.hpp"
+#include "replay.hpp"
 #include "selection.hpp"
 #include "settings.hpp"
 #include "sounds.hpp"
@@ -307,6 +308,14 @@ int run_window(Selection *skin, const char *root,
       }
       continue;
     }
+    if (skin && !editor.open() && down &&
+        (action == Key6 || (!joystick && event.key.scancode == SDL_SCANCODE_4 &&
+                            !event.key.repeat))) {
+      showPanel();
+      records.cycleReplay();
+      showPanel();
+      continue;
+    }
     if (joystick || (down && action >= Key1 &&
                      std::find(keys.begin(), keys.begin() + Parent + 1,
                                normalize(event.key.scancode)) ==
@@ -387,20 +396,29 @@ int run_window(Selection *skin, const char *root,
             auto &row = *skin->confirmed();
             auto source = bms::source(row.path);
             auto id = history::identity(source.bytes, row.digest);
+            int slot = -1;
+            if (confirmation == Key7) {
+              problem = "Cannot read replay slots.";
+              records.poll(skin->highlighted());
+              slot = records.selectedReplay(
+                  replay::slots(history::database().parent_path(), id));
+            }
             problem.clear();
             sounds.play(audio::Silence);
             if (play::run(window.get(), row.path, root, source, id,
                           editor.active, returnedAt, &editor, confirmation,
                           joystick, skin->tableLabel(),
-                          output ? &sounds : nullptr) ==
-                play::Destination::Quit)
+                          output ? &sounds : nullptr,
+                          slot) == play::Destination::Quit)
               return 0;
           } catch (const play::UnsupportedRules &ex) {
             problem = ex.what();
           } catch (const std::exception &ex) {
             if (problem.empty()) {
               std::string_view reason = ex.what();
-              if (reason == "Play requires X11")
+              if (reason.contains("replay"))
+                problem = "Replay unavailable, incompatible or out of sync.";
+              else if (reason == "Play requires X11")
                 problem = "Start with X11 or XWayland enabled.";
               else if (reason == "PipeWire playback unavailable")
                 problem = "Check the PipeWire output and try again.";
