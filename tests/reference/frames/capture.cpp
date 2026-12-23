@@ -57,7 +57,7 @@ void selection(const fs::path &root, SDL_Point size, const Json &frames) {
   // Match Frames.setup. Song groups enter the track folder before the
   // first tick. The navigation group selects its root on that tick.
   auto start = first.at("ms").get<int64_t>() * 1000;
-  bool rootSelected = first.contains("nav");
+  bool rootSelected = first.contains("nav") || first.contains("returning");
   // Match beatoraja.py's two separately decoded, freshly indexed charts
   // and the explicit ContainerBar tree in Frames.setup.
   auto firstSource = bms::source(fs::path(REFERENCE_DIR) / "taps.bms");
@@ -87,6 +87,8 @@ void selection(const fs::path &root, SDL_Point size, const Json &frames) {
                   table ? std::vector<std::string>{}
                         : std::vector<std::string>{"Folder", "Folder\tSeven"},
                   start == 0});
+  if (first.contains("returning"))
+    skin.record.details = skin.catalog.front().details;
   if (table)
     skin.catalog[1] = {};
   if (first.contains("scored"))
@@ -109,7 +111,9 @@ void selection(const fs::path &root, SDL_Point size, const Json &frames) {
           std::make_shared<skin::Sheet>(0xff225588u);
     auto nav = f.value("nav", "");
     using Nav = Selection::Navigation;
-    skin.sample({.us = f.at("ms").get<int64_t>() * 1000}, f.value("panel", 0),
+    skin.sample({.us = f.at("ms").get<int64_t>() * 1000,
+                 .retained = f.contains("returning")},
+                f.value("panel", 0),
                 {.mode = 2, .offset = f.value("offset", 0)}, true,
                 f.value("step", 0),
                 nav == "open"   ? Nav::Open
@@ -181,7 +185,7 @@ void stageCapture(const fs::path &root, SDL_Point size, const Json &frames,
 
   play::Stage stage;
   auto &s = stage.state;
-  if (screen == play::Screen::Decide)
+  if (screen != play::Screen::Result)
     stage.decided.emplace(chart, false);
   s.screen = screen;
   s.mode = s.options.view.mode = 2;
@@ -257,7 +261,8 @@ void stageCapture(const fs::path &root, SDL_Point size, const Json &frames,
                                   size.x * 4),
             SDL_DestroySurface);
         save(skin, image.get(), frames.at(i).at("name"),
-             screen == play::Screen::Decide);
+             screen == play::Screen::Decide ||
+                 frames.front().contains("returning"));
         if (++i == frames.size())
           stop.request_stop();
         else {
@@ -270,6 +275,7 @@ void stageCapture(const fs::path &root, SDL_Point size, const Json &frames,
   if (!stage.failed && transition != play::Command::None) {
     auto incoming =
         Json::array({{{"name", frames.at(i).at("name")}, {"ms", 0}}});
+    incoming.front()["returning"] = true;
     if (transition == play::Command::Leave)
       selection(root, size, incoming);
     else

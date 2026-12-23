@@ -216,11 +216,13 @@ TEST(Stage, LocalPlayback) {
       stage.state = live.view;
     stage.state.options = options;
     stage.state.mode = 2;
-    if (screen == Screen::Decide) {
+    if (screen != Screen::Result) {
+      // Check visible content after the incoming black fade at time zero.
       stage.decided.emplace(chart, false);
       stage.decided->loadStage(chart, dir);
       stage.state.skin.us = 2000000;
-      stage.state.skin.inputStart = 701000;
+      if (screen == Screen::Decide)
+        stage.state.skin.inputStart = 701000;
     }
     stage.state.screen = screen;
     stage.state.records = records;
@@ -833,5 +835,30 @@ TEST(Stage, DecideSources) {
     f.advance(s, 6000);
     EXPECT_EQ(s.skin.fade, 6000);
     EXPECT_EQ(f.advance(s, 9000), Command::Play);
+  }
+}
+
+TEST(Stage, SystemHoldsDuringDecideFade) {
+  using namespace settings;
+  for (bool padFirst : {false, true}) {
+    Flow f;
+    Snapshot s;
+    f.timing = {700000, 3000000, 500000};
+    f.begin(0);
+    f.edge(s, Key1, true, false, 1);
+    f.advance(s, 701000);
+    f.edge(s, Start, true, false, 800000);
+    f.edge(s, Select, true, true, 900000);
+    EXPECT_EQ(f.advance(s, 1202000), Command::Play);
+    f.begin(1202000);
+    Snapshot loading{Screen::Game};
+    EXPECT_EQ(f.advance(loading, 1202000), Command::None);
+    EXPECT_TRUE(loading.adjusting);
+    f.release(padFirst);
+    EXPECT_EQ(f.advance(loading, 2300000), Command::None);
+    EXPECT_TRUE(loading.adjusting);
+    f.release(!padFirst);
+    f.advance(loading, 2301000);
+    EXPECT_FALSE(loading.adjusting);
   }
 }

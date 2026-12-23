@@ -366,7 +366,6 @@ int run_window(Selection *skin, const char *root,
           if (!refresh())
             return fail("Restore selection");
           returnedAt = SDL_GetTicksNS();
-          SDL_ShowWindow(window.get());
           focus.active = SDL_GetKeyboardFocus() == window.get();
           showPanel();
         }

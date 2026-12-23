@@ -45,7 +45,8 @@ struct Canvas {
         for (auto v = xcb_depth_visuals_iterator(d.data); v.rem;
              xcb_visualtype_next(&v))
           if (v.data->visual_id == attr->visual) {
-            output.reset(cairo_xcb_surface_create(x, window, v.data, 960, 540));
+            output.reset(
+                cairo_xcb_surface_create(x, window, v.data, size.x, size.y));
 
             return;
           }
@@ -137,8 +138,6 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
                  const fs::path &dir, const Timeline &t, bms::Mapping mapping,
                  size_t warnings, Sink sink, SDL_Point size) {
   try {
-    if (!sink)
-      size = {960, 540};
     if (size.x <= 0 || size.y <= 0 || size.x > 8192 || size.y > 8192)
       throw std::invalid_argument("invalid capture size");
     Canvas canvas(sink ? 0 : id, size);
@@ -163,9 +162,10 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
                         size.y,
                         cairo_image_surface_get_stride(canvas.buffer.get()) / 4,
                         size.x / 1920.,
-                        size.y / 1080.};
+                        size.y / 1080.,
+                        initial == Screen::Decide};
     TextRenderer text;
-    if (initial == Screen::Decide) {
+    if (initial != Screen::Result) {
       skin.record.details = decided;
       if (sink)
         skin.trace.emplace();
@@ -202,7 +202,11 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
       cairo_surface_flush(canvas.buffer.get());
       for (auto &e : skin.items()) {
         items[e.id] = e;
-        if (initial == Screen::Decide) {
+        if (initial != Screen::Result) {
+          if (e.id == "-110") {
+            static const skin::Sheet black(0xff000000u);
+            target.draw(black, e);
+          }
           if (e.id == "-100" && decided && decided->stage)
             target.draw(*decided->stage, e);
           if (!e.text.empty()) {

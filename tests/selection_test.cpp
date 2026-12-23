@@ -1545,3 +1545,26 @@ return skin
   indexed.move(1);
   blank(indexed);
 }
+TEST(Sprites, ClippedDiagonal) {
+  // Column-coded synthetic atlas sampled by #82 on Mesa llvmpipe.
+  skin::Sheet atlas(0u);
+  atlas.width = 1920;
+  atlas.pixels.clear();
+  for (int i = 0; i < atlas.width; i++)
+    atlas.pixels.push_back(0xff000000u | i);
+  std::vector<uint32_t> pixels(2560 * 1440);
+  skin::Target target{pixels.data(), 2560, 1440, 2560, 4. / 3, 4. / 3};
+  Element image{};
+  image.x = -138.49091f;
+  image.y = -37.201817f;
+  image.w = 2166.982f;
+  image.h = 1129.8937f;
+  image.sw = image.sh = -1;
+  target.draw(atlas, image);
+  auto col = [&](int x, int y) { return pixels[y * 2560 + x] & 65535u; };
+  EXPECT_EQ(col(790, 980), 648u);
+  EXPECT_EQ(col(790, 990), 647u);
+  EXPECT_EQ(col(790, 1013), 648u);
+  EXPECT_EQ(col(789, 990), 647u);
+  EXPECT_EQ(col(791, 990), 648u);
+}

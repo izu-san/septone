@@ -284,22 +284,24 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
   std::optional<Timeline> prepared(std::in_place, chart);
   std::optional<audio::Song> samples(std::in_place);
   RetrySeeds seeds{uint32_t(rng()), std::nullopt, true};
-  SDL_HideWindow(selection);
-  std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window(
-      SDL_CreateWindow("Septone Play", 960, 540, 0), SDL_DestroyWindow);
-  if (!window)
+  // Keep the previous complete frame and input focus through preparation.
+  SDL_Point viewport{};
+  if (!SDL_GetWindowSizeInPixels(selection, &viewport.x, &viewport.y))
     throw std::runtime_error(SDL_GetError());
-  auto xid = SDL_GetNumberProperty(SDL_GetWindowProperties(window.get()),
+  auto xid = SDL_GetNumberProperty(SDL_GetWindowProperties(selection),
                                    SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0);
   if (!xid)
     throw std::runtime_error("Play requires X11");
+  SongDetails selected(chart, false);
+  selected.tableLabel = std::move(tableLabel);
+  selected.loadStage(chart, path.parent_path());
   Snapshot next{Screen::Decide, options.view.mode, options};
   Flow flow;
   next.hidden = !options.visible;
   std::optional<history::Record> pending;
   auto mapping = bms::layout(bms::Mode::Normal, 0);
-  settings::InputFocus focus{SDL_GetWindowID(window.get()),
-                             SDL_GetKeyboardFocus() == window.get()};
+  settings::InputFocus focus{SDL_GetWindowID(selection),
+                             SDL_GetKeyboardFocus() == selection};
   unsigned generation = 0;
   auto transition = SDL_GetTicksNS();
   for (;;) {
@@ -326,11 +328,8 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
     auto &song = *samples;
     bool assisted = timeline.assisted(next.mode, next.options.view.assist);
     Stage stage;
-    if (next.screen == Screen::Decide) {
-      stage.decided.emplace(chart, false);
-      stage.decided->tableLabel = std::move(tableLabel);
-      stage.decided->loadStage(chart, path.parent_path());
-    }
+    if (next.screen != Screen::Result)
+      stage.decided = selected;
     Attempt attempt(timeline, song, mapping, next.options.view);
     auto &s = attempt.view;
     if (next.screen == Screen::Result)
@@ -355,8 +354,8 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
     }
     auto dir = path.parent_path();
     std::jthread renderer([&, mapping](std::stop_token token) {
-      stage.draw(token, xid, root, dir, timeline, mapping,
-                 song.warnings.size());
+      stage.draw(token, xid, root, dir, timeline, mapping, song.warnings.size(),
+                 {}, viewport);
     });
     int64_t frames = 0;
     auto last = SDL_GetTicks();
@@ -392,15 +391,6 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
           if (e.common.timestamp < start && e.type != SDL_EVENT_KEY_UP &&
               e.type != SDL_EVENT_WINDOW_FOCUS_LOST)
             continue;
-          // A release queued during chart loading still targets selection.
-          if (s.screen == Screen::Decide && !pad &&
-              e.type == SDL_EVENT_KEY_UP &&
-              e.key.windowID == SDL_GetWindowID(selection) &&
-              (confirmation == settings::Open ||
-               confirmation == settings::Key1) &&
-              settings::normalize(e.key.scancode) == options.keys[confirmation])
-            attempt.flow.edge(s, confirmation, false, false,
-                              audio::capture(pump));
           command = dispatch(attempt, e, focus.window,
                              audio::capture(e.common.timestamp));
         }

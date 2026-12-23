@@ -494,6 +494,7 @@ void Selection::update(int step, const char *action, int panel, float x,
     number("cover", v.sudden ? v.cover / 1000. : 0);
     integer("us", f.us);
     integer("inputStart", f.inputStart);
+    flag("retained", f.retained && bool(skin.record.details));
     integer("fade", f.fade);
     integer("ready", f.ready);
     integer("play", f.play);

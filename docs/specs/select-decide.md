@@ -50,3 +50,10 @@ fade, dispatch once and draw the incoming scene at zero. Carry system holds
 without replaying confirmation as a play edge. Compare scene and clock
 independently of #82 pixel and dispatch checks on all 19 samples. Attribute
 incoming content separately. Publish only anonymized counts.
+
+Keep the selection window mapped and preserve the last completed frame
+while preparing the next scene. Reuse the launch snapshot for loading.
+A setup error must report failure and leave selection usable. Track system
+button changes during fade even after committing to a destination. Releasing
+one source leaves the other active. Apply the loading chord rule from #64
+to the remaining levels. Never synthesize a lane press on entry.

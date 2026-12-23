@@ -24,6 +24,8 @@ struct SkinFrame {
   float gauge{};
   bool clear = false;
   int64_t inputStart = -1;
+  // Direct Decide entry can retain chart data without a selected song bar.
+  bool retained = false;
 };
 struct Element {
   std::string id;

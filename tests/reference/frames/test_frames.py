@@ -444,7 +444,8 @@ page id=1 file="last.png"
                 return {type=5,w=1920,h=1080,
                     songlist={center=0,liston={row},listoff={row}},
                     text={{id="title",ref=12}},
-                    destination={{id="title",dst={{x=0,y=0,w=200,h=24}}}}}
+                    destination={{id="title",dst={{x=0,y=0,w=200,h=24}}},
+                                 {id=-110,op={1},dst={{x=0,y=0,w=50,h=50}}}}}
             """)
             (decide / "decide.json").write_text(
                 json.dumps(
@@ -523,10 +524,10 @@ page id=1 file="last.png"
                         clock = frame["ms"] * 1000 if target == "decide" else 0
                         self.assertEqual((root / f"{name}.scene").read_text(), f"{target}\n{clock}")
                         if target == "select":
-                            self.assertIn("title", ids)
+                            self.assertEqual(ids, ["-110"])
                             continue
                         if target == "play":
-                            self.assertEqual(ids, ["fade"] + [f"lane{i}" for i in range(1, 9)])
+                            self.assertEqual(ids, ["fade"])
                             continue
                     self.assertEqual(
                         ids,

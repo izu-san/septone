@@ -284,7 +284,7 @@ local function settings(f)
                [330]=f.sudden and 1 or 0,[331]=f.lifted and 1 or 0,
                [72]=f.autoBga and 1 or f.bga and 0 or 2,[75]=f.autoTiming and 1 or 0}
     if not (playing or result or deciding) then
-        if folder(current) then indices[89],indices[90],indices[55]=-1,-1,-1 end
+        if folder(current) and not f.retained then indices[89],indices[90],indices[55]=-1,-1,-1 end
         flags[50],flags[192]=true,true
         for id=21,29 do refs[id]=f[id] end
         local indexed=songs.ordinals and f.catalog[songs.ordinals[current]]
@@ -293,7 +293,10 @@ local function settings(f)
             f.lamp=indexed.lamp
         end
         local score=indexed or f
-        local data=not folder(current) and f.chart
+        -- Direct entry can return to a container while the player resource
+        -- still exposes the chart. Indexed rows keep their own metadata.
+        local resource=f.retained and folder(current) and f.chart
+        local data=resource or (not folder(current) and f.chart)
         metadata=data
         flags[191]=data and data.stage or false
         flags[190]=not flags[191]
@@ -302,7 +305,7 @@ local function settings(f)
         for _,id in ipairs{74,90,91,1163,1164} do
             refs[id]=data and data[id] or nil
         end
-        local analyzed=data and songs.loaded and songs.loaded[current]
+        local analyzed=resource or data and songs.loaded and songs.loaded[current]
         for _,id in ipairs{92,350,351,352,353,360,362,364,368} do
             refs[id]=analyzed and data[id] or nil
         end
@@ -767,6 +770,7 @@ local function paint(item, text, selected, relative)
     local x = box.x + (relative and item.x or 0)
     local y = box.y + (relative and item.y or 0)
     local src = item.image or {}
+    if playing and item.id=="-110" then src={w=1,h=1} end
     emit(item.id, item.x, item.y, item.w, item.h, text or "", item.path or "",
          src.x or 0, src.y or 0, firstCell(src.w, src.divx), firstCell(src.h, src.divy),
          selected or false, style.align or 0, style.font or "", style.size or 0,
@@ -783,9 +787,9 @@ local function observe(item,text,cells)
         return item.observe(item.id,"","",0,0,0,0,255,255,255,0,{0,0,-1,-1})
     elseif item.key==-100 and metadata then
         cells={0,0,metadata.stageWidth,metadata.stageHeight}
-    elseif item.key==-110 then
+    elseif tostring(item.key)=="-110" then
         cells={0,0,1,1}
-    elseif src and not sliders[item.key] then
+    elseif src and not cells and not sliders[item.key] then
         if not item.path then return end
         path=item.path
         cells={src.x or 0,src.y or 0,src.w or -1,src.h or -1}
@@ -852,7 +856,7 @@ local function widget(item,text)
     if value then return digits(item,value) end
     local set=selectors[item.key]
     if not item.image and not set then
-        if item.observe and (item.ref or item.key==-110 or item.key==-100) then observe(item,text) end
+        if item.observe and (item.ref or tostring(item.key)=="-110" or item.key==-100) then observe(item,text) end
         if item.rect.a>0 then paint(item,text) end
         return
     end
@@ -870,7 +874,10 @@ if playing or result or deciding then
     local wanted = {background=true, bga=true, songinfobar=true, songinfobar_center=true,
                     bg_default_failed=true, bg_default_clear=true, topShadow=true, bottomShadow=true}
 
-    if playing then wanted.fade=true end
+    local loading = {["laneframe-bg"]=true, ["judgeline-effect"]=true, laneframe=true,
+                     ["hidden-cover"]=true, ["-110"]=true, fade=true, songTitle=true,
+                     songSubtitle=true, artist=true, genre=true, subArtist=true}
+    if playing then flags[900]=true end
     if result then wanted.mainFrame, wanted.whiteBar = true, true end
     local function scoreDigits(d, value, score)
         -- Right-aligned unsigned values in the installed result skin.
@@ -903,15 +910,19 @@ if playing or result or deciding then
     for _, d in ipairs(skin.destination) do
         local value = result and values[d.id]
         if value and refs[value.ref] then scoreDigits(d, value, refs[value.ref]) end
-        if deciding then
-            local item=layout(d,d.id)
+        local notes=playing and skin.note and d.id==skin.note.id and not d.dst
+        local startup=playing and (notes or loading[tostring(d.id)] or tostring(d.id):match("^frame_[tblr]+$"))
+        if deciding or (startup and not d.timer) then
+            local item=layout(d,d.id,notes)
+            item.startup=startup
+            item.rows=notes
             if texts[d.id] then
                 item.ref=texts[d.id].ref
                 item.label=label(item)
             end
-            if d.id=="bg" then assert(item.path,"missing Decide background") end
+            if deciding and d.id=="bg" then assert(item.path,"missing Decide background") end
             items[#items+1]=item
-        elseif wanted[d.id] and not seen[d.id] and (d.id~="fade" or not d.timer) then
+        elseif wanted[d.id] and not seen[d.id] then
             items[#items+1] = layout(d, d.id)
             seen[d.id] = true
         end
@@ -926,7 +937,11 @@ if playing or result or deciding then
         settings(f)
         flags[90],flags[91]=f.clear,not f.clear
         refs[74],refs[75]=f.notes,f.maxCombo
-        if playing then refs[101],refs[104]=f.ex,f.combo end
+        if playing then
+            refs[101],refs[104]=f.ex,f.combo
+            metadata=f.chart
+            flags[80],flags[194]=f.ready<0,true
+        end
         if playing or result then
             refs[107]=math.floor(f.level)
             refs[407]=f.level>0 and f.level<0.1 and 1 or math.floor(f.level*10)%10
@@ -955,9 +970,10 @@ if playing or result or deciding then
         shifts[3].y,shifts[4].y=laneHeight*f.lift,-laneHeight*(1-f.lift)*f.cover
         tick()
         for _, item in ipairs(items) do
-            if deciding then
+            if deciding or item.startup then
                 item.observe=f.observe
-                if visible(item,true) and (item.key~=-100 or flags[191]) then
+                if (deciding or (f.play<0 and f.fade<0)) and visible(item,true)
+                    and (item.key~=-100 or flags[191]) then
                     local text=""
                     if item.ref and metadata then
                         if item.ref==10 then text=metadata.title
@@ -967,10 +983,19 @@ if playing or result or deciding then
                         elseif item.ref==1003 then text=metadata.tableLabel
                         elseif item.ref>=13 and item.ref<=16 then text=selectionText(item.ref) end
                     end
-                    if not item.ref or text~="" then widget(item,text) end
+                    if item.rows then
+                        if item.observe then observe(item) end
+                    elseif item.key=="hidden-cover" then
+                        if item.observe then observe(item,"",{0,0,-1,-1}) end
+                    elseif not item.ref or text~="" then widget(item,text) end
                 end
-            elseif (not playing or item.id~="fade" or (f.play<0 and f.fade<0)) and visible(item) then
+            elseif visible(item) then
                 local src = imageCell(item.image) or {}
+                if playing and f.observe and item.image then
+                    local part=copy(item)
+                    part.image,part.observe=src,f.observe
+                    observe(part)
+                end
                 emit(item.id,item.x+(item.dx or 0)*item.w,item.y,item.w,item.h,"",item.path or "",
                      src.x or 0,src.y or 0,src.w or -1,src.h or -1,false,0,"",0,0,
                      0,0,0,0,item.rect.r,item.rect.g,item.rect.b,item.rect.a,false,sprite(item))
@@ -1284,7 +1309,8 @@ return function(f,step,action,x,y,direction)
                 if flags[191] then widget(item) end
             else
                 local value=item.title and display or selectionText(item.ref)
-                if not item.ref or item.title or value~="" then widget(item,value)
+                local unavailable=f.retained and folder(current) and (item.title or item.ref==1000)
+                if not unavailable and (not item.ref or item.title or value~="") then widget(item,value)
                 elseif item.ref==30 and item.observe then observe(item,value) end
             end
         end

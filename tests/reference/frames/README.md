@@ -145,14 +145,45 @@ taps fixture. All scenes and clocks matched. Counts use the RGB rule above.
 | State | Scene | Pixels over tolerance | Dispatch differences |
 | --- | --- | ---: | --- |
 | entry-0, input-699/700/701 | Decide | 0 | None |
-| timeout-2999 | Decide | 6 | None |
-| timeout-3000/3001 | Decide | 0 | None |
+| timeout-2999/3000/3001 | Decide | 0 | None |
 | skip and cancel at 700/701/702/1200/1201 | Decide | 0 | None |
-| skip-1202 | Play | 0 | 15 missing, 8 extra |
-| cancel-1202 | Selection | 0 | 24 missing, 26 extra, one changed and order |
+| skip-1202 | Play | 0 | None |
+| cancel-1202 | Selection | 0 | None |
 
-The six pixels lie in the lower left grid cell along a moving diagonal
-at a texture column boundary. Keep them as failures. The incoming play
-scene still uses native lane primitives. Returning to a selected song in
-the probe also differs from the reference's selection setup after direct
-Decide entry. Neither incoming dispatch list is equivalent.
+Use the full backbuffer without masks. The direct Decide fixture has no
+prior selected song bar. On cancel it returns to the root with the chart
+still in the player resource. On skip, compare the loading destinations
+including transparent layers behind the black fade. The native lane
+primitives do not count as additional skin destinations. The same run
+matched all 43 selection pairs. No frame in the 114-pair suite increased
+its pixel count over the main baseline at 70f1191. The 25 play and 27
+result pairs still differ outside the two Decide handoffs.
+
+### Nearest sampling check
+
+At b94e135 six pixels still exceeded tolerance at timeout-2999. To isolate
+the sampler, use a disposable type 6 skin at 1920 by 1080 with a single
+opaque 1920 by 1001 PNG encoding each column x as RGB (x % 256, x / 256
+rounded down, 255). Use nearest sampling and a 2800 ms loop. Hold the
+destination (-15, 23, 1920, 1001) through 600 ms and interpolate linearly
+to (-175, -55, 2240, 1168) at 2800 ms. Read the pinned GL backbuffer at
+2298 ms relative to timer 1. At screen x 790 the reference samples column
+647 on rows 981 through 1012 from the top and 648 immediately outside.
+The clipped quad's triangle gradients explain the change within one
+column. Sprites.ClippedDiagonal checks the boundary with a one-row atlas.
+
+### Continuous handoff check
+
+Follow AGENTS.md. Inside a fresh isolated display and network namespace,
+start Xvfb at 2560 by 1440 with TCP disabled, software rendering, an empty
+profile and simulated input. Use a two-row table built from the taps
+fixture with distinct titles and updated digests. Open the first song,
+release confirmation before the gate, hold Escape across the gate and
+check that the same row returns. Move down once and hold confirmation
+through the gate on the second song. Hold START from Decide through
+loading, release both and exit with Escape. Sample the client window
+throughout. Check the same mapped window ID, focus, dimensions, title
+and visible content around the skin's intentional black fades. Repeat
+with malformed Decide JSON in a disposable play root and check that
+navigation still works after each failed launch. Sampling does not
+measure display latency or prove delivery of every frame.
