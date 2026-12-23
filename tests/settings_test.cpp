@@ -663,11 +663,13 @@ TEST_F(Profile, QueuedSystemHoldsDuringPreparation) {
   auto &pad = editor.active.pad;
   pad.guid = std::string(32, 'a');
   pad.buttons[Start] = 1;
+  pad.buttons[Select] = 2;
+  pad.buttons[Key1] = 3;
   editor.devices.add(1, pad.guid, "Test");
   play::Timeline timeline(bms::parse("#BPM 120\n#00019:01\n", 0, true));
   audio::Song song;
   for (bool controller : {false, true}) {
-    for (Uint64 time : {9000000, 10000000, 11000000}) {
+    for (Uint64 time : {4999999, 5000000, 9000000, 10000000, 11000000}) {
       play::Attempt a(timeline, song, bms::layout(bms::Mode::Normal, 0));
       a.view.options = editor.active;
       a.view.screen = play::Screen::Decide;
@@ -675,24 +677,27 @@ TEST_F(Profile, QueuedSystemHoldsDuringPreparation) {
       auto send = [&](SDL_Event event) {
         play::sessionEvent(a, &editor, focus, event, 10000000, 5000000);
       };
-      auto press = [&](bool down) {
+      auto press = [&](bool down, int action = Start) {
         SDL_Event event{};
         if (controller) {
           event.type = down ? SDL_EVENT_JOYSTICK_BUTTON_DOWN
                             : SDL_EVENT_JOYSTICK_BUTTON_UP;
           event.jbutton.which = 1;
+          event.jbutton.button = pad.buttons[action] - 1;
         } else {
           event.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
           event.key.windowID = 7;
-          event.key.scancode = editor.active.keys[Start];
+          event.key.scancode = editor.active.keys[action];
           event.key.down = down;
         }
         event.common.timestamp = time;
         send(event);
       };
       press(true);
-      EXPECT_TRUE(a.flow.pressed(Start));
+      EXPECT_EQ(a.flow.pressed(Start), time >= 5000000);
       press(false);
+      if (time < 5000000)
+        continue;
       EXPECT_FALSE(a.flow.pressed(Start));
       press(true);
       a.flow.begin(50000);
@@ -705,6 +710,19 @@ TEST_F(Profile, QueuedSystemHoldsDuringPreparation) {
       send(blur);
       EXPECT_FALSE(a.flow.pressed(Start));
       press(false);
+
+      // A final Decide batch can arrive after the switch to loading.
+      focus.active = true;
+      for (auto action : {Start, Select, Key1}) {
+        press(true, action);
+        EXPECT_EQ(a.flow.pressed(action), action != Key1 || time >= 10000000);
+        if (action != Key1) {
+          a.flow.advance(a.view, 50002);
+          EXPECT_TRUE(a.view.adjusting);
+        }
+        press(false, action);
+        EXPECT_FALSE(a.flow.pressed(action));
+      }
     }
   }
 }

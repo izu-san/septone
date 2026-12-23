@@ -273,6 +273,22 @@ Command sessionEvent(Attempt &attempt, settings::Editor *editor,
   // The queue is already past confirmation. Different devices can timestamp
   // events in the same batch out of order. Reject prior sessions only.
   auto cutoff = attempt.view.screen == Screen::Decide ? returnedAt : start;
+  // Across the final Decide poll carry only system holds into loading.
+  // A late lane edge must never trigger an adjustment or a judgment.
+  if (attempt.view.screen == Screen::Game && !attempt.engine.active() &&
+      e.common.timestamp < start) {
+    const auto &options = attempt.view.options;
+    if (e.type == SDL_EVENT_JOYSTICK_BUTTON_DOWN) {
+      auto action = options.pad.action(e.jbutton.button + 1);
+      if (action == settings::Start || action == settings::Select)
+        cutoff = returnedAt;
+    } else if (e.type == SDL_EVENT_KEY_DOWN) {
+      auto code = settings::normalize(e.key.scancode);
+      if (code == options.keys[settings::Start] ||
+          code == options.keys[settings::Select])
+        cutoff = returnedAt;
+    }
+  }
   focus.observe(e);
   if (editor && e.type >= SDL_EVENT_JOYSTICK_AXIS_MOTION &&
       e.type <= SDL_EVENT_JOYSTICK_REMOVED)
