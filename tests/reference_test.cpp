@@ -1086,3 +1086,53 @@ TEST(Reference, LocalCoverFeedback) {
     ASSERT_EQ(frame, 3);
   }
 }
+
+TEST(Reference, LocalDisplayTiming) {
+  auto root = std::getenv("SEPTONE_PLAY_ROOT");
+  if (!root)
+    GTEST_SKIP();
+  play::Timeline t(bms::parse("#BPM 120\n#00019:0001", 0, true));
+  auto layout = bms::layout(bms::Mode::Normal, 0);
+  // Identical scene and song clocks. Only the lane clock moves.
+  std::vector<uint32_t> blank;
+  for (int display : {0, -100, 0, 100}) {
+    bool control = blank.empty();
+    t.notes.front().start = control ? 4000000 : 1000000;
+    play::Stage stage;
+    auto &s = stage.state;
+    s.screen = play::Screen::Game;
+    s.skin.ready = 3501000;
+    s.skin.play = 4702000;
+    s.skin.us = 5702000;
+    s.now = 500000;
+    s.options.view = {
+        .sudden = false, .offset = display, .fix = 0, .speed = 100};
+    std::stop_source stop;
+    stage.draw(
+        stop.get_token(), 0, root, directory, t, layout, 0,
+        [&](auto pixels, const Selection &skin) {
+          stop.request_stop();
+          if (control) {
+            blank.assign(pixels.begin(), pixels.end());
+            return;
+          }
+          auto lane =
+              std::ranges::find(skin.items(), "@lane:lane7", &Element::id);
+          ASSERT_NE(lane, skin.items().end());
+          int x = std::lround(lane->x + lane->w / 2);
+          ASSERT_GE(x, 0);
+          ASSERT_LT(x, 1920);
+          int first = 1080;
+          for (int y = 0; y < 1080; y++) {
+            int pos = (1079 - y) * 1920 + x;
+            if (blank.at(pos) != pixels[pos]) {
+              first = y;
+              break;
+            }
+          }
+          EXPECT_NEAR(first, lane->y + lane->h * (500 - display) / 2000., 2);
+        },
+        {1920, 1080});
+    ASSERT_FALSE(stage.failed);
+  }
+}

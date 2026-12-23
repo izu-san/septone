@@ -109,6 +109,7 @@ class Attempt {
   size_t cursor{};
   void apply(replay::Event);
   std::array<int, 8> source{};
+  const int64_t inputUs;
   int64_t watermark = -1000000000000LL;
   unsigned keyboardHeld = 0, buttonHeld = 0;
   unsigned enterHeld = 0;
@@ -135,7 +136,8 @@ public:
   Snapshot view{Screen::Game};
   audio::Engine engine;
   Attempt(const Timeline &, const audio::Song &, bms::Mapping,
-          settings::LaneView = {}, const replay::Data * = nullptr);
+          settings::LaneView = {}, const replay::Data * = nullptr,
+          int inputMs = 0);
   void key(SDL_Scancode, bool, int64_t captureUs, bool repeat = false);
   void button(int action, bool down, int64_t captureUs);
   void expireMotion(int64_t captureUs);

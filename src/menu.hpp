@@ -56,6 +56,7 @@ inline void optionEvent(LaneView &v, bool &visible, int event, int step = 1) {
     break;
   }
   case 74:
+    v.autoTiming = false;
     v.offset = std::clamp(v.offset + sign, -500, 500);
     break;
   case 75:
