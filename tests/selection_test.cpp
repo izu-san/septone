@@ -333,6 +333,8 @@ TEST_F(SelectionTest, DecideComposition) {
   ASSERT_EQ(skin.items().size(), 2u);
   EXPECT_EQ(skin.items()[0].path, root / "alternative.png");
   skin.sample({.us = 701000});
+  EXPECT_FALSE(skin.visible("name"));
+  skin.sample({.us = 701000, .inputStart = 701000});
   ASSERT_EQ(skin.items().size(), 3u);
   EXPECT_EQ(skin.items()[1].text, "Long title Extra");
   EXPECT_EQ(skin.items()[1].style.overflow, 1);
@@ -344,11 +346,11 @@ TEST_F(SelectionTest, DecideComposition) {
   skin.record.details.emplace(chart, false);
   skin.record.details->loadStage(chart, root);
   EXPECT_FALSE(skin.record.details->stage);
-  skin.sample({.us = 702000});
+  skin.sample({.us = 702000, .inputStart = 701000});
   ASSERT_EQ(skin.items().size(), 2u);
   EXPECT_EQ(skin.items()[1].text, "Next");
   skin.record.details.reset();
-  skin.sample({.us = 703000});
+  skin.sample({.us = 703000, .inputStart = 701000});
   EXPECT_EQ(skin.items().size(), 1u);
 }
 
@@ -438,15 +440,15 @@ TEST_F(SelectionTest, DecideReload) {
   EXPECT_EQ(first.timing.scene, 30000);
   first.sample({.us = 5000});
   EXPECT_FALSE(first.visible("bg"));
-  first.sample({.us = 6000});
-  first.sample({.us = 11000});
+  first.sample({.us = 6000, .inputStart = 6000});
+  first.sample({.us = 11000, .inputStart = 6000});
   ASSERT_TRUE(first.visible("bg"));
   EXPECT_EQ(first.items()[0].style.color.r, 100);
   Selection delayed(file);
   delayed.sample({.us = 11999, .inputStart = 6999});
   ASSERT_TRUE(delayed.visible("bg"));
   EXPECT_EQ(delayed.items()[0].style.color.r, 100);
-  first.sample({.us = 17000});
+  first.sample({.us = 17000, .inputStart = 6000});
   EXPECT_FALSE(first.visible("bg"));
   write(40);
   Selection second(file);
@@ -464,6 +466,8 @@ TEST_F(SelectionTest, DecideReload) {
   EXPECT_EQ(command(second.timing, 31000), play::Command::None);
   EXPECT_EQ(command(second.timing, 40000), play::Command::None);
   EXPECT_EQ(command(second.timing, 41000), play::Command::Play);
+  fs::remove(root / "base.png");
+  EXPECT_THROW({ Selection missing(file); }, std::runtime_error);
   write(-1);
   EXPECT_THROW({ Selection bad(file); }, std::runtime_error);
 }

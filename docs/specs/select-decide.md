@@ -40,7 +40,8 @@ the pinned #82 fixture or a literal edited path. Require the declared
 background. Omit unavailable optional layers. Snapshot decoded chart text,
 explicit difficulty (zero for unknown), level and available stage art before
 the first frame. Use the declared bitmap fonts and horizontal compression
-for overflow 1. Leave absent text empty. Do not synthesize table labels.
+for overflow 1. Leave absent text empty. For ref 1003 use the selected table level followed by the table name, as in
+PlayerResource.getTableFullname. Leave it empty outside a table song row.
 
 Stamp timers 1 and 2 on the first controller observations past the input
 gate and starting fade respectively. Floor each elapsed difference in ms.

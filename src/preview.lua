@@ -933,8 +933,7 @@ if playing or result or deciding then
         end
         local input=(header.input or skin.input or 0)*1000
         if deciding then
-            timers[1]=f.inputStart>=0 and f.inputStart or
-                      (clock//1000>input//1000 and (timers[1] or clock) or nil)
+            timers[1]=f.inputStart>=0 and f.inputStart or nil
             metadata=f.chart
             local difficulty=metadata and metadata.chartDifficulty or 0
             for i=0,5 do
@@ -970,7 +969,7 @@ if playing or result or deciding then
                     end
                     if not item.ref or text~="" then widget(item,text) end
                 end
-            elseif visible(item) then
+            elseif (not playing or item.id~="fade" or (f.play<0 and f.fade<0)) and visible(item) then
                 local src = imageCell(item.image) or {}
                 emit(item.id,item.x+(item.dx or 0)*item.w,item.y,item.w,item.h,"",item.path or "",
                      src.x or 0,src.y or 0,src.w or -1,src.h or -1,false,0,"",0,0,

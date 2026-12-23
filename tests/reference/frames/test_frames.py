@@ -472,10 +472,14 @@ page id=1 file="last.png"
                 )
             )
             Image.new("RGB", (1920, 1080), "red").save(bg / "red.png")
+            Image.new("RGB", (8, 8), "blue").save(bg / "z.png")
+            Image.new("RGB", (1, 1), "green").save(play / "fade.png")
             (play / "play7ac.luaskin").write_text("""
                 local lanes={}
                 for i=1,8 do lanes[i]={x=i*80,y=200,w=80,h=800} end
-                return {type=0,w=1920,h=1080,note={dst=lanes},destination={}}
+                return {type=0,w=1920,h=1080,note={dst=lanes},
+                    source={{id=1,path="fade.png"}},image={{id="fade",src=1}},
+                    destination={{id="fade",dst={{x=0,y=0,w=1920,h=1080}}}}}
             """)
             (result / "result.luaskin").write_text("""
                 return {type=7,w=1920,h=1080,input=500,fadeout=1000,
@@ -506,6 +510,8 @@ page id=1 file="last.png"
                     name = frame["name"]
                     with Image.open(root / f"{name}.bmp") as image:
                         self.assertEqual(image.size, (2560, 1440))
+                        if name == "skip-1202":
+                            self.assertEqual(image.getpixel((1280, 720)), (0, 128, 0))
                         if name in {"skip-700", "cancel-700"}:
                             self.assertEqual(image.getpixel((1280, 720)), (65, 0, 0))
                             self.assertEqual(image.getpixel((800, 720)), (0, 0, 0))
@@ -520,7 +526,7 @@ page id=1 file="last.png"
                             self.assertIn("title", ids)
                             continue
                         if target == "play":
-                            self.assertEqual(ids, [f"lane{i}" for i in range(1, 9)])
+                            self.assertEqual(ids, ["fade"] + [f"lane{i}" for i in range(1, 9)])
                             continue
                     self.assertEqual(
                         ids,
