@@ -93,6 +93,22 @@ TEST_F(Setup, MediaAndKeyboardAutoSave) {
   EXPECT_EQ(Editor(file).active, e.active);
 }
 
+TEST_F(Setup, GuidedAfterAudio) {
+  Editor e(file);
+  editor = &e;
+  e.press(SDL_SCANCODE_F2);
+  e.clickTab(90, 311, 960, 540);
+  ASSERT_EQ(e.selected(), Sink);
+  e.press(SDL_SCANCODE_ESCAPE);
+  e.devices.add(1, std::string(32, 'a'), "Virtual deck");
+  button(0);
+  ASSERT_TRUE(e.guiding());
+  EXPECT_FALSE(e.audioPage);
+  EXPECT_EQ(e.selected(), Start);
+  button(0, false);
+  button(1);
+  EXPECT_EQ(e.selected(), Select);
+}
 TEST_F(Setup, GuidedTurnAndRestart) {
   Editor e(file);
   editor = &e;
@@ -580,6 +596,22 @@ TEST_F(Profile, AudioSaveFailureAndRecovery) {
   restored.press(SDL_SCANCODE_DOWN);
   restored.press(SDL_SCANCODE_RETURN);
   EXPECT_TRUE(restored.retryAudio);
+}
+TEST_F(Profile, InvalidAudioEncoding) {
+  Options options;
+  options.sink = "Headphones \xc2\xb7 USB";
+  save(file, options);
+  EXPECT_EQ(Editor(file).active.sink, options.sink);
+  options.sink = "P";
+  save(file, options);
+  std::string line;
+  std::getline(std::ifstream(file), line);
+  ASSERT_TRUE(line.ends_with("0050"));
+  line.resize(line.size() - 2);
+  for (auto invalid : {"4g", "4A", "4/", "4", "ff", "00"}) {
+    std::ofstream(file) << line << invalid;
+    EXPECT_FALSE(Editor(file).warning.empty());
+  }
 }
 TEST_F(Profile, AudioRequest) {
   Editor e(file);

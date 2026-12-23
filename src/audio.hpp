@@ -18,6 +18,19 @@ inline Health health(bool failed, uint64_t stamp, uint64_t opened,
     return Health::Starting;
   return age > 500 ? Health::Waiting : Health::Live;
 }
+struct OutputSnapshot {
+  unsigned rate{}, graph{};
+  uint64_t quantum{}, stamp{};
+  int64_t delayUs{};
+  void resetFormat() {
+    // The last successful block still sets the watchdog deadline.
+    *this = {.stamp = stamp};
+  }
+  Health state(bool failed, uint64_t opened, uint64_t now) const {
+    auto result = health(failed, stamp, opened, now);
+    return result == Health::Live && !rate ? Health::Waiting : result;
+  }
+};
 using Clip = std::span<const float>;
 using Group = std::vector<Clip>;
 struct Song {

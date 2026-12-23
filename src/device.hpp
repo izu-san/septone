@@ -23,13 +23,9 @@ template <class Mixer> struct Output {
   std::atomic<int64_t> frames{}, audible{};
   // Loop-owned. The control thread copies the snapshot under the loop lock.
   spa_io_position *position = nullptr;
-  struct Snapshot {
-    unsigned rate{}, graph{};
-    uint64_t quantum{}, stamp{};
-    int64_t delayUs{};
-  } snapshot;
+  OutputSnapshot snapshot;
   uint64_t opened{};
-  Snapshot read() {
+  OutputSnapshot read() {
     pw_thread_loop_lock(loop);
     auto result = snapshot;
     pw_thread_loop_unlock(loop);
@@ -108,7 +104,7 @@ template <class Mixer> struct Output {
   static void formatChanged(void *data, uint32_t id, const spa_pod *param) {
     if (id != SPA_PARAM_Format)
       return;
-    static_cast<Output *>(data)->snapshot = {};
+    static_cast<Output *>(data)->snapshot.resetFormat();
     spa_audio_info_raw info{};
     auto rate =
         param && spa_format_audio_raw_parse(param, &info) >= 0 ? info.rate : 0;

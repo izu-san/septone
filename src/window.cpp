@@ -146,8 +146,7 @@ int run_window(Selection *skin, const char *root,
     if (!output)
       return true;
     auto info = output->read();
-    auto state = audio::health(output->failed, info.stamp, output->opened,
-                               SDL_GetTicks());
+    auto state = info.state(output->failed, output->opened, SDL_GetTicks());
     switch (state) {
     case audio::Health::Failed:
       editor.audioStatus = "Disconnected. Retry.";

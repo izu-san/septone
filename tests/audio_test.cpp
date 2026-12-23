@@ -450,3 +450,13 @@ TEST(Audio, OutputHealth) {
   EXPECT_EQ(health(true, 5100, 50, 5101), Health::Failed);
   EXPECT_EQ(health(false, 5101, 50, 5101), Health::Live);
 }
+TEST(Audio, RenegotiationPreservesProgress) {
+  OutputSnapshot current{48000, 48000, 128, 9990, 2667};
+  current.resetFormat();
+  EXPECT_EQ(current.rate, 0u);
+  EXPECT_EQ(current.graph, 0u);
+  EXPECT_EQ(current.quantum, 0u);
+  EXPECT_EQ(current.delayUs, 0);
+  EXPECT_EQ(current.state(false, 0, 10001), Health::Waiting);
+  EXPECT_EQ(current.state(false, 0, 14991), Health::Stalled);
+}
