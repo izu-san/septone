@@ -267,6 +267,24 @@ Command joystick(Attempt &attempt, settings::Editor &editor,
   }
   return Command::None;
 }
+Command sessionEvent(Attempt &attempt, settings::Editor *editor,
+                     settings::InputFocus &focus, const SDL_Event &e,
+                     Uint64 start, Uint64 returnedAt) {
+  // The queue is already past confirmation. Different devices can timestamp
+  // events in the same batch out of order. Reject prior sessions only.
+  auto cutoff = attempt.view.screen == Screen::Decide ? returnedAt : start;
+  focus.observe(e);
+  if (editor && e.type >= SDL_EVENT_JOYSTICK_AXIS_MOTION &&
+      e.type <= SDL_EVENT_JOYSTICK_REMOVED)
+    return joystick(attempt, *editor, e, focus.accepts(e, cutoff),
+                    audio::capture(std::max(start, e.common.timestamp)));
+  if (e.type == SDL_EVENT_KEY_DOWN && !focus.active)
+    return Command::None;
+  if (e.common.timestamp < cutoff && e.type != SDL_EVENT_KEY_UP &&
+      e.type != SDL_EVENT_WINDOW_FOCUS_LOST)
+    return Command::None;
+  return dispatch(attempt, e, focus.window, audio::capture(e.common.timestamp));
+}
 void applyVolume(audio::Song &song, int volume) {
   if (volume != 100)
     for (auto &[_, pcm] : song.pcm)
@@ -275,9 +293,9 @@ void applyVolume(audio::Song &song, int volume) {
 }
 void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
          const bms::Source &source, const std::string &chartId,
-         const settings::Options &options, settings::Editor *editor,
-         int confirmation, bool pad, std::string tableLabel,
-         uint64_t confirmedAt) {
+         const settings::Options &options, uint64_t returnedAt,
+         settings::Editor *editor, int confirmation, bool pad,
+         std::string tableLabel) {
   auto seed = std::random_device{}();
   std::seed_seq lanes{seed, 0x4c414e45u};
   std::mt19937 rng(lanes);
@@ -304,9 +322,7 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
   settings::InputFocus focus{SDL_GetWindowID(selection),
                              SDL_GetKeyboardFocus() == selection};
   unsigned generation = 0;
-  // The input queue starts at confirmation, before chart and art decoding.
-  // The skin clock still starts on the first visible frame.
-  auto transition = confirmedAt;
+  auto transition = SDL_GetTicksNS();
   for (;;) {
     // Each generation owns all mutable state. Renderer joins first, then
     // PipeWire stops before the engine or borrowed PCM can be released.
@@ -381,22 +397,8 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
         }
         if (e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED)
           return;
-        focus.observe(e);
-        Command command;
-        if (editor && e.type >= SDL_EVENT_JOYSTICK_AXIS_MOTION &&
-            e.type <= SDL_EVENT_JOYSTICK_REMOVED) {
-          command =
-              joystick(attempt, *editor, e, focus.accepts(e, start),
-                       audio::capture(std::max(start, e.common.timestamp)));
-        } else {
-          if (e.type == SDL_EVENT_KEY_DOWN && !focus.active)
-            continue;
-          if (e.common.timestamp < start && e.type != SDL_EVENT_KEY_UP &&
-              e.type != SDL_EVENT_WINDOW_FOCUS_LOST)
-            continue;
-          command = dispatch(attempt, e, focus.window,
-                             audio::capture(e.common.timestamp));
-        }
+        auto command =
+            sessionEvent(attempt, editor, focus, e, start, returnedAt);
         if (command == Command::Leave)
           return;
       }

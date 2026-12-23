@@ -127,7 +127,6 @@ int run_window(Selection *skin, const char *root,
         continue;
     } else if (!SDL_WaitEvent(&event))
       break;
-    const auto inputTime = event.common.timestamp;
     focus.observe(event);
     bool joystick = event.type >= SDL_EVENT_JOYSTICK_AXIS_MOTION &&
                     event.type <= SDL_EVENT_JOYSTICK_REMOVED;
@@ -343,8 +342,8 @@ int run_window(Selection *skin, const char *root,
             auto id = history::identity(source.bytes, row.digest);
             problem.clear();
             play::run(window.get(), row.path, root, source, id, editor.active,
-                      &editor, confirmation, joystick, skin->tableLabel(),
-                      inputTime);
+                      returnedAt, &editor, confirmation, joystick,
+                      skin->tableLabel());
           } catch (const play::UnsupportedRules &ex) {
             problem = ex.what();
           } catch (const std::exception &ex) {

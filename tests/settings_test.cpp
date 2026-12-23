@@ -658,6 +658,57 @@ TEST(Controller, ChordLongNoteDisconnect) {
   EXPECT_EQ(a.view.held, 0u);
 }
 
+TEST_F(Profile, QueuedSystemHoldsDuringPreparation) {
+  Editor editor(file);
+  auto &pad = editor.active.pad;
+  pad.guid = std::string(32, 'a');
+  pad.buttons[Start] = 1;
+  editor.devices.add(1, pad.guid, "Test");
+  play::Timeline timeline(bms::parse("#BPM 120\n#00019:01\n", 0, true));
+  audio::Song song;
+  for (bool controller : {false, true}) {
+    for (Uint64 time : {9000000, 10000000, 11000000}) {
+      play::Attempt a(timeline, song, bms::layout(bms::Mode::Normal, 0));
+      a.view.options = editor.active;
+      a.view.screen = play::Screen::Decide;
+      InputFocus focus{7, true};
+      auto send = [&](SDL_Event event) {
+        play::sessionEvent(a, &editor, focus, event, 10000000, 5000000);
+      };
+      auto press = [&](bool down) {
+        SDL_Event event{};
+        if (controller) {
+          event.type = down ? SDL_EVENT_JOYSTICK_BUTTON_DOWN
+                            : SDL_EVENT_JOYSTICK_BUTTON_UP;
+          event.jbutton.which = 1;
+        } else {
+          event.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+          event.key.windowID = 7;
+          event.key.scancode = editor.active.keys[Start];
+          event.key.down = down;
+        }
+        event.common.timestamp = time;
+        send(event);
+      };
+      press(true);
+      EXPECT_TRUE(a.flow.pressed(Start));
+      press(false);
+      EXPECT_FALSE(a.flow.pressed(Start));
+      press(true);
+      a.flow.begin(50000);
+      a.view.screen = play::Screen::Game;
+      a.flow.advance(a.view, 50001);
+      EXPECT_TRUE(a.view.adjusting);
+      SDL_Event blur{};
+      blur.type = SDL_EVENT_WINDOW_FOCUS_LOST;
+      blur.window.windowID = 7;
+      send(blur);
+      EXPECT_FALSE(a.flow.pressed(Start));
+      press(false);
+    }
+  }
+}
+
 TEST_F(Profile, ControllerRoutesCurrentContextAndReconnects) {
   Editor e(file);
   auto &pad = e.active.pad;
