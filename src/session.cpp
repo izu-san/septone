@@ -1,4 +1,5 @@
 #include "device.hpp"
+#include "latency.hpp"
 #include "stage.hpp"
 #include <algorithm>
 #include <utility>
@@ -6,14 +7,15 @@ namespace play {
 namespace fs = std::filesystem;
 Attempt::Attempt(const Timeline &t, const audio::Song &song,
                  bms::Mapping mapping, settings::LaneView v,
-                 const replay::Data *data, int inputMs)
+                 const replay::Data *data, int inputMs,
+                 audio::LatencyTrace *trace)
     : timeline(t),
       judge(t.notes, {t.rules.total, t.rules.rank, scoring::Gauge(v.gauge),
                       scoring::Shift(v.shift), scoring::Gauge(v.bottom),
                       bool(v.assist & 1), t.assistLevel(v.mode, v.assist)}),
       playback(data),
       inputUs(t.autoplay ? 0 : 1000LL * (data ? data->inputMs : inputMs)),
-      destination(mapping), engine(song, t.autoplay || data) {
+      destination(mapping), engine(song, t.autoplay || data, trace) {
   view.skin.autoplay = t.autoplay;
   view.skin.playback = bool(data);
   flow.configureSpeed(t, v);
@@ -116,7 +118,10 @@ void Attempt::edge(int lane, bool down, int64_t captureUs, bool focus,
       recording.events.push_back(e);
     else
       overflow = true;
+    if (down && !focus)
+      engine.beginAttack(source[lane], captureUs);
     apply(e);
+    engine.endAttack();
   }
 }
 void Attempt::apply(replay::Event event) {
@@ -611,15 +616,16 @@ Command sessionEvent(Attempt &attempt, settings::Editor *editor,
   if (editor && e.type >= SDL_EVENT_JOYSTICK_AXIS_MOTION &&
       e.type <= SDL_EVENT_JOYSTICK_REMOVED)
     return joystick(attempt, *editor, e, focus.accepts(e, cutoff),
-                    audio::capture(std::max(start, e.common.timestamp)),
+                    audio::capture(std::max(start, e.common.timestamp),
+                                   &attempt.engine, e.common.timestamp),
                     carried);
   if (e.type == SDL_EVENT_KEY_DOWN && !focus.active)
     return Command::None;
   if (e.common.timestamp < cutoff && e.type != SDL_EVENT_KEY_UP &&
       e.type != SDL_EVENT_WINDOW_FOCUS_LOST)
     return Command::None;
-  return dispatch(attempt, e, focus.window, audio::capture(e.common.timestamp),
-                  carried);
+  return dispatch(attempt, e, focus.window,
+                  audio::capture(e.common.timestamp, &attempt.engine), carried);
 }
 void applyVolume(audio::Song &song, int volume) {
   if (volume != 100)
@@ -710,8 +716,11 @@ Destination run(SDL_Window *selection, const fs::path &path,
     bool assisted = timeline.assisted(next.mode, next.options.view.assist);
     Stage stage;
     stage.decided = selected;
+    audio::LatencyFile latency(!autoplay && !playback &&
+                               next.screen != Screen::Result);
     Attempt attempt(timeline, song, mapping, next.options.view,
-                    playback ? &*saved : nullptr, next.options.inputMs);
+                    playback ? &*saved : nullptr, next.options.inputMs,
+                    latency.get());
     auto &s = attempt.view;
     if (next.screen == Screen::Result)
       next.skin = {.maxCombo = next.skin.maxCombo,
@@ -763,6 +772,7 @@ Destination run(SDL_Window *selection, const fs::path &path,
       if (stage.failed)
         throw std::runtime_error("Cannot render play stage");
       SDL_Event e;
+      latency.poll();
       auto pump = SDL_GetTicksNS();
       if (!visible && stage.ready) {
         visible = true;

@@ -1,4 +1,5 @@
 #include "device.hpp"
+#include "latency.hpp"
 namespace audio {
 namespace {
 using namespace std::chrono_literals;
@@ -11,7 +12,8 @@ struct Trace {
 struct Display {
   std::atomic<unsigned> held{};
   std::atomic<bool> pause{}, failed{}, loss{};
-  void draw(std::stop_token stop, xcb_window_t window, Device &device) {
+  void draw(std::stop_token stop, xcb_window_t window, Device &device,
+            LatencyTrace *trace) {
     std::unique_ptr<xcb_connection_t, decltype(&xcb_disconnect)> conn(
         xcb_connect(nullptr, nullptr), xcb_disconnect);
     auto c = conn.get();
@@ -30,8 +32,16 @@ struct Display {
       if (pause.exchange(false)) {
         auto frames = device.frames.load(), blocks = device.audible.load();
         std::fprintf(stderr, "Pausing rendering for 2 seconds\n");
+        auto since = trace ? capture(SDL_GetTicksNS()) : 0;
         for (int i = 0; i < 200 && !stop.stop_requested(); ++i)
           std::this_thread::sleep_for(10ms);
+        if (trace) {
+          if (trace->stallCount < trace->stalls.size())
+            trace->stalls[trace->stallCount++] = {since,
+                                                  capture(SDL_GetTicksNS())};
+          else
+            trace->stallOverflow = true;
+        }
         std::fprintf(stderr,
                      "Pause delta %lld frames, %lld non-silent buffers\n",
                      (long long)(device.frames - frames),
@@ -67,7 +77,8 @@ void run(const Song &song, const std::array<int, 26> &keys, int offset) {
                                   SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0);
   if (!id)
     throw std::runtime_error("X11 window unavailable");
-  Engine engine(song);
+  LatencyFile recording;
+  Engine engine(song, false, recording.get());
   Device device(engine);
   Display display;
   Ring<Trace> traces;
@@ -88,8 +99,9 @@ void run(const Song &song, const std::array<int, 26> &keys, int offset) {
     }
   });
   device.open();
-  std::jthread renderer(
-      [&](std::stop_token stop) { display.draw(stop, id, device); });
+  std::jthread renderer([&](std::stop_token stop) {
+    display.draw(stop, id, device, recording.get());
+  });
   auto last = SDL_GetTicks();
   int64_t frames = 0;
   auto handle = [&](int lane, bool up, uint64_t stamp, bool focus = false) {
@@ -97,7 +109,8 @@ void run(const Song &song, const std::array<int, 26> &keys, int offset) {
     if (bool(display.held & bit) != up)
       return;
     bool lost = engine.lost;
-    if (auto us = engine.edge(lane, up, capture(stamp), offset, !focus)) {
+    if (auto us =
+            engine.edge(lane, up, capture(stamp, &engine), offset, !focus)) {
       if (!lost && engine.lost)
         overflow = engine.generation();
       display.held ^= bit;
@@ -112,6 +125,7 @@ void run(const Song &song, const std::array<int, 26> &keys, int offset) {
   };
   bool warned = false, stalled = false;
   for (;;) {
+    recording.poll();
     if (display.failed)
       throw std::runtime_error("display connection failed");
     if (device.frames != frames) {

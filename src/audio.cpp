@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <ctime>
 #include <cstdlib>
 #include <memory>
 #include <sndfile.h>
@@ -165,7 +166,50 @@ int64_t origin(int64_t nowUs, int64_t delay, unsigned num, unsigned den,
   return nowUs + std::llround(delay * 1e6 * num / den +
                               (queued - submitted) * 1e6 / 48000);
 }
+static int64_t monotonicUs() {
+  timespec now{};
+  clock_gettime(CLOCK_MONOTONIC, &now);
+  return now.tv_sec * 1000000 + now.tv_nsec / 1000;
+}
+
+void Engine::beginCallback() {
+  if (trace && trace->warming)
+    trace->callback(monotonicUs());
+}
+
+void Engine::beginAttack(int lane, int64_t capture) {
+  pending = 0;
+  if (!trace)
+    return;
+  if (trace->count == trace->capacity) {
+    ++trace->dropped;
+    return;
+  }
+  pending = ++trace->count;
+  trace->events[pending - 1] = {
+      generation(), lane, capture, monotonicUs(), 0, 0, false, stamp};
+}
+
+void Engine::submit(Command cmd, int64_t selected, int lane) {
+  if (pending && !cmd.mute && trace->events[pending - 1].lane == lane) {
+    cmd.tag = pending;
+    pending = 0;
+    auto &event = trace->events[cmd.tag - 1];
+    event.selected = selected;
+    event.enqueue = monotonicUs();
+  }
+  bool accepted = commands.push(cmd);
+  if (cmd.tag)
+    trace->events[cmd.tag - 1].accepted = accepted;
+  if (!accepted) {
+    lost = true;
+    if (trace)
+      ++trace->rejected;
+  }
+}
+
 void Engine::retry() {
+  endAttack();
   current.reset();
   clocks.discard();
   requestedStep = 4;
@@ -178,8 +222,12 @@ std::optional<int64_t> Engine::edge(int lane, bool up, int64_t captureUs,
   if (!active())
     return {};
   auto us = previous = std::max(previous, captureUs - anchor.load() + offsetUs);
-  if (audition)
+  if (audition) {
+    if (!up)
+      beginAttack(lane, captureUs);
     auditionKey(lane, up, us, us);
+    endAttack();
+  }
   return us;
 }
 void Engine::auditionKey(int lane, bool up, int64_t scheduled, int64_t time) {
@@ -191,30 +239,31 @@ void Engine::auditionKey(int lane, bool up, int64_t scheduled, int64_t time) {
       (it == groups.end() ||
        scheduled - std::prev(it)->first <= it->first - scheduled))
     --it;
-  if (!it->second.empty() && !commands.push({frame(time), &it->second}))
-    lost = true;
+  if (!it->second.empty())
+    submit({frame(time), &it->second}, it->first, up ? -1 : lane);
 }
 void Engine::extra(int lane, bool mine, int64_t scheduled, int64_t time) {
   const auto &groups = (mine ? song.mines : song.hidden).at(lane);
   auto it = groups.find(scheduled);
-  if (active() && it != groups.end() && !it->second.empty() &&
-      !commands.push({frame(time), &it->second}))
-    lost = true;
+  if (!active() || it == groups.end() || it->second.empty())
+    return;
+  submit({frame(time), &it->second}, scheduled, mine ? -1 : lane);
 }
 void Engine::endpoint(int lane, bool up, int64_t scheduled, int64_t time,
                       std::optional<bool> mute) {
   const auto &groups = song.keys.at(lane + 8 * up);
   auto it = groups.find(scheduled);
-  if (active() && it != groups.end() && !it->second.empty() &&
-      !commands.push({frame(time), &it->second, mute}))
-    lost = true;
+  if (active() && it != groups.end() && !it->second.empty())
+    submit({frame(time), &it->second, mute}, scheduled, up ? -1 : lane);
 }
 void Engine::start(Clip clip, const Group *group) {
   if (clip.empty())
     return;
-  if (live == voices.size())
+  if (live == voices.size()) {
+    if (trace)
+      ++trace->voiceLoss;
     overloaded = true;
-  else
+  } else
     voices[live++] = {clip, group};
 }
 int64_t Engine::songTime(int64_t now) {
@@ -237,6 +286,7 @@ int64_t Engine::songTime(int64_t now) {
 void Engine::mix(std::span<float> stereo, int64_t presentationUs) {
   // Only the input producer can request retry. It cannot enqueue again
   // until ready acknowledges the reset, so discard includes all old work.
+  ++block;
   unsigned gen = requested;
   bool reset = ready != gen;
   if (reset) {
@@ -276,9 +326,23 @@ void Engine::mix(std::span<float> stereo, int64_t presentationUs) {
         for (size_t j = 0; j < live; ++j)
           if (voices[j].group == cmd->group)
             voices[j].muted = *cmd->mute;
-      } else
-        for (auto clip : *cmd->group)
-          start(clip, cmd->group);
+      } else {
+        auto before = live;
+        auto consumed = cmd->tag ? monotonicUs() : 0;
+        size_t layers = 0;
+        for (auto clip : *cmd->group) {
+          if (!clip.empty()) {
+            ++layers;
+            start(clip, cmd->group);
+          }
+        }
+        if (cmd->tag)
+          trace->mixed[cmd->tag - 1] = {
+              consumed,    presentationUs,
+              i / 2,       stereo.size() / 2,
+              block,       layers && live - before == layers,
+              graphDelayUs};
+      }
       commands.pop();
       ++inputs;
     }
