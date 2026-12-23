@@ -148,7 +148,7 @@ taps fixture. All scenes and clocks matched. Counts use the RGB rule above.
 | timeout-2999/3000/3001 | Decide | 0 | None |
 | skip and cancel at 700/701/702/1200/1201 | Decide | 0 | None |
 | skip-1202 | Play | 0 | None |
-| cancel-1202 | Selection | 0 | None |
+| cancel-1202 (direct entry) | Selection | 0 | None |
 
 Use the full backbuffer without masks. The direct Decide fixture has no
 prior selected song bar. On cancel it returns to the root with the chart
@@ -157,7 +157,9 @@ including transparent layers behind the black fade. The native lane
 primitives do not count as additional skin destinations. The same run
 matched all 43 selection pairs. No frame in the 114-pair suite increased
 its pixel count over the main baseline at 70f1191. The 25 play and 27
-result pairs still differ outside the two Decide handoffs.
+result pairs still differ outside the two Decide handoffs. The startup
+layers cover loading and READY only. Persistent play layers and the full
+loaded-state option mapping remain in #65.
 
 ### Nearest sampling check
 
@@ -180,7 +182,9 @@ profile and simulated input. Use a two-row table built from the taps
 fixture with distinct titles and updated digests. Open the first song,
 release confirmation before the gate, hold Escape across the gate and
 check that the same row returns. Move down once and hold confirmation
-through the gate on the second song. Hold START from Decide through
+through the gate on the second song. Also queue START immediately after
+confirmation in the same input batch. Keep it down past the expected
+READY threshold and check that audio does not start. Hold START through
 loading, release both and exit with Escape. Sample the client window
 throughout. Check the same mapped window ID, focus, dimensions, title
 and visible content around the skin's intentional black fades. Repeat

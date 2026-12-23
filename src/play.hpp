@@ -50,5 +50,5 @@ void run(SDL_Window *selection, const std::filesystem::path &,
          const std::filesystem::path &, const bms::Source &,
          const std::string &, const settings::Options &,
          settings::Editor * = nullptr, int confirmation = -1, bool pad = false,
-         std::string tableLabel = {});
+         std::string tableLabel = {}, uint64_t confirmedAt = 0);
 } // namespace play

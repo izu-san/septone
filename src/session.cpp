@@ -276,7 +276,8 @@ void applyVolume(audio::Song &song, int volume) {
 void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
          const bms::Source &source, const std::string &chartId,
          const settings::Options &options, settings::Editor *editor,
-         int confirmation, bool pad, std::string tableLabel) {
+         int confirmation, bool pad, std::string tableLabel,
+         uint64_t confirmedAt) {
   auto seed = std::random_device{}();
   std::seed_seq lanes{seed, 0x4c414e45u};
   std::mt19937 rng(lanes);
@@ -303,7 +304,9 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
   settings::InputFocus focus{SDL_GetWindowID(selection),
                              SDL_GetKeyboardFocus() == selection};
   unsigned generation = 0;
-  auto transition = SDL_GetTicksNS();
+  // The input queue starts at confirmation, before chart and art decoding.
+  // The skin clock still starts on the first visible frame.
+  auto transition = confirmedAt;
   for (;;) {
     // Each generation owns all mutable state. Renderer joins first, then
     // PipeWire stops before the engine or borrowed PCM can be released.
