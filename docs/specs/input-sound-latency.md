@@ -138,7 +138,9 @@ across generations. Count each command whose target frame precedes its
 consumption frame. Split audition commands (`late_audition`), endpoints
 including mute changes and extra sounds (`late_endpoint`), and background
 starts (`late_bgm`). These include immediate commands and do not imply
-audio loss. Count buffers with due commands remaining at the final frame
+audio loss. At accelerated speeds a skipped song frame can count as late
+even at the first available output frame. Count buffers with due commands
+remaining at the final frame
 after the 256-command budget separately for input (`deferred_input`) and
 background (`deferred_bgm`). A deferred command can later count as late.
 Older files omit these counters. Rejected commands and voice losses remain

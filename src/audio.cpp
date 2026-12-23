@@ -354,9 +354,10 @@ void Engine::mix(std::span<float> stereo, int64_t presentationUs) {
       commands.pop();
       ++inputs;
     }
-    if (trace && inputs == 256 && i + 2 == stereo.size()) {
-      if (auto next = commands.front(); next && next->frame <= submitted)
-        ++trace->deferredInput;
+    if (trace && i + 2 == stereo.size()) {
+      auto next = commands.front();
+      trace->finishInputBlock(inputs, submitted,
+                              next ? std::optional(next->frame) : std::nullopt);
     }
     float l = 0, r = 0;
     for (size_t j = 0; j < live;) {

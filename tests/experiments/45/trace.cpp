@@ -212,3 +212,30 @@ TEST(Latency, LateAndDeferredAreDistinct) {
   EXPECT_EQ(trace->lateBgm, 257u);
   EXPECT_EQ(trace->deferredBgm, 2u);
 }
+
+TEST(Latency, RefilledRingAtLastFrame) {
+  // A producer can refill a slot after the callback has popped a command.
+  // Model the final observation without relying on thread scheduling.
+  auto trace = std::make_unique<audio::LatencyTrace>();
+  trace->finishInputBlock(255, 99, 98);
+  trace->finishInputBlock(256, 99, std::nullopt);
+  trace->finishInputBlock(256, 99, 100);
+  EXPECT_EQ(trace->deferredInput, 0u);
+  trace->finishInputBlock(256, 99, 99);
+  EXPECT_EQ(trace->deferredInput, 1u);
+  trace->finishInputBlock(256, 99, 98);
+  EXPECT_EQ(trace->deferredInput, 2u);
+
+  audio::Song song;
+  float pulse[]{1, 0};
+  song.keys[0][0] = {pulse};
+  audio::Engine engine(song, false, trace.get());
+  float block[2]{};
+  engine.mix(block, 0);
+  engine.auditionKey(0, false, 0, 0);
+  engine.retry();
+  engine.mix(block, 21);
+  EXPECT_EQ(trace->lateAudition, 0u);
+  EXPECT_EQ(trace->deferredInput, 2u);
+  EXPECT_EQ(block[0], 0);
+}

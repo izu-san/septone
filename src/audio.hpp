@@ -135,6 +135,11 @@ struct LatencyTrace {
   unsigned skipped = 0, voiceLoss = 0, warmupSkips = 0;
   uint64_t lateAudition{}, lateEndpoint{}, lateBgm{};
   uint64_t deferredInput{}, deferredBgm{};
+  void finishInputBlock(unsigned consumed, int64_t lastFrame,
+                        std::optional<int64_t> nextFrame) {
+    if (consumed == 256 && nextFrame && *nextFrame <= lastFrame)
+      ++deferredInput;
+  }
   int64_t measurementStart = 0;
   bool warming = true;
   void callback(int64_t now) {
