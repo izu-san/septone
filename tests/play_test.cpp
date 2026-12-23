@@ -134,13 +134,14 @@ TEST(Play, EffectiveAssist) {
 }
 
 TEST(Play, MainTempoCountsChargeTails) {
-  for (int mode : {1, 2, 3}) {
-    auto chart = bms::parse("#BPM 120\n#LNMODE " + std::to_string(mode) +
-                                "\n#00059:01\n#00051:01\n#00103:F0\n#00159:"
-                                "01\n#00151:01\n#00112:01",
-                            0, true);
+  for (int mode : {0, 1, 2, 3}) {
+    auto chart = bms::parse(
+        "#BPM 120\n" + (mode ? "#LNMODE " + std::to_string(mode) : "") +
+            "\n#00059:01\n#00051:01\n#00103:F0\n#00159:"
+            "01\n#00151:01\n#00112:01",
+        0, true);
     play::Timeline t(chart);
-    EXPECT_EQ(t.base[3], mode == 1 ? 120 : 240);
+    EXPECT_EQ(t.base[3], mode <= 1 ? 120 : 240);
   }
 }
 TEST(Play, TempoExtremesIncludeHeader) {
@@ -163,6 +164,7 @@ TEST(Play, EffectiveSpeedAndDuration) {
   play::Timeline t(chart);
   settings::LaneView v{.fix = 1};
   EXPECT_FLOAT_EQ(t.hispeed(v), 3.2f);
+  EXPECT_EQ(t.durationAt(-500000, t.hispeed(v), .2), 500);
   for (int time : {999999, 1000000, 1499999, 1500000, 1999999})
     EXPECT_EQ(t.durationAt(time, t.hispeed(v), .2), 500);
   EXPECT_EQ(t.durationAt(2000000, t.hispeed(v), .2), 250);
@@ -186,4 +188,11 @@ TEST(Play, MainTempoTie) {
     chart.tempo.push_back({500000, next});
     EXPECT_EQ(play::Timeline(chart).base[3], next == 180 ? 180 : 120);
   }
+}
+
+TEST(Play, MainTempoBucketSplit) {
+  auto chart = bms::parse("#BPM 120\n#00019:0101", 0, true);
+  for (int i = 0; i < 8; ++i)
+    chart.tempo.push_back({1000000 + i * 10000, 240. + i});
+  EXPECT_EQ(play::Timeline(chart).base[3], 240);
 }

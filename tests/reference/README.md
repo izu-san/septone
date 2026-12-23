@@ -218,3 +218,8 @@ two WMII_FHD lanes at 1920×1080 with an equivalent constant-tempo
 timeline and a deliberately displaced control. It covers a tap and a
 hold spanning both the stop and tempo change. This is a native geometry
 check. The original paired framebuffer route remains at 2560×1440.
+
+For the tie case keep the header through WAV01 and replace the note rows
+with `#00019:00010001`, `#00003:0000F000` and `#00103:F1F2F3F4F5F6F7`.
+The reference returns Main 240 at entry. Both 120 and 240 have one tap.
+The seven note-free changes cause an early bucket split on Java 21.

@@ -167,22 +167,33 @@ Timeline::Timeline(const bms::Chart &chart, int assist, bool automatic)
     int64_t first{};
   };
   std::map<double, Count> counts;
-  for (const auto &s : scroll)
-    if (s.bpm && segment(s.time).running == s.bpm)
-      counts.try_emplace(s.bpm, Count{0, s.time});
+  size_t capacity = 16;
+  auto bucket = [&capacity](double bpm) {
+    auto bits = std::bit_cast<uint64_t>(bpm);
+    uint32_t hash = uint32_t(bits) ^ uint32_t(bits >> 32);
+    return (hash ^ (hash >> 16)) & (capacity - 1);
+  };
+  // Below 64 buckets a ninth collision triggers an early split in Java 21.
+  std::array<unsigned, 32> chains{};
+  for (const auto &s : scroll) {
+    if (!s.bpm || segment(s.time).running != s.bpm ||
+        !counts.try_emplace(s.bpm, Count{0, s.time}).second)
+      continue;
+    if (counts.size() > capacity * 3 / 4 ||
+        (capacity < 64 && ++chains[bucket(s.bpm)] > 8)) {
+      capacity *= 2;
+      if (capacity < 64) {
+        chains.fill(0);
+        for (const auto &entry : counts)
+          ++chains[bucket(entry.first)];
+      }
+    }
+  }
   for (auto &n : notes) {
     ++counts[segment(n.start).running].notes;
     if (n.end && n.type != bms::Hold::LN)
       ++counts[segment(*n.end).running].notes;
   }
-  size_t capacity = 16;
-  while (counts.size() > capacity * 3 / 4)
-    capacity *= 2;
-  auto bucket = [capacity](double bpm) {
-    auto bits = std::bit_cast<uint64_t>(bpm);
-    uint32_t hash = uint32_t(bits) ^ uint32_t(bits >> 32);
-    return (hash ^ (hash >> 16)) & (capacity - 1);
-  };
   if (!notes.empty())
     base[3] =
         std::ranges::min_element(counts, {}, [&](auto &e) {
