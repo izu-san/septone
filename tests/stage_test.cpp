@@ -60,6 +60,45 @@ TEST(Stage, DecodeAndReset) {
   EXPECT_FALSE(video.sample({}, 0, t, dir, false));
   fs::remove_all(dir);
 }
+TEST(Stage, LocalDecide) {
+  auto path = std::getenv("SEPTONE_PLAY_CHART"),
+       root = std::getenv("SEPTONE_PLAY_ROOT");
+  if (!path || !root)
+    GTEST_SKIP();
+  auto chart = bms::source(path).decode(0, true);
+  auto dir = fs::path(path).parent_path();
+  Timeline timeline(chart);
+  Stage stage;
+  stage.decided.emplace(chart, false);
+  stage.decided->loadStage(chart, dir);
+  stage.decided->tableLabel = "7Table";
+  const auto &song = *stage.decided;
+  std::stop_source stop;
+  stage.state.skin = {.us = 2000000, .inputStart = 701000};
+  int count = 0;
+  stage.draw(stop.get_token(), 0, root, dir, timeline,
+             bms::layout(bms::Mode::Normal, 0), 0,
+             [&](auto, const Selection &skin) {
+               auto check = [&](std::string id, const std::string &expected) {
+                 auto it = std::ranges::find(skin.items(), id, &Element::id);
+                 EXPECT_EQ(it != skin.items().end(), !expected.empty());
+                 if (it != skin.items().end())
+                   EXPECT_TRUE(it->text == expected);
+               };
+               check("title",
+                     song.title +
+                         (song.subtitle.empty() ? "" : " " + song.subtitle));
+               check("genre", song.genre);
+               check("artist", song.artist);
+               check("tablename&tablelevel", song.tableLabel);
+               EXPECT_EQ(skin.visible("-100"), bool(song.stage));
+               ++count;
+               stop.request_stop();
+             },
+             {2560, 1440});
+  EXPECT_FALSE(stage.failed);
+  EXPECT_EQ(count, 1);
+}
 TEST(Stage, LocalPlayback) {
   auto path = std::getenv("SEPTONE_PLAY_CHART"),
        root = std::getenv("SEPTONE_PLAY_ROOT");
@@ -177,6 +216,12 @@ TEST(Stage, LocalPlayback) {
       stage.state = live.view;
     stage.state.options = options;
     stage.state.mode = 2;
+    if (screen == Screen::Decide) {
+      stage.decided.emplace(chart, false);
+      stage.decided->loadStage(chart, dir);
+      stage.state.skin.us = 2000000;
+      stage.state.skin.inputStart = 701000;
+    }
     stage.state.screen = screen;
     stage.state.records = records;
     stage.state.scores = scores;
@@ -762,8 +807,11 @@ TEST(Stage, DecideSources) {
     f.edge(s, Start, true, pad, 2100);
     f.advance(s, 2100);
     EXPECT_EQ(f.fade, 2100);
+    EXPECT_EQ(s.skin.inputStart, 2000);
+    EXPECT_EQ(s.skin.fade, -1);
     f.edge(s, Leave, true, false, 3100);
     EXPECT_EQ(f.advance(s, 5099), Command::None);
+    EXPECT_EQ(s.skin.fade, 2100);
     EXPECT_EQ(f.advance(s, 5100), Command::Play);
     f.begin(5100);
     s.screen = Screen::Game;
@@ -781,7 +829,9 @@ TEST(Stage, DecideSources) {
     f.advance(s, 2000);
     EXPECT_EQ(f.advance(s, 5000), Command::Leave);
     f.begin(0);
+    s.skin = {};
     f.advance(s, 6000);
+    EXPECT_EQ(s.skin.fade, 6000);
     EXPECT_EQ(f.advance(s, 9000), Command::Play);
   }
 }

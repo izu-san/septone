@@ -1,6 +1,4 @@
 #include "menu_records.hpp"
-#include "resolver.hpp"
-#include "video.hpp"
 #include <algorithm>
 
 SongRecord MenuRecords::load(const ConfirmedChart &chart,
@@ -25,20 +23,8 @@ SongRecord MenuRecords::load(const ConfirmedChart &chart,
     try {
       auto decoded = source.decode(0, true);
       data.details.emplace(decoded, full);
-      if (full && !decoded.stageFile.empty()) {
-        assets::Resolver assets{
-            std::filesystem::canonical(chart.path.parent_path())};
-        auto file = assets.resolve(decoded.stageFile,
-                                   {"", ".png", ".bmp", ".jpg", ".jpeg"});
-        if (!file.empty()) {
-          auto sheet =
-              std::make_shared<skin::Sheet>(file.string(), 4096u * 4096u);
-          if (!sheet->pixels.empty())
-            data.details->stage = std::move(sheet);
-          else
-            data.details->stage = play::artwork(file);
-        }
-      }
+      if (full)
+        data.details->loadStage(decoded, chart.path.parent_path());
     } catch (const std::exception &) {
       // A chart outside the playable subset can still have history.
     }

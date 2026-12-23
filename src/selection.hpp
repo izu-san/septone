@@ -23,6 +23,7 @@ struct SkinFrame {
   int ex{}, combo{}, notes{}, maxCombo{}, gaugeType{};
   float gauge{};
   bool clear = false;
+  int64_t inputStart = -1;
 };
 struct Element {
   std::string id;
@@ -68,7 +69,9 @@ struct SongDetails {
   int level{}, difficulty{}, peak{}, average{}, ending{};
   int notes{}, seconds{}, rank{}, minimum{}, maximum{}, mainBpm{}, total{};
   std::array<int, 4> types{};
-  std::string artist, subartist, genre;
+  std::string title, subtitle, artist, subartist, genre, tableLabel;
+  int chartDifficulty{};
+  void loadStage(const bms::Chart &, const std::filesystem::path &);
   explicit SongDetails(const bms::Chart &, bool graphs = true);
 };
 
@@ -147,6 +150,8 @@ public:
   int click(float x, float y, bool right = false);
   void panel(int number, const settings::LaneView &, bool bga);
   void open();
+  std::string tableLabel() const;
+  void resume(settings::LaneView, bool visible);
   void back();
   void save() const;
   const auto &highlighted() const { return row; }
@@ -177,6 +182,6 @@ private:
   std::optional<ConfirmedChart> selectedChart, row;
   bool directory = false;
   float w, h;
-  const std::chrono::steady_clock::time_point epoch =
+  std::chrono::steady_clock::time_point epoch =
       std::chrono::steady_clock::now();
 };

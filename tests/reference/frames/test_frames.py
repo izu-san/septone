@@ -439,13 +439,22 @@ page id=1 file="last.png"
             result = root / "WMII_FHD/result"
             for directory in (decide, bg, play, result):
                 directory.mkdir(parents=True)
+            (root / "Luxe_Flat/music_select.luaskin").write_text("""
+                local row={dst={{x=0,y=0,w=1,h=1,a=0}}}
+                return {type=5,w=1920,h=1080,
+                    songlist={center=0,liston={row},listoff={row}},
+                    text={{id="title",ref=12}},
+                    destination={{id="title",dst={{x=0,y=0,w=200,h=24}}}}}
+            """)
             (decide / "decide.json").write_text(
                 json.dumps(
                     {
                         "input": 700,
                         "fadeout": 500,
                         "scene": 3000,
-                        "source": [{"path": "../customize/decide_bg/*.png"}],
+                        "w": 1920, "h": 1080,
+                        "source": [{"id": 1, "path": "../customize/decide_bg/*.png"}],
+                        "image": [{"id": "bg", "src": 1}],
                         "destination": [
                             {
                                 "id": "bg",
@@ -503,12 +512,22 @@ page id=1 file="last.png"
                     ids = [
                         o["id"] for o in json.loads((root / f"{name}.json").read_text())
                     ]
+                    if run["scene"] == "decide":
+                        target = {"skip-1202": "play", "cancel-1202": "select"}.get(name, "decide")
+                        clock = frame["ms"] * 1000 if target == "decide" else 0
+                        self.assertEqual((root / f"{name}.scene").read_text(), f"{target}\n{clock}")
+                        if target == "select":
+                            self.assertIn("title", ids)
+                            continue
+                        if target == "play":
+                            self.assertEqual(ids, [f"lane{i}" for i in range(1, 9)])
+                            continue
                     self.assertEqual(
                         ids,
                         {
                             "play": [f"lane{i}" for i in range(1, 9)],
                             "result": ["mainFrame"],
-                            "decide": ["background"],
+                            "decide": ["bg"],
                         }[run["scene"]],
                     )
 

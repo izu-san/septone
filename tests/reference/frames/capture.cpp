@@ -12,8 +12,8 @@ namespace fs = std::filesystem;
 using Json = nlohmann::json;
 
 namespace {
-void save(const Selection &skin, SDL_Surface *surface,
-          const std::string &name) {
+void save(const Selection &skin, SDL_Surface *surface, const std::string &name,
+          bool dispatch = false) {
   if (name.empty() ||
       name.find_first_not_of(
           "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-") !=
@@ -30,6 +30,15 @@ void save(const Selection &skin, SDL_Surface *surface,
                        {"cell", {e.sx, e.sy, e.sw, e.sh}},
                        {"value", e.text},
                        {"rgba", {c.r, c.g, c.b, c.a}}});
+  }
+  if (dispatch && skin.trace) {
+    objects = Json::array();
+    for (auto &e : *skin.trace)
+      objects.push_back({{"id", e.id},
+                         {"box", e.box},
+                         {"rgba", e.rgba},
+                         {"cell", e.cells},
+                         {"value", e.value}});
   }
   std::ofstream out(name + ".json");
   out.exceptions(std::ios::badbit | std::ios::failbit);
@@ -138,8 +147,8 @@ void selection(const fs::path &root, SDL_Point size, const Json &frames) {
   }
 }
 
-void stage(const fs::path &root, SDL_Point size, const Json &frames,
-           play::Screen screen) {
+void stageCapture(const fs::path &root, SDL_Point size, const Json &frames,
+                  play::Screen screen) {
   auto chart = bms::load(fs::path(REFERENCE_DIR) / "taps.bms", 0, true);
   auto mapping = play::arrange(chart, 2, frames.front().value("seed", 42));
   play::Timeline timeline(chart);
@@ -172,6 +181,8 @@ void stage(const fs::path &root, SDL_Point size, const Json &frames,
 
   play::Stage stage;
   auto &s = stage.state;
+  if (screen == play::Screen::Decide)
+    stage.decided.emplace(chart, false);
   s.screen = screen;
   s.mode = s.options.view.mode = 2;
   if (screen == play::Screen::Result) {
@@ -192,6 +203,7 @@ void stage(const fs::path &root, SDL_Point size, const Json &frames,
                                  : "WMII_FHD/result/result.luaskin"));
     flow.timing = config.timing;
   }
+  auto transition = play::Command::None;
   auto set = [&](const Json &f) {
     s.skin.us = f.at("ms").get<int64_t>() * 1000;
     s.skin.ready = f.value("ready", -1LL) * 1000;
@@ -217,15 +229,20 @@ void stage(const fs::path &root, SDL_Point size, const Json &frames,
           {"reroll", play::Command::Reroll}};
       if (f.contains("press"))
         flow.edge(s, actions.at(f.at("press")), true, false, s.skin.us);
+      auto expectedFade = s.skin.fade;
+      s.skin.fade = -1;
       auto command = flow.advance(s, s.skin.us);
+      if (screen == play::Screen::Decide)
+        transition = command;
       if (command != ((&f == &frames.back() && f.contains("command"))
                           ? commands.at(f.at("command"))
                           : play::Command::None))
         throw std::runtime_error("unexpected scene transition");
       if (s.graph != f.value("graph", 2) ||
-          std::max<int64_t>(s.skin.fade, -1) != flow.fade)
+          std::max<int64_t>(expectedFade, -1) != flow.fade)
         throw std::runtime_error("unexpected graph or fade");
-      s.skin.fade = flow.fade;
+      if (screen != play::Screen::Decide)
+        s.skin.fade = flow.fade;
     }
   };
   size_t i = 0;
@@ -239,15 +256,41 @@ void stage(const fs::path &root, SDL_Point size, const Json &frames,
                                   const_cast<uint32_t *>(pixels.data()),
                                   size.x * 4),
             SDL_DestroySurface);
-        save(skin, image.get(), frames.at(i).at("name"));
+        save(skin, image.get(), frames.at(i).at("name"),
+             screen == play::Screen::Decide);
         if (++i == frames.size())
           stop.request_stop();
-        else
+        else {
           set(frames.at(i));
+          if (transition != play::Command::None)
+            stop.request_stop();
+        }
       },
       size);
+  if (!stage.failed && transition != play::Command::None) {
+    auto incoming =
+        Json::array({{{"name", frames.at(i).at("name")}, {"ms", 0}}});
+    if (transition == play::Command::Leave)
+      selection(root, size, incoming);
+    else
+      stageCapture(root, size, incoming, play::Screen::Game);
+    ++i;
+  }
   if (stage.failed || i != frames.size())
     throw std::runtime_error("incomplete stage capture");
+  if (screen == play::Screen::Decide) {
+    for (const auto &f : frames) {
+      auto command = &f == &frames.back() ? transition : play::Command::None;
+      std::ofstream out(f.at("name").get<std::string>() + ".scene");
+      out.exceptions(std::ios::badbit | std::ios::failbit);
+      if (command == play::Command::Leave)
+        out << "select\n0";
+      else if (command == play::Command::Play)
+        out << "play\n0";
+      else
+        out << "decide\n" << f.at("ms").get<int64_t>() * 1000;
+    }
+  }
 }
 } // namespace
 
@@ -275,10 +318,10 @@ int main(int argc, char **argv) try {
     if (scene == "select")
       selection(argv[1], size, frames);
     else
-      stage(argv[1], size, frames,
-            scene == "play"     ? play::Screen::Game
-            : scene == "result" ? play::Screen::Result
-                                : play::Screen::Decide);
+      stageCapture(argv[1], size, frames,
+                   scene == "play"     ? play::Screen::Game
+                   : scene == "result" ? play::Screen::Result
+                                       : play::Screen::Decide);
   }
 
 } catch (const std::exception &e) {

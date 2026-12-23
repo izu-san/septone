@@ -98,6 +98,7 @@ struct Stage {
   // this lock during drawing, decoding or server communication.
   std::mutex mutex;
   Snapshot state;
+  std::optional<SongDetails> decided;
   SkinTiming timing;
   std::atomic<bool> ready{}, failed{};
   void draw(std::stop_token, uint32_t, const std::filesystem::path &,

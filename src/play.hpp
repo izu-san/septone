@@ -49,5 +49,6 @@ bms::Mapping arrange(bms::Chart &, int mode, uint32_t seed);
 void run(SDL_Window *selection, const std::filesystem::path &,
          const std::filesystem::path &, const bms::Source &,
          const std::string &, const settings::Options &,
-         settings::Editor * = nullptr, int confirmation = -1, bool pad = false);
+         settings::Editor * = nullptr, int confirmation = -1, bool pad = false,
+         std::string tableLabel = {});
 } // namespace play

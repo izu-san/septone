@@ -342,7 +342,7 @@ int run_window(Selection *skin, const char *root,
             auto id = history::identity(source.bytes, row.digest);
             problem.clear();
             play::run(window.get(), row.path, root, source, id, editor.active,
-                      &editor, confirmation, joystick);
+                      &editor, confirmation, joystick, skin->tableLabel());
           } catch (const play::UnsupportedRules &ex) {
             problem = ex.what();
           } catch (const std::exception &ex) {
@@ -362,6 +362,9 @@ int run_window(Selection *skin, const char *root,
           settling = false;
           wheel = {};
           records.reset();
+          skin->resume(editor.active.view, editor.active.visible);
+          if (!refresh())
+            return fail("Restore selection");
           returnedAt = SDL_GetTicksNS();
           SDL_ShowWindow(window.get());
           focus.active = SDL_GetKeyboardFocus() == window.get();

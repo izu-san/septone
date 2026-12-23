@@ -31,3 +31,21 @@ Absent input, absent scene and absent fadeout each use zero. Profile duration bo
 BarRenderer.input maps BEAT_7K slot 7 (Scratch, UP) to the same positive movement as cursor Down. BarManager.move(true) increments the row index. Slot 8 (Scratch 2, DOWN) matches cursor Up.
 
 Remove the confirmation label. Keep the missing-file status required by [SP browsing](sp-tables.md), including when a chart disappears after scanning. The F2 hint remains for invalid profiles or missing controller system bindings.
+
+## Decide composition (#85)
+
+Use the installed type 6 JSON destination array in order, including repeated
+destinations. Resolve image sources by ID, using the first sorted PNG as in
+the pinned #82 fixture or a literal edited path. Require the declared
+background. Omit unavailable optional layers. Snapshot decoded chart text,
+explicit difficulty (zero for unknown), level and available stage art before
+the first frame. Use the declared bitmap fonts and horizontal compression
+for overflow 1. Leave absent text empty. Do not synthesize table labels.
+
+Stamp timers 1 and 2 on the first controller observations past the input
+gate and starting fade respectively. Floor each elapsed difference in ms.
+A missed draw must not restart either timer. At the first observation past
+fade, dispatch once and draw the incoming scene at zero. Carry system holds
+without replaying confirmation as a play edge. Compare scene and clock
+independently of #82 pixel and dispatch checks on all 19 samples. Attribute
+incoming content separately. Publish only anonymized counts.

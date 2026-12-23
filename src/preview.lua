@@ -493,18 +493,8 @@ local function decide()
         local n=data[key]
         assert(n==nil or (math.type(n)=="integer" and n>=0 and n<=2147483647),"invalid Decide time "..key)
     end
-    local found=false
-    for _,src in ipairs(data.source or {}) do
-        if src.path=="../customize/decide_bg/*.png" then found=true end
-    end
-    assert(found,"missing Decide background")
-    for _,d in ipairs(data.destination or {}) do
-        if d.id=="bg" then
-            d.id="background"
-            return {w=1920,h=1080,scene=data.scene,input=data.input,fadeout=data.fadeout,destination={d}}
-        end
-    end
-    error("missing Decide background destination")
+    assert(data.type==nil or data.type==6,"invalid Decide type")
+    return data
 end
 
 local header = deciding and decide() or run()
@@ -570,7 +560,7 @@ end
 local channels = {"x","y","w","h","r","g","b","a","angle"}
 local clips={"clip_x","clip_y","clip_w","clip_h"}
 local function layout(destination, id, rows)
-    local rect = {time=0,angle=0,r=255,g=255,b=255,a=255}
+    local rect = {h=deciding and 0 or nil,time=0,angle=0,r=255,g=255,b=255,a=255}
     -- List geometry comes from its rows. The destination gates the group.
     if rows then rect.x,rect.y,rect.w,rect.h=0,0,1,1 end
     local frames, acc = {}, 0
@@ -632,7 +622,7 @@ local function visible(item, includeTransparent)
     if type(item.timer)=="function" then start=invoke(item.timer)
     elseif item.timer and item.timer~=0 then start=timer(item.timer) end
     if math.type(start)~="integer" or start==off then return false end
-    local time = clock//1000 - start//1000
+    local time = deciding and (clock-start)//1000 or clock//1000 - start//1000
     local frames, loop = item.frames, item.loop
     local last = frames[#frames].time
     if loop==-1 then
@@ -746,139 +736,7 @@ local function sprite(item)
     return r.angle,item.pivot,item.blend,item.filter,r.clip_x,r.clip_y,r.clip_w,r.clip_h,r.r,r.g,r.b,r.a,item.graph,item.fit,item.range or 0,item.position or 0
 end
 
-if playing or result or deciding then
-    local items, seen = {}, {}
-    local laneHeight=skin.note and skin.note.dst[1].h or 0
-    local wanted = {background=true, bga=true, songinfobar=true, songinfobar_center=true,
-                    bg_default_failed=true, bg_default_clear=true, topShadow=true, bottomShadow=true}
-
-    if result then wanted.mainFrame, wanted.whiteBar = true, true end
-    local function scoreDigits(d, value, score)
-        -- Right-aligned unsigned values in the installed result skin.
-        if score < 0 or seen[value.ref] or d.op or d.draw or d.timer then return end
-        local digits = tostring(score)
-        if value.divx ~= 11 or (value.divy or 1) ~= 1 or value.cycle
-            or (value.align or 0) ~= 0 or (value.zeropadding or 0) ~= 0
-            or math.type(value.digit) ~= "integer" or value.digit > 19
-            or #digits > value.digit then return end
-        local source = sources[value.src]
-        local path = source and resolve(source, true)
-        if not path then
-            io.stderr:write("Missing result digit sheet for field ", value.ref, "\n")
-            return
-        end
-        seen[value.ref] = true
-        -- The eleventh cell is artwork, even when the slot is blank.
-        local cell = value.w // value.divx
-        digits=string.rep("B",value.digit-#digits)..digits
-        for i=1,#digits do
-            local part = layout(d, d.id)
-            part.id = "score:" .. value.ref .. ":" .. i
-            part.dx = i - 1
-            part.path = path
-            part.image = {x=value.x + (tonumber(digits:sub(i,i)) or 10)*cell,
-                          y=value.y,w=cell,h=value.h}
-            items[#items+1] = part
-        end
-    end
-    for _, d in ipairs(skin.destination) do
-        local value = result and values[d.id]
-        if value and refs[value.ref] then scoreDigits(d, value, refs[value.ref]) end
-        if wanted[d.id] and not seen[d.id] then
-            items[#items+1] = layout(d, d.id)
-            seen[d.id] = true
-        end
-    end
-    if skin.note then
-        for i, rect in ipairs(skin.note.dst) do
-            items[#items+1] = layout({dst={rect}}, "lane"..i)
-        end
-    end
-    return function(f)
-        settings(f)
-        flags[90],flags[91]=f.clear,not f.clear
-        refs[74],refs[75]=f.notes,f.maxCombo
-        if playing then refs[101],refs[104]=f.ex,f.combo end
-        if playing or result then
-            refs[107]=math.floor(f.level)
-            refs[407]=f.level>0 and f.level<0.1 and 1 or math.floor(f.level*10)%10
-        end
-        local input=(header.input or skin.input or 0)*1000
-        if deciding then
-            timers[1]=clock//1000>input//1000 and (timers[1] or clock) or nil
-        else timers[1]=clock>input and input or nil end
-        timers[2]=f.fade>=0 and f.fade or nil
-        timers[40]=f.ready>=0 and f.ready or nil
-        timers[41]=f.play>=0 and f.play or nil
-        if result then
-            timers[150],timers[151]=0,0
-            if (skin.ranktime or 0)==0 then timers[152]=0 end
-        end
-        shifts[3],shifts[4]=offset(nil),offset(nil)
-        shifts[3].y,shifts[4].y=laneHeight*f.lift,-laneHeight*(1-f.lift)*f.cover
-        tick()
-        for _, item in ipairs(items) do
-            if visible(item) then
-                local src = imageCell(item.image) or {}
-                emit(item.id,item.x+(item.dx or 0)*item.w,item.y,item.w,item.h,"",item.path or "",
-                     src.x or 0,src.y or 0,src.w or -1,src.h or -1,false,0,"",0,0,
-                     0,0,0,0,item.rect.r,item.rect.g,item.rect.b,item.rect.a,false,sprite(item))
-            end
-        end
-        local function ms(key)
-            local n = header[key] or skin[key] or 0
-            assert(math.type(n) == "integer" and n >= 0 and n <= 2147483647, "invalid skin time "..key)
-            return n * 1000
-        end
-        return skin.w,skin.h,entry,nil,nil,nil,nil,nil,ms("input"),ms("scene"),ms("fadeout"),
-               ms("loadstart")+ms("loadend"),ms("playstart"),ms("close"),ms("finishmargin")
-    end
-end
-
-if entry=="courseResult.luaskin" then error("unsupported scene: course result") end
-assert(skin.type == 5 and skin.w > 0 and skin.h > 0, "invalid selection canvas")
-local list = assert(skin.songlist, "missing song list")
-local center = assert(math.tointeger(list.center), "invalid song list center") + 1
-assert(list.liston[center] and list.listoff[center], "missing center row")
-
-local graphs={}
-for _,g in ipairs(skin.judgegraph or {}) do
-    if g.type==0 then graphs[g.id]=1 end
-end
-for _,g in ipairs(skin.bpmgraph or {}) do graphs[g.id]=2 end
 local sliders=index(skin.slider)
-for id,slider in pairs(sliders) do
-    if slider.type==1 then images[id]=slider end
-end
-local elements = {}
-local has_title,has_list = false,false
-for _, d in ipairs(skin.destination) do
-    local ref = texts[d.id] and texts[d.id].ref
-    local title = ref == 10 or ref == 12
-    if list.id and d.id==list.id then
-        has_list=true
-        local ok,item=pcall(layout,d,d.id,true)
-        if ok then
-            item.rows=true
-            elements[#elements+1]=item
-        else report(tostring(item)) end
-    elseif d.dst and (graphs[d.id] or d.id==-100 or texts[d.id] or images[d.id] or selectors[d.id] or values[d.id] or d.draw or d.op) then
-        local ok, item = pcall(layout, d, d.id)
-        if ok then
-            item.title = title
-            item.ref = ref
-            item.hover = d.mouseRect
-            item.fit = d.stretch==1
-            item.graph = graphs[d.id]
-            has_title = has_title or title
-            elements[#elements+1] = item
-        else
-            io.stderr:write(tostring(item), "\n")
-        end
-    end
-end
-assert(has_title, "missing title destination")
-
 local function firstCell(size, divisions)
     if not size or size < 0 then return -1 end
     return size / math.max(1, divisions or 1)
@@ -901,22 +759,6 @@ local function label(item)
             overflow = field(item, definition, "overflow", 0),
             rect = item.rect, filter = item.filter~=0}
 end
-for _, item in ipairs(elements) do
-    if item.ref then item.label = label(item) end
-end
-
-local function rowLabel(index)
-    local entries = list.text or {}
-    for _, i in ipairs({index, 1}) do
-        local d = entries[i]
-        if d and texts[d.id] then
-            local ok, item = pcall(layout, d, d.id)
-            if ok then return label(item) end
-        end
-    end
-end
-local labels = {rowLabel(3),rowLabel(5),rowLabel(7),[5]=rowLabel(9),[6]=rowLabel(10)}
-
 local function paint(item, text, selected, relative)
     local target=selectors[item.key] or images[item.key] or item.image
     if target and target.act then hits[#hits+1]={item=item,target=target} end
@@ -932,40 +774,6 @@ local function paint(item, text, selected, relative)
          field(item, box, "g", 255), field(item, box, "b", 255),
          field(item, box, "a", 255), style.filter or false,sprite(item))
 end
-
-local rows = {}
-for i, row in ipairs(list.listoff) do
-    local d = i == center and list.liston[i] or row
-    local ok, pair = pcall(function()
-        local set = sets[d.id] or {}
-        local pair={}
-        for _,kind in ipairs{1,2,3,5,6} do
-            local fallback=(kind==3 and set[2]) or set[1]
-            pair[kind]=layout(d,set[kind] or fallback or d.id or "row")
-        end
-        return pair
-    end)
-    if ok then rows[i] = pair
-    elseif i == center then error(pair)
-    else
-        io.stderr:write(tostring(pair), "\n")
-        rows[i] = false
-    end
-end
-assert(rows[center], "sparse song list")
-
-local levels={}
-for i,d in ipairs(list.level or {}) do
-    local ok,item=pcall(layout,d,d.id)
-    if ok and values[d.id] then levels[i]=item end
-end
-local bars,lamps={},{}
-for i,d in ipairs(list.lamp or {}) do
-    local ok,item=pcall(layout,d,d.id)
-    if ok then lamps[i]=item end
-end
-local direct={}
-for _,id in ipairs{40,42,55,59,72,74,75,78,301,302,303,304,305,306,307,330,331} do direct[id]=true end
 
 local function observe(item,text,cells)
     local r=item.rect
@@ -1056,6 +864,222 @@ local function widget(item,text)
     if part.rect.a>0 then paint(part,text) end
 end
 
+if playing or result or deciding then
+    local items, seen = {}, {}
+    local laneHeight=skin.note and skin.note.dst[1].h or 0
+    local wanted = {background=true, bga=true, songinfobar=true, songinfobar_center=true,
+                    bg_default_failed=true, bg_default_clear=true, topShadow=true, bottomShadow=true}
+
+    if playing then wanted.fade=true end
+    if result then wanted.mainFrame, wanted.whiteBar = true, true end
+    local function scoreDigits(d, value, score)
+        -- Right-aligned unsigned values in the installed result skin.
+        if score < 0 or seen[value.ref] or d.op or d.draw or d.timer then return end
+        local digits = tostring(score)
+        if value.divx ~= 11 or (value.divy or 1) ~= 1 or value.cycle
+            or (value.align or 0) ~= 0 or (value.zeropadding or 0) ~= 0
+            or math.type(value.digit) ~= "integer" or value.digit > 19
+            or #digits > value.digit then return end
+        local source = sources[value.src]
+        local path = source and resolve(source, true)
+        if not path then
+            io.stderr:write("Missing result digit sheet for field ", value.ref, "\n")
+            return
+        end
+        seen[value.ref] = true
+        -- The eleventh cell is artwork, even when the slot is blank.
+        local cell = value.w // value.divx
+        digits=string.rep("B",value.digit-#digits)..digits
+        for i=1,#digits do
+            local part = layout(d, d.id)
+            part.id = "score:" .. value.ref .. ":" .. i
+            part.dx = i - 1
+            part.path = path
+            part.image = {x=value.x + (tonumber(digits:sub(i,i)) or 10)*cell,
+                          y=value.y,w=cell,h=value.h}
+            items[#items+1] = part
+        end
+    end
+    for _, d in ipairs(skin.destination) do
+        local value = result and values[d.id]
+        if value and refs[value.ref] then scoreDigits(d, value, refs[value.ref]) end
+        if deciding then
+            local item=layout(d,d.id)
+            if texts[d.id] then
+                item.ref=texts[d.id].ref
+                item.label=label(item)
+            end
+            if d.id=="bg" then assert(item.path,"missing Decide background") end
+            items[#items+1]=item
+        elseif wanted[d.id] and not seen[d.id] and (d.id~="fade" or not d.timer) then
+            items[#items+1] = layout(d, d.id)
+            seen[d.id] = true
+        end
+    end
+    if deciding then assert(#items>0,"empty Decide composition") end
+    if skin.note then
+        for i, rect in ipairs(skin.note.dst) do
+            items[#items+1] = layout({dst={rect}}, "lane"..i)
+        end
+    end
+    return function(f)
+        settings(f)
+        flags[90],flags[91]=f.clear,not f.clear
+        refs[74],refs[75]=f.notes,f.maxCombo
+        if playing then refs[101],refs[104]=f.ex,f.combo end
+        if playing or result then
+            refs[107]=math.floor(f.level)
+            refs[407]=f.level>0 and f.level<0.1 and 1 or math.floor(f.level*10)%10
+        end
+        local input=(header.input or skin.input or 0)*1000
+        if deciding then
+            timers[1]=f.inputStart>=0 and f.inputStart or
+                      (clock//1000>input//1000 and (timers[1] or clock) or nil)
+            metadata=f.chart
+            local difficulty=metadata and metadata.chartDifficulty or 0
+            for i=0,5 do
+                flags[150+i]=difficulty==i
+                refs[44+i]=metadata and difficulty==i and metadata.level or 0
+            end
+            flags[191]=metadata and metadata.stage or false
+            flags[190]=not flags[191]
+            hits={}
+        else timers[1]=clock>input and input or nil end
+        timers[2]=f.fade>=0 and f.fade or nil
+        timers[40]=f.ready>=0 and f.ready or nil
+        timers[41]=f.play>=0 and f.play or nil
+        if result then
+            timers[150],timers[151]=0,0
+            if (skin.ranktime or 0)==0 then timers[152]=0 end
+        end
+        shifts[3],shifts[4]=offset(nil),offset(nil)
+        shifts[3].y,shifts[4].y=laneHeight*f.lift,-laneHeight*(1-f.lift)*f.cover
+        tick()
+        for _, item in ipairs(items) do
+            if deciding then
+                item.observe=f.observe
+                if visible(item,true) and (item.key~=-100 or flags[191]) then
+                    local text=""
+                    if item.ref and metadata then
+                        if item.ref==10 then text=metadata.title
+                        elseif item.ref==11 then text=metadata.subtitle
+                        elseif item.ref==12 then
+                            text=metadata.title..(metadata.subtitle~="" and " "..metadata.subtitle or "")
+                        elseif item.ref==1003 then text=metadata.tableLabel
+                        elseif item.ref>=13 and item.ref<=16 then text=selectionText(item.ref) end
+                    end
+                    if not item.ref or text~="" then widget(item,text) end
+                end
+            elseif visible(item) then
+                local src = imageCell(item.image) or {}
+                emit(item.id,item.x+(item.dx or 0)*item.w,item.y,item.w,item.h,"",item.path or "",
+                     src.x or 0,src.y or 0,src.w or -1,src.h or -1,false,0,"",0,0,
+                     0,0,0,0,item.rect.r,item.rect.g,item.rect.b,item.rect.a,false,sprite(item))
+            end
+        end
+        local function ms(key)
+            local n = header[key] or skin[key] or 0
+            assert(math.type(n) == "integer" and n >= 0 and n <= 2147483647, "invalid skin time "..key)
+            return n * 1000
+        end
+        return skin.w,skin.h,entry,nil,nil,nil,nil,nil,ms("input"),ms("scene"),ms("fadeout"),
+               ms("loadstart")+ms("loadend"),ms("playstart"),ms("close"),ms("finishmargin")
+    end
+end
+
+if entry=="courseResult.luaskin" then error("unsupported scene: course result") end
+assert(skin.type == 5 and skin.w > 0 and skin.h > 0, "invalid selection canvas")
+local list = assert(skin.songlist, "missing song list")
+local center = assert(math.tointeger(list.center), "invalid song list center") + 1
+assert(list.liston[center] and list.listoff[center], "missing center row")
+
+local graphs={}
+for _,g in ipairs(skin.judgegraph or {}) do
+    if g.type==0 then graphs[g.id]=1 end
+end
+for _,g in ipairs(skin.bpmgraph or {}) do graphs[g.id]=2 end
+for id,slider in pairs(sliders) do
+    if slider.type==1 then images[id]=slider end
+end
+local elements = {}
+local has_title,has_list = false,false
+for _, d in ipairs(skin.destination) do
+    local ref = texts[d.id] and texts[d.id].ref
+    local title = ref == 10 or ref == 12
+    if list.id and d.id==list.id then
+        has_list=true
+        local ok,item=pcall(layout,d,d.id,true)
+        if ok then
+            item.rows=true
+            elements[#elements+1]=item
+        else report(tostring(item)) end
+    elseif d.dst and (graphs[d.id] or d.id==-100 or texts[d.id] or images[d.id] or selectors[d.id] or values[d.id] or d.draw or d.op) then
+        local ok, item = pcall(layout, d, d.id)
+        if ok then
+            item.title = title
+            item.ref = ref
+            item.hover = d.mouseRect
+            item.fit = d.stretch==1
+            item.graph = graphs[d.id]
+            has_title = has_title or title
+            elements[#elements+1] = item
+        else
+            io.stderr:write(tostring(item), "\n")
+        end
+    end
+end
+assert(has_title, "missing title destination")
+
+for _, item in ipairs(elements) do
+    if item.ref then item.label = label(item) end
+end
+
+local function rowLabel(index)
+    local entries = list.text or {}
+    for _, i in ipairs({index, 1}) do
+        local d = entries[i]
+        if d and texts[d.id] then
+            local ok, item = pcall(layout, d, d.id)
+            if ok then return label(item) end
+        end
+    end
+end
+local labels = {rowLabel(3),rowLabel(5),rowLabel(7),[5]=rowLabel(9),[6]=rowLabel(10)}
+
+local rows = {}
+for i, row in ipairs(list.listoff) do
+    local d = i == center and list.liston[i] or row
+    local ok, pair = pcall(function()
+        local set = sets[d.id] or {}
+        local pair={}
+        for _,kind in ipairs{1,2,3,5,6} do
+            local fallback=(kind==3 and set[2]) or set[1]
+            pair[kind]=layout(d,set[kind] or fallback or d.id or "row")
+        end
+        return pair
+    end)
+    if ok then rows[i] = pair
+    elseif i == center then error(pair)
+    else
+        io.stderr:write(tostring(pair), "\n")
+        rows[i] = false
+    end
+end
+assert(rows[center], "sparse song list")
+
+local levels={}
+for i,d in ipairs(list.level or {}) do
+    local ok,item=pcall(layout,d,d.id)
+    if ok and values[d.id] then levels[i]=item end
+end
+local bars,lamps={},{}
+for i,d in ipairs(list.lamp or {}) do
+    local ok,item=pcall(layout,d,d.id)
+    if ok then lamps[i]=item end
+end
+local direct={}
+for _,id in ipairs{40,42,55,59,72,74,75,78,301,302,303,304,305,306,307,330,331} do direct[id]=true end
+
 local graph=list.graph
 local source=graph and index(skin.graph)[graph.id]
 local lampGraph=source and source.type==-1 and layout(graph,graph.id)
@@ -1138,6 +1162,10 @@ local function paintRows(display,f)
 end
 
 return function(f,step,action,x,y,direction)
+    if action=="resume" then
+        timers,panel={[11]=0},0
+        for _,event in pairs(events) do event.last=nil end
+    end
     settings(f)
     local now,activePanel=clock,f.panel
     pending=nil

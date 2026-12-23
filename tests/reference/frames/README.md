@@ -126,3 +126,33 @@ python3 -B "$D/layers.py" compare "$OUT/layer-native" "$OUT/layer-gl" "$WORK"
 ```
 
 The filter uses trace IDs with image cells, text or digit arrays, including the black fill and explicit background and score aliases. It never reads pixel differences to choose layers. Java still prepares the scene. The disposable native build skips the hard-coded stage overlays after drawing skin objects. Five terminal scene changes have empty masks and are excluded from the pixel count. Check that the report covers 43 selection, 17 Decide, 25 play and 24 result pairs. Keep the ordinary comparison and its raw metadata unchanged. The [audit](../../../docs/specs/skin-evaluation.md#isolating-the-shared-draw-path) lists exclusions and scene owners.
+
+## Decide composition (#85)
+
+Use the original 19 Decide samples and unchanged reference setup above.
+Decide now saves one record per dispatched destination, including transparent
+sprites and complete digit cells. The native scene files also record the
+drawn scene and elapsed microseconds. Input starts the fade after the current
+draw. Timeout starts it before drawing. On the two terminal commands, capture
+the incoming scene at zero. This supersedes the outgoing snapshot method for
+Decide. The offline probe reconstructs the incoming scene and does not test
+the window system. The simulated DecideReturnAndCarry test keeps the same
+selection instance across cancellation, a row change and a second launch.
+
+The comparison below uses the pinned revision above and the original eight
+taps fixture. All scenes and clocks matched. Counts use the RGB rule above.
+
+| State | Scene | Pixels over tolerance | Dispatch differences |
+| --- | --- | ---: | --- |
+| entry-0, input-699/700/701 | Decide | 0 | None |
+| timeout-2999 | Decide | 6 | None |
+| timeout-3000/3001 | Decide | 0 | None |
+| skip and cancel at 700/701/702/1200/1201 | Decide | 0 | None |
+| skip-1202 | Play | 0 | 15 missing, 8 extra |
+| cancel-1202 | Selection | 0 | 24 missing, 26 extra, one changed and order |
+
+The six pixels lie in the lower left grid cell along a moving diagonal
+at a texture column boundary. Keep them as failures. The incoming play
+scene still uses native lane primitives. Returning to a selected song in
+the probe also differs from the reference's selection setup after direct
+Decide entry. Neither incoming dispatch list is equivalent.

@@ -276,7 +276,7 @@ void applyVolume(audio::Song &song, int volume) {
 void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
          const bms::Source &source, const std::string &chartId,
          const settings::Options &options, settings::Editor *editor,
-         int confirmation, bool pad) {
+         int confirmation, bool pad, std::string tableLabel) {
   auto seed = std::random_device{}();
   std::seed_seq lanes{seed, 0x4c414e45u};
   std::mt19937 rng(lanes);
@@ -326,6 +326,11 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
     auto &song = *samples;
     bool assisted = timeline.assisted(next.mode, next.options.view.assist);
     Stage stage;
+    if (next.screen == Screen::Decide) {
+      stage.decided.emplace(chart, false);
+      stage.decided->tableLabel = std::move(tableLabel);
+      stage.decided->loadStage(chart, path.parent_path());
+    }
     Attempt attempt(timeline, song, mapping, next.options.view);
     auto &s = attempt.view;
     if (next.screen == Screen::Result)
@@ -441,7 +446,7 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
       auto command = attempt.flow.advance(s, now);
       if (attempt.flow.ready >= 0)
         s.skin.ready = attempt.flow.ready - attempt.flow.since;
-      if (attempt.flow.fade >= 0)
+      if (s.screen != Screen::Decide && attempt.flow.fade >= 0)
         s.skin.fade = attempt.flow.fade - attempt.flow.since;
       if (command == Command::Leave)
         return;

@@ -39,7 +39,7 @@ uint32_t composite(uint32_t dst, Color src, SDL_Color tint, int blend,
     switch (blend) {
     case 2:
     case 3:
-      value = d + s * alpha / 255.;
+      value = d + std::round(s) * std::round(alpha) / 255.;
       break;
     case 4:
       value = d * s / 255.;
@@ -48,7 +48,10 @@ uint32_t composite(uint32_t dst, Color src, SDL_Color tint, int blend,
       value = (255 - d) * s / 255.;
       break;
     default:
-      value = d + (s - d) * alpha / 255.;
+      // RGBA8 blending rounds the source and destination products separately.
+      const auto a = std::round(alpha);
+      value = std::round(std::round(s) * a / 255.) +
+              std::round(d * (255 - a) / 255.);
     }
     return unsigned(std::min(255., value) + .5) << shift;
   };
@@ -169,21 +172,20 @@ void Target::draw(const Sheet &sheet, const Element &e, bool glyph,
         uint32_t p = src[columns[i]];
         if (!(p >> 24))
           continue;
-        // Keep the packed 7-bit vertex alpha exact. Even the additive
-        // numerator fits uint32_t (2 * 255^3 * 127 plus rounding).
+        // Expand packed vertex alpha before rounding to framebuffer bytes.
         constexpr unsigned full = 255 * 127;
         unsigned alpha = (p >> 24) * (tint.a >> 1);
         if (copy && alpha == full && e.blend != 2) {
           dst[i] = p;
           continue;
         }
-        unsigned keep = e.blend == 2 ? full : full - alpha;
+        unsigned a = (alpha + 63) / 127;
+        unsigned keep = e.blend == 2 ? 255 : 255 - a;
         uint32_t background = dst[i];
         auto mix = [&](int bit, unsigned scale) {
-          constexpr unsigned denominator = full * 255;
-          unsigned sum = (p >> bit & 255) * scale * alpha +
-                         (background >> bit & 255) * keep * 255;
-          unsigned value = (sum + denominator / 2) / denominator;
+          unsigned src = ((p >> bit & 255) * scale + 127) / 255;
+          unsigned value = (src * a + 127) / 255 +
+                           ((background >> bit & 255) * keep + 127) / 255;
           return std::min(255u, value) << bit;
         };
         dst[i] =

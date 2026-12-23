@@ -127,8 +127,15 @@ Command Flow::advance(Snapshot &s, int64_t now) {
       fade = now;
     earlyResult = 0;
   }
-  if (decide && fade < 0 && elapsed / 1000 > timing.scene / 1000)
+  if (decide && s.skin.inputStart < 0 && elapsed / 1000 > timing.input / 1000)
+    s.skin.inputStart = elapsed;
+  // Timeout is processed before drawing, input after drawing.
+  if (decide && fade >= 0)
+    s.skin.fade = fade - since;
+  if (decide && fade < 0 && elapsed / 1000 > timing.scene / 1000) {
     fade = now;
+    s.skin.fade = elapsed;
+  }
   if (fade < 0 && decide && elapsed / 1000 > timing.input / 1000) {
     cancelled = pressed(Leave) || chord;
     if (cancelled || pressed(Key1) || pressed(Key3) || pressed(Key5) ||
