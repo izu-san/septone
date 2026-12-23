@@ -194,10 +194,11 @@ struct Timing {
     int value;
     size_t line;
     std::optional<size_t> note;
+    int lane = -1;
   };
   double bpm = 0;
   std::array<double, 1000> scale;
-  std::map<int, double> tempos, stops;
+  std::map<int, double> tempos, stops, rates;
   std::vector<Event> events;
   Timing() { scale.fill(1); }
   static double decimal(View s, size_t line, bool zero = false) {
@@ -211,7 +212,16 @@ struct Timing {
     fail(line, "invalid timing value");
   }
   void header(View cmd, View raw, View arg, int base, size_t line) {
-    if (cmd == "BPM")
+    if (cmd.starts_with("SCROLL")) {
+      if (cmd.size() != 8)
+        fail(line, "invalid SCROLL ID");
+      auto rate = decimal(arg, line, true);
+      if (rate > 100)
+        fail(line, "unsupported SCROLL rate");
+      rates[id(raw.substr(6, 2), line, base)] = rate;
+    } else if (cmd.starts_with("SPEED"))
+      fail(line, "unsupported SPEED");
+    else if (cmd == "BPM")
       bpm = decimal(arg, line);
     else if (cmd.starts_with("BPM") && cmd.size() == 5)
       tempos[id(raw.substr(3, 2), line, base)] = decimal(arg, line);
@@ -220,12 +230,29 @@ struct Timing {
   }
   // Called after channel() validates the measure prefix.
   void add(View s, int base, size_t line) {
-    if (s[3] != '0' || !View("12346789").contains(s[4]))
+    auto data = trim(s.substr(6));
+    bool rests = !data.empty() && data.size() % 2 == 0 &&
+                 data.find_first_not_of('0') == View::npos;
+    char kind = s[4];
+    int lane = -1;
+    if (upper(s[3]) == 'S' && upper(s[4]) == 'C')
+      kind = 'S';
+    else if (upper(s[3]) == 'S' && upper(s[4]) == 'P') {
+      if (rests)
+        return;
+      fail(line, "unsupported SP");
+    } else if (s[3] == '3' || upper(s[3]) == 'D') {
+      if (rests)
+        return;
+      auto index = View("12345896").find(s[4]);
+      if (index == View::npos)
+        fail(line, "unsupported event lane");
+      lane = int(index);
+      kind = s[3] == '3' ? 'H' : 'D';
+    } else if (s[3] != '0' || !View("12346789").contains(s[4]))
       return;
     uint32_t bar = 0;
     std::from_chars(s.data(), s.data() + 3, bar);
-    auto data = trim(s.substr(6));
-    char kind = s[4];
     if (kind == '2') {
       scale[bar] = decimal(data, line);
       return;
@@ -249,12 +276,12 @@ struct Timing {
           fail(line, "invalid hex BPM");
         std::from_chars(pair.data(), pair.data() + 2, value, 16);
       } else
-        value = id(pair, line, base);
+        value = id(pair, line, kind == 'D' ? 36 : base);
       if (!value)
         continue;
       if (events.size() >= 1000000)
         fail(line, "too many timeline events");
-      events.push_back({{bar, i, count}, kind, value, line, {}});
+      events.push_back({{bar, i, count}, kind, value, line, {}, lane});
     }
   }
   void finish(Chart &chart) {
@@ -294,7 +321,15 @@ struct Timing {
       double pos = double(e.pos.numerator) / e.pos.denominator;
       advance((pos - prev) * scale[bar]);
       prev = pos;
-      if (e.kind == '3') {
+      if (e.lane >= 0) {
+        bool mine = e.kind == 'D';
+        chart.events.push_back({std::llround(us), e.lane, mine ? 0 : e.value,
+                                mine ? double(e.value) : 0.});
+      } else if (e.kind == 'S') {
+        if (!rates.contains(e.value))
+          fail(e.line, "undefined SCROLL ID");
+        chart.rates.emplace_back(std::llround(us), rates.at(e.value));
+      } else if (e.kind == '3') {
         bpm = e.value;
         chart.tempo.push_back({std::llround(us), bpm});
       } else if (e.kind == '8' || e.kind == '9') {
@@ -540,9 +575,32 @@ Chart parse(View text, uint32_t branchSeed, bool playback) {
   chart.rules.resolve(chart.rules.count(chart.notes), rankLine);
   if (playback)
     timing.finish(chart);
+  chart.validateEvents();
   return chart;
 }
 
+void Chart::validateEvents() {
+  if (events.empty())
+    return;
+  auto order = [](auto &e) { return std::tuple(e.time, e.lane, e.damage > 0); };
+  std::ranges::sort(events, {}, order);
+  std::array<int64_t, 8> occupied;
+  occupied.fill(-1);
+  size_t next = 0;
+  const LaneEvent *previous = nullptr;
+  for (auto &event : events) {
+    while (next < notes.size() && times.at(next).first <= event.time) {
+      auto [head, tail] = times[next];
+      occupied.at(notes[next++].lane) = tail.value_or(head);
+    }
+    if ((previous && order(*previous) == order(event)) ||
+        (event.damage && occupied.at(event.lane) >= event.time))
+      throw std::runtime_error(
+          std::format("conflicting lane event on lane {} at {} us",
+                      event.lane + 1, event.time));
+    previous = &event;
+  }
+}
 Source source(const std::filesystem::path &path) {
   auto ext = path.extension().string();
   std::ranges::transform(ext, ext.begin(), upper);

@@ -33,6 +33,7 @@ struct Snapshot {
   }
   bool hidden = false, loss = false;
   std::optional<scoring::Outcome> last;
+  std::optional<scoring::Tick> gaugeTick;
   std::optional<int64_t> miss;
   history::Lines records{};
   ResultScores scores;
@@ -98,7 +99,10 @@ class Attempt {
   void edge(int lane, bool down, int64_t us, bool silent, int direction,
             bool otherHeld = false);
   void scratch(int attack, int64_t us, bool silent = false);
-  size_t seen = 0;
+  size_t seen = 0, nextMine = 0;
+  unsigned pressure = 0;
+  void advanceJudge(int64_t);
+  void emptyKey(int lane, int64_t at, int64_t time);
 
 public:
   Flow flow;

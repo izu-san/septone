@@ -11,6 +11,7 @@ struct Song {
   std::map<std::filesystem::path, std::vector<float>> pcm;
   std::vector<std::pair<int64_t, Clip>> bgm;
   std::array<std::map<int64_t, Group>, 16> keys;
+  std::array<std::map<int64_t, Group>, 8> hidden, mines;
   Song() = default;
   Song(Song &&) = default;
 };
@@ -77,6 +78,8 @@ public:
   void retry();
   std::optional<int64_t> edge(int lane, bool up, int64_t captureUs,
                               int offsetUs, bool audition = true);
+  void auditionKey(int lane, bool up, int64_t scheduled, int64_t time);
+  void extra(int lane, bool mine, int64_t scheduled, int64_t time);
   void endpoint(int lane, bool up, int64_t scheduled, int64_t time,
                 std::optional<bool> mute = {});
   void mix(std::span<float> stereo, int64_t presentationUs);

@@ -182,15 +182,21 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
       if (s.displayedGraph)
         s.graph = *s.displayedGraph;
       int active = initial == Screen::Result ? s.graph
+                   : s.gaugeTick             ? int(s.gaugeTick->active)
                    : s.last                  ? int(s.last->active)
                                              : s.options.view.gauge;
-      int gauge = s.last ? int(s.last->levels[active]) : active < 3 ? 20 : 100;
+      int gauge = s.gaugeTick  ? int(s.gaugeTick->levels[active])
+                  : s.last     ? int(s.last->levels[active])
+                  : active < 3 ? 20
+                               : 100;
       auto frame = s.skin;
       frame.ex = ex;
       frame.clear = s.lamp != scoring::Lamp::Failed;
       frame.scratch = (s.held & 128) != 0;
       frame.combo = s.last ? s.last->combo : 0;
-      frame.gauge = s.last ? s.last->levels[active] : gauge;
+      frame.gauge = s.gaugeTick ? s.gaugeTick->levels[active]
+                    : s.last    ? s.last->levels[active]
+                                : gauge;
       frame.gaugeType = active;
       frame.notes = t.judgments;
       const auto &view = s.options.view;
@@ -299,7 +305,7 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
         auto first = std::ranges::lower_bound(t.notes, display, {},
                                               &scoring::Note::start);
         // Include holds whose heads have passed the line.
-        auto note = [&](const scoring::Note &n) {
+        auto note = [&](const scoring::Note &n, bool mine = false) {
           auto i = mapping[n.lane];
           auto &lane = items.at("lane" + number(i + 1));
           auto y = [&](int64_t time) {
@@ -307,26 +313,43 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
                    lane.h *
                        (lift + (1 - lift) * std::clamp(offset(time), 0., 1.));
           };
+          SDL_FRect clip{lane.x, float(lane.y + lane.h * lift), lane.w,
+                         float(lane.h * (1 - lift))};
           auto tile = [&](std::string kind, double pos, double height = 0) {
             auto it = items.find(kind + number(i + 1));
             if (it == items.end() || it->second.path.empty())
-              return;
+              return false;
             auto e = it->second;
             e.y = pos;
             if (height > 0)
               e.h = height;
-            e.clip = {lane.x, float(lane.y + lane.h * lift), lane.w,
-                      float(lane.h * (1 - lift))};
+            e.clip = clip;
             auto &sheet = sheets.try_emplace(e.path, e.path).first->second;
             if (sheet.pixels.empty()) {
               if (missing.insert(e.path).second)
                 std::fprintf(stderr, "Missing lane sheet for %s\n",
                              e.id.c_str());
-              return;
+              return false;
             }
             target.draw(sheet, e);
+            return true;
           };
           auto bottom = y(n.start);
+          if (mine) {
+            if (!tile("mine", bottom)) {
+              // Keep damaging objects visible even on skins without mine art.
+              static const skin::Sheet warning(0xffff3030u);
+              Element marker{};
+              marker.x = lane.x;
+              marker.y = bottom;
+              marker.w = lane.w;
+              marker.h = 18;
+              marker.sw = marker.sh = 1;
+              marker.clip = clip;
+              target.draw(warning, marker);
+            }
+            return;
+          }
           if ((v.assist & 16) && s.last &&
               s.last->note == size_t(&n - t.notes.data()) &&
               items.contains("processed" + number(i + 1))) {
@@ -366,6 +389,10 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
           } else
             tile("note", bottom);
         };
+        for (auto it = std::ranges::lower_bound(t.mines, display, {},
+                                                &bms::LaneEvent::time);
+             it != t.mines.end() && offset(it->time) <= 1; ++it)
+          note({it->lane, it->time}, true);
         if (passed > first) {
           passed = t.notes.begin();
           holds = {};

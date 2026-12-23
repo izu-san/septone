@@ -78,7 +78,7 @@ Song prepare(const bms::Chart &chart, const fs::path &dir) {
   Song s;
   size_t budget = (1ull << 30) / sizeof(float);
   std::map<int, Clip> loaded;
-  for (auto &e : chart.pulses ? chart.pulses->sounds : chart.timed) {
+  auto load = [&](const bms::SoundEvent &e, Group *group) {
     auto it = chart.wav.find(e.channel);
     auto label = "channel " + std::to_string(e.channel);
     if (it != chart.wav.end())
@@ -101,7 +101,7 @@ Song prepare(const bms::Chart &chart, const fs::path &dir) {
         } else
           s.warnings.push_back(label + ": missing file");
       }
-      Group *group = nullptr;
+
       if (e.note) {
         auto lane = chart.notes.at(*e.note).lane;
         if (lane < 0 || lane >= 8)
@@ -111,7 +111,7 @@ Song prepare(const bms::Chart &chart, const fs::path &dir) {
       }
       Clip clip = entry->second;
       if (clip.empty())
-        continue;
+        return;
       auto offset = frame(e.offsetUs);
       if (offset < 0 || size_t(offset) >= clip.size() / 2)
         throw std::runtime_error("slice outside audio");
@@ -129,6 +129,14 @@ Song prepare(const bms::Chart &chart, const fs::path &dir) {
     } catch (const std::exception &ex) {
       throw std::runtime_error(label + ": " + ex.what());
     }
+  };
+  for (auto &e : chart.pulses ? chart.pulses->sounds : chart.timed)
+    load(e, nullptr);
+  for (auto &e : chart.events) {
+    if (!e.sound && !chart.wav.contains(0))
+      continue;
+    auto &groups = e.damage ? s.mines : s.hidden;
+    load({0, e.sound, {}, false, e.time, 0, {}}, &groups.at(e.lane)[e.time]);
   }
   return s;
 }
@@ -160,16 +168,28 @@ std::optional<int64_t> Engine::edge(int lane, bool up, int64_t captureUs,
   if (!active())
     return {};
   auto us = previous = std::max(previous, captureUs - anchor.load() + offsetUs);
-  const auto &groups = song.keys.at(lane + 8 * up);
-  if (audition && !groups.empty()) {
-    auto it = groups.lower_bound(us);
-    if (it != groups.begin() &&
-        (it == groups.end() || us - std::prev(it)->first <= it->first - us))
-      --it;
-    if (!it->second.empty() && !commands.push({frame(us), &it->second}))
-      lost = true;
-  }
+  if (audition)
+    auditionKey(lane, up, us, us);
   return us;
+}
+void Engine::auditionKey(int lane, bool up, int64_t scheduled, int64_t time) {
+  const auto &groups = song.keys.at(lane + 8 * up);
+  if (!active() || groups.empty())
+    return;
+  auto it = groups.lower_bound(scheduled);
+  if (it != groups.begin() &&
+      (it == groups.end() ||
+       scheduled - std::prev(it)->first <= it->first - scheduled))
+    --it;
+  if (!it->second.empty() && !commands.push({frame(time), &it->second}))
+    lost = true;
+}
+void Engine::extra(int lane, bool mine, int64_t scheduled, int64_t time) {
+  const auto &groups = (mine ? song.mines : song.hidden).at(lane);
+  auto it = groups.find(scheduled);
+  if (active() && it != groups.end() && !it->second.empty() &&
+      !commands.push({frame(time), &it->second}))
+    lost = true;
 }
 void Engine::endpoint(int lane, bool up, int64_t scheduled, int64_t time,
                       std::optional<bool> mute) {

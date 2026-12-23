@@ -22,6 +22,41 @@ void Attempt::input(int lane, bool down, int64_t captureUs, bool focus) {
     return;
   edge(lane, down, captureUs, focus, lane == 7 && lastAttack < 0 ? -1 : 1);
 }
+void Attempt::advanceJudge(int64_t time) {
+  while (nextMine < timeline.mines.size() &&
+         timeline.mines[nextMine].time <= time) {
+    const auto &mine = timeline.mines[nextMine++];
+    judge.advance(mine.time);
+    if (judge.result().stopped)
+      break;
+    if (pressure & (1u << mine.lane)) {
+      judge.mine(mine.time, mine.damage);
+      engine.extra(mine.lane, true, mine.time, mine.time);
+      if (judge.result().stopped)
+        break;
+    }
+  }
+  judge.advance(time);
+}
+void Attempt::emptyKey(int lane, int64_t at, int64_t time) {
+  auto &sounds = timeline.assignments.at(lane);
+  if (sounds.empty()) {
+    engine.auditionKey(lane, false, time, time);
+    return;
+  }
+  auto it = sounds.lower_bound(at);
+  if (it != sounds.begin())
+    --it;
+  else
+    while (it != sounds.end() && it->second == Timeline::Sound::Hidden)
+      ++it;
+  if (it == sounds.end() || it->second == Timeline::Sound::Mine)
+    return;
+  if (it->second == Timeline::Sound::Head)
+    engine.auditionKey(lane, false, it->first, time);
+  else
+    engine.extra(lane, false, it->first, time);
+}
 void Attempt::edge(int lane, bool down, int64_t captureUs, bool focus,
                    int direction, bool otherHeld) {
   unsigned bit = 1u << lane;
@@ -30,7 +65,11 @@ void Attempt::edge(int lane, bool down, int64_t captureUs, bool focus,
     if (*time <= watermark)
       view.loss = true;
     auto at = std::max(*time, watermark + 1);
-    judge.advance(at - 1);
+    advanceJudge(at - 1);
+    if (down || otherHeld)
+      pressure |= 1u << src;
+    else
+      pressure &= ~(1u << src);
     auto held = judge.heldNote(src);
     bool charge = held && timeline.notes[*held].type != bms::Hold::LN;
     auto &early = earlyAudio[src];
@@ -53,6 +92,14 @@ void Attempt::edge(int lane, bool down, int64_t captureUs, bool focus,
       if (!focus)
         engine.endpoint(src, event.tail, event.tail ? *note.end : note.start,
                         *time);
+    } else if (down && !focus && !charge && !early && !judge.passing(src)) {
+      if (trace.size() > before)
+        engine.auditionKey(src, false, timeline.notes[trace.back().note].start,
+                           *time);
+      else if (auto head = judge.heldNote(src))
+        engine.auditionKey(src, false, timeline.notes[*head].start, *time);
+      else
+        emptyKey(src, at, *time);
     } else if (!charge && !focus && ((!early && !judge.passing(src)) || hit) &&
                (down || held || !(timeline.rules.cn || timeline.rules.hcn)))
       engine.edge(src, !down, captureUs, 0);
@@ -88,7 +135,7 @@ void Attempt::scratch(int attack, int64_t us, bool silent) {
   // A second direction cannot take ownership of an ordinary long note.
   if (judge.holdingScratch()) {
     if (auto time = engine.edge(7, false, us, 0, false))
-      judge.advance(std::max(*time, watermark + 1) - 1);
+      advanceJudge(std::max(*time, watermark + 1) - 1);
   }
   if (auto index = judge.heldNote(7);
       index && timeline.notes[*index].type != bms::Hold::LN) {
@@ -243,7 +290,7 @@ void Snapshot::advanceTimers(const Timeline &timeline, bool laneActive) {
         laneActive ? timeline.segment(std::max<int64_t>(0, now)).running : 0.;
     bpm = std::clamp(bpm, 0., 1000000.);
     rhythmOrigin += int64_t((skin.us - previousPlayTick) * (1 - bpm / 60.));
-    if (now >= 0 && timeline.distance(now) >= nextMeasure) {
+    if (now >= 0 && timeline.musicalDistance(now) >= nextMeasure) {
       ++nextMeasure;
       rhythmOrigin = skin.us;
     }
@@ -259,7 +306,7 @@ void Attempt::tick(int64_t nowUs) {
   expireMotion(nowUs);
   view.now = std::max(view.now, engine.songTime(nowUs));
   watermark = std::max(watermark, view.now - 20000);
-  judge.advance(watermark);
+  advanceJudge(watermark);
   auto &result = judge.result();
   if (!seen && view.options.view.gauge >= 3)
     view.skin.maximum = 1;
@@ -285,18 +332,24 @@ void Attempt::tick(int64_t nowUs) {
       view.skin.holds[lane] =
           view.heldNotes[lane] ? view.skin.presses[lane] : 0;
     }
-  if (view.last && !result.ticks.empty() &&
-      result.ticks.back().time > view.last->time) {
-    view.last->levels = result.ticks.back().levels;
-    view.last->active = result.ticks.back().active;
-    if (view.last->levels[int(view.last->active)] < 100)
+  view.gaugeTick.reset();
+  if (!result.ticks.empty() && result.ticks.back().judgments == seen) {
+    auto &tick = result.ticks.back();
+    view.gaugeTick = tick;
+    if (view.last) {
+      view.last->levels = tick.levels;
+      view.last->active = tick.active;
+    }
+    if (tick.levels[int(tick.active)] < 100)
       view.skin.maximum = 0;
     else if (!view.skin.maximum)
       view.skin.maximum = view.skin.us + 1;
   }
   view.loss |= engine.lost || engine.overloaded;
   if (result.stopped || watermark >= timeline.finish) {
-    view.graph = view.last ? int(view.last->active) : view.options.view.gauge;
+    view.graph = view.gaugeTick ? int(view.gaugeTick->active)
+                 : view.last    ? int(view.last->active)
+                                : view.options.view.gauge;
     auto margin =
         timeline.notes.empty()
             ? 0
@@ -312,8 +365,7 @@ void Attempt::tick(int64_t nowUs) {
                              : std::array<float, 6>{20, 20, 20, 100, 100, 100};
       while (tick < result.ticks.size() && result.ticks[tick].time <= time)
         ++tick;
-      if (tick && (!cursor ||
-                   result.ticks[tick - 1].time > result.trace[cursor - 1].time))
+      if (tick && result.ticks[tick - 1].judgments == cursor)
         (*samples)[i] = result.ticks[tick - 1].levels;
     }
     view.levels = std::move(samples);

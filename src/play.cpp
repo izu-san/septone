@@ -7,9 +7,19 @@ const Timeline::Segment &Timeline::segment(int64_t time) const {
   auto it = std::ranges::upper_bound(scroll, time, {}, &Segment::time);
   return it == scroll.begin() ? scroll.front() : *std::prev(it);
 }
-double Timeline::distance(int64_t time) const {
+double Timeline::musicalDistance(int64_t time) const {
   auto &s = segment(time);
   return s.bars + (time - s.time) * s.bpm / 240000000.;
+}
+double Timeline::distance(int64_t time) const {
+  auto it = std::ranges::upper_bound(rates, time, {}, &Rate::time);
+  double bars = musicalDistance(time);
+  if (it == rates.begin())
+    return !rates.empty() && rates.front().time == 0
+               ? bars * rates.front().multiplier
+               : bars;
+  auto &r = *std::prev(it);
+  return r.position + (bars - r.bars) * r.multiplier;
 }
 Timeline::Timeline(const bms::Chart &chart, int assist)
     : rules(chart.rules), images(chart.images) {
@@ -21,7 +31,7 @@ Timeline::Timeline(const bms::Chart &chart, int assist)
     if (!std::isfinite(bpm) || bpm < 0 || (scroll.empty() && bpm == 0) ||
         (!scroll.empty() && us < scroll.back().time))
       throw UnsupportedRules("Invalid scroll timing");
-    double bars = scroll.empty() ? 0 : distance(us);
+    double bars = scroll.empty() ? 0 : musicalDistance(us);
     if (scroll.empty())
       base.fill(bpm);
     if (bpm > 0) {
@@ -82,6 +92,29 @@ Timeline::Timeline(const bms::Chart &chart, int assist)
     if (scroll[i].bpm != initial)
       variableSpeed = true;
   }
+  for (auto [time, rate] : chart.rates) {
+    if (!rates.empty() && rates.back().time == time)
+      rates.back().multiplier = rate;
+    else
+      rates.push_back({time, rate, musicalDistance(time), distance(time)});
+  }
+  double startRate =
+      !rates.empty() && rates.front().time == 0 ? rates.front().multiplier : 1.;
+  for (auto &r : rates)
+    if (r.multiplier != startRate)
+      variableSpeed = true;
+  for (auto &e : chart.events) {
+    if (e.damage) {
+      hasMines = true;
+      if (assist & 64)
+        continue;
+      mines.push_back(e);
+      finish = std::max(finish, e.time);
+    }
+    assignments.at(e.lane)[e.time] = e.damage ? Sound::Mine : Sound::Hidden;
+  }
+  for (auto &n : notes)
+    assignments.at(n.lane)[n.start] = Sound::Head;
   if (assist & 8)
     for (auto &n : notes) {
       n.end.reset();
@@ -93,6 +126,7 @@ Timeline::Timeline(const bms::Chart &chart, int assist)
     double bpm = segment(0).running;
     scroll = {{0, bpm, 0, bpm}};
     base.fill(bpm);
+    rates = {{0, startRate, 0, 0}};
   }
   for (auto &n : notes)
     finish = std::max({finish, n.start, n.end.value_or(0)});
@@ -108,8 +142,8 @@ Timeline::Timeline(const bms::Chart &chart, int assist)
 bool Timeline::assisted(int mode, int flags) const {
   // SPIRAL through S-RANDOM+ always set an assist level. CONSTANT and
   // LEGACY only affect score eligibility if they modify the chart.
-  return mode >= 5 || (flags & 1) || ((flags & 2) && variableSpeed) ||
-         ((flags & 8) && hasHolds);
+  return ((flags & 64) && hasMines) || mode >= 5 || (flags & 1) ||
+         ((flags & 2) && variableSpeed) || ((flags & 8) && hasHolds);
 }
 Frame Timeline::at(int64_t now, std::optional<int64_t> miss) const {
   Frame result{};
@@ -163,8 +197,14 @@ bms::Mapping arrange(bms::Chart &chart, int mode, uint32_t seed) {
 
     for (auto &n : chart.notes)
       n.lane = mapping.at(n.lane);
+    for (auto &e : chart.events)
+      e.lane = mapping.at(e.lane);
+    chart.validateEvents();
     return bms::layout(bms::Mode::Normal, 0);
   }
+  if (!chart.events.empty())
+    throw UnsupportedRules(
+        "Dynamic placement with mines or hidden keysounds is unsupported");
   Timeline t(chart);
   int count = mode >= 7 ? 8 : 7;
   int step = mode == 5 ? random.pick(6) + 1 : 0, head = 0;

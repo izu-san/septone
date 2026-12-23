@@ -243,6 +243,9 @@ void assemble(const std::vector<Trigger> &input, Chart &chart) {
           n.end = grid(t.end, p.resolution);
         n.type = t.hold;
         chart.notes.push_back(n);
+        chart.times.emplace_back(
+            e.timeUs,
+            n.end ? std::optional(p.points.at(t.end).timeUs) : std::nullopt);
       } else if (t.y != lane->start || t.end != lane->end ||
                  chart.notes[lane->note].type != t.hold) {
         invalid("overlapping notes at pulse " + std::to_string(t.y));
@@ -289,8 +292,43 @@ Chart parseBmson(std::string_view text) {
     timing(root, p);
     visuals(root, p);
     auto input = triggers(root, chart);
+    if (!array(root, "speed_events").empty())
+      invalid("unsupported speed_events");
+    for (auto &event : array(root, "scroll_events")) {
+      auto y = integer(event, "y");
+      auto &rate = event.at("rate");
+      if (!rate.is_number() || rate < 0 || rate > 100)
+        invalid("unsupported scroll rate");
+      p.points[y];
+      chart.rates.emplace_back(y, rate.get<double>());
+    }
+    std::ranges::stable_sort(chart.rates, {}, [](auto &r) { return r.first; });
+    for (bool mine : {false, true})
+      for (auto &sc : array(root, mine ? "mine_channels" : "key_channels")) {
+        int channel = int(chart.wav.size()) + 1;
+        chart.wav.emplace(channel, asset(sc));
+        for (auto &note : array(sc, "notes", true)) {
+          auto x = integer(note, "x"), y = integer(note, "y");
+          if (!x || x > 8)
+            invalid("unsupported event lane");
+          double damage = 0;
+          if (mine) {
+            auto &d = note.at("damage");
+            if (!d.is_number() || d <= 0 || d > 1295)
+              invalid("invalid mine damage");
+            damage = d.get<double>();
+          }
+          p.points[y];
+          chart.events.push_back({y, int(x) - 1, channel, damage});
+        }
+      }
     stamp(p);
+    for (auto &e : chart.events)
+      e.time = p.points.at(e.time).timeUs;
+    for (auto &r : chart.rates)
+      r.first = p.points.at(r.first).timeUs;
     assemble(input, chart);
+    chart.validateEvents();
     auto text = [&](const char *key, std::string &field) {
       auto it = info.find(key);
       if (it != info.end() && it->is_string())
