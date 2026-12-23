@@ -111,13 +111,15 @@ void Attempt::scratch(int attack, int64_t us, bool silent) {
     lastAttack = held ? (positive ? 1 : -1) : 0;
     return;
   }
-  if (attack && lastAttack && attack != lastAttack && (view.held & (1u << 7)))
+  if (attack && attack != lastAttack && (view.held & (1u << 7)))
     input(7, false, us, true);
   if (attack)
     lastAttack = attack;
   input(7, held, us, silent);
   if (!held)
     lastAttack = 0;
+  else if (!attack && !(lastAttack > 0 ? positive : negative))
+    lastAttack = 0; // The surviving source did not make a new attack.
 }
 void Attempt::expireMotion(int64_t us) {
   if (motion.expire(us))

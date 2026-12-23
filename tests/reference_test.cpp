@@ -220,7 +220,7 @@ TEST(Reference, ScratchPressureAndFocus) {
 
 TEST(Reference, ScratchAfterOwnerRelease) {
   for (int mode : {2, 3})
-    for (int release : {1200000, 1950000})
+    for (int release : {1200000, 1950000, 2400000})
       for (int owner : {int(settings::Scratch), settings::SecondScratch}) {
         int other = owner == settings::Scratch ? settings::SecondScratch
                                                : settings::Scratch;
@@ -263,4 +263,44 @@ TEST(Reference, RecoveryBeforeStart) {
   EXPECT_EQ(out[38400], 0);
   EXPECT_EQ(out[43200], .25f);
   EXPECT_EQ(out[57600], .25f);
+}
+
+TEST(Reference, RepeatedScratchWithOtherDirectionHeld) {
+  for (int mode : {0, 2, 3}) {
+    auto chart = bms::parse(
+        std::format("#BPM 120\n#RANK 3\n#LNMODE {}\n{}#00116:0001\n#00219:01\n",
+                    mode, mode ? "#00056:0001\n#00156:01\n" : "#00016:0001\n"),
+        0, true);
+    play::Timeline t(chart);
+    audio::Song song;
+    play::Attempt a(t, song, bms::layout(bms::Mode::Normal, 0));
+    std::array<float, 2> out{};
+    a.engine.mix(out, 0);
+    if (!mode)
+      a.button(settings::SecondScratch, true, 300000);
+    a.button(settings::Scratch, true, 1000000);
+    if (mode)
+      a.button(settings::SecondScratch, true, 2000000);
+    int key = mode ? settings::SecondScratch : settings::Scratch;
+    a.button(key, false, 2400000);
+    a.button(key, true, 3000000);
+    a.tick(3100000);
+    ASSERT_EQ(a.result().trace.size(), t.judgments - 1);
+    EXPECT_EQ(a.result().trace.back().grade, scoring::Grade::PG);
+  }
+}
+
+TEST(Reference, MaximumGaugeOnSustain) {
+  auto chart = bms::load(directory / "charge.bms", 0, true);
+  chart.rules.total = 250;
+  play::Timeline t(chart);
+  audio::Song song;
+  play::Attempt a(t, song, bms::layout(bms::Mode::Normal, 0));
+  a.engine.mix({}, 0);
+  a.input(0, true, 500000);
+  a.tick(750000);
+  EXPECT_FALSE(a.view.skin.maximum);
+  a.tick(950000);
+  EXPECT_TRUE(a.view.skin.maximum);
+  EXPECT_EQ(a.result().trace.size(), 1u);
 }
