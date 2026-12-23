@@ -14,6 +14,7 @@ Attempt::Attempt(const Timeline &t, const audio::Song &song,
       playback(data), destination(mapping), engine(song, t.autoplay || data) {
   view.skin.autoplay = t.autoplay;
   view.skin.playback = bool(data);
+  flow.configureSpeed(t, v);
   recording.view = v;
   view.options.view = v;
   for (int i = 0; i < 8; i++)
@@ -551,7 +552,7 @@ Command joystick(Attempt &attempt, settings::Editor &editor,
       int direction = flow.motion.sample(attempt.view.options.calibration(),
                                          event.jaxis.value, time);
       if (direction)
-        flow.adjust(attempt.view.options.view, direction);
+        flow.adjust(attempt.view, direction);
       flow.motion.direction = 0;
     }
     attempt.axis(event.jaxis.value, time);
@@ -727,6 +728,7 @@ Destination run(SDL_Window *selection, const fs::path &path,
     auto start = transition;
     attempt.flow = flow;
     attempt.flow.begin(audio::capture(start));
+    attempt.flow.configureSpeed(timeline, s.options.view);
     if (s.screen == Screen::Decide)
       attempt.flow.edge(s, confirmation, true, pad, audio::capture(start));
     attempt.flow.since = INT64_MAX;

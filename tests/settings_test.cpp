@@ -858,7 +858,8 @@ TEST_F(Profile, NineButtonRoute) {
   EXPECT_EQ(a.flow.advance(a.view, 60000000), play::Command::None);
   EXPECT_FALSE(a.view.ready);
   send(1, true, 60000001);
-  EXPECT_LT(a.view.options.view.duration, 500);
+  EXPECT_EQ(a.view.options.view.duration, 500);
+  EXPECT_GT(a.view.manualSpeed, t.hispeed(a.view.options.view));
   EXPECT_EQ(a.view.held, 0u);
   send(7, false, 61000000);
   a.flow.advance(a.view, 62000000);
@@ -1353,7 +1354,8 @@ TEST_F(Profile, ControllerBoundariesAndLiveAdjustment) {
   std::array<float, 2> samples{};
   a.engine.mix(samples, 0);
   send(0, true, true);
-  EXPECT_GT(a.view.options.view.duration, 500);
+  EXPECT_EQ(a.view.options.view.duration, 500);
+  EXPECT_LT(a.view.manualSpeed, a.flow.entrySpeed);
   EXPECT_EQ(a.view.held, 1u);
   send(0, false, false);
   EXPECT_EQ(a.view.held, 0u);

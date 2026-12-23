@@ -1064,7 +1064,7 @@ if playing or result or deciding then
         local total=math.max(1,f.notes)
         refs[100]=(f.counts[1]*150000+f.counts[2]*100000+f.counts[3]*20000)//total
                   +50000*f.maxCombo//total
-        if f.effectiveSpeed>0 then refs[310],refs[311]=f.effectiveSpeed//100,f.effectiveSpeed%100 end
+        if playing or f.effectiveSpeed>0 then refs[310],refs[311]=f.effectiveSpeed//100,f.effectiveSpeed%100 end
         for i=0,4 do flags[180+i]=metadata and metadata.rank==i or false end
         if result then for i=1,7 do indices[449+i]=f.layout[i] end end
 

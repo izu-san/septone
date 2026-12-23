@@ -47,6 +47,8 @@ struct Snapshot {
   // State shown before the current pump commits result inputs.
   std::optional<int> displayedGraph;
   SkinFrame skin;
+  // A manual fixed-speed change lasts only for this attempt.
+  float manualSpeed{};
   // Extend the display counters in trace order without rescanning the attempt.
   void observe(const scoring::Outcome &, const Timeline &);
   int64_t previousPlayTick = -1, rhythmOrigin{};
@@ -76,7 +78,9 @@ struct Flow {
   unsigned earlyResult = 0;
   std::optional<int> graphBeforeInput;
   unsigned held[2]{};
-  int speedSteps = 0, baseDuration = 0;
+  double referenceBpm = 120;
+  float entrySpeed{};
+  void configureSpeed(const Timeline &, const settings::LaneView &);
   int64_t since = 0, fade = -1, ready = -1, both = -1, lastStart = -1,
           released = 0;
   settings::Turntable motion;
@@ -85,7 +89,7 @@ struct Flow {
   }
   void release(bool pad);
   void begin(int64_t now);
-  void adjust(settings::LaneView &, int direction);
+  void adjust(Snapshot &, int direction);
   void edge(Snapshot &, int action, bool down, bool pad, int64_t now,
             bool carried = false);
   ReplayMode replayOptions(settings::LaneView &,

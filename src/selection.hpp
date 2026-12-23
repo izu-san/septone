@@ -39,7 +39,7 @@ struct SkinFrame {
   // translation from song to scene time on the render thread.
   std::array<int64_t, 8> bombs{}, presses{}, releases{};
   double progress{};
-  int early{}, late{}, speed{};
+  int early{}, late{}, speed{}, laneDuration = -1;
   std::array<int, 8> layout{};
   int64_t rhythm = -1, ended = -1, maximum{}, fullCombo{};
   bool fast{}, scratch{};

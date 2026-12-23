@@ -623,7 +623,7 @@ TEST(Stage, PreparationAndResultHolds) {
   f.edge(s, Start, true, true, 100000);
   EXPECT_FALSE(s.options.view.sudden);
   s.options.view.lifted = true;
-  f.adjust(s.options.view, 1);
+  f.adjust(s, 1);
   EXPECT_EQ(s.options.view.lift, 99);
   f.edge(s, Start, false, true, 200000);
   f.edge(s, Select, true, false, 400000);
@@ -637,7 +637,8 @@ TEST(Stage, PreparationAndResultHolds) {
   s.now = 100000;
   f.edge(s, Start, true, true, 102300002);
   f.edge(s, Key4, true, true, 102300003);
-  EXPECT_EQ(s.options.view.duration, 401);
+  EXPECT_EQ(s.options.view.duration, 501);
+  EXPECT_GT(s.manualSpeed, 0);
   EXPECT_EQ(f.advance(s, 102300004), Command::Audio);
   f.release(true);
   s.screen = Screen::Result;
@@ -1223,4 +1224,98 @@ TEST(Stage, AssistTiming) {
         EXPECT_EQ(a.view.options.view.offset, -early / 15000);
         EXPECT_EQ(skinLamp(a.view.lamp), flags == 1 ? 2 : mode ? 3 : 10);
       }
+}
+
+TEST(Stage, SpeedLimits) {
+  using namespace settings;
+  Snapshot s{Screen::Game};
+  Flow f;
+  auto &v = s.options.view;
+  v.fix = 0;
+  f.edge(s, Start, true, false, 0);
+  v.speed = 1975;
+  f.edge(s, Key2, true, false, 1);
+  EXPECT_EQ(v.speed, 1975);
+  v.speed = 25;
+  f.edge(s, Key1, true, false, 2);
+  EXPECT_EQ(v.speed, 25);
+  v.fix = 1;
+  f.edge(s, Key4, true, false, 3);
+  EXPECT_EQ(v.duration, 500);
+}
+
+TEST(Stage, LaneRendererTrace) {
+  using namespace settings;
+  auto source = bms::source(std::filesystem::path(REFERENCE_DIR) / "taps.bms");
+  auto chart = bms::parse(
+      source.bytes + "\n#STOP01 96\n#00009:0001\n#00103:F0\n", 0, true);
+  Timeline t(chart);
+  ASSERT_EQ(t.base[3], 240);
+  Snapshot s{Screen::Game};
+  auto &v = s.options.view;
+  Flow flow;
+  flow.configureSpeed(t, v);
+  auto sample = [&](int ms, float expectedSpeed, int duration) {
+    float speed = s.manualSpeed ? s.manualSpeed : t.hispeed(v);
+    EXPECT_FLOAT_EQ(speed, expectedSpeed);
+    EXPECT_EQ(t.durationAt((ms - 5202) * 1000, speed, .2), duration) << ms;
+  };
+  for (int ms : {5202, 6201, 6202})
+    sample(ms, 1.6f, 1000);
+  flow.edge(s, Start, true, false, 6202000);
+  flow.edge(s, Key2, true, false, 6202000);
+  flow.edge(s, Key2, false, false, 6202001);
+  flow.edge(s, Start, false, false, 6202001);
+  for (int ms : {6203, 7201, 7202})
+    sample(ms, 2, 800);
+  flow.edge(s, Select, true, false, 7202000);
+  flow.adjust(s, 1);
+  flow.adjust(s, -1);
+  flow.edge(s, Select, false, false, 7202001);
+  for (int ms : {7203, 8201})
+    sample(ms, 1.6f, 1000);
+  for (int ms : {8202, 8203})
+    sample(ms, 1.6f, 500);
+  flow.edge(s, Start, true, false, 8300000);
+  flow.adjust(s, 100);
+  flow.edge(s, Key2, true, false, 8300001);
+  sample(8301, 1.8f, 444);
+  RetrySeeds seeds{42};
+  std::mt19937 rng;
+  for (auto command : {Command::Retry, Command::Reroll}) {
+    restart(s, seeds, command, false, false, rng);
+    EXPECT_FLOAT_EQ(s.manualSpeed, 0);
+    EXPECT_EQ(v.duration, 500);
+    EXPECT_EQ(v.cover, 300);
+    EXPECT_FLOAT_EQ(t.hispeed(v), 1.4f);
+    s.manualSpeed = 1.8f;
+  }
+}
+
+TEST(Stage, SpeedDoesNotMoveAudioOrJudgment) {
+  Timeline t(bms::parse("#BPM 120\n#00019:01", 0, true));
+  audio::Song song;
+  std::array<float, 4> sound{.5, .5, .25, .25};
+  song.keys[6][0].push_back(sound);
+  auto layout = bms::layout(bms::Mode::Normal, 0);
+  Attempt a(t, song, layout), b(t, song, layout);
+  std::array<float, 2> first{}, second{};
+  a.engine.mix(first, 0);
+  b.engine.mix(second, 0);
+  b.flow.edge(b.view, settings::Start, true, false, 0);
+  b.flow.edge(b.view, settings::Key2, true, false, 0);
+  ASSERT_GT(b.view.manualSpeed, b.flow.entrySpeed);
+  for (auto p : {&a, &b})
+    p->input(6, true, 0);
+  for (int time : {21, 42, 63}) {
+    a.engine.mix(first, time);
+    b.engine.mix(second, time);
+    EXPECT_EQ(first, second);
+    if (time == 21)
+      EXPECT_EQ(first[0], .5);
+  }
+  a.tick(50000);
+  b.tick(50000);
+  ASSERT_EQ(a.result().trace.size(), 1u);
+  EXPECT_EQ(a.result().trace, b.result().trace);
 }
