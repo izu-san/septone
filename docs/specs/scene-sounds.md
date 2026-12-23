@@ -25,11 +25,12 @@ No song previews, course cues, device selection or latency measurement.
 - Start clear or fail from the final lamp on result entry. At fade start
   interrupt either only if resultclose exists and then play that once.
   Stop all result voices on exit including both retry choices. Retry
-  skips Decide. Let one-shots overlap and finish naturally within the
-  bank lifetime. Drop old voices on bank replacement and shutdown.
+  skips Decide. Let one-shots overlap. Drop menu voices on bank replacement
+  and all voices at shutdown.
 - Publish at logical transitions on the event thread. Mix at the next
   callback independently of drawing using immutable predecoded stereo
-  PCM at 48 kHz on a dedicated PipeWire stream. Join before freeing PCM.
+  PCM at 48 kHz on a dedicated PipeWire stream. Exclude callbacks
+  during bank swaps and join at shutdown.
   Bound voices and queue, protect loops against effect floods and ensure
   stop commands survive overflow. Optional sound failure must allow play.
   Keep chart presentation and input clocks unchanged.
@@ -55,8 +56,10 @@ Give decide, ready and stop independent slots. Limit overlapping menu
 effects to 32, discard excess bursts and invalidate queued menu effects
 when leaving. No waits for callback acknowledgement on disconnect.
 Load on the main thread before selection starts, at most 256 MiB decoded
-per bank. Retain unchanged sets and their one-shot tails. Replacing a
-set cuts its tails. Use a single-set root for reproducibility. First
+per bank. Keep the old stream running during preparation. Preserve
+active transition tails and the pending stop across a live swap. Discard
+all pending cues when restarting an unavailable output. Use a single-set
+root for reproducibility. First
 regular file wins even if corrupt, but only decoded resultclose interrupts.
 Invalid percentages use 50. Multiply by live master percent and clamp
 the sum per channel to [-1,1]. These bounds and master scaling are native.

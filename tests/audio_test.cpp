@@ -284,7 +284,39 @@ TEST(SceneSounds, BankAndConcurrentBursts) {
   s.play(Silence);
   s.mix(block, 0);
   EXPECT_EQ(block, (std::array<float, 6>{}));
+  s.master = 100;
+  s.play(Stop);
+  ASSERT_TRUE(s.load(temp.dir, rng));
+  s.play(Select);
+  s.mix(block, 0);
+  EXPECT_EQ(block[0], .5);
   fs::remove(set / "clear.wav");
   ASSERT_TRUE(s.load(temp.dir, rng));
   EXPECT_TRUE(s.pcm[Scratch].empty());
+}
+
+TEST(SceneSounds, StopSpansLiveBankReplacement) {
+  for (bool started : {false, true}) {
+    Sounds s, next;
+    s.pcm[Stop] = {1, 1, .5, .5, .25, .25};
+    next.pcm[Stop] = {-1, -1};
+    next.pcm[Select] = {.125, .125};
+    std::array<float, 2> block;
+    s.play(Stop);
+    if (started) {
+      s.mix(block, 0);
+      EXPECT_EQ(block.front(), .5);
+    }
+    s.replace(next, true);
+    s.play(Select);
+    for (float expected : {1.f, .5f, .25f, 0.f}) {
+      if (started && expected == 1)
+        continue;
+      s.mix(block, 0);
+      EXPECT_EQ(block.front(), .5 * (expected + .125));
+    }
+    s.play(Stop);
+    s.mix(block, 0);
+    EXPECT_EQ(block.front(), -.4375);
+  }
 }

@@ -271,51 +271,61 @@ bool Sounds::load(const fs::path &root, std::mt19937 &rng) {
       "f-close", "o-open",    "o-close",  "o-change"};
   auto bgm = chooseSet(root / "Luxe_Flat/bgm", "SEPTONE_BGM", "select", rng);
   auto fx = chooseSet(root / "Luxe_Flat/sound", "SEPTONE_SOUND", "clear", rng);
+  Sounds fresh;
   auto loop = std::getenv("SEPTONE_LOOP_RESULT");
-  loopResult = loop && std::string_view(loop) == "1";
-  volume = 50;
+  fresh.loopResult = loop && std::string_view(loop) == "1";
   if (auto value = std::getenv("SEPTONE_SYSTEM_VOLUME")) {
     unsigned n;
     auto [end, error] =
         std::from_chars(value, value + std::string_view(value).size(), n);
     if (error == std::errc{} && !*end && n <= 100)
-      volume = n;
+      fresh.volume = n;
   }
   size_t budget = (256u << 20) / sizeof(float);
-  foreground = {};
-  effects = {};
-  menu.discard();
-  play(Silence);
   for (int i = 1; i < Count; i++) {
     auto path = soundFile(i == Select || i == Decide ? bgm : fx, names[i]);
     if (path.empty())
       path = soundFile("defaultsound", names[i]);
-    if (paths[i] != path) {
-      paths[i] = path;
-      pcm[i].clear();
-      pcm[i].shrink_to_fit();
-      if (i >= Decide && i <= Stop) {
-        transitions[i - Decide] = {};
-        shots[i - Decide] = false;
-      }
-    }
-    budget -= pcm[i].size();
-  }
-  for (int i = 1; i < Count; i++) {
-    if (paths[i].empty() || !pcm[i].empty())
+    if (path.empty())
       continue;
     try {
       auto remaining = budget;
-      pcm[i] = decode(paths[i], remaining);
+      fresh.pcm[i] = decode(path, remaining);
       budget = remaining;
     } catch (const std::exception &e) {
       std::fprintf(stderr, "Cannot decode system sound %s: %s\n", names[i],
                    e.what());
     }
   }
+  replace(fresh, false);
   return std::ranges::any_of(pcm, [](auto &clip) { return !clip.empty(); });
 }
-void Sounds::play(Sound cue) {
+// Called with callbacks excluded. Move buffers only. The caller releases
+// the replaced PCM after unlocking the non-RT PipeWire thread loop.
+void Sounds::replace(Sounds &fresh, bool continuous) noexcept {
+  foreground = {};
+  effects = {};
+  menu.discard();
+  play(Silence);
+  for (unsigned i = 0; i < shots.size(); ++i) {
+    auto &voice = transitions[i];
+    bool pending = shots[i].exchange(false);
+    if (!continuous)
+      voice = {};
+    else if (pending && Decide + i == Stop)
+      voice = {Stop};
+    if (voice.cue != Silence && !voice.tail) {
+      tails[i].swap(pcm[voice.cue]);
+      voice.tail = true;
+    }
+    if (voice.cue == Silence)
+      tails[i].swap(fresh.tails[i]);
+  }
+  fresh.pcm.swap(pcm);
+  volume = fresh.volume;
+  loopResult = fresh.loopResult;
+}
+void Sounds::play(Sound cue) noexcept {
   if (cue == Close && pcm[Close].empty())
     return;
   if (cue <= Close)
@@ -354,7 +364,7 @@ void Sounds::mix(std::span<float> out, int64_t) {
     menu.pop();
   }
   auto render = [&](Voice &voice) {
-    auto &samples = pcm[voice.cue];
+    auto &samples = voice.tail ? tails[voice.cue - Decide] : pcm[voice.cue];
     if (samples.empty()) {
       voice = {};
       return;

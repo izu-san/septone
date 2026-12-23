@@ -46,14 +46,22 @@ int run_window(Selection *skin, const char *root,
   auto selectionMusic = [&] {
     if (!root)
       return;
-    output.reset();
     try {
       std::mt19937 rng(std::random_device{}());
       sounds.master = editor.active.volume;
-      if (sounds.load(root, rng)) {
-        sounds.play(audio::Select);
+      if (output && (output->failed || !output->frames))
+        output.reset();
+      audio::Sounds fresh;
+      bool available = fresh.load(root, rng);
+      // Without PW_STREAM_FLAG_RT_PROCESS, process runs on this thread loop.
+      if (output)
+        pw_thread_loop_lock(output->loop);
+      sounds.replace(fresh, output.has_value());
+      sounds.play(audio::Select);
+      if (output)
+        pw_thread_loop_unlock(output->loop);
+      else if (available)
         output.emplace(sounds).open();
-      }
     } catch (const std::exception &e) {
       output.reset();
       std::fprintf(stderr, "Scene sounds unavailable: %s\n", e.what());
@@ -380,7 +388,7 @@ int run_window(Selection *skin, const char *root,
             sounds.play(audio::Silence);
             play::run(window.get(), row.path, root, source, id, editor.active,
                       returnedAt, &editor, confirmation, joystick,
-                      skin->tableLabel(), &sounds);
+                      skin->tableLabel(), output ? &sounds : nullptr);
           } catch (const play::UnsupportedRules &ex) {
             problem = ex.what();
           } catch (const std::exception &ex) {
