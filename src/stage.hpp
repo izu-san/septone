@@ -93,6 +93,8 @@ class Attempt {
   unsigned enterHeld = 0;
   settings::Turntable motion;
   int lastAttack = 0;
+  // A failed early HCN can have a live head voice before its body begins.
+  std::array<std::optional<size_t>, 8> earlyAudio{};
   void edge(int lane, bool down, int64_t us, bool silent, int direction,
             bool otherHeld = false);
   void scratch(int attack, int64_t us, bool silent = false);

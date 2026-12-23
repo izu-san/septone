@@ -217,3 +217,50 @@ TEST(Reference, ScratchPressureAndFocus) {
     EXPECT_EQ(focus.result().trace.back().grade, scoring::Grade::PG);
   }
 }
+
+TEST(Reference, ScratchAfterOwnerRelease) {
+  for (int mode : {2, 3})
+    for (int release : {1200000, 1950000})
+      for (int owner : {int(settings::Scratch), settings::SecondScratch}) {
+        int other = owner == settings::Scratch ? settings::SecondScratch
+                                               : settings::Scratch;
+        auto chart = bms::parse(
+            std::format("#BPM 120\n#RANK 3\n#LNMODE "
+                        "{}\n#00056:0001\n#00156:01\n#00116:0001\n#00219:01\n",
+                        mode),
+            0, true);
+        play::Timeline t(chart);
+        audio::Song song;
+        play::Attempt a(t, song, bms::layout(bms::Mode::Normal, 0));
+        std::array<float, 2> out{};
+        a.engine.mix(out, 0);
+        a.button(other, true, 300000);
+        a.button(owner, true, 1000000);
+        a.button(owner, false, release);
+        a.button(owner, true, 3000000);
+        a.tick(3300000);
+        ASSERT_EQ(a.result().trace.size(), 3u);
+        EXPECT_EQ(a.result().trace.back().grade, scoring::Grade::PG);
+      }
+}
+
+TEST(Reference, RecoveryBeforeStart) {
+  auto chart = bms::load(directory / "charge.bms", 0, true);
+  play::Timeline t(chart);
+  audio::Song song;
+  std::vector<float> pcm(96000, .25f);
+  pcm[0] = .75f;
+  song.keys[0][500000] = {pcm};
+  play::Attempt a(t, song, bms::layout(bms::Mode::Normal, 0));
+  std::vector<float> out(96000);
+  a.engine.mix({}, 0);
+  a.input(0, true, 360000);
+  a.input(0, false, 400000);
+  a.input(0, true, 450000);
+  a.tick(700000);
+  a.engine.mix(out, 0);
+  EXPECT_EQ(out[34560], .75f);
+  EXPECT_EQ(out[38400], 0);
+  EXPECT_EQ(out[43200], .25f);
+  EXPECT_EQ(out[57600], .25f);
+}

@@ -33,6 +33,9 @@ void Attempt::edge(int lane, bool down, int64_t captureUs, bool focus,
     judge.advance(at - 1);
     auto held = judge.heldNote(src);
     bool charge = held && timeline.notes[*held].type != bms::Hold::LN;
+    auto &early = earlyAudio[src];
+    if (early && at > timeline.notes[*early].start)
+      early.reset();
     auto before = judge.result().trace.size();
     judge.input({src, at, down, direction}, otherHeld);
     const auto &trace = judge.result().trace;
@@ -41,15 +44,21 @@ void Attempt::edge(int lane, bool down, int64_t captureUs, bool focus,
     if (hit && timeline.notes[trace.back().note].type != bms::Hold::LN) {
       auto &event = trace.back();
       auto &note = timeline.notes[event.note];
+      if (event.tail && event.grade >= scoring::Grade::Bad &&
+          note.type == bms::Hold::HCN && at <= note.start)
+        early = event.note;
       if (event.tail && !down && event.grade >= scoring::Grade::Bad &&
           event.offset > 0 && !(otherHeld && note.type == bms::Hold::HCN))
         engine.endpoint(src, false, note.start, *time, true);
       if (!focus)
         engine.endpoint(src, event.tail, event.tail ? *note.end : note.start,
                         *time);
-    } else if (!charge && !focus && (!judge.passing(src) || hit) &&
+    } else if (!charge && !focus && ((!early && !judge.passing(src)) || hit) &&
                (down || held || !(timeline.rules.cn || timeline.rules.hcn)))
       engine.edge(src, !down, captureUs, 0);
+    if (early && (!hit || trace.back().note != *early))
+      engine.endpoint(src, false, timeline.notes[*early].start, *time,
+                      !(down || otherHeld));
     if (auto body = judge.passing(src);
         body && body != judge.heldNote(src) &&
         (!hit || trace.back().note != *body ||
@@ -85,23 +94,21 @@ void Attempt::scratch(int attack, int64_t us, bool silent) {
       index && timeline.notes[*index].type != bms::Hold::LN) {
     if (attack) {
       edge(7, true, us, silent, attack);
-      if (!judge.holdingScratch())
-        lastAttack = attack;
+      // The scorer keeps the original owner independently of current pressure.
+      lastAttack = attack;
     } else if (!(lastAttack > 0 ? positive : negative) &&
                (view.held & (1u << 7))) {
       edge(7, false, us, silent, lastAttack, held);
+      if (held)
+        lastAttack = positive ? 1 : -1;
     }
     return;
   }
   if (judge.holdingScratch()) {
     if (lastAttack > 0 ? positive : negative)
       return;
-    input(7, false, us, silent);
-    lastAttack = 0;
-    if (held) {
-      lastAttack = positive ? 1 : -1;
-      view.held |= 1u << 7;
-    }
+    edge(7, false, us, silent, lastAttack, held);
+    lastAttack = held ? (positive ? 1 : -1) : 0;
     return;
   }
   if (attack && lastAttack && attack != lastAttack && (view.held & (1u << 7)))
