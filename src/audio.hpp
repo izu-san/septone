@@ -70,7 +70,7 @@ struct LatencyTrace {
   std::array<Event, capacity> events{};
   std::array<Mix, capacity> mixed{};
   unsigned count = 0, dropped = 0, rejected = 0; // Input only.
-  unsigned skipped = 0; // Callback only.
+  unsigned skipped = 0, voiceLoss = 0; // Callback only.
 };
 
 class Engine {

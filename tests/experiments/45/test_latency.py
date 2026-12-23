@@ -47,19 +47,21 @@ class LatencyTest(unittest.TestCase):
 
         header = ("id,generation,lane,capture_us,dispatch_us,selected_song_us,"
                   "enqueue_us,accepted,consumed_us,block_presentation_us,"
-                  "offset_frames,block_frames,block,complete,graph_delay_us\n")
-        row = "0,1,2,100,105,400,110,1,120,200,48,256,1,1,80\n"
-        data = software([header, row, "# skipped=1 rejected=2\n",
+                  "offset_frames,block_frames,block,complete,graph_delay_us,raw_ns,sdl_before_ns,sdl_after_ns,monotonic_ns\n")
+        row = "0,1,2,100,105,400,110,1,120,200,48,256,1,1,80,100,120,20120,10000\n"
+        data = software([header, row, "# skipped=1 rejected=2 voice_loss=3\n",
                          "# events=1 dropped=0\n"])
-        self.assertEqual(data["counters"], {"skipped": 1, "rejected": 2})
+        self.assertEqual(data["counters"], {"skipped": 1, "rejected": 2, "voice_loss": 3})
         report = data["1"]
+        self.assertEqual(report["max_half_width_ns"], 10000)
+        self.assertEqual(report["delivery"]["observed"], 1)
         self.assertEqual(report["delivery"]["median_us"], 5)
         self.assertEqual(report["queue"]["median_us"], 10)
         self.assertEqual(report["estimated"]["median_us"], 1100)
         with self.assertRaises(ValueError):
             software([header, row])
         with self.assertRaises(ValueError):
-            software([header, row, "# events=1 dropped=1\n"])
+            software([header, row, "# skipped=0 rejected=0 voice_loss=0\n", "# events=1 dropped=1\n"])
 
 if __name__ == "__main__":
     unittest.main()

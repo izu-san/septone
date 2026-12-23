@@ -42,11 +42,11 @@ template <class Mixer> struct Output {
     unsigned n = d.maxsize / stride;
     if (buf->requested)
       n = std::min<uint64_t>(n, buf->requested);
+    bool skipped = false;
     pw_time time{};
     if (!d.data || !n || pw_stream_get_time_n(stream, &time, sizeof time) < 0 ||
         !time.rate.denom || time.now <= 0) {
-      if constexpr (std::is_same_v<Mixer, Engine>)
-        self.engine.skippedBuffer();
+      skipped = true;
       d.chunk->size = 0;
       buf->size = 0;
     } else {
@@ -66,10 +66,12 @@ template <class Mixer> struct Output {
       d.chunk->size = n * stride;
     }
     if (pw_stream_queue_buffer(stream, buf) < 0) {
-      if constexpr (std::is_same_v<Mixer, Engine>)
-        self.engine.skippedBuffer();
+      skipped = true;
       self.failed = true;
     }
+    if constexpr (std::is_same_v<Mixer, Engine>)
+      if (skipped)
+        self.engine.skippedBuffer();
   }
   static void stateChanged(void *data, pw_stream_state, pw_stream_state state,
                            const char *) {

@@ -50,7 +50,8 @@ public:
               m.frames, m.block, m.complete, m.graphDelayUs, e.stamp.raw,
               e.stamp.before, e.stamp.after, e.stamp.monotonic);
     }
-    fprintf(file, "# skipped=%u rejected=%u\n", data->skipped, data->rejected);
+    fprintf(file, "# skipped=%u rejected=%u voice_loss=%u\n", data->skipped,
+            data->rejected, data->voiceLoss);
     fprintf(file, "# events=%u dropped=%u\n", data->count, data->dropped);
     bool failed = ferror(file);
     if (fclose(file) || failed || data->dropped)

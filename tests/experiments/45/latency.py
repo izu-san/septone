@@ -68,7 +68,7 @@ def software(lines):
     lines = list(lines)
     if len(lines) < 3 or lines[-1] != f"# events={len(lines)-3} dropped=0\n":
         raise ValueError("Incomplete latency trace")
-    counters = re.fullmatch(r"# skipped=(\d+) rejected=(\d+)\n", lines.pop(-2))
+    counters = re.fullmatch(r"# skipped=(\d+) rejected=(\d+) voice_loss=(\d+)\n", lines.pop(-2))
     if not counters:
         raise ValueError("Missing callback counters")
     records = []
@@ -78,10 +78,14 @@ def software(lines):
             raise ValueError("Invalid event ID")
         if records and event["generation"] < records[-1]["generation"]:
             raise ValueError("Generation regression")
+        if not {"raw_ns", "sdl_before_ns", "sdl_after_ns", "monotonic_ns"} <= event.keys():
+            raise ValueError("Missing input clock samples")
+        if event["sdl_after_ns"] < event["sdl_before_ns"]:
+            raise ValueError("Clock regression")
         records.append(event)
     if len(records) != len(lines) - 2:
         raise ValueError("Missing event")
-    result = {"counters": {"skipped": int(counters[1]), "rejected": int(counters[2])}}
+    result = {"counters": {"skipped": int(counters[1]), "rejected": int(counters[2]), "voice_loss": int(counters[3])}}
     for generation, group in groupby(records, key=lambda e: e["generation"]):
         rows = list(group)
         stages = {key: [] for key in ("delivery", "dispatch", "queue",
@@ -110,9 +114,16 @@ def software(lines):
             add("graph", 0, e["graph_delay_us"])
             offset = (e["offset_frames"] * 1000000 + 24000) // 48000
             add("estimated", e["capture_us"], e["block_presentation_us"] + offset)
+        def stage_report(values):
+            report = summarize(generation, len(rows), values)
+            report["observed"] = report.pop("expected")
+            return report
+
         result[str(generation)] = {
+            "max_half_width_ns": max((e["sdl_after_ns"] - e["sdl_before_ns"] + 1) // 2
+                                     for e in rows),
             "rejected": rejected, "incomplete": incomplete, "unsubmitted": unsubmitted,
-            **{key: summarize(generation, len(rows), values)
+            **{key: stage_report(values)
                for key, values in stages.items()},
         }
     return result

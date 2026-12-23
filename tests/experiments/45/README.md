@@ -44,3 +44,10 @@ The final four event fields preserve raw SDL ticks, the bracketing SDL reads
 and the monotonic clock sample in nanoseconds. Per-event samples alone do
 not verify clock stability through periods without input. Per-lane software
 statistics do not establish chord-level electrical latency.
+
+The file-wide counters include warmup and retries. A failed voice start
+increments `voice_loss` even for background music. Each callback contributes
+at most one skip. Software `observed` counts dispatched attacks. A missing
+stage may correspond to a silent key, unmuting a sustained voice or a
+reverse-scratch release. Inspect the chart and input ledger before attributing
+the cause. The maximum bracket half-width is rounded up in nanoseconds.

@@ -254,9 +254,11 @@ void Engine::endpoint(int lane, bool up, int64_t scheduled, int64_t time,
 void Engine::start(Clip clip, const Group *group) {
   if (clip.empty())
     return;
-  if (live == voices.size())
+  if (live == voices.size()) {
+    if (trace)
+      ++trace->voiceLoss;
     overloaded = true;
-  else
+  } else
     voices[live++] = {clip, group};
 }
 int64_t Engine::songTime(int64_t now) {

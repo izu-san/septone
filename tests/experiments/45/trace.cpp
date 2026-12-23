@@ -39,6 +39,7 @@ TEST(Latency, QueueLossAndTraceSaturationAreIndependent) {
     engine.edge(0, false, 0, 0);
   EXPECT_TRUE(engine.lost);
   EXPECT_FALSE(trace->events[256].accepted);
+  EXPECT_EQ(trace->rejected, 1u);
   EXPECT_EQ(trace->dropped, 0u);
   engine.mix(block, 21);
   EXPECT_TRUE(trace->mixed[255].complete);
@@ -119,4 +120,18 @@ TEST(Latency, EmptyLayerDoesNotHideAudibleStart) {
   engine.edge(0, false, 0, 0);
   engine.mix(block, 21);
   EXPECT_TRUE(trace->mixed[0].complete);
+}
+
+TEST(Latency, VoiceExhaustionSurvivesRetry) {
+  audio::Song song;
+  float pcm[16]{};
+  song.bgm.assign(513, {0, pcm});
+  auto trace = std::make_unique<audio::LatencyTrace>();
+  audio::Engine engine(song, false, trace.get());
+  float block[2]{};
+  for (int i = 0; i < 3; ++i)
+    engine.mix(block, i * 21);
+  engine.retry();
+  engine.mix(block, 63);
+  EXPECT_EQ(trace->voiceLoss, 1u);
 }
