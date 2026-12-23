@@ -42,6 +42,7 @@ struct Snapshot {
   int64_t bp = 0;
   bool replayError = false;
   bool unsaved = false, ready = false, adjusting = false;
+  bool showAmounts = false;
   double fade = 0;
   int graph = 2;
   // State shown before the current pump commits result inputs.
@@ -83,6 +84,9 @@ struct Flow {
   void configureSpeed(const Timeline &, const settings::LaneView &);
   int64_t since = 0, fade = -1, ready = -1, both = -1, lastStart = -1,
           released = 0;
+  bool startPad = false, showAmounts = false;
+  int repeatDirection = 0;
+  int64_t repeatStart = 0, repeatStep = 0;
   settings::Turntable motion;
   bool pressed(int action) const {
     return (held[0] | held[1]) & (1u << action);

@@ -944,3 +944,145 @@ TEST(Reference, LocalTempoFrames) {
     EXPECT_NE(expected[0], expected[1]);
   }
 }
+
+TEST(Reference, LocalCoverFrames) {
+  auto root = std::getenv("SEPTONE_PLAY_ROOT");
+  if (!root)
+    GTEST_SKIP();
+  for (int height : {720, 1440}) {
+    int width = height * 16 / 9;
+    double scale = height / 1080.;
+    for (int lift : {250, 900}) {
+      std::vector<uint32_t> blank;
+      for (bool notes : {false, true}) {
+        auto chart =
+            bms::parse("#BPM 120\n#00016:01\n#00011:01\n#00059:0101", 0, true);
+        play::Timeline t(chart);
+        ASSERT_EQ(t.notes.size(), 3u);
+        for (auto &n : t.notes) {
+          n.start = notes ? 0 : 3000000;
+          if (n.end)
+            n.end = n.start + 500000;
+        }
+        play::Stage stage;
+        auto &s = stage.state;
+        s.screen = play::Screen::Game;
+        s.options.view = {
+            .cover = 300, .lift = lift, .lifted = true, .fix = 0, .speed = 200};
+        s.skin.ready = 3501000;
+        s.skin.play = 4702000;
+        s.now = 0;
+        s.skin.us = 5202000;
+        std::stop_source stop;
+        stage.draw(
+            stop.get_token(), 0, root, directory, t,
+            bms::layout(bms::Mode::Normal, 0), 0,
+            [&](auto pixels, const Selection &skin) {
+              if (s.skin.us++ == 5202000)
+                return;
+              stop.request_stop();
+              if (!notes) {
+                blank.assign(pixels.begin(), pixels.end());
+                return;
+              }
+              ASSERT_EQ(blank.size(), pixels.size());
+              int lanes = 0;
+              for (auto &e : skin.items()) {
+                if (e.id != "@lane:lane1" && e.id != "@lane:lane7" &&
+                    e.id != "@lane:lane8")
+                  continue;
+                ++lanes;
+                double line = e.y + e.h * lift / 1000.;
+                auto judge =
+                    std::ranges::find(skin.items(), "judgeline", &Element::id);
+                ASSERT_NE(judge, skin.items().end());
+                EXPECT_NEAR(judge->y, line, 1);
+                auto cover =
+                    std::ranges::find(skin.items(), "lanecover", &Element::id);
+                ASSERT_NE(cover, skin.items().end());
+                double top = e.y + e.h;
+                EXPECT_NEAR(cover->y,
+                            top - (top - line) * (lift == 900 ? 0 : .3), 1);
+                EXPECT_GE(cover->y - line, e.h * .1 - 1);
+                int x = std::lround((e.x + e.w / 2) * scale);
+                ASSERT_GE(x, 0);
+                ASSERT_LT(x, width);
+                int low = height, high = -1;
+                for (int y = 0; y < height; ++y) {
+                  auto pos = (height - 1 - y) * width + x;
+                  if (blank[pos] != pixels[pos]) {
+                    low = std::min(low, y);
+                    high = y;
+                  }
+                }
+                EXPECT_GE(low, line * scale - 1) << e.id;
+                EXPECT_LE(low, (line + judge->h + 3) * scale) << e.id;
+                if (e.id == "@lane:lane7") {
+                  auto tail = (line + (e.y + e.h - line) / 2) * scale;
+                  EXPECT_GE(high, tail - 1);
+                  EXPECT_LT(high, tail + e.h * .1 * scale);
+                } else {
+                  EXPECT_GT(high, low);
+                  EXPECT_LT(high, (line + e.h * .1) * scale);
+                }
+              }
+              EXPECT_EQ(lanes, 3);
+            },
+            {width, height});
+        ASSERT_FALSE(stage.failed);
+      }
+    }
+  }
+}
+
+TEST(Reference, LocalCoverFeedback) {
+  auto root = std::getenv("SEPTONE_PLAY_ROOT");
+  if (!root)
+    GTEST_SKIP();
+  play::Timeline t(bms::parse("#BPM 120\n#00019:01", 0, true));
+  for (int height : {720, 1440}) {
+    int width = height * 16 / 9;
+    double scale = height / 1080.;
+    play::Stage stage;
+    auto &s = stage.state;
+    s.screen = play::Screen::Game;
+    s.skin.us = 3500000;
+    play::Flow flow;
+    flow.edge(s, settings::Start, true, false, 0);
+    flow.edge(s, settings::Scratch, true, false, 1);
+    flow.advance(s, 2);
+    std::stop_source stop;
+    int frame = 0;
+    stage.draw(stop.get_token(), 0, root, directory, t,
+               bms::layout(bms::Mode::Normal, 0), 0,
+               [&](auto pixels, const Selection &) {
+                 int green = 0, white = 0;
+                 for (int y = int(120 * scale); y < 240 * scale; ++y)
+                   for (int x = int(550 * scale); x < 820 * scale; ++x) {
+                     auto color = pixels[y * width + x] & 0xffffff;
+                     if (color == 0x65ecda)
+                       ++green;
+                     if (color == 0xf5f4ff)
+                       ++white;
+                   }
+                 if (frame < 2) {
+                   EXPECT_GT(green, 10);
+                   EXPECT_GT(white, 10);
+                 } else
+                   EXPECT_EQ(green, 0);
+                 if (++frame == 1) {
+                   s.skin.ready = 3501000;
+                   s.skin.play = 4702000;
+                   s.skin.us = 5202000;
+                   s.now = 0;
+                 } else if (frame == 2) {
+                   flow.release(false);
+                   flow.advance(s, 5202001);
+                 } else
+                   stop.request_stop();
+               },
+               {width, height});
+    ASSERT_FALSE(stage.failed);
+    ASSERT_EQ(frame, 3);
+  }
+}

@@ -1319,3 +1319,145 @@ TEST(Stage, SpeedDoesNotMoveAudioOrJudgment) {
   ASSERT_EQ(a.result().trace.size(), 1u);
   EXPECT_EQ(a.result().trace, b.result().trace);
 }
+
+TEST(Stage, CoverToggleAndSpeed) {
+  using namespace settings;
+  Timeline t(bms::parse("#BPM 120\n#00019:01", 0, true));
+  for (int fix = 0; fix <= 4; ++fix) {
+    Snapshot s{Screen::Game};
+    auto &v = s.options.view;
+    v.cover = 300;
+    v.fix = fix;
+    v.speed = 200;
+    Flow f;
+    for (int i = 0; i < 3; ++i) {
+      EXPECT_EQ(v.sudden, i != 1);
+      float speed = t.hispeed(v);
+      EXPECT_FLOAT_EQ(speed, fix ? (i == 1 ? 4.f : 2.8f) : 2.f);
+      EXPECT_EQ(t.durationAt(0, speed, v.sudden ? .3 : 0) * 3 / 5, fix ? 300
+                                                                   : i == 1
+                                                                       ? 600
+                                                                       : 420);
+      for (int j : {0, 499999}) {
+        f.edge(s, Start, true, true, i * 600000 + j);
+        f.edge(s, Start, false, true, i * 600000 + j + 1);
+      }
+    }
+  }
+}
+TEST(Stage, CoverRepeatAndCancellation) {
+  using namespace settings;
+  Snapshot s{Screen::Game};
+  Flow f;
+  auto &v = s.options.view;
+  f.edge(s, Start, true, true, 0);
+  f.edge(s, Scratch, true, true, 1);
+  for (auto [time, expected] :
+       {std::pair{50001, 201}, {50002, 202}, {500001, 203}, {550002, 213}}) {
+    f.advance(s, time);
+    EXPECT_EQ(v.cover, expected);
+  }
+  f.edge(s, SecondScratch, true, true, 560000);
+  f.edge(s, Scratch, false, true, 570000);
+  f.advance(s, 700000);
+  EXPECT_EQ(v.cover, 213);
+  f.edge(s, SecondScratch, false, true, 710000);
+  f.edge(s, SecondScratch, true, true, 720000);
+  f.release(true);
+  f.advance(s, 900000);
+  EXPECT_EQ(v.cover, 212);
+}
+
+TEST(Stage, CoverVisibility) {
+  using namespace settings;
+  Snapshot s{Screen::Game};
+  auto &v = s.options.view;
+  v.lifted = true;
+  v.cover = 1000;
+  for (int i = 0; i <= 1000; ++i) {
+    v.lift = i;
+    int height = 1000 - std::min(i, 900);
+    EXPECT_EQ(1000 - v.effectiveLift(), height);
+    EXPECT_GE(height * (1000 - v.effectiveCover()), 100000);
+    EXPECT_LT(height * (999 - v.effectiveCover()), 100000);
+    for (double bpm : {90., 120., 180., 240.}) {
+      auto speed = Timeline::fixedSpeed(v, bpm);
+      EXPECT_EQ(
+          std::round(240000 / bpm / speed * (1 - v.effectiveCover() / 1000.)),
+          500);
+    }
+  }
+  Flow f;
+  f.edge(s, Start, true, false, 0);
+  f.adjust(s, 1);
+  EXPECT_EQ(v.cover, 1000);
+  v.lift = 500;
+  s.manualSpeed = 1;
+  f.adjust(s, 1);
+  EXPECT_EQ(v.cover, 1000);
+  EXPECT_EQ(s.manualSpeed, 1);
+  f.adjust(s, -1);
+  EXPECT_EQ(v.cover, 799);
+  EXPECT_EQ(s.manualSpeed, 0);
+  v.sudden = false;
+  v.lift = 1000;
+  f.adjust(s, -1);
+  EXPECT_EQ(v.lift, 1000);
+  f.adjust(s, 1);
+  EXPECT_EQ(v.lift, 899);
+  v.lifted = false;
+  f.adjust(s, 100);
+  EXPECT_EQ(v.cover, 899);
+  EXPECT_EQ(v.effectiveCover(), 0);
+  EXPECT_EQ(v.effectiveLift(), 0);
+}
+
+TEST(Stage, CoverPairBoundaries) {
+  using namespace settings;
+  for (int mode = 0; mode < 6; ++mode) {
+    Snapshot s{Screen::Game};
+    Flow f;
+    f.edge(s, Start, true, false, 0);
+    f.edge(s, Scratch, true, false, 1);
+    f.edge(s, Start, false, false, 2);
+    if (mode == 1)
+      f.release(true);
+    if (mode == 2)
+      f.begin(10);
+    if (mode == 3) {
+      f.edge(s, Select, true, false, 10);
+      f.edge(s, Select, false, false, 11);
+    }
+    f.edge(s, Start, true, mode == 4, mode == 5 ? 500000 : 499999);
+    f.advance(s, 600000);
+    EXPECT_EQ(s.options.view.sudden, mode != 0);
+    EXPECT_EQ(s.options.view.cover, 201);
+  }
+}
+
+TEST(Stage, CoverFeedbackLifetime) {
+  using namespace settings;
+  for (int mode = 0; mode < 5; ++mode) {
+    Snapshot s{Screen::Game};
+    Flow f;
+    f.edge(s, Start, true, true, 0);
+    f.advance(s, 1);
+    EXPECT_FALSE(s.showAmounts);
+    f.edge(s, Scratch, true, true, 2);
+    f.advance(s, 3);
+    EXPECT_TRUE(s.showAmounts);
+    if (mode == 0)
+      f.release(true);
+    if (mode == 1)
+      f.release(false);
+    if (mode == 2)
+      f.edge(s, Select, true, true, 4);
+    if (mode == 3)
+      f.edge(s, Start, false, true, 4);
+    if (mode == 4)
+      f.begin(4);
+    f.advance(s, 600000);
+    EXPECT_FALSE(s.showAmounts);
+    EXPECT_EQ(s.options.view.cover, 201);
+  }
+}

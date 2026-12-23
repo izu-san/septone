@@ -102,6 +102,8 @@ void save(const std::filesystem::path &, const Options &);
 enum Media {
   Volume = SecondScratch + 1,
   ShowBga,
+  LaneCover,
+  LaneLift,
   GaugeFloor,
   Axis,
   Direction,

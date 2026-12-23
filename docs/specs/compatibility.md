@@ -76,10 +76,10 @@ the root-first iteration of crowded tree buckets. Fall back to the header if no 
 Panel 1 key 5 cycles Off, Start, Max, Main and Min. Panel 3 keys 4 and 6
 edit the duration in milliseconds. Off uses saved hundredths. Fixed speed
 is 240000 times the uncovered fraction divided by reference BPM and
-configured duration. Disabled cover is zero. Use 0.01 at full cover.
+configured duration. Disabled cover is zero. Apply the visibility limit below.
 START and alternating keys subtract or add 0.25 in Off or a quarter of
 entry speed in fixed modes. Ignore steps reaching zero or 20 and beyond.
-Fixed steps are transient. Cover edits and SELECT duration edits reset
+Fixed steps are transient. Effective cover changes and SELECT duration edits reset
 them using the chosen reference BPM. Both retries and a new chart start
 from saved settings. Keep unlocked edits and configured duration.
 
@@ -91,3 +91,47 @@ and its truncated three-fifths green number on the following skin sample,
 initially zero. STOP freezes distance. Sample hold endpoints and body
 within half a design unit at each boundary and one millisecond either
 side. Keep judgment and audio clocks independent.
+
+### Seven-key cover and lift (#43)
+
+Playback in F2 toggles SUDDEN+ and LIFT and shows stored thousandths
+(0 through 1000). Preserve profile and replay formats and selection events
+330 and 331. Raise the judgment line by enabled lift l, capped at 900.
+Cover c hides thousandths of the remaining height from the top. Limit c
+to floor(1000 × (900 − l) / (1000 − l)). Disabled values render as zero.
+This intentionally reserves at least 10% of original lane height beyond
+the upstream endpoint behavior. Preserve skin transparency and draw
+order. Check line, taps, scratch and LN endpoints and body at 720p and
+1440p. Skin numbers 14 and 314 show c and l, 316 shows floor(c ×
+(1000 − l) / 1000). Green 313 uses integer three-fifths of the rounded
+duration above. Lift alone never rescales speed. Effective cover changes
+reset transient fixed steps and keep unlocked speed.
+
+Follow ControlInputProcessor and JudgeManager at e58f5f88 for separate
+adjustment and lane input. During manual loading and play, double START
+on the same input route strictly within 500 ms toggles cover and consumes
+the pair. Lane presses preserve the pair. SELECT, focus or device loss
+and scene changes cancel it. With START alone held, a fresh scratch
+press adds one thousandth (reverse subtracts). With only lift enabled,
+invert direction and edit lift. Step from effective values and write
+only on movement. With both disabled edit stored cover across its full
+range and show it in 14 during adjustment. Axis ticks step once.
+Repeat a single digital direction once per pump strictly over 50 ms
+after its last step, by ten after strictly over 500 ms held. Stop on
+release, overlap until both released, or pair cancellation. Preserve
+captured edges for active judgment, never generate edges from repeats.
+
+Both retries retain the view. Save manual changes at audio activation,
+quick retry and results. Earlier exit discards unsaved changes. Keep the
+initial replay view and exclude replay sessions from profile writes.
+Autoplay and playback ignore adjustments.
+
+The standard WMII_FHD play7ac layout does not display the white and
+green pair. While holding START after a scratch adjustment or second
+START press, show a native readout at (550, 120), 270 × 120 in 1920 ×
+1080 top-left design units. Use effective white amounts or stored amounts
+marked Off. Compute green immediately from current visual time, including
+preload. Keep the skin sample order unchanged. Suppress the panel if
+a relocated lane, gauge or BGA intersects it. Close on START release,
+SELECT, focus or device loss and scene changes. START alone and a tap
+released before the next frame leave no overlay.

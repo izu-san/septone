@@ -30,9 +30,7 @@ float Timeline::hispeed(const settings::LaneView &v) const {
   return fixedSpeed(v, base.at(v.fix));
 }
 float Timeline::fixedSpeed(const settings::LaneView &v, double bpm) {
-  float visible = v.sudden ? 1 - v.cover / 1000.f : 1.f;
-  if (!visible)
-    return .01f;
+  float visible = 1 - v.effectiveCover() / 1000.f;
   double value = 240000. / bpm / v.duration * visible;
   return static_cast<float>(
       std::clamp(value, double(std::numeric_limits<float>::min()),

@@ -806,6 +806,7 @@ Destination run(SDL_Window *selection, const fs::path &path,
       auto now = audio::capture(SDL_GetTicksNS());
       s.skin.us = now - attempt.flow.since;
       if (end >= 0) {
+        s.showAmounts = false;
         auto &timing = attempt.flow.timing;
         bool failed = attempt.result().stopped;
         auto elapsed = now - end - (failed ? 0 : timing.margin);

@@ -1080,7 +1080,9 @@ if playing or result or deciding then
         refs[115],refs[116]=refs[102],refs[103]
         refs[121],refs[151],refs[153]=maximum,maximum,score-current
         refs[150],refs[152]=math.max(0,bestEx),score-math.max(0,bestEx)
-        refs[14],refs[314]=math.floor(f.cover*1000),math.floor(f.lift*1000)
+        refs[14],refs[314]=f.coverAmount,f.liftAmount
+        if f.adjusting and not f.sudden and not f.lifted then refs[14]=f.storedCover end
+        refs[316]=f.coverAmount*(1000-f.liftAmount)//1000
         refs[163],refs[164]=f.remaining//60,f.remaining%60
         for i=1,6 do
             local id=i==6 and 421 or 408+i*2
@@ -1129,6 +1131,7 @@ if playing or result or deciding then
     end
     return function(f)
         settings(f)
+        f.lift,f.cover=f.liftAmount/1000,f.coverAmount/1000
         if playing then
             flags[32], flags[33] = not f.autoplay, f.autoplay
             flags[82],flags[84]=not f.playback and not f.autoplay,f.playback

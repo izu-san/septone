@@ -77,10 +77,12 @@ struct Canvas {
     cairo_rectangle(c, x, y, w, h);
     cairo_fill(c);
   }
-  void label(int x, int y, int size, const std::string &text) {
+  void label(int x, int y, int size, const std::string &text,
+             unsigned color = 0xffffff) {
     cairo_set_font_size(c, size);
     cairo_move_to(c, x, y);
-    cairo_set_source_rgb(c, 1, 1, 1);
+    cairo_set_source_rgb(c, (color >> 16) / 255., ((color >> 8) & 255) / 255.,
+                         (color & 255) / 255.);
     cairo_show_text(c, text.c_str());
   }
   void paint(cairo_surface_t *src, const Element &e) {
@@ -126,6 +128,32 @@ struct Canvas {
   }
 };
 std::string number(int v) { return std::to_string(v); }
+void amounts(Canvas &canvas, const Selection &skin, const settings::LaneView &v,
+             int duration) {
+  // Top of the graph column in the seven-key layout.
+  constexpr int x = 550, y = 120, w = 270, h = 120;
+  for (const auto &e : skin.items()) {
+    if (!e.id.starts_with("@lane:lane") && !e.id.starts_with("gauge") &&
+        e.id != "bga")
+      continue;
+    if (e.x < x + w && e.x + e.w > x && e.y < 1080 - y &&
+        e.y + e.h > 1080 - y - h)
+      return;
+  }
+  canvas.box(x, y, w, h, prism::panel);
+  auto row = [&](int index, const char *name, std::string value,
+                 unsigned color) {
+    int baseline = y + 32 + index * 35;
+    canvas.label(x + 12, baseline, 22, name, color);
+    canvas.label(x + 106, baseline, 22, value, color);
+  };
+  row(0, "Cover",
+      v.sudden ? number(v.effectiveCover()) : number(v.cover) + " Off",
+      prism::text);
+  row(1, "Lift", v.lifted ? number(v.effectiveLift()) : number(v.lift) + " Off",
+      prism::text);
+  row(2, "Green", number(int64_t(duration) * 3 / 5), prism::spectrum.front());
+}
 } // namespace
 int Stage::replayButton(float x, float y) {
   std::lock_guard lock(mutex);
@@ -227,7 +255,7 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
       frame.remaining =
           std::max<int64_t>(0, t.finish + 500000 - elapsed + 1000000) / 1000000;
       const auto &v = view;
-      double cover = v.sudden ? v.cover / 1000. : 0;
+      double cover = v.effectiveCover() / 1000.;
       float speed = s.manualSpeed ? s.manualSpeed : t.hispeed(v);
       frame.speed =
           int(std::min<double>(speed * 100.f, std::numeric_limits<int>::max()));
@@ -277,9 +305,9 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
               canvas.picture(images[i], screen);
         }
       };
+      auto display = std::max<int64_t>(0, s.now) + v.offset * 1000;
       auto drawNotes = [&] {
-        double lift = v.lifted ? v.lift / 1000. : 0;
-        auto display = std::max<int64_t>(0, s.now) + v.offset * 1000;
+        double lift = v.effectiveLift() / 1000.;
         laneBpm = int(std::clamp(t.segment(display).running, 0., 1000000.));
         laneDuration = t.durationAt(display, speed, cover);
         double start = t.distance(display);
@@ -499,6 +527,8 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
         canvas.box(760, 565, 740, 60, prism::panel);
         canvas.label(780, 606, 30, "Release START and SELECT to continue");
       }
+      if (initial == Screen::Game && s.showAmounts)
+        amounts(canvas, skin, v, t.durationAt(display, speed, cover));
       if (s.loss) {
         canvas.box(0, 0, 1920, 65, 0x962235);
         canvas.label(25, 45, 32, "Late input or audio loss");

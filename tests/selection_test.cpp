@@ -1716,3 +1716,23 @@ return {w=1920,h=1080,destination={
   EXPECT_FALSE(skin.visible("speed"));
   EXPECT_FALSE(skin.visible("green"));
 }
+
+TEST_F(SelectionTest, CoverNumbers) {
+  auto file = root / "play7ac.luaskin";
+  std::ofstream(file) << R"(
+local s=require("main_state")
+local r={{x=0,y=0,w=1,h=1}}
+return {w=1920,h=1080,destination={
+{id="both",draw=function() return s.number(14)==800 and s.number(314)==500 and s.number(316)==400 end,dst=r},
+{id="off",draw=function() return s.number(14)==999 and s.number(314)==0 and s.number(316)==0 end,dst=r}}}
+)";
+  Selection skin(file);
+  settings::LaneView v{.cover = 999, .lift = 500, .lifted = true};
+  skin.sample({.adjusting = true}, 0, v);
+  EXPECT_TRUE(skin.visible("both"));
+  v.sudden = v.lifted = false;
+  skin.sample({.adjusting = true}, 0, v);
+  EXPECT_TRUE(skin.visible("off"));
+  skin.sample({}, 0, v);
+  EXPECT_FALSE(skin.visible("off"));
+}
