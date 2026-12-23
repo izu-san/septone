@@ -1,8 +1,13 @@
 # Input-to-sound baseline
 
-[Issue #45](https://github.com/izu-san/septone/issues/45) measures the
-[audio probe](audio.md) and [gameplay](play.md) before tuning. Keep separate
-reports for each path. Leave judgments, offsets and buffer defaults unchanged.
+[Issue #45](https://github.com/izu-san/septone/issues/45) provides
+[software instrumentation and synthetic checks](../../tests/experiments/45/README.md)
+for the [audio probe](audio.md) and [gameplay](play.md).
+[Issue #109](https://github.com/izu-san/septone/issues/109) owns the precision
+measurements and qualification described below, including gameplay with BGA,
+external capture and paired overhead measurements. Software checks alone
+cannot establish physical latency. Keep the two paths separate and leave
+judgments, offsets and buffer defaults unchanged.
 
 ## Qualification
 
