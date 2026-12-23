@@ -81,6 +81,8 @@ public:
   std::optional<size_t> passing(int lane) const;
   bool gaining(int lane) const;
   std::optional<size_t> heldNote(int lane) const;
+  // Only the settled prefix has a final active gauge.
+  size_t settled() const;
   const Result &result() const;
 };
 // All times are song microseconds. Invalid traces throw std::invalid_argument.

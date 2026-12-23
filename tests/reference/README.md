@@ -159,23 +159,13 @@ microseconds. Read outcomes.txt in three sections.
    headless mocks as ChargeTrace. It excludes OS event delivery, physical
    calibration, #44 timing controls and the graphical player.
 
-### Open differences
+### FIFO checkpoint parity (#94)
 
-43 of 52 checkpoints agreed. The complete remaining pairs are in
-checkpoint-differences.txt with their input lines. The inventory test
-requires the exact difference set. Run with
-`SEPTONE_REQUIRE_JUDGMENT_PARITY=1` to require zero differences and print
-the failing pairs. This strict check fails pending [#94](https://github.com/izu-san/septone/issues/94),
-which blocks #74. Keep the reference rows fixed when correcting the client.
-
-- Both lethal chord orders count one BAD locally and two upstream.
-- Early key and scratch releases credit the native combo before the
-  reference settles it. Held ends and staggered ownership checks agree.
-- Releasing 9 and pressing 8 at 2700000 commits BAD locally. Upstream
-  cancels the pending release and gives PG after the tail.
-- Widened scratch candidate selection switches after 250000 us late
-  locally and after 280000 upstream. Two schedules diverge on both the
-  press and the subsequent miss check.
+All 52 live checkpoints must match the pinned rows. Compare the complete
+live outcome prefix with offline evaluation at each checkpoint too.
+This covers both lethal chord orders, delayed ordinary key and scratch
+release credit, the same-time direction swap and both widened scratch
+candidate boundaries. See the [checkpoint rules](../../docs/specs/scoring.md#fifo-checkpoints-94).
 
 History.OutcomeRestart plays taps.bms at rank 125, TOTAL 104, ExHard,
 Continue. The writer exits before another process reads the SQLite records.
@@ -187,8 +177,8 @@ AssistEasy on qualified runs, Failed otherwise. Standard qualified runs
 use combo or gauge lamps. Septone sets the assisted flag and stores separate
 local history but awards Max for the widened run. This lamp and score
 eligibility gap is tracked in [#70](https://github.com/izu-san/septone/issues/70#issuecomment-7979649131).
-The restart test also reproduces one BAD and five MISS after the lethal
+The restart test also checks two BAD and four MISS after the lethal
 Hazard chord and confirms that LEGACY and widened attempts on the same LN
 chart share the assisted partition. #70 blocks sign-off on these assist
-conditions. The strict switch covers FIFO checkpoints only. The probe does
+conditions. The probe does
 not run upstream persistence or render a result screen.

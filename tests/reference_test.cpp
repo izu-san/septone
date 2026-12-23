@@ -338,6 +338,7 @@ TEST(Reference, ScratchReleasesAfterSurvivalStop) {
   a.button(settings::Scratch, true, 0);
   a.button(settings::SecondScratch, true, 100000);
   a.input(6, true, 300000);
+  a.tick(320000);
   ASSERT_TRUE(a.result().stopped);
   a.button(settings::Scratch, false, 400000);
   EXPECT_NO_THROW(a.button(settings::SecondScratch, false, 450000));

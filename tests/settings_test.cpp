@@ -1129,8 +1129,7 @@ TEST_F(Profile, AxisGuardReversalHoldStopAndLoss) {
     EXPECT_EQ(out[0], .5f);
     axis(0, 20000);
     a.engine.mix(out, 20000);
-    ASSERT_FALSE(a.result().trace.empty());
-    EXPECT_EQ(a.result().trace.front().grade, scoring::Grade::Bad);
+    EXPECT_TRUE(a.result().trace.empty());
     int end = mode == 0 ? 900000 : mode == 1 ? 990000 : 100000;
     for (int us = 60000; us <= end; us += 30000)
       axis((us / 30000) % 2 ? 512 : 0, us);
@@ -1143,7 +1142,10 @@ TEST_F(Profile, AxisGuardReversalHoldStopAndLoss) {
     else
       a.blur(end);
     EXPECT_EQ(a.view.held, 0u);
-    EXPECT_EQ(a.result().trace.front().time, 20000);
+    a.tick(1020001);
+    ASSERT_EQ(a.result().trace.size(), 1u);
+    EXPECT_EQ(a.result().trace.front().time, 1000001);
+    EXPECT_EQ(a.result().trace.front().grade, scoring::Grade::PG);
     axis(2000, end + 200000);
     if (mode >= 2)
       EXPECT_EQ(a.view.held, 0u);
@@ -1226,9 +1228,13 @@ TEST(Controller, AxisReversalAtStopBoundary) {
     a.axis(512, 0);
     a.axis(0, us);
     EXPECT_EQ(a.view.held, 128u);
-    ASSERT_FALSE(a.result().trace.empty());
-    EXPECT_EQ(a.result().trace.front().grade, scoring::Grade::Bad);
-    EXPECT_EQ(a.result().trace.front().time, std::min(us, 100000));
+    a.tick(1020001);
+    ASSERT_EQ(a.result().trace.size(), us <= 100000 ? 1u : 2u);
+    if (us > 100000)
+      EXPECT_EQ(a.result().trace.back().grade, scoring::Grade::Empty);
+    EXPECT_EQ(a.result().trace.front().grade,
+              us <= 100000 ? scoring::Grade::PG : scoring::Grade::Bad);
+    EXPECT_EQ(a.result().trace.front().time, us <= 100000 ? 1000001 : 100000);
   }
 }
 
@@ -1328,4 +1334,47 @@ TEST_F(Profile, ControllerBoundariesAndLiveAdjustment) {
   a.tick(100000);
   ASSERT_EQ(a.result().trace.size(), 1u);
   EXPECT_EQ(a.result().trace.front().grade, scoring::Grade::PG);
+}
+
+TEST(Controller, ScratchRepressAfterBlur) {
+  play::Timeline t(
+      bms::parse("#BPM 120\n#RANK 3\n#00056:0101\n#00119:01\n", 0, true));
+  audio::Song song;
+  for (int key : {int(settings::Scratch), settings::SecondScratch}) {
+    play::Attempt a(t, song, bms::layout(bms::Mode::Normal, 0));
+    a.engine.mix({}, 0);
+    a.button(key, true, 0);
+    a.blur(850000);
+    a.button(key, true, 900000);
+    EXPECT_EQ(a.view.held, 128u);
+    a.tick(1020001);
+    ASSERT_EQ(a.result().trace.size(), 1u);
+    EXPECT_EQ(a.result().trace.front().grade, scoring::Grade::PG);
+  }
+}
+
+TEST(Controller, AxisReversalSound) {
+  play::Timeline t(bms::parse(
+      "#BPM 120\n#RANK "
+      "3\n#00056:0101\n#00016:00000000000000000001000000000000\n#00119:01\n",
+      0, true));
+  audio::Song song;
+  std::array<float, 2> first{.25f, .25f}, second{.5f, .5f};
+  song.keys[7][0].push_back(first);
+  song.keys[7][1125000].push_back(second);
+  for (int head : {0, 50000}) {
+    play::Attempt a(t, song, bms::layout(bms::Mode::Normal, 0));
+    a.view.options.pad.guid = "test";
+    a.view.options.calibrations["test"] = {.axis = 1, .stopMs = 1000};
+    a.engine.mix({}, 0);
+    a.axis(0, 0);
+    a.axis(512, head);
+    a.axis(0, 970000);
+    a.tick(1020001);
+    ASSERT_EQ(a.result().trace.size(), head ? 2u : 1u);
+    std::vector<float> samples(96000);
+    a.engine.mix(samples, 0);
+    EXPECT_EQ(samples[head * 96 / 1000], .25f);
+    EXPECT_EQ(samples[970 * 96], head ? .5f : 0.f);
+  }
 }

@@ -117,7 +117,8 @@ TEST(Scoring, Shift) {
   EXPECT_EQ(run(notes, {{1, 1000000}}, {132}).trace.at(1).levels[3], 90);
   auto chord = run({{0, 0}, {1, 0}}, {{0, 160000}, {1, 160000}},
                    {240, 100, Gauge::Hazard});
-  EXPECT_EQ(chord.trace.size(), 1);
+  ASSERT_EQ(chord.trace.size(), 2u);
+  EXPECT_TRUE(chord.stopped);
 }
 TEST(Scoring, Invalid) {
   EXPECT_THROW(run({}, {}), std::invalid_argument);
@@ -274,4 +275,89 @@ TEST(Scoring, MissedHellChargeSurvival) {
       evaluate(notes, std::array{Edge{0, 600000}}, {40, 100, Gauge::ExHard});
   EXPECT_FALSE(recovered.stopped);
   EXPECT_EQ(recovered.lamp, Lamp::ExHard);
+}
+
+TEST(Scoring, FifoCheckpoint) {
+  std::array notes{Note{0, 0}, Note{1, 160000}, Note{2, 160001}};
+  for (auto shift : {Shift::None, Shift::Survival, Shift::Continue, Shift::Best,
+                     Shift::Under})
+    for (int first : {0, 1}) {
+      Rules rules{240, 100, Gauge::Hazard, shift};
+      std::array edges{Edge{first, 160000}, Edge{1 - first, 160000},
+                       Edge{2, 160001}};
+      auto result = evaluate(notes, edges, rules);
+      Live live(notes, rules);
+      for (auto edge : edges)
+        live.input(edge);
+      live.advance(500000);
+      EXPECT_EQ(live.result().trace, result.trace);
+      EXPECT_EQ(result.stopped, shift == Shift::None);
+      ASSERT_EQ(result.trace.size(), result.stopped ? 2u : 3u);
+      auto active = shift == Shift::Survival ? Gauge::Normal
+                    : shift == Shift::Best || shift == Shift::Under
+                        ? Gauge::ExHard
+                        : Gauge::Hazard;
+      EXPECT_EQ(result.trace[0].active, active);
+      EXPECT_EQ(result.trace[1].active, active);
+      EXPECT_EQ(result.trace[1].levels[5], 0);
+      EXPECT_EQ(result.trace[1].ex, 2);
+      EXPECT_EQ(result.trace[1].combo, 1 - first);
+    }
+  auto misses = run({{0, 0}, {1, 0}, {2, 1}}, {}, {240, 100, Gauge::Hazard});
+  ASSERT_EQ(misses.trace.size(), 2u);
+  EXPECT_EQ(misses.trace.back().note, 1u);
+  for (int lane : {0, 1}) {
+    auto batch =
+        run({{lane, 0, 1000000}, {1 - lane, 720000}},
+            {{lane, 0}, {lane, 900000, false}}, {240, 100, Gauge::Hazard});
+    ASSERT_EQ(batch.trace.size(), 2u);
+    EXPECT_EQ(batch.trace[lane].grade, Grade::PG);
+    EXPECT_EQ(batch.trace[1 - lane].grade, Grade::Miss);
+  }
+}
+
+TEST(Scoring, PendingRelease) {
+  for (int lane : {0, 7}) {
+    std::array notes{Note{lane, 1000000, 2000000}};
+    Live live(notes, {240});
+    live.input({lane, 1000000});
+    live.input({lane, 1850000, false});
+    live.advance(2000000);
+    EXPECT_TRUE(live.result().trace.empty());
+    live.advance(2000001);
+    ASSERT_EQ(live.result().trace.size(), 1u);
+    EXPECT_EQ(live.result().trace.front().grade, Grade::Great);
+    EXPECT_EQ(live.result().trace.front().offset, 150000);
+    auto retry =
+        evaluate(notes,
+                 std::array{Edge{lane, 1000000}, Edge{lane, 1850000, false},
+                            Edge{lane, 1900000}},
+                 {240});
+    ASSERT_EQ(retry.trace.size(), 1u);
+    EXPECT_EQ(retry.trace.front().grade, Grade::PG);
+    EXPECT_EQ(retry.trace.front().time, 2000001);
+  }
+  for (int dir : {1, -1})
+    for (int delta : {-1, 0, 1}) {
+      std::vector<Edge> edges{{7, 0, true, dir},
+                              {7, 200000, false, dir},
+                              {7, 200000 + delta, true, -dir},
+                              {7, 300000, false, -dir}};
+      if (delta < 0)
+        std::swap(edges[1], edges[2]);
+      auto r = run({{7, 0, 1000000}}, edges);
+      ASSERT_EQ(r.trace.size(), 1u);
+      EXPECT_EQ(r.trace.front().grade, delta == 0 ? Grade::PG : Grade::Bad);
+      EXPECT_EQ(r.trace.front().time, delta == 0 ? 1000001 : 200000);
+    }
+}
+
+TEST(Scoring, WidenedScratchCombo) {
+  for (int dir : {1, -1})
+    for (int late : {250000, 250001, 279999, 280000, 280001})
+      for (int early : {229999, 230000, 230001}) {
+        auto r = run({{7, 0}, {7, late + early}}, {{7, late, true, dir}},
+                     {.total = 240, .custom = true});
+        EXPECT_EQ(r.trace.at(0).note, size_t(late > 280000 && early <= 230000));
+      }
 }
