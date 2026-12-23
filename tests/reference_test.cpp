@@ -581,7 +581,7 @@ TEST(Reference, ScrollLeadInAndRests) {
 }
 
 TEST(Reference, Layouts) {
-  for (std::string name : {"layout", "layout-stop"}) {
+  for (std::string name : {"layout", "layout-stop", "layout-tempo"}) {
     SCOPED_TRACE(name);
     std::ifstream input(directory / (name + ".txt"));
     auto source = bms::source(directory / (name + ".bms"));
