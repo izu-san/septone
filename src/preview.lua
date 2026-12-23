@@ -542,6 +542,13 @@ local function index(entries, field)
 end
 local sources = index(skin.source, "path")
 local paths={}
+if playing then
+    for _, source in pairs(sources) do
+        if type(source) == "string" then
+            paths[source] = resolve(source, true, false, true) or false
+        end
+    end
+end
 local function imagePath(source)
     if not source then return nil end
     if paths[source]==nil then paths[source]=resolve(source,true) or false end

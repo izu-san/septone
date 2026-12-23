@@ -196,6 +196,7 @@ public:
   int folderDepth() const { return depth; }
   bool folder() const { return directory; }
 
+  const std::vector<std::string> &gameSheets() const;
   const auto &items() const { return elements; }
   const auto &title() const { return current; }
   float width() const { return w; }

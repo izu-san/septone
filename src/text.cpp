@@ -1,3 +1,4 @@
+#include "gpu.hpp"
 #include "text.hpp"
 #include "bitmap_font.hpp"
 #include "selection.hpp"
@@ -276,6 +277,8 @@ TextMetrics TextRenderer::draw(const std::string &text, const TextStyle &style,
     quad.y = std::round(bottom);
     quad.w = std::round(width);
     quad.h = std::round(height);
+    if (target.gpu)
+      target.gpu->retain(sheet);
     target.draw(sheet, quad, true);
   };
   for (const auto &glyph : line) {

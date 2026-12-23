@@ -58,6 +58,7 @@ float coordinate(lua_State *L, int index) {
 
 struct Selection::Script {
   fs::path root, resolved;
+  std::vector<std::string> gameSheets;
   std::vector<Element> pending;
   std::optional<bms::LaneRandom> decorations;
   static int randomDecoration(lua_State *L) {
@@ -101,6 +102,8 @@ struct Selection::Script {
         host.resolved = resolve(host.root.parent_path(), path.substr(3), true);
       else
         host.resolved = resolve(host.root, path, image);
+      if (lua_toboolean(L, 4) && !host.resolved.empty())
+        host.gameSheets.push_back(host.resolved.string());
     } catch (...) {
       return 0;
     }
@@ -244,6 +247,10 @@ struct Selection::Script {
     throw error;
   }
 };
+
+const std::vector<std::string> &Selection::gameSheets() const {
+  return script->gameSheets;
+}
 
 Selection::Selection(const fs::path &entry, const fs::path &tables,
                      ResultScores scores, SelectionStart start)

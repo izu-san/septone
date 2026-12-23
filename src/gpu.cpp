@@ -298,10 +298,19 @@ void Gpu::begin() {
   glClearColor(0, 0, 0, 1);
   glClear(GL_COLOR_BUFFER_BIT);
 }
-void Gpu::retain(const Sheet &s) { state->resident.try_emplace(&s); }
+void Gpu::retain(const Sheet &s) {
+  if (s.pixels.empty())
+    return;
+  auto [it, added] = state->resident.try_emplace(&s);
+  if (added) {
+    state->upload(it->second, s.pixels.data(), s.width, s.height);
+    check(glGetError() == GL_NO_ERROR, "GPU sheet upload failed");
+  }
+}
 void Gpu::quad(const Sheet &s, const Element &e, bool glyph, const Sheet *page,
                const std::array<std::array<float, 2>, 4> &p) {
   auto &g = *state;
+
   auto it = g.resident.find(&s);
   auto &t = it == g.resident.end() ? g.scratch : it->second;
   if (!t.id || it == g.resident.end())
@@ -310,8 +319,18 @@ void Gpu::quad(const Sheet &s, const Element &e, bool glyph, const Sheet *page,
       page ||
       (e.filter && (e.w * g.width / 1920. != (e.sw < 0 ? s.width : e.sw) ||
                     e.h * g.height / 1080. != (e.sh < 0 ? s.height : e.sh)));
-  g.emit(t, e, p, filter ? (glyph ? 2 : 1) : 0,
-         page ? float(s.width) / page->width : 1,
+  // FreeType quads and their clip rectangles already use physical pixels.
+  if (glyph) {
+    Element physical = e;
+    physical.clip.x *= 1920.f / g.width;
+    physical.clip.w *= 1920.f / g.width;
+    physical.clip.y *= 1080.f / g.height;
+    physical.clip.h *= 1080.f / g.height;
+    g.emit(t, physical, p,
+           e.filter && (e.w != s.width || e.h != s.height) ? 2 : 0);
+    return;
+  }
+  g.emit(t, e, p, filter ? 1 : 0, page ? float(s.width) / page->width : 1,
          page ? float(s.height) / page->height : 1);
 }
 void Gpu::picture(const uint32_t *data, int w, int h, const Element &source,

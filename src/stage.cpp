@@ -185,11 +185,37 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
       start = state;
     }
     auto initial = start.screen;
+    std::map<std::string, Element> items;
+    start.scores.breaks = start.skin.counts[3] + start.skin.counts[4];
+    Selection skin(
+        root / (initial == Screen::Game     ? "WMII_FHD/play/play7ac.luaskin"
+                : initial == Screen::Decide ? "Luxe_Flat/decide/decide.json"
+                                            : "WMII_FHD/result/result.luaskin"),
+        {}, start.scores,
+        {.deferFirstSample = initial == Screen::Game,
+         .decorationSeed = sink && initial != Screen::Decide
+                               ? std::optional<uint32_t>(42)
+                               : std::nullopt});
+    timing = skin.timing;
+    std::map<std::string, skin::Sheet> sheets;
     std::unique_ptr<skin::Gpu> gpu;
+    auto loadSheet = [&](const std::string &path) -> skin::Sheet & {
+      auto [it, added] = sheets.try_emplace(path, path);
+      if (added && gpu)
+        gpu->retain(it->second);
+      return it->second;
+    };
     if (initial == Screen::Game && (!sink || gpuCapture)) {
       try {
         gpu = std::make_unique<skin::Gpu>(sink ? 0 : id, size.x, size.y);
+        // Preload declared sources before the session starts its song clock.
+        for (const auto &path : skin.gameSheets()) {
+          if (stop.stop_requested())
+            return;
+          loadSheet(path);
+        }
       } catch (const std::exception &error) {
+        gpu.reset();
         if (sink)
           throw;
         std::fprintf(stderr, "GPU unavailable, using software: %s\n",
@@ -214,25 +240,6 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
       canvas.dirty = false;
     };
 
-    std::map<std::string, Element> items;
-    start.scores.breaks = start.skin.counts[3] + start.skin.counts[4];
-    Selection skin(
-        root / (initial == Screen::Game     ? "WMII_FHD/play/play7ac.luaskin"
-                : initial == Screen::Decide ? "Luxe_Flat/decide/decide.json"
-                                            : "WMII_FHD/result/result.luaskin"),
-        {}, start.scores,
-        {.deferFirstSample = initial == Screen::Game,
-         .decorationSeed = sink && initial != Screen::Decide
-                               ? std::optional<uint32_t>(42)
-                               : std::nullopt});
-    timing = skin.timing;
-    std::map<std::string, skin::Sheet> sheets;
-    auto loadSheet = [&](const std::string &path) -> skin::Sheet & {
-      auto [it, added] = sheets.try_emplace(path, path);
-      if (added && gpu)
-        gpu->retain(it->second);
-      return it->second;
-    };
     std::set<std::string> missing;
     skin::Target target{reinterpret_cast<uint32_t *>(
                             cairo_image_surface_get_data(canvas.buffer.get())),
@@ -345,6 +352,8 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
         for (int i = 0; i < 3; i++)
           images[i] = tracks[i].sample(cues[i], s.now, t, dir, i == 1);
         static const skin::Sheet black(0xff000000u);
+        if (gpu)
+          gpu->retain(black);
         target.draw(black, screen);
         cairo_surface_mark_dirty(canvas.buffer.get());
         auto picture = [&](int i) {
@@ -629,6 +638,9 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
         buttons.swap(targets);
       }
       ready = true;
+      // Window swaps own GPU pacing. Software and captures have no vblank.
+      if (gpu && !sink)
+        continue;
       if (initial == Screen::Game) {
         const auto finished = Clock::now();
         const auto wake =
