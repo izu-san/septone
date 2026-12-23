@@ -36,7 +36,8 @@ void Flow::adjust(LaneView &v, int direction) {
       v.lift = std::clamp(v.lift - direction, 0, 1000);
   }
 }
-void Flow::edge(Snapshot &s, int action, bool down, bool pad, int64_t now) {
+void Flow::edge(Snapshot &s, int action, bool down, bool pad, int64_t now,
+                bool carried) {
   if (action < 0 || action > SecondScratch)
     return;
   unsigned bit = 1u << action;
@@ -45,7 +46,7 @@ void Flow::edge(Snapshot &s, int action, bool down, bool pad, int64_t now) {
     held[pad] |= bit;
   else
     held[pad] &= ~bit;
-  if (old == pressed(action))
+  if (carried || old == pressed(action))
     return;
   bool system = action == Start || action == Select;
   if (system)

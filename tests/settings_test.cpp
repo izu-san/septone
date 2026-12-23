@@ -696,8 +696,15 @@ TEST_F(Profile, QueuedSystemHoldsDuringPreparation) {
       press(true);
       EXPECT_EQ(a.flow.pressed(Start), time >= 5000000);
       press(false);
-      if (time < 5000000)
+      if (time < 5000000) {
+        a.view.screen = play::Screen::Game;
+        for (auto action : {Start, Select}) {
+          press(true, action);
+          EXPECT_FALSE(a.flow.pressed(action));
+          press(false, action);
+        }
         continue;
+      }
       EXPECT_FALSE(a.flow.pressed(Start));
       press(true);
       a.flow.begin(50000);
@@ -722,6 +729,15 @@ TEST_F(Profile, QueuedSystemHoldsDuringPreparation) {
         }
         press(false, action);
         EXPECT_FALSE(a.flow.pressed(action));
+      }
+      if (time < 10000000) {
+        // A carried START is not the first tap of a cover toggle.
+        auto sudden = a.view.options.view.sudden;
+        time = 20000000;
+        press(true);
+        EXPECT_TRUE(a.flow.pressed(Start));
+        EXPECT_EQ(a.view.options.view.sudden, sudden);
+        press(false);
       }
     }
   }

@@ -206,7 +206,7 @@ void persist(Snapshot &view, std::optional<history::Record> &pending,
   }
 }
 Command dispatch(Attempt &attempt, const SDL_Event &e, SDL_WindowID window,
-                 int64_t captureUs) {
+                 int64_t captureUs, bool carried) {
   auto &s = attempt.view;
   if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST && e.window.windowID == window) {
     attempt.flow.release(false);
@@ -229,13 +229,14 @@ Command dispatch(Attempt &attempt, const SDL_Event &e, SDL_WindowID window,
   if ((s.screen == Screen::Decide && code == keys[Open]) ||
       (s.screen == Screen::Result && code == SDL_SCANCODE_RETURN))
     action = Open;
-  attempt.flow.edge(s, action, e.key.down, false, captureUs);
+  attempt.flow.edge(s, action, e.key.down, false, captureUs, carried);
   if (s.screen == Screen::Game && attempt.engine.active())
     attempt.key(e.key.scancode, e.key.down, captureUs);
   return Command::None;
 }
 Command joystick(Attempt &attempt, settings::Editor &editor,
-                 const SDL_Event &event, bool focused, int64_t time) {
+                 const SDL_Event &event, bool focused, int64_t time,
+                 bool carried) {
   using namespace settings;
   attempt.expireMotion(time);
   if (event.type == SDL_EVENT_JOYSTICK_AXIS_MOTION &&
@@ -260,7 +261,7 @@ Command joystick(Attempt &attempt, settings::Editor &editor,
   }
   if (edge) {
     int action = attempt.view.options.pad.action(std::abs(edge));
-    attempt.flow.edge(attempt.view, action, edge > 0, true, time);
+    attempt.flow.edge(attempt.view, action, edge > 0, true, time, carried);
     if (attempt.view.screen == Screen::Game && attempt.engine.active() &&
         ((action >= Key1 && action <= Scratch) || action == SecondScratch))
       attempt.button(action, edge > 0, time);
@@ -272,7 +273,7 @@ Command sessionEvent(Attempt &attempt, settings::Editor *editor,
                      Uint64 start, Uint64 returnedAt) {
   // The queue is already past confirmation. Different devices can timestamp
   // events in the same batch out of order. Reject prior sessions only.
-  auto cutoff = attempt.view.screen == Screen::Decide ? returnedAt : start;
+  bool carried = false;
   // Across the final Decide poll carry only system holds into loading.
   // A late lane edge must never trigger an adjustment or a judgment.
   if (attempt.view.screen == Screen::Game && !attempt.engine.active() &&
@@ -281,25 +282,29 @@ Command sessionEvent(Attempt &attempt, settings::Editor *editor,
     if (e.type == SDL_EVENT_JOYSTICK_BUTTON_DOWN) {
       auto action = options.pad.action(e.jbutton.button + 1);
       if (action == settings::Start || action == settings::Select)
-        cutoff = returnedAt;
+        carried = true;
     } else if (e.type == SDL_EVENT_KEY_DOWN) {
       auto code = settings::normalize(e.key.scancode);
       if (code == options.keys[settings::Start] ||
           code == options.keys[settings::Select])
-        cutoff = returnedAt;
+        carried = true;
     }
   }
+  auto cutoff =
+      attempt.view.screen == Screen::Decide || carried ? returnedAt : start;
   focus.observe(e);
   if (editor && e.type >= SDL_EVENT_JOYSTICK_AXIS_MOTION &&
       e.type <= SDL_EVENT_JOYSTICK_REMOVED)
     return joystick(attempt, *editor, e, focus.accepts(e, cutoff),
-                    audio::capture(std::max(start, e.common.timestamp)));
+                    audio::capture(std::max(start, e.common.timestamp)),
+                    carried);
   if (e.type == SDL_EVENT_KEY_DOWN && !focus.active)
     return Command::None;
   if (e.common.timestamp < cutoff && e.type != SDL_EVENT_KEY_UP &&
       e.type != SDL_EVENT_WINDOW_FOCUS_LOST)
     return Command::None;
-  return dispatch(attempt, e, focus.window, audio::capture(e.common.timestamp));
+  return dispatch(attempt, e, focus.window, audio::capture(e.common.timestamp),
+                  carried);
 }
 void applyVolume(audio::Song &song, int volume) {
   if (volume != 100)
