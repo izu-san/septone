@@ -1,4 +1,5 @@
 #include "stage.hpp"
+#include "frame.hpp"
 #include "prism.hpp"
 #include "result_graph.hpp"
 #include "selection.hpp"
@@ -166,7 +167,7 @@ int Stage::replayButton(float x, float y) {
 }
 void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
                  const fs::path &dir, const Timeline &t, bms::Mapping mapping,
-                 size_t warnings, Sink sink, SDL_Point size) {
+                 size_t warnings, Sink sink, SDL_Point size, int milliHz) {
   try {
     if (size.x <= 0 || size.y <= 0 || size.x > 8192 || size.y > 8192)
       throw std::invalid_argument("invalid capture size");
@@ -210,7 +211,10 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
     int laneBpm = 0, laneDuration = 0;
     auto passed = t.notes.begin();
     std::array<const scoring::Note *, 8> holds{};
+    using Clock = std::chrono::steady_clock;
+    const auto epoch = Clock::now();
     while (!stop.stop_requested()) {
+      const auto started = Clock::now();
       Snapshot s;
       {
         std::lock_guard lock(mutex);
@@ -559,7 +563,15 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
         buttons.swap(targets);
       }
       ready = true;
-      std::this_thread::sleep_for(std::chrono::milliseconds(12));
+      if (initial == Screen::Game) {
+        const auto finished = Clock::now();
+        const auto wake =
+            epoch + nextFrame(started - epoch, finished - epoch, milliHz);
+        if (wake > finished)
+          std::this_thread::sleep_until(wake);
+      } else {
+        std::this_thread::sleep_for(std::chrono::milliseconds(12));
+      }
     }
   } catch (const std::exception &e) {
     std::fprintf(stderr, "Stage: %s\n", e.what());

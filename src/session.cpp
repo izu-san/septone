@@ -760,9 +760,13 @@ Destination run(SDL_Window *selection, const fs::path &path,
       std::fprintf(stderr, "\n");
     }
     auto dir = path.parent_path();
+    int milliHz = 144000;
+    if (auto mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(selection));
+        mode && mode->refresh_rate >= 24 && mode->refresh_rate <= 1000)
+      milliHz = int(mode->refresh_rate * 1000 + .5f);
     std::jthread renderer([&, mapping](std::stop_token token) {
       stage.draw(token, xid, root, dir, timeline, mapping, song.warnings.size(),
-                 {}, viewport);
+                 {}, viewport, milliHz);
     });
     int64_t frames = 0;
     auto last = SDL_GetTicks();
