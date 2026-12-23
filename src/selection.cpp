@@ -520,6 +520,7 @@ void Selection::update(int step, const char *action, int panel, float x,
     flag("bga", skin.bga);
     integer("gauge", v.gauge);
     integer("shift", v.shift);
+    integer("bottom", v.bottom);
     integer("fix", v.fix);
     integer("assist", v.assist);
     integer("offset", v.offset);

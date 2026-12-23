@@ -288,8 +288,9 @@ local function settings(f)
         flags[1205+slot]=f.selectedSlot==slot
     end
     gaugeType,gaugeLevel=f.gaugeType,f.level
+    refs[341]=f.bottom
     flags[41],flags[40]=f.bga,not f.bga
-    indices = {[42]=f.mode,[40]=f.gauge,[55]=f.fix,[78]=f.shift,
+    indices = {[42]=f.mode,[40]=f.gauge,[55]=f.fix,[78]=f.shift,[341]=f.bottom,
                [330]=f.sudden and 1 or 0,[331]=f.lifted and 1 or 0,
                [72]=f.autoBga and 1 or f.bga and 0 or 2,[75]=f.autoTiming and 1 or 0}
     if not (playing or result or deciding) then
@@ -1335,7 +1336,7 @@ for i,d in ipairs(list.lamp or {}) do
     if ok then lamps[i]=item end
 end
 local direct={}
-for _,id in ipairs{19,316,317,318,40,42,55,59,72,74,75,78,301,302,303,304,305,306,307,330,331} do direct[id]=true end
+for _,id in ipairs{19,316,317,318,40,42,55,59,72,74,75,78,301,302,303,304,305,306,307,330,331,341} do direct[id]=true end
 
 local graph=list.graph
 local source=graph and index(skin.graph)[graph.id]

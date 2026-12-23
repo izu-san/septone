@@ -9,7 +9,7 @@ F2 opens an opaque settings screen in the selection window. Scale the 960 by 540
 | Song selection | Move up, Move down, Open, Parent folder |
 | Play keys | Keys 1 through 7, Scratch |
 | Commands | START, SELECT, Leave song |
-| Audio & video | Master volume, Show BGA |
+| Playback | Master volume, Show BGA, Gauge floor |
 
 Left and Right jump to the first row of the adjacent category. Up and Down step across category boundaries. Both wrap. Enter starts capture, decreases volume by ten points (zero wraps to 100) or toggles BGA. Valid edits save immediately. F5 stages a full reset. Escape returns without reverting saved edits. F10 applies pending changes and closes. See [controller setup](controller-ux.md). Bindings and prompts update immediately. Media changes take effect at the next chart load. Keep the draft open on save failure. These editor controls are fixed.
 
@@ -28,9 +28,9 @@ See [single-song navigation](play.md) for screen transitions. Keep the original 
 
 Use `$XDG_CONFIG_HOME/septone/settings.conf` with an absolute base, falling back to `$HOME/.config` with an absolute home. Missing files use defaults without writing. Invalid, unreadable or symlink files and unresolved paths use defaults with a visible warning to repair settings.conf and restart. F10 refuses to write or apply and keeps the draft and warning visible and Escape remains available.
 
-Write version 6 with at most 2048 ASCII bytes. After the version store 17 scancodes (Up, Down, Open, Parent, reserved, START, SELECT, Leave, seven keys, Scratch, reserved), reserved zero, BGA flag, volume and map flag. A map contains its GUID and 17 button slots in keyboard order plus Scratch 2 (18 total). Only START, SELECT, play keys and scratch buttons can be bound. Append calibration count and records, then mode (0–9), duration (1–10000 ms), cover and lift (0–1000 each), SUD+ and LIFT flags. Append gauge, shift, HS-FIX, unlocked speed in hundredths, assist flags, display timing plus 500, auto timing and automatic BGA.
+Write version 7 with at most 2048 ASCII bytes. After the version store 17 scancodes (Up, Down, Open, Parent, reserved, START, SELECT, Leave, seven keys, Scratch, reserved), reserved zero, BGA flag, volume and map flag. A map contains its GUID and 17 button slots in keyboard order plus Scratch 2 (18 total). Only START, SELECT, play keys and scratch buttons can be bound. Append calibration count and records, then mode (0–9), duration (1–10000 ms), cover and lift (0–1000 each), SUD+ and LIFT flags. Append gauge, shift, HS-FIX, unlocked speed in hundredths, assist flags, display timing plus 500, auto timing, automatic BGA and gauge floor (0–2).
 
-Read versions 1–5 in their original field order. Retain device choice, lane bindings, digital scratch, keyboard navigation, media and calibration. Discard obsolete command slots. Avoid guessing system buttons on a controller. Prompt for binding in selection. Pick unused keyboard bindings if defaults conflict. F10 or changing play options migrates the file. Older clients reject version 6.
+Read versions 1–6 in their original field order. Retain device choice, lane bindings, digital scratch, keyboard navigation, media and calibration. Discard obsolete command slots. Avoid guessing system buttons on a controller. Prompt for binding in selection. Pick unused keyboard bindings if defaults conflict. F10 or changing play options migrates the file. Older clients reject version 7.
 
 Create missing directories with the process umask. Check existing file writability with access(W_OK) before creating the temporary file. Refuse to save on that failure or a read-only directory. Write a private sibling with mkstemp, check write, sync and close, then atomically rename before publishing. On failure remove the temporary file and retain the old profile and active settings. Replacement publishes a new private inode (0600 subject to umask). Existing hard links keep the old contents. Use a trusted directory. Parent symlinks and concurrent path substitution are outside the protection provided here. Concurrent writers are unsupported and the last save may win. No crash durability guarantee.
 
@@ -116,3 +116,23 @@ Replay synthetic timestamped traces for drift, slow and fast changes, wraps, dis
 At f79b217 on Linux, identify the approved dedicated joystick by its sysfs instance before launch. In a new mount, PID and network namespace expose only that node to a static sampler restricted by seccomp to nonblocking read-only open and EVIOCGABS for X and Y (no read, grab or writes to the device). Poll every 2 ms for 26 s under a 28 s timeout. Check whether slow turns, alternating motion and stopping produce cyclic positions. Verify process exit. A first stationary run had no changes. In a separately authorized run both ranges were -127..127. X changed 717 times, mostly unit steps with one wrap in each direction and no changes in the final eight seconds. Y did not change. This identifies a cyclic candidate, not SDL ordering, physical orientation, latency, unplug behavior or end-to-end play. With full-range scaling a step is about 258 counts and crossing the seam itself may be just one count. Choose travel above a single noisy step. No preset is inferred.
 
 For a separate isolated SDL check, attach a two-axis virtual arcade pad, open it via the editor, select its GUID and enable axis 0. After the opening guard, send positions 4000 then 5000 with default travel and pump events after each. Check a scratch press, detach, test a zero sample before processing removal and drain the queue. The disconnected handle rejected the sample and the lane released without another judgment. A real backend reporting a reset while still connected could present that reset as motion.
+
+## Single-song gauge options (#41)
+
+Use panel 1 keys 1 and 2 for layout and 3 for gauge. Panel 3 key 2
+cycles None, Continue, Survival to Groove, Best Clear and Select to Under.
+Use Enter on Gauge floor in Playback or signed selection event 341 to
+cycle Assist Easy, Easy and Normal. Expose the committed value as 341
+outside modal settings. Follow PlayerConfig, EventFactory and
+AbstractGrooveGauge at e58f5f88. For Best and Under choose the highest
+qualified gauge from min(current, floor) through Hazard or the selected
+gauge respectively, falling back to that lower bound. Other shifts ignore
+the floor. Courses are outside single-song play.
+
+Verify all floors with misses, gauge changes and failure, profile restart,
+replay and both retries. Preserve the chosen floor as a score condition for
+Best and Under even when the effective lower bounds coincide. Retain other
+keys. Old profiles and replays default to Assist Easy. Unlike upstream
+configuration clamping, reject missing or invalid new fields through the
+existing profile warning and replay error paths. Never overwrite invalid
+profiles or save invalid options.

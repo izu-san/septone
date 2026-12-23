@@ -64,6 +64,9 @@ inline void optionEvent(LaneView &v, bool &visible, int event, int step = 1) {
   case 78:
     v.shift = cycle(v.shift, 5);
     break;
+  case 341:
+    v.bottom = cycle(v.bottom, 3);
+    break;
   case 330:
     v.sudden = !v.sudden;
     break;

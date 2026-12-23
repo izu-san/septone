@@ -36,6 +36,7 @@ constexpr Field fields[] = {{"Move up", select},
 
                             {"Master volume", 0},
                             {"Show BGA", 0},
+                            {"Gauge floor", 0},
                             {"Axis", 0},
                             {"Direction", 0},
                             {"Travel (counts)", 0},
@@ -53,11 +54,11 @@ static_assert(std::size(fields) == Stop + 1);
 constexpr int selectionItems[] = {Up, Down, Open, Parent};
 constexpr int playItems[] = {Key1, Key2, Key3, Key4, Key5, Key6, Key7, Scratch};
 constexpr int commands[] = {Start, Select, Leave};
-constexpr int media[] = {Volume, ShowBga};
+constexpr int media[] = {Volume, ShowBga, GaugeFloor};
 constexpr Category groups[] = {{"Song selection", selectionItems},
                                {"Play keys", playItems},
                                {"Commands", commands},
-                               {"Audio & video", media}};
+                               {"Playback", media}};
 constexpr int systemButtons[] = {Start, Select};
 constexpr int padItems[] = {Key1, Key2, Key3,    Key4,         Key5,
                             Key6, Key7, Scratch, SecondScratch};
@@ -113,7 +114,7 @@ Options read(const fs::path &file) {
   in.imbue(std::locale::classic());
   Options o;
   int version;
-  if (!(in >> version) || version < 1 || version > 6 ||
+  if (!(in >> version) || version < 1 || version > 7 ||
       (version < 3 && raw.size() > 512))
     throw std::runtime_error("Unknown settings version");
   constexpr int legacy[] = {
@@ -190,15 +191,17 @@ Options read(const fs::path &file) {
   if (version >= 5 && !(in >> v.mode >> v.duration >> v.cover >> v.lift >>
                         v.sudden >> v.lifted))
     throw std::runtime_error("Invalid lane settings");
-  if (version == 6 && !(in >> v.gauge >> v.shift >> v.fix >> v.speed))
+  if (version >= 6 && !(in >> v.gauge >> v.shift >> v.fix >> v.speed))
     throw std::runtime_error("Invalid play options");
-  if (version == 6) {
+  if (version >= 6) {
     int offset;
     if (!(in >> v.assist >> offset >> v.autoTiming >> v.autoBga) ||
         offset < 0 || offset > 1000)
       throw std::runtime_error("Invalid assist options");
     v.offset = offset - 500;
   }
+  if (version >= 7 && !(in >> v.bottom))
+    throw std::runtime_error("Invalid gauge floor");
   if (version == 5 && v.mode > 2)
     throw std::runtime_error("Invalid legacy layout");
   if (!(in >> std::ws).eof() || !o.error().empty())
@@ -246,10 +249,10 @@ std::string Options::error() const {
   }
   if (view.assist < 0 || view.assist > 127 || view.offset < -500 ||
       view.offset > 500 || view.mode < 0 || view.mode > 9 || view.gauge < 0 ||
-      view.gauge > 5 || view.shift < 0 || view.shift > 4 || view.fix < 0 ||
-      view.fix > 4 || view.speed < 1 || view.speed > 2000 ||
-      view.duration < 1 || view.duration > 10000 || view.cover < 0 ||
-      view.cover > 1000 || view.lift < 0 || view.lift > 1000)
+      view.bottom < 0 || view.bottom > 2 || view.gauge > 5 || view.shift < 0 ||
+      view.shift > 4 || view.fix < 0 || view.fix > 4 || view.speed < 1 ||
+      view.speed > 2000 || view.duration < 1 || view.duration > 10000 ||
+      view.cover < 0 || view.cover > 1000 || view.lift < 0 || view.lift > 1000)
     return "Invalid lane settings";
   if (volume < 0 || volume > 100 || volume % 10)
     return "Invalid volume";
@@ -291,7 +294,7 @@ void save(const fs::path &file, const Options &o) {
   if (fs::exists(file) && access(file.c_str(), W_OK) != 0)
     throw std::runtime_error("Read-only settings");
   fs::create_directories(file.parent_path());
-  std::string data = "6";
+  std::string data = "7";
   for (auto k : o.keys)
     data += " " + std::to_string(k);
   data += " 0 " + std::to_string(o.visible) + " " + std::to_string(o.volume);
@@ -309,9 +312,10 @@ void save(const fs::path &file, const Options &o) {
               " " + std::to_string(c.noise) + " " + std::to_string(c.stopMs);
   }
   auto &v = o.view;
-  for (int value : {v.mode, v.duration, v.cover, v.lift, int(v.sudden),
-                    int(v.lifted), v.gauge, v.shift, v.fix, v.speed, v.assist,
-                    v.offset + 500, int(v.autoTiming), int(v.autoBga)})
+  for (int value :
+       {v.mode, v.duration, v.cover, v.lift, int(v.sudden), int(v.lifted),
+        v.gauge, v.shift, v.fix, v.speed, v.assist, v.offset + 500,
+        int(v.autoTiming), int(v.autoBga), v.bottom})
     data += " " + std::to_string(value);
   data += "\n";
   auto temp = file.string() + ".XXXXXX";
@@ -519,6 +523,9 @@ void Editor::press(SDL_Scancode code) {
       message = "Use Tab to choose a connected device.";
     else if (selected() >= Axis) {
       calibrate();
+      apply();
+    } else if (selected() == GaugeFloor) {
+      draft->view.bottom = (draft->view.bottom + 1) % 3;
       apply();
     } else if (selected() == Volume) {
       draft->volume = draft->volume ? draft->volume - 10 : 100;

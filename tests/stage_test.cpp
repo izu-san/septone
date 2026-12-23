@@ -253,6 +253,25 @@ TEST(Stage, LocalPlayback) {
   }
 }
 } // namespace
+TEST(Stage, GaugeFloor) {
+  Timeline t(bms::parse("#BPM 120\n#00019:01\n", 0, true));
+  audio::Song song;
+  settings::LaneView v{.gauge = 2, .shift = 4};
+  bool visible = true;
+  for (int floor : {2, 1, 0}) {
+    settings::optionEvent(v, visible, -341);
+    ASSERT_EQ(v.bottom, floor);
+    Attempt a(t, song, bms::layout(bms::Mode::Normal, 0), v);
+    std::array<float, 2> pcm{};
+    a.engine.mix(pcm, 0);
+    a.tick(t.finish + 30000);
+    ASSERT_FALSE(a.result().trace.empty());
+    EXPECT_EQ(int(a.result().trace.back().active), floor);
+  }
+  settings::optionEvent(v, visible, 341);
+  EXPECT_EQ(v.bottom, 1);
+}
+
 TEST(Stage, Retry) {
   Timeline timeline(bms::parse("#BPM 120\n#00019:01\n", 0, true));
   auto layout = bms::layout(bms::Mode::Random, 123);

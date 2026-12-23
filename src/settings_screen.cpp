@@ -156,6 +156,10 @@ struct Prism {
         return std::to_string(c.stopMs);
       }
     }
+    if (id == GaugeFloor) {
+      constexpr const char *names[]{"Assist Easy", "Easy", "Normal"};
+      return names[draft.view.bottom];
+    }
     if (id == Volume)
       return std::to_string(draft.volume) + "%";
     if (id == ShowBga)
@@ -309,14 +313,14 @@ struct Prism {
     }
     if (item >= Key1 && item <= Scratch)
       controller();
-    else if (item == Volume || item == ShowBga) {
+    else if (item == Volume || item == ShowBga || item == GaugeFloor) {
       label(568, 111, 310, 12, "PLAYBACK DEFAULTS", secondary, true);
       label(746, 222, 290, 42, value(item), text, true, Center);
       if (item == Volume) {
         for (int i = 0; i < 10; ++i)
           box(610 + i * 28, 252, 21, 14,
               i < draft.volume / 10 ? focus : divider, 3);
-      } else {
+      } else if (item == ShowBga) {
         box(712, 246, 68, 32, draft.visible ? focus : divider, 16);
         disk(draft.visible ? 764 : 728, 262, 11, draft.visible ? onFocus : text,
              draft.visible ? onFocus : text);
@@ -333,6 +337,8 @@ struct Prism {
       help = "Press a key to bind it, or F2 to cancel.";
     if (item == Volume)
       help = "Enter lowers volume by 10%. Zero wraps to 100%.";
+    if (item == GaugeFloor)
+      help = "Enter cycles the Best and Under gauge floor.";
     if (item == ShowBga)
       help = "Enter toggles background animation on start.";
     label(568, 379, 358, 15, help, secondary);

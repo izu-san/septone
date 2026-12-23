@@ -40,7 +40,12 @@ std::string describe(std::string_view key) {
         key[2] > '4' || key[3] != '-')
       throw std::runtime_error("Unknown gauge");
     label += std::format("Gauge {} / Shift {} ", key[1], key[2]);
+    bool adaptive = key[2] >= '3';
     key.remove_prefix(4);
+    if (adaptive && (key.starts_with("b1-") || key.starts_with("b2-"))) {
+      label += std::format("Floor {} ", key[1]);
+      key.remove_prefix(3);
+    }
   }
   bms::ChartRules rules;
   auto parse = [](std::string_view part, auto &value) {
@@ -357,23 +362,25 @@ std::string identity(std::string_view bytes, const std::string &expected) {
 Record finish(std::string chart, uint32_t seed, int mode, bms::Mapping mapping,
               bool loss, const scoring::Result &result,
               const bms::ChartRules &rules, int gauge, int shift, bool assisted,
-              size_t heads) {
+              size_t heads, int bottom) {
   std::random_device rng;
-  Record r{std::format("{:08x}{:08x}{:08x}{:08x}", rng(), rng(), rng(), rng()),
-           chart,
-           std::time(nullptr),
-           seed,
-           mode,
-           {},
-           loss,
-           result.trace.empty() ? 0 : result.trace.back().ex,
-           0,
-           result.lamp,
-           {},
-           std::string(assisted ? "assist-v2-" : "") +
-               (gauge == 2 && !shift ? std::string{}
-                                     : std::format("g{}{}-", gauge, shift)) +
-               ruleKey(rules)};
+  Record r{
+      std::format("{:08x}{:08x}{:08x}{:08x}", rng(), rng(), rng(), rng()),
+      chart,
+      std::time(nullptr),
+      seed,
+      mode,
+      {},
+      loss,
+      result.trace.empty() ? 0 : result.trace.back().ex,
+      0,
+      result.lamp,
+      {},
+      std::string(assisted ? "assist-v2-" : "") +
+          (gauge == 2 && !shift ? std::string{}
+                                : std::format("g{}{}-", gauge, shift)) +
+          (shift >= 3 && bottom ? std::format("b{}-", bottom) : std::string{}) +
+          ruleKey(rules)};
   for (int lane : mapping)
     r.mapping += char('0' + lane);
   auto &timing = r.timing.emplace();
