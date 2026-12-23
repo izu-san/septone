@@ -696,6 +696,11 @@ TEST(Stage, ResultInputGateAndSimultaneousGraph) {
     f.edge(s, graphFirst ? Key7 : Key6, true, true, 121);
     f.advance(s, 122);
     EXPECT_EQ(s.graph, 4);
+    EXPECT_EQ(s.displayedGraph, 3);
+    EXPECT_EQ(s.skin.fade, -1);
+    f.advance(s, 123);
+    EXPECT_EQ(s.displayedGraph, 4);
+    EXPECT_EQ(s.skin.fade, graphFirst ? 121 : 120);
     EXPECT_EQ(f.advance(s, 322), Command::Retry);
     f.begin(330);
     f.edge(s, Key5, true, true, 340);
@@ -904,19 +909,23 @@ TEST(Stage, SkinTimerStartsRemainStableDuringClose) {
   s.songOrigin = 4702000;
   scoring::Outcome event{0, 1000, 0, scoring::Grade::PG, 1};
   event.levels.fill(100);
+  s.skin.us = 4703000;
   s.observe(event, t);
   event.note = 1;
   event.time = 1001000;
   event.combo = 2;
+  s.skin.us = 5703000;
   s.observe(event, t);
-  EXPECT_EQ(s.skin.maximum, 1001);
-  EXPECT_EQ(s.skin.fullCombo, 1001001);
+  EXPECT_EQ(s.skin.maximum, 4703001);
+  EXPECT_EQ(s.skin.judgment, 5703000);
+  EXPECT_EQ(s.skin.bombs[t.notes[1].lane], 5703001);
+  EXPECT_EQ(s.skin.fullCombo, 5703001);
   event.grade = scoring::Grade::Empty;
   event.time += 2000;
   event.levels.fill(98);
   s.observe(event, t);
   EXPECT_EQ(s.skin.maximum, 0);
-  EXPECT_EQ(s.skin.fullCombo, 1001001);
+  EXPECT_EQ(s.skin.fullCombo, 5703001);
   s.skin.us = 6000000;
   EXPECT_EQ(s.sceneTime(event.time), 5705000);
   s.skin.us += 200000;
@@ -946,7 +955,9 @@ clip_x=0,clip_y=0,clip_w=300,clip_h=300},{time=1,a=128},{time=2,a=255}}}}}
              [&](auto pixels, const Selection &) {
                EXPECT_EQ(pixels[1200 * 2560 + 500] & 0xffffff, 0);
                auto color = pixels[1200 * 2560 + 100] & 0xffffff;
-               EXPECT_EQ(color, i == 0 ? 0 : i == 1 ? 0x8080 : 0xffff);
+               // SpriteBatch restores seven-bit alpha (128 / 254) on unfiltered
+               // quads.
+               EXPECT_EQ(color, i == 0 ? 0 : i == 1 ? 0x8181 : 0xffff);
                stage.state.skin.us = ++i * 1000;
                if (i == 3)
                  stop.request_stop();
@@ -972,4 +983,62 @@ TEST(Stage, HoldIdentityDoesNotExtendToNextNote) {
   a.tick(550000);
   EXPECT_FALSE(a.view.activeHold(6, 0));
   EXPECT_EQ(a.view.skin.maximum, 1);
+}
+
+TEST(Stage, SkippedResultFrameRetainsBothGraphEdgesAndFinalHoldState) {
+  using namespace settings;
+  Flow flow;
+  Snapshot s{Screen::Result};
+  flow.timing = {100, 5000, 200};
+  flow.begin(0);
+  for (int i : {110, 120}) {
+    flow.edge(s, Key6, true, false, i);
+    flow.edge(s, Key6, false, false, i + 1);
+  }
+  flow.edge(s, Key7, true, false, 130);
+  EXPECT_EQ(flow.advance(s, 131), Command::None);
+  EXPECT_EQ(s.displayedGraph, 2);
+  EXPECT_EQ(s.graph, 4);
+  flow.edge(s, Key7, false, false, 331);
+  EXPECT_EQ(flow.advance(s, 332), Command::Leave);
+  EXPECT_EQ(s.displayedGraph, 4);
+}
+
+TEST(Stage, KeyTimersWaitForAudioAndKeepCapturedTime) {
+  Timeline t(bms::parse("#BPM 120\n#00019:01\n", 0, true));
+  audio::Song song;
+  Attempt a(t, song, bms::layout(bms::Mode::Normal, 0));
+  a.view.adjusting = true;
+  a.input(0, true, 1000);
+  a.input(0, false, 2000);
+  a.view.adjusting = false;
+  a.view.ready = true;
+  a.input(0, true, 3000);
+  std::array<float, 2> samples{};
+  a.engine.mix(samples, 4000);
+  a.view.songOrigin = 4000;
+  a.tick(4001);
+  EXPECT_EQ(a.view.skin.presses[0], 0);
+  EXPECT_EQ(a.view.skin.releases[0], 0);
+  a.input(0, false, 4010);
+  a.input(0, true, 4021);
+  a.tick(100000);
+  EXPECT_EQ(a.view.sceneTime(a.view.skin.presses[0] - 1), 4021);
+  Attempt retry(t, song, bms::layout(bms::Mode::Normal, 0));
+  EXPECT_EQ(retry.view.skin.presses[0], 0);
+  EXPECT_EQ(retry.view.songOrigin, 0);
+}
+
+TEST(Stage, ResultGateUsesEdgeThenPumpTime) {
+  using namespace settings;
+  for (int at : {99, 100, 101}) {
+    Flow f;
+    Snapshot s{Screen::Result};
+    f.timing = {100, 5000, 200};
+    f.begin(0);
+    f.edge(s, Key6, true, false, at);
+    f.edge(s, Key6, false, false, 102);
+    f.advance(s, 150);
+    EXPECT_EQ(s.graph, at > 100 ? 3 : 2);
+  }
 }

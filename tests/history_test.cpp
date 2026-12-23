@@ -403,3 +403,23 @@ TEST_F(History, OrphanTimingConflictRollsBack) {
   save(path, make(1, 0, scoring::Lamp::Normal));
   EXPECT_EQ(totals(path).plays, 1);
 }
+
+TEST_F(History, StoppedRunCannotImproveBPWithUnjudgedHeads) {
+  auto completed = make(6, 2, scoring::Lamp::Normal);
+  save(path, completed);
+  scoring::Result stopped{.trace = {{.grade = scoring::Grade::Empty},
+                                    {.grade = scoring::Grade::Miss}},
+                          .stopped = true};
+  auto record =
+      finish("chart", 42, 0, bms::layout(bms::Mode::Normal, 0), false, stopped,
+             bms::ChartRules{.rank = 100, .total = 300}, 2, 0, false, 8);
+  EXPECT_EQ(record.bp, 9);
+  EXPECT_EQ(record.counts[4], 8);
+  EXPECT_EQ(stopped.trace.size(), 2u);
+  save(path, record);
+  EXPECT_EQ(read(path, "chart").bp, completed);
+  auto legacy = make(0, 1, scoring::Lamp::Failed);
+  save(path, legacy);
+  save(path, make(6, 2, scoring::Lamp::Normal));
+  EXPECT_EQ(read(path, "chart").bp, legacy);
+}

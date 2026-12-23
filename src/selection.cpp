@@ -62,6 +62,10 @@ struct Selection::Script {
   std::optional<bms::LaneRandom> decorations;
   static int randomDecoration(lua_State *L) {
     int count = lua_gettop(L);
+    if (!count) {
+      lua_pushnumber(L, self(L).decorations->fraction());
+      return 1;
+    }
     auto low = count == 1 ? 1 : luaL_checkinteger(L, 1);
     auto high = luaL_checkinteger(L, count);
     if (low < INT_MIN || high > INT_MAX || high < low || high - low >= INT_MAX)
@@ -84,8 +88,16 @@ struct Selection::Script {
     bool image = lua_toboolean(L, 2);
     try {
       std::string path(name, length);
-      if (image && host.root.filename() == "decide" &&
-          path == "../customize/decide_bg/*.png")
+      if (lua_toboolean(L, 3) && path.starts_with("../_font/") &&
+          path.ends_with(".fnt") &&
+          (host.root.filename() == "play" ||
+           host.root.filename() == "result")) {
+        auto fonts = host.root.parent_path() / "_font";
+        if (fs::canonical(fonts) != fonts)
+          return 0;
+        host.resolved = resolve(fonts, path.substr(9), false);
+      } else if (image && host.root.filename() == "decide" &&
+                 path == "../customize/decide_bg/*.png")
         host.resolved = resolve(host.root.parent_path(), path.substr(3), true);
       else
         host.resolved = resolve(host.root, path, image);
@@ -215,7 +227,8 @@ struct Selection::Script {
       lua_pushcclosure(L, randomDecoration, 1);
     } else
       lua_pushnil(L);
-    lua_call(L, 13, 1);
+    lua_pushvalue(L, 11);
+    lua_call(L, 14, 1);
     return 1;
   }
   void check(int status) {
@@ -256,7 +269,8 @@ Selection::Selection(const fs::path &entry, const fs::path &tables,
   lua_pushinteger(L, start.folderDepth);
   lua_pushinteger(L, start.barMovedUs);
   lua_pushinteger(L, scores.breaks);
-  script->check(lua_pcall(L, 10, 1, 0));
+  lua_pushinteger(L, scores.bestCombo);
+  script->check(lua_pcall(L, 11, 1, 0));
   if (!start.deferFirstSample)
     sample({.us = start.us});
 }
@@ -535,6 +549,7 @@ void Selection::update(int step, const char *action, int panel, float x,
     integer("late", f.late);
     flag("unsaved", f.unsaved);
     flag("failed", f.failed);
+    flag("scratch", f.scratch);
     flag("adjusting", f.adjusting);
     auto series = [&](const char *name, const auto &values) {
       lua_newtable(L);
@@ -562,7 +577,10 @@ void Selection::update(int step, const char *action, int panel, float x,
       integer("deviation", int(std::sqrt(std::max(0., variance)) * 100));
     }
     integer("effectiveSpeed", f.speed);
-    integer("increase", f.increase);
+    integer("rhythm", f.rhythm);
+    integer("ended", f.ended);
+    flag("fast", f.fast);
+    series("fastCounts", f.fastCounts);
     integer("maximum", f.maximum);
     integer("fullCombo", f.fullCombo);
     series("layout", f.layout);

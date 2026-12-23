@@ -75,7 +75,8 @@ BitmapFont::BitmapFont(const std::filesystem::path &file) {
         auto end = line.find('"', start);
         require(end != line.npos);
         fs::path name = line.substr(start, end - start);
-        require(!name.has_parent_path() && name.extension() == ".png" &&
+        require(!name.has_parent_path() &&
+                (name.extension() == ".png" || name.extension() == ".tga") &&
                 pages.size() < 256);
         auto path = file.parent_path() / name;
         require(fs::is_regular_file(fs::symlink_status(path)));

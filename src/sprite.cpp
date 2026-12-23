@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <fstream>
 #include <numbers>
 #include <png.h>
 
@@ -120,6 +121,30 @@ uint32_t composite(uint32_t dst, Color src, SDL_Color tint, int blend,
 } // namespace
 
 Sheet::Sheet(const std::string &path, size_t maxPixels) {
+  if (path.ends_with(".tga")) {
+    // WMII BMFont pages use uncompressed, bottom-up BGRA.
+    std::ifstream file(path, std::ios::binary);
+    unsigned char header[18];
+    if (!file.read(reinterpret_cast<char *>(header), 18) || header[1] ||
+        header[2] != 2 || header[16] != 32 || header[17] != 8)
+      return;
+    int w = header[12] + 256 * header[13], h = header[14] + 256 * header[15];
+    if (!w || !h || w > 8192 || h > 8192 || size_t(w) * h > maxPixels)
+      return;
+    file.ignore(header[0]);
+    pixels.resize(w * h);
+    for (int y = h - 1; y >= 0; --y) {
+      if (!file.read(reinterpret_cast<char *>(pixels.data() + y * w), 4 * w)) {
+        pixels.clear();
+        return;
+      }
+    }
+    for (auto &p : pixels)
+      p = SDL_Swap32LE(p);
+    width = w;
+    height = h;
+    return;
+  }
   Reader reader;
   auto &image = reader.image;
   if (!png_image_begin_read_from_file(&image, path.c_str()) ||

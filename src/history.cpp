@@ -332,8 +332,8 @@ std::string identity(std::string_view bytes, const std::string &expected) {
 }
 Record finish(std::string chart, uint32_t seed, int mode, bms::Mapping mapping,
               bool loss, const scoring::Result &result,
-              const bms::ChartRules &rules, int gauge, int shift,
-              bool assisted) {
+              const bms::ChartRules &rules, int gauge, int shift, bool assisted,
+              size_t heads) {
   std::random_device rng;
   Record r{std::format("{:08x}{:08x}{:08x}{:08x}", rng(), rng(), rng(), rng()),
            chart,
@@ -363,6 +363,13 @@ Record finish(std::string chart, uint32_t seed, int mode, bms::Mapping mapping,
       timing.seconds = std::max(timing.seconds, scheduled / 1000000);
     if (o.grade != scoring::Grade::PG)
       ++(o.offset >= 0 ? timing.early : timing.late);
+  }
+  // Survival failure stops the judge. The remaining heads count toward
+  // result BP without adding synthetic outcomes or timing samples.
+  if (result.stopped) {
+    size_t judged = result.trace.size() - r.counts[5];
+    if (heads > judged)
+      r.counts[4] += heads - judged;
   }
   r.bp = r.counts[3] + r.counts[4] + r.counts[5];
   return r;

@@ -1,5 +1,6 @@
 #include "stage.hpp"
 #include "prism.hpp"
+#include "result_graph.hpp"
 #include "selection.hpp"
 #include "sprite.hpp"
 #include "video.hpp"
@@ -125,59 +126,6 @@ struct Canvas {
   }
 };
 std::string number(int v) { return std::to_string(v); }
-void graph(Canvas &canvas, const Element &e, const Snapshot::Graph &levels,
-           int active) {
-  if (!e.tint.a)
-    return;
-  std::array<unsigned, 24> colors{};
-  std::string_view rest = e.text;
-  for (auto &color : colors) {
-    auto token = rest.substr(0, rest.find(','));
-    if (token.size() != 6 ||
-        std::from_chars(token.data(), token.data() + 6, color, 16).ec !=
-            std::errc{})
-      return;
-    color = (((color >> 16) * e.tint.r / 255) << 16) |
-            ((((color >> 8) & 255) * e.tint.g / 255) << 8) |
-            ((color & 255) * e.tint.b / 255);
-    rest.remove_prefix(std::min(rest.size(), token.size() + 1));
-  }
-  const double border = active == 0 ? 60 : active < 3 ? 80 : 0;
-  double line = 1080 - e.y;
-  double h = e.h * border / 100;
-  auto c = canvas.c;
-  cairo_save(c);
-  if (e.clip.w > 0 && e.clip.h > 0) {
-    cairo_rectangle(c, e.clip.x, 1080 - e.clip.y - e.clip.h, e.clip.w,
-                    e.clip.h);
-    cairo_clip(c);
-  }
-  if (e.tint.a < 255)
-    cairo_push_group(c);
-  else if (e.blend == 2)
-    cairo_set_operator(c, CAIRO_OPERATOR_ADD);
-  canvas.box(e.x, line - h, e.w, h, colors[active * 4 + 3]);
-  canvas.box(e.x, line - e.h, e.w, e.h - h, colors[active * 4 + 1]);
-  cairo_rectangle(c, e.x, line - e.h, e.w, e.h);
-  cairo_clip(c);
-  for (size_t i = 1; i < levels.size(); ++i) {
-    auto color = colors[active * 4 + (levels[i][active] < border ? 2 : 0)];
-    cairo_set_source_rgb(c, (color >> 16) / 255., ((color >> 8) & 255) / 255.,
-                         (color & 255) / 255.);
-    cairo_move_to(c, e.x + e.w * (i - 1) / 499.,
-                  line - e.h * levels[i - 1][active] / 100);
-    cairo_line_to(c, e.x + e.w * i / 499.,
-                  line - e.h * levels[i][active] / 100);
-    cairo_stroke(c);
-  }
-  if (e.tint.a < 255) {
-    cairo_pop_group_to_source(c);
-    if (e.blend == 2)
-      cairo_set_operator(c, CAIRO_OPERATOR_ADD);
-    cairo_paint_with_alpha(c, e.tint.a / 255.);
-  }
-  cairo_restore(c);
-}
 } // namespace
 void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
                  const fs::path &dir, const Timeline &t, bms::Mapping mapping,
@@ -200,7 +148,8 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
                 : initial == Screen::Decide ? "Luxe_Flat/decide/decide.json"
                                             : "WMII_FHD/result/result.luaskin"),
         {}, start.scores,
-        {.decorationSeed = sink && initial == Screen::Result
+        {.deferFirstSample = initial == Screen::Game,
+         .decorationSeed = sink && initial != Screen::Decide
                                ? std::optional<uint32_t>(42)
                                : std::nullopt});
     timing = skin.timing;
@@ -213,12 +162,15 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
                         cairo_image_surface_get_stride(canvas.buffer.get()) / 4,
                         size.x / 1920.,
                         size.y / 1080.,
-                        initial == Screen::Decide};
+                        true};
+    ResultGraphs plots;
     TextRenderer text;
     skin.record.details = decided;
     if (sink)
       skin.trace.emplace();
     Video tracks[3];
+    int64_t rhythm = 0, previous = -1, ended = -1;
+    int section = 0;
     auto passed = t.notes.begin();
     std::array<const scoring::Note *, 8> holds{};
     while (!stop.stop_requested()) {
@@ -229,6 +181,8 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
       }
       canvas.box(0, 0, 1920, 1080, 0);
       int ex = s.last ? s.last->ex : 0;
+      if (s.displayedGraph)
+        s.graph = *s.displayedGraph;
       int active = initial == Screen::Result ? s.graph
                    : s.last                  ? int(s.last->active)
                                              : s.options.view.gauge;
@@ -236,6 +190,7 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
       auto frame = s.skin;
       frame.ex = ex;
       frame.clear = s.lamp != scoring::Lamp::Failed;
+      frame.scratch = (s.held & 128) != 0;
       frame.combo = s.last ? s.last->combo : 0;
       frame.gauge = s.last ? s.last->levels[active] : gauge;
       frame.gaugeType = active;
@@ -250,11 +205,11 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
       frame.adjusting = s.adjusting;
       frame.bpm = int(std::clamp(t.segment(std::max<int64_t>(0, s.now)).running,
                                  0., 1000000.));
-      auto elapsed = std::max<int64_t>(0, s.now + 500000);
+      auto elapsed = frame.play < 0 ? 0 : std::max<int64_t>(0, s.now + 500000);
       frame.progress =
           std::clamp(double(elapsed) / (t.finish + 500000), 0., 1.);
       frame.remaining =
-          std::max<int64_t>(0, t.finish + 500000 - elapsed + 999999) / 1000000;
+          std::max<int64_t>(0, t.finish + 500000 - elapsed + 1000000) / 1000000;
       const auto &v = view;
       double cover = v.sudden ? v.cover / 1000. : 0;
       double speed =
@@ -266,17 +221,28 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
         auto scene = [&](int64_t song) { return s.sceneTime(song); };
         if (s.last) {
           frame.grade = int(s.last->grade);
-          frame.judgment = scene(s.last->time);
-          if (frame.grade <= 1)
-            frame.increase = frame.judgment + 1;
+          frame.fast = s.last->offset >= 0;
         }
-        if (frame.fullCombo)
-          frame.fullCombo = scene(frame.fullCombo - 1) + 1;
-        if (frame.maximum)
-          frame.maximum = scene(frame.maximum - 1) + 1;
+        if (frame.play >= 0) {
+          if (previous < 0 || frame.us == frame.play)
+            frame.rhythm = frame.play;
+          else {
+            rhythm += int64_t((frame.us - previous) * (1 - frame.bpm / 60.));
+            if (s.now >= 0 && t.distance(s.now) >= section) {
+              ++section;
+              rhythm = frame.us;
+            }
+            frame.rhythm = rhythm;
+          }
+          previous = frame.us;
+          if (ended < 0 && s.now > t.finish - 5000000)
+            ended = frame.us;
+          frame.ended = ended;
+        }
+
         for (int i = 0; i < 8; ++i) {
           if (auto time = s.skin.bombs[i])
-            frame.bombs[mapping[i]] = scene(time - 1) + 1;
+            frame.bombs[mapping[i]] = time;
           else
             frame.bombs[mapping[i]] = 0;
           if (frame.presses[i])
@@ -288,6 +254,8 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
         }
       }
       skin.sample(frame, 0, view, !s.hidden);
+      if (!ready)
+        timing = skin.timing;
       items.clear();
       cairo_surface_flush(canvas.buffer.get());
       for (const auto &e : skin.items())
@@ -298,7 +266,9 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
         Image images[3];
         for (int i = 0; i < 3; i++)
           images[i] = tracks[i].sample(cues[i], s.now, t, dir, i == 1);
-        canvas.box(screen.x, 1080 - screen.y - screen.h, screen.w, screen.h, 0);
+        static const skin::Sheet black(0xff000000u);
+        target.draw(black, screen);
+        cairo_surface_mark_dirty(canvas.buffer.get());
         if (!s.hidden) {
           if (images[2])
             canvas.picture(images[2], screen);
@@ -424,11 +394,13 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
           cairo_surface_flush(canvas.buffer.get());
           continue;
         }
+        if (e.id == "@timing" || e.id == "@distribution") {
+          if (s.judgments)
+            plots.draw(target, e, t, s);
+          continue;
+        }
         if (e.id == "@gaugegraph") {
-          cairo_surface_mark_dirty(canvas.buffer.get());
-          if (s.levels)
-            graph(canvas, e, *s.levels, active);
-          cairo_surface_flush(canvas.buffer.get());
+          plots.gauge(target, e, s);
           continue;
         }
         {
@@ -440,12 +412,24 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
             target.draw(*decided->stage, e);
           if (!e.text.empty()) {
             auto style = e.style;
+            if (initial != Screen::Decide && e.vertex)
+              style.color = *e.vertex;
+            if (!style.box.w && !style.overflow)
+              style.box.w = 1920;
+
             if (!style.box.h) {
               style.box.h = style.size;
               style.box.y -= style.size;
             }
             text.draw(e.text, style, target, e.clip);
           }
+        }
+        if (e.range && e.position && initial == Screen::Game) {
+          auto part = e;
+          part.y -= int(e.range * target.scaleY) * e.position / target.scaleY;
+          auto &sheet = sheets.try_emplace(e.path, e.path).first->second;
+          target.draw(sheet, part);
+          continue;
         }
         const auto &path = e.path;
         if (path.empty())
@@ -464,7 +448,8 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
       cairo_surface_mark_dirty(canvas.buffer.get());
       if (initial == Screen::Result && s.unsaved)
         canvas.label(25, 90, 32, "Score save failed");
-      if (initial == Screen::Game && s.adjusting && s.now < 0 && !s.ready) {
+      if (initial == Screen::Game && s.adjusting && s.now < 0 && !s.ready &&
+          !skin.visible("laneframe")) {
         canvas.box(760, 565, 740, 60, prism::panel);
         canvas.label(780, 606, 30, "Release START and SELECT to continue");
       }

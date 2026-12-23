@@ -37,11 +37,14 @@ struct Snapshot {
   bool unsaved = false, ready = false, adjusting = false;
   double fade = 0;
   int graph = 2;
+  // State shown before the current pump commits result inputs.
+  std::optional<int> displayedGraph;
   SkinFrame skin;
   // Extend the display counters in trace order without rescanning the attempt.
   void observe(const scoring::Outcome &, const Timeline &);
-  using Graph = std::array<std::array<float, 6>, 500>;
+  using Graph = std::vector<std::array<float, 6>>;
   std::shared_ptr<const Graph> levels;
+  std::shared_ptr<const std::vector<scoring::Outcome>> judgments;
   scoring::Lamp lamp = scoring::Lamp::Failed;
 };
 // Main thread only. Keep the frozen record until a successful save.
@@ -55,6 +58,7 @@ struct Flow {
   bool cancelled = false, closing = false;
   int64_t closeRequested = -1;
   unsigned earlyResult = 0;
+  std::optional<int> graphBeforeInput;
   unsigned held[2]{};
   int speedSteps = 0, baseDuration = 0;
   int64_t since = 0, fade = -1, ready = -1, both = -1, lastStart = -1,

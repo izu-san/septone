@@ -101,8 +101,9 @@ void selection(const fs::path &root, SDL_Point size, const Json &frames) {
                              .combo = 8,
                              .early = 0,
                              .late = 0};
-  skin.totals = first.contains("scored") ? history::Totals{1, 1, 8, 4}
-                                         : history::Totals{};
+  skin.totals = (first.contains("scored") || first.value("restarted", false))
+                    ? history::Totals{1, 1, 8, 4}
+                    : history::Totals{};
   skin.trace.emplace();
   std::map<std::string, SDL_Point> sizes;
   for (auto &f : frames) {
@@ -171,7 +172,7 @@ void stageCapture(const fs::path &root, SDL_Point size, const Json &frames,
   }
   attempt.tick(timeline.finish + 30000);
   const auto &result = attempt.result();
-  auto graph = std::make_shared<play::Snapshot::Graph>();
+
   auto last = [&](int64_t us) -> std::optional<scoring::Outcome> {
     std::optional<scoring::Outcome> outcome;
     for (auto &event : result.trace)
@@ -179,19 +180,15 @@ void stageCapture(const fs::path &root, SDL_Point size, const Json &frames,
         outcome = event;
     return outcome;
   };
-  for (size_t i = 0; i < graph->size(); ++i)
-    if (auto e = last(timeline.finish * int64_t(i + 1) / 500))
-      (*graph)[i] = e->levels;
-    else
-      (*graph)[i] = {20, 20, 20, 100, 100, 100};
-
   play::Stage stage;
   auto &s = stage.state;
   stage.decided.emplace(chart, false);
   s.screen = screen;
   s.mode = s.options.view.mode = 2;
+  s.options.view.gauge = 2;
   if (screen == play::Screen::Result) {
-    s.levels = graph;
+    s.levels = attempt.view.levels;
+    s.judgments = attempt.view.judgments;
     s.lamp = result.lamp;
     s.bp = std::ranges::count_if(
         result.trace, [](auto &e) { return e.grade >= scoring::Grade::Bad; });
@@ -208,6 +205,8 @@ void stageCapture(const fs::path &root, SDL_Point size, const Json &frames,
                                  : "WMII_FHD/result/result.luaskin"));
     flow.timing = config.timing;
   }
+  size_t seen = 0;
+
   auto transition = play::Command::None;
   auto set = [&](const Json &f) {
     s.skin.restarted = f.value("restarted", false);
@@ -224,16 +223,15 @@ void stageCapture(const fs::path &root, SDL_Point size, const Json &frames,
                                            : s.skin.us - s.skin.play - 500000;
     s.songOrigin = s.skin.us - s.now;
     s.last = last(s.now);
-    s.skin.maximum = s.skin.fullCombo = 0;
-    s.skin.statistics = {};
-    s.skin.bombs = {};
-    s.skin.counts = {};
-    s.skin.early = s.skin.late = s.skin.maxCombo = 0;
-    for (auto &e : result.trace) {
-      if (e.time > s.now)
-        break;
-      s.observe(e, timeline);
+    if (screen == play::Screen::Game && s.now >= 0) {
+      s.held = 0;
+      for (int lane = 0; lane < 8; ++lane)
+        if (auto press = attempt.view.skin.presses[lane];
+            press && press <= s.now + 1)
+          s.held |= 1u << lane;
     }
+    while (seen < result.trace.size() && result.trace[seen].time <= s.now)
+      s.observe(result.trace[seen++], timeline);
     if (screen != play::Screen::Game) {
       const std::map<std::string, settings::Action> actions{
           {"skip", settings::Key1},  {"cancel", settings::Leave},
@@ -244,6 +242,7 @@ void stageCapture(const fs::path &root, SDL_Point size, const Json &frames,
           {"leave", play::Command::Leave},
           {"retry", play::Command::Retry},
           {"reroll", play::Command::Reroll}};
+
       if (f.contains("press"))
         flow.edge(s, actions.at(f.at("press")), true, false, s.skin.us);
       auto expectedFade = s.skin.fade;
@@ -257,16 +256,26 @@ void stageCapture(const fs::path &root, SDL_Point size, const Json &frames,
       if (s.graph != f.value("graph", 2) ||
           std::max<int64_t>(expectedFade, -1) != flow.fade)
         throw std::runtime_error("unexpected graph or fade");
-      if (screen != play::Screen::Decide)
-        s.skin.fade = flow.fade;
     }
   };
   size_t i = 0;
-  set(frames.at(i));
+  // Frames.setup reaches play before the failure sequence is captured.
+  Json preroll = Json::array();
+  if (screen == play::Screen::Game && frames.front().value("fail", false))
+    preroll = {{{"ms", 0}},
+               {{"ms", 3501}, {"ready", 3501}},
+               {{"ms", 4702}, {"ready", 3501}, {"play", 4702}}};
+  size_t warm = 0;
+  set(preroll.empty() ? frames.at(i) : preroll.front());
   std::stop_source stop;
   stage.draw(
       stop.get_token(), 0, root, REFERENCE_DIR, timeline, mapping, 0,
       [&](auto pixels, const Selection &skin) {
+        if (warm < preroll.size()) {
+          ++warm;
+          set(warm < preroll.size() ? preroll.at(warm) : frames.at(i));
+          return;
+        }
         settings::Frame image(
             SDL_CreateSurfaceFrom(size.x, size.y, SDL_PIXELFORMAT_XRGB8888,
                                   const_cast<uint32_t *>(pixels.data()),

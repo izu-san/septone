@@ -144,13 +144,16 @@ void Attempt::blur(int64_t captureUs) {
 }
 void Snapshot::observe(const scoring::Outcome &event,
                        const Timeline &timeline) {
+  skin.judgment = skin.us;
   ++skin.counts[int(event.grade)];
+  if (event.offset >= 0)
+    ++skin.fastCounts[int(event.grade)];
   if (event.levels[int(event.active)] < 100)
     skin.maximum = 0;
   else if (!skin.maximum)
-    skin.maximum = event.time + 1;
+    skin.maximum = skin.us + 1;
   if (!skin.fullCombo && event.combo == int(timeline.notes.size()))
-    skin.fullCombo = event.time + 1;
+    skin.fullCombo = skin.us + 1;
   // AbstractResult uses a +/-150 ms timing histogram. The duration
   // average instead charges a full second for a missed note.
   if (event.grade != scoring::Grade::Empty) {
@@ -167,7 +170,7 @@ void Snapshot::observe(const scoring::Outcome &event,
   if (event.grade != scoring::Grade::PG)
     ++(event.offset >= 0 ? skin.early : skin.late);
   if (event.grade <= scoring::Grade::Great)
-    skin.bombs[timeline.notes[event.note].lane] = event.time + 1;
+    skin.bombs[timeline.notes[event.note].lane] = skin.us + 1;
   skin.maxCombo = std::max(skin.maxCombo, event.combo);
 }
 void Attempt::tick(int64_t nowUs) {
@@ -203,16 +206,23 @@ void Attempt::tick(int64_t nowUs) {
   view.loss |= engine.lost || engine.overloaded;
   if (result.stopped || watermark >= timeline.finish) {
     view.graph = view.last ? int(view.last->active) : view.options.view.gauge;
-    auto samples = std::make_shared<Snapshot::Graph>();
+    auto margin =
+        timeline.notes.empty()
+            ? 0
+            : std::max<int64_t>(0, 1000000 - timeline.notes.front().start);
+    auto samples = std::make_shared<Snapshot::Graph>(
+        1 + (timeline.finish + margin) / 500000);
     size_t cursor = 0;
     for (size_t i = 0; i < samples->size(); ++i) {
-      auto time = timeline.finish * int64_t(i + 1) / int64_t(samples->size());
+      auto time = int64_t(i) * 500000 - margin;
       while (cursor < result.trace.size() && result.trace[cursor].time <= time)
         ++cursor;
       (*samples)[i] = cursor ? result.trace[cursor - 1].levels
                              : std::array<float, 6>{20, 20, 20, 100, 100, 100};
     }
     view.levels = std::move(samples);
+    view.judgments =
+        std::make_shared<const std::vector<scoring::Outcome>>(result.trace);
     // Gameplay still owns the window through its closing animation.
     flow.closing = true;
     view.screen = Screen::Result;
@@ -230,6 +240,7 @@ void persist(Snapshot &view, std::optional<history::Record> &pending,
     auto prior =
         history::save(path.empty() ? history::database() : path, *pending);
     view.records = prior.lines();
+    view.scores.bestCombo = prior.combo.value_or(-1);
     if (prior.ex)
       view.scores.bestEx = prior.ex->ex;
     if (prior.lamp)
@@ -415,6 +426,7 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
                    .counts = next.skin.counts,
                    .early = next.skin.early,
                    .late = next.skin.late,
+                   .fastCounts = next.skin.fastCounts,
                    .statistics = next.skin.statistics};
     else
       next.skin = {.restarted = generation > 0};
@@ -505,8 +517,7 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
       auto command = attempt.flow.advance(s, now);
       if (attempt.flow.ready >= 0)
         s.skin.ready = attempt.flow.ready - attempt.flow.since;
-      if (s.screen != Screen::Decide && attempt.flow.fade >= 0)
-        s.skin.fade = attempt.flow.fade - attempt.flow.since;
+
       if (command == Command::Leave)
         return;
       if (command == Command::Play || command == Command::Retry ||
@@ -562,9 +573,10 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
       device.reset();
       if (editor)
         editor->remember(s.options.view, s.options.visible);
-      pending = history::finish(
-          chartId, seeds.placement, s.mode, mapping, s.loss, attempt.result(),
-          timeline.rules, s.options.view.gauge, s.options.view.shift, assisted);
+      pending = history::finish(chartId, seeds.placement, s.mode, mapping,
+                                s.loss, attempt.result(), timeline.rules,
+                                s.options.view.gauge, s.options.view.shift,
+                                assisted, timeline.notes.size());
       s.bp = pending->bp;
       persist(s, pending);
     }

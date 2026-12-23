@@ -1154,7 +1154,9 @@ return skin
   EXPECT_THROW(Selection(file, {}, {23, 0}, {.folderDepth = 1}),
                std::invalid_argument);
   Selection first(file, {}, {23, 0});
-  ASSERT_EQ(first.items().size(), 8u);
+  ASSERT_EQ(first.items().size(), 12u);
+  EXPECT_EQ(first.items()[7].sx, 5);
+  EXPECT_FALSE(first.visible("176"));
   EXPECT_EQ(first.items()[0].x, 20);
   EXPECT_EQ(first.items()[0].sx, 105);
   EXPECT_EQ(first.items()[1].sx, 105);
@@ -1165,6 +1167,10 @@ return skin
   ASSERT_EQ(next.items().size(), 16u);
   EXPECT_EQ(next.items()[7].sx, 5);
   EXPECT_EQ(next.items()[10].sx, 45);
+  next.sample({.unsaved = true});
+  EXPECT_FALSE(next.visible("170"));
+  EXPECT_FALSE(next.visible("176"));
+  EXPECT_TRUE(next.visible("177"));
 }
 
 TEST_F(SelectionTest, ResultDrawsAllSupportedDigitDestinations) {
@@ -1639,4 +1645,26 @@ return {w=1920,h=1080,source={{id=1,path="sheet.png"}},
     EXPECT_EQ(items[i].sx, 42);
     EXPECT_EQ(items[i].h, 17);
   }
+}
+
+TEST_F(SelectionTest, ResultComboAndRankUseFrozenHistory) {
+  auto file = root / "result.luaskin";
+  std::ofstream(file) << R"(
+local state=require("main_state")
+local r={{x=0,y=0,w=1,h=1}}
+return {w=1920,h=1080,destination={
+{id="combo",op={331},dst=r},{id="rank",op={335},dst=r},
+{id="prior",op={324},dst=r},
+{id="delta",draw=function() return state.number(173)==5 and state.number(174)==6 and state.number(175)==1 end,dst=r}}}
+)";
+  Selection improved(file, {}, {.ex = 12, .bestEx = 8, .bestCombo = 5});
+  improved.sample({.notes = 8, .maxCombo = 6});
+  EXPECT_EQ(improved.items().size(), 4u);
+  improved.sample({.notes = 8, .maxCombo = 6, .unsaved = true});
+  EXPECT_TRUE(improved.items().empty());
+  Selection tie(file, {}, {.ex = 8, .bestEx = 8, .bestCombo = 5});
+  tie.sample({.notes = 8, .maxCombo = 5});
+  EXPECT_FALSE(tie.visible("combo"));
+  EXPECT_FALSE(tie.visible("rank"));
+  EXPECT_TRUE(tie.visible("prior"));
 }

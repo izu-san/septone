@@ -35,12 +35,15 @@ struct SkinFrame {
   int64_t judgment = -1;
   std::array<int, 6> counts{};
   // Event times use microseconds plus one so zero can mean inactive.
-  // The stage translates song time to scene time on its private copy.
+  // Bombs use the scene clock at publication. Only input times need
+  // translation from song to scene time on the render thread.
   std::array<int64_t, 8> bombs{}, presses{}, releases{};
   double progress{};
   int early{}, late{}, speed{};
   std::array<int, 8> layout{};
-  int64_t increase{}, maximum{}, fullCombo{};
+  int64_t rhythm = -1, ended = -1, maximum{}, fullCombo{};
+  bool fast{}, scratch{};
+  std::array<int, 6> fastCounts{};
   std::array<int64_t, 8> holds{};
   struct Statistics {
     int64_t absoluteUs{}, samples{}, sumMs{}, squaresMs{};
@@ -73,6 +76,7 @@ struct Element {
 struct ResultScores {
   int64_t ex = 0, bp = 0, bestEx = -1, bestBp = -1;
   int bestLamp{}, breaks{};
+  int64_t bestCombo = -1;
 };
 
 struct TempoGraph {
