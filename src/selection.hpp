@@ -186,6 +186,7 @@ public:
   const auto &highlighted() const { return row; }
   const auto &confirmed() const { return selectedChart; }
   bool visible(const std::string &id) const;
+  int folderDepth() const { return depth; }
   bool folder() const { return directory; }
 
   const auto &items() const { return elements; }
@@ -209,6 +210,7 @@ private:
   std::string current, cursor;
   std::filesystem::path cursorFile;
   std::optional<ConfirmedChart> selectedChart, row;
+  int depth = 0;
   bool directory = false;
   float w, h;
   std::chrono::steady_clock::time_point epoch =

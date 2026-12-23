@@ -1,4 +1,6 @@
 #include "audio.hpp"
+#include "sounds.hpp"
+#include <fstream>
 #include <gtest/gtest.h>
 #include <sndfile.h>
 #include <thread>
@@ -184,4 +186,105 @@ TEST(Audio, PreallocatedVoices) {
   EXPECT_NEAR(out[0], .512, .00001);
   engine.mix(out, 42);
   EXPECT_TRUE(engine.overloaded);
+}
+
+TEST(SceneSounds, InterruptAndRetry) {
+  Sounds s;
+  using enum Sound;
+  s.pcm[Select] = {.5, .5};
+  s.pcm[Scratch] = {.25, .25};
+  s.pcm[Decide] = {1, 1};
+  s.pcm[Clear] = {.125, .125};
+  s.pcm[Fail] = {-.125, -.125};
+  s.loopResult = true;
+  std::array<float, 4> b;
+  auto check = [&](float first, float second) {
+    s.mix(b, 0);
+    EXPECT_EQ(b, (std::array{first, first, second, second}));
+  };
+  s.play(Select);
+  s.play(Scratch);
+  check(.375, .25);
+  s.master = 50;
+  check(.125, .125);
+  s.master = 100;
+  for (int i = 0; i < 500; i++)
+    s.play(Scratch);
+  s.play(Silence);
+  s.play(Decide);
+  check(.5, 0);
+  s.play(Clear);
+  s.play(Close);
+  check(.0625, .0625);
+  s.pcm[Close] = {1, 1};
+  s.play(Close);
+  check(.5, 0);
+  for (auto cue : {Fail, Clear}) {
+    s.play(cue);
+    check(cue == Fail ? -.0625 : .0625, cue == Fail ? -.0625 : .0625);
+    s.play(Close);
+    s.play(Silence);
+    check(0, 0);
+  }
+}
+
+TEST(SceneSounds, BankAndConcurrentBursts) {
+  namespace fs = std::filesystem;
+  char name[] = "/tmp/septone-bank-XXXXXX";
+  ASSERT_NE(mkdtemp(name), nullptr);
+  struct Cleanup {
+    fs::path dir;
+    ~Cleanup() {
+      std::error_code ec;
+      fs::remove_all(dir, ec);
+    }
+  } temp{name};
+  auto set = temp.dir / "Luxe_Flat/sound/nested";
+  auto music = temp.dir / "Luxe_Flat/bgm";
+  fs::create_directories(set);
+  fs::create_directories(music);
+  SF_INFO info{};
+  info.samplerate = 48000;
+  info.channels = 1;
+  info.format = SF_FORMAT_WAV | SF_FORMAT_FLOAT;
+  for (auto path : {music / "select.wav", set / "clear.wav",
+                    set / "scratch.wav", set / "playstop.wav"}) {
+    std::unique_ptr<SNDFILE, decltype(&sf_close)> file(
+        sf_open(path.c_str(), SFM_WRITE, &info), sf_close);
+    ASSERT_TRUE(file);
+    float samples[] = {1, .5};
+    ASSERT_EQ(sf_writef_float(file.get(), samples, 2), 2);
+  }
+  std::ofstream(set / "resultclose.wav") << "invalid";
+  Sounds s;
+  std::mt19937 rng(66);
+  ASSERT_TRUE(s.load(temp.dir, rng));
+  ASSERT_TRUE(s.pcm[Close].empty());
+  s.play(Clear);
+  s.play(Close);
+  std::array<float, 6> block;
+  s.mix(block, 0);
+  EXPECT_EQ(block, (std::array<float, 6>{.5, .5, .25, .25, 0, 0}));
+  s.play(Select);
+  for (int i = 0; i < 500; i++)
+    s.play(Scratch);
+  s.mix(block, 0);
+  EXPECT_EQ(block, (std::array<float, 6>{1, 1, 1, 1, .5, .5}));
+  {
+    std::jthread worker([&](std::stop_token token) {
+      while (!token.stop_requested())
+        s.mix(block, 0);
+    });
+    for (int i = 0; i < 10000; i++) {
+      s.play(Scratch);
+      s.play(i % 2 ? Select : Silence);
+      s.master = i % 101;
+    }
+  }
+  s.play(Silence);
+  s.mix(block, 0);
+  EXPECT_EQ(block, (std::array<float, 6>{}));
+  fs::remove(set / "clear.wav");
+  ASSERT_TRUE(s.load(temp.dir, rng));
+  EXPECT_TRUE(s.pcm[Scratch].empty());
 }

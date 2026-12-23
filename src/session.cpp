@@ -387,7 +387,7 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
          const bms::Source &source, const std::string &chartId,
          const settings::Options &options, uint64_t returnedAt,
          settings::Editor *editor, int confirmation, bool pad,
-         std::string tableLabel) {
+         std::string tableLabel, audio::Sounds *sounds) {
   auto seed = std::random_device{}();
   std::seed_seq lanes{seed, 0x4c414e45u};
   std::mt19937 rng(lanes);
@@ -408,6 +408,7 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
   selected.loadStage(chart, path.parent_path());
   Snapshot next{Screen::Decide, options.view.mode, options};
   Flow flow;
+  flow.sounds = sounds;
   next.hidden = !options.visible;
   std::optional<history::Record> pending;
   auto mapping = bms::layout(bms::Mode::Normal, 0);
@@ -454,6 +455,15 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
     s = stage.state = next;
     auto &engine = attempt.engine;
     std::optional<audio::Device> device;
+    auto leave = [&] {
+      if (s.screen == Screen::Game && engine.active() &&
+          std::ranges::count_if(attempt.result().trace, [](auto &hit) {
+            return hit.grade != scoring::Grade::Empty;
+          }) < std::ssize(timeline.notes)) {
+        device.reset();
+        attempt.flow.cue(audio::Stop);
+      }
+    };
     auto start = transition;
     attempt.flow = flow;
     attempt.flow.begin(audio::capture(start));
@@ -483,6 +493,7 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
       auto pump = SDL_GetTicksNS();
       if (!visible && stage.ready) {
         visible = true;
+        attempt.flow.prepared(s);
         attempt.flow.timing = stage.timing;
         attempt.flow.since = audio::capture(pump);
       }
@@ -495,8 +506,10 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
           return;
         auto command =
             sessionEvent(attempt, editor, focus, e, start, returnedAt);
-        if (command == Command::Leave)
+        if (command == Command::Leave) {
+          leave();
           return;
+        }
       }
       if (!visible) {
         SDL_Delay(2);
@@ -539,8 +552,10 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
       if (attempt.flow.ready >= 0)
         s.skin.ready = attempt.flow.ready - attempt.flow.since;
 
-      if (command == Command::Leave)
+      if (command == Command::Leave) {
+        leave();
         return;
+      }
       if (command == Command::Play || command == Command::Retry ||
           command == Command::Reroll) {
         if (command != Command::Play)
@@ -579,6 +594,8 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
                          (long long)frames, (long long)device->audible.load());
             end = now;
             device.reset();
+            if (attempt.result().stopped)
+              attempt.flow.cue(audio::Stop);
             continue;
           }
         }

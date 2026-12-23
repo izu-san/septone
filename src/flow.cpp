@@ -4,6 +4,16 @@
 namespace play {
 using namespace settings;
 
+void Flow::cue(audio::Sound sound) const {
+  if (sounds)
+    sounds->play(sound);
+}
+void Flow::prepared(const Snapshot &s) {
+  if (s.screen == Screen::Decide)
+    cue(audio::Decide);
+  if (s.screen == Screen::Result)
+    cue(s.lamp == scoring::Lamp::Failed ? audio::Fail : audio::Clear);
+}
 void Flow::release(bool pad) {
   held[pad] = 0;
   earlyResult &= held[!pad];
@@ -111,13 +121,16 @@ Command Flow::advance(Snapshot &s, int64_t now) {
       return Command::Leave;
     s.adjusting = pressed(Start) || pressed(Select);
     if (ready < 0 && !s.adjusting && elapsed > timing.load &&
-        now - released > 1000000)
+        now - released > 1000000) {
       ready = now;
+      cue(audio::Ready);
+    }
     s.ready = ready >= 0;
     if (s.ready && now - ready > timing.play)
       return Command::Audio;
     return Command::None;
   }
+  bool fading = fade >= 0;
   bool decide = s.screen == Screen::Decide;
   if (!decide) {
     s.displayedGraph = graphBeforeInput.value_or(s.graph);
@@ -155,6 +168,8 @@ Command Flow::advance(Snapshot &s, int64_t now) {
     fade = since + timing.scene;
   if (fade < 0)
     return Command::None;
+  if (!decide && !fading)
+    cue(audio::Close);
   s.fade =
       timing.fade ? std::clamp(double(now - fade) / timing.fade, 0., 1.) : 1.;
   if (decide ? (now - fade) / 1000 <= timing.fade / 1000
@@ -162,6 +177,7 @@ Command Flow::advance(Snapshot &s, int64_t now) {
     return Command::None;
   if (decide)
     return cancelled ? Command::Leave : Command::Play;
+  cue(audio::Silence);
   if (pressed(Key5))
     return Command::Reroll;
   if (pressed(Key7))

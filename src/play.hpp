@@ -3,6 +3,9 @@
 #include "scoring.hpp"
 #include <random>
 #include <stdexcept>
+namespace audio {
+struct Sounds;
+}
 namespace settings {
 struct Options;
 class Editor;
@@ -50,5 +53,5 @@ void run(SDL_Window *selection, const std::filesystem::path &,
          const std::filesystem::path &, const bms::Source &,
          const std::string &, const settings::Options &, uint64_t returnedAt,
          settings::Editor * = nullptr, int confirmation = -1, bool pad = false,
-         std::string tableLabel = {});
+         std::string tableLabel = {}, audio::Sounds *sounds = nullptr);
 } // namespace play

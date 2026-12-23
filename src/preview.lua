@@ -1538,5 +1538,5 @@ return function(f,step,action,x,y,direction)
     if implicit then paintRows(display,f) end
     return skin.w, skin.h, prefix .. display, position(),
            selected and selected.path, selected and selected.digest,
-           available, row and row.digest,nil,nil,nil,nil,nil,nil,nil,folder(current),pending,f.requests,songs.ordinals and songs.ordinals[current]
+           available, row and row.digest,nil,nil,nil,nil,nil,nil,nil,folder(current),pending,f.requests,songs.ordinals and songs.ordinals[current],#parents
 end

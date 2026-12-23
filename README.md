@@ -157,6 +157,8 @@ root=~/.local/share/septone/skin
   --tables ~/.local/share/septone/tables/sp/tables.tsv --play "$root"
 ```
 
+With `--play`, [scene sounds](docs/specs/scene-sounds.md) use the `Luxe_Flat/bgm` and `Luxe_Flat/sound` directories under the skin root. Set `SEPTONE_BGM` and `SEPTONE_SOUND` to choose other directories. Set `SEPTONE_SYSTEM_VOLUME` from 0 to 100 (default 50) relative to master volume. Set `SEPTONE_LOOP_RESULT=1` to repeat clear and fail sounds.
+
 With one controller and no settings file, press any controller button in selection to start [quick setup](docs/specs/controller-ux.md). Release it, then press START, SELECT and keys 1 through 7 as prompted. Turn the platter to assign both directions, or press two separate scratch buttons. Setup saves each step and returns to selection automatically. Press the assigned START again to finish early.
 
 Press F2 in selection for [player settings](docs/specs/settings.md). Use Left and Right to switch categories and Up and Down to browse. Enter rebinds a key, toggles BGA or lowers volume by 10% (wrapping from zero to 100%). During key capture F2 aborts. Completed valid edits save automatically. Escape returns and discards only unsaved edits. F10 retries a failed save or confirms pending changes, including F5 reset and controller Off. Resolve conflicts before leaving. Settings use `$XDG_CONFIG_HOME/septone/settings.conf` (default `~/.config/septone/settings.conf`). If loading fails, move the damaged file aside and restart to save again.

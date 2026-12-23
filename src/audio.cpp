@@ -1,7 +1,10 @@
 #include "audio.hpp"
 #include "resolver.hpp"
+#include "sounds.hpp"
 #include <algorithm>
+#include <charconv>
 #include <cmath>
+#include <cstdlib>
 #include <memory>
 #include <sndfile.h>
 namespace audio {
@@ -224,5 +227,156 @@ void Engine::mix(std::span<float> stereo, int64_t presentationUs) {
     stereo[i] = std::clamp(l, -1.f, 1.f);
     stereo[i + 1] = std::clamp(r, -1.f, 1.f);
   }
+}
+
+namespace {
+fs::path soundFile(const fs::path &dir, const char *name) {
+  if (!dir.empty())
+    for (auto ext : {".wav", ".flac", ".ogg", ".mp3"}) {
+      auto file = dir / (std::string(name) + ext);
+      std::error_code ec;
+      if (fs::is_regular_file(file, ec))
+        return file;
+    }
+  return {};
+}
+fs::path chooseSet(fs::path root, const char *variable, const char *marker,
+                   std::mt19937 &rng) {
+  if (auto value = std::getenv(variable))
+    root = value;
+  std::error_code ec;
+  if (!fs::is_directory(fs::symlink_status(root, ec)))
+    return {};
+  std::vector<fs::path> sets;
+  auto add = [&](const fs::path &dir) {
+    if (!soundFile(dir, marker).empty())
+      sets.push_back(dir);
+  };
+  add(root);
+  for (fs::recursive_directory_iterator
+           it(root, fs::directory_options::skip_permission_denied, ec),
+       end;
+       !ec && it != end; it.increment(ec))
+    if (fs::is_directory(it->symlink_status(ec)))
+      add(it->path());
+  if (sets.empty())
+    return {};
+  return sets[std::uniform_int_distribution<size_t>(0, sets.size() - 1)(rng)];
+}
+} // namespace
+bool Sounds::load(const fs::path &root, std::mt19937 &rng) {
+  const char *names[Count] = {
+      "",        "select",    "clear",    "fail",    "resultclose",
+      "decide",  "playready", "playstop", "scratch", "f-open",
+      "f-close", "o-open",    "o-close",  "o-change"};
+  auto bgm = chooseSet(root / "Luxe_Flat/bgm", "SEPTONE_BGM", "select", rng);
+  auto fx = chooseSet(root / "Luxe_Flat/sound", "SEPTONE_SOUND", "clear", rng);
+  auto loop = std::getenv("SEPTONE_LOOP_RESULT");
+  loopResult = loop && std::string_view(loop) == "1";
+  volume = 50;
+  if (auto value = std::getenv("SEPTONE_SYSTEM_VOLUME")) {
+    unsigned n;
+    auto [end, error] =
+        std::from_chars(value, value + std::string_view(value).size(), n);
+    if (error == std::errc{} && !*end && n <= 100)
+      volume = n;
+  }
+  size_t budget = (256u << 20) / sizeof(float);
+  foreground = {};
+  effects = {};
+  menu.discard();
+  play(Silence);
+  for (int i = 1; i < Count; i++) {
+    auto path = soundFile(i == Select || i == Decide ? bgm : fx, names[i]);
+    if (path.empty())
+      path = soundFile("defaultsound", names[i]);
+    if (paths[i] != path) {
+      paths[i] = path;
+      pcm[i].clear();
+      pcm[i].shrink_to_fit();
+      if (i >= Decide && i <= Stop) {
+        transitions[i - Decide] = {};
+        shots[i - Decide] = false;
+      }
+    }
+    budget -= pcm[i].size();
+  }
+  for (int i = 1; i < Count; i++) {
+    if (paths[i].empty() || !pcm[i].empty())
+      continue;
+    try {
+      auto remaining = budget;
+      pcm[i] = decode(paths[i], remaining);
+      budget = remaining;
+    } catch (const std::exception &e) {
+      std::fprintf(stderr, "Cannot decode system sound %s: %s\n", names[i],
+                   e.what());
+    }
+  }
+  return std::ranges::any_of(pcm, [](auto &clip) { return !clip.empty(); });
+}
+void Sounds::play(Sound cue) {
+  if (cue == Close && pcm[Close].empty())
+    return;
+  if (cue <= Close)
+    requested = ((requested.load() & ~255u) + 256u) | unsigned(cue);
+  else if (cue <= Stop)
+    shots[cue - Decide] = true;
+  else
+    menu.push({requested.load(), cue});
+}
+void Sounds::mix(std::span<float> out, int64_t) {
+  std::ranges::fill(out, 0.f);
+  // Observe transition starts before sampling the foreground. A Decide
+  // observed here must also see the earlier stop of selection music.
+  for (unsigned i = 0; i < shots.size(); i++)
+    if (shots[i].exchange(false))
+      transitions[i] = {Sound(Decide + i)};
+  auto revision = requested.load();
+  if (current != revision) {
+    current = revision;
+    auto cue = Sound(current & 255);
+    foreground = {
+        cue, 0, cue == Select || (loopResult && (cue == Clear || cue == Fail))};
+  }
+  for (unsigned n = 0; n < 256; n++) {
+    auto event = menu.front();
+    if (!event)
+      break;
+    if (event->revision != current && requested.load() != current)
+      break;
+    if (event->revision == current)
+      for (auto &voice : effects)
+        if (voice.cue == Silence) {
+          voice = {event->cue};
+          break;
+        }
+    menu.pop();
+  }
+  auto render = [&](Voice &voice) {
+    auto &samples = pcm[voice.cue];
+    if (samples.empty()) {
+      voice = {};
+      return;
+    }
+    for (auto &x : out) {
+      x += samples[voice.offset++];
+      if (voice.offset == samples.size()) {
+        if (!voice.loop) {
+          voice = {};
+          break;
+        }
+        voice.offset = 0;
+      }
+    }
+  };
+  render(foreground);
+  for (auto &voice : transitions)
+    render(voice);
+  for (auto &voice : effects)
+    render(voice);
+  float gain = volume * master.load() / 10000.f;
+  for (auto &x : out)
+    x = std::clamp(x * gain, -1.f, 1.f);
 }
 } // namespace audio
