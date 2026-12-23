@@ -70,6 +70,7 @@ struct Element {
   int graph{};
   bool fit{};
   float range{}, position{};
+  int action{};
   SDL_FPoint pivot() const {
     int key = center >= 1 && center <= 9 ? center - 1 : 4;
     return {(key % 3) * .5f, 1.f - (key / 3) * .5f};

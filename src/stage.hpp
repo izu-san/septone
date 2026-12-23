@@ -40,6 +40,7 @@ struct Snapshot {
   history::Lines records{};
   ResultScores scores;
   int64_t bp = 0;
+  bool replayError = false;
   bool unsaved = false, ready = false, adjusting = false;
   double fade = 0;
   int graph = 2;
@@ -156,6 +157,14 @@ struct Stage {
   std::atomic<bool> ready{}, failed{};
   // The lane supplies BPM only after its first draw.
   std::atomic<bool> laneActive{};
+  // Published with mutex after each Result presentation. The Stage
+  // and its targets are discarded together on every scene change.
+  struct Button {
+    SDL_FRect rect;
+    int action;
+  };
+  std::vector<Button> buttons;
+  int replayButton(float x, float y);
   void draw(std::stop_token, uint32_t, const std::filesystem::path &,
             const std::filesystem::path &, const Timeline &, bms::Mapping,
             size_t, Sink = {}, SDL_Point size = {960, 540});

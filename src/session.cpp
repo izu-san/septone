@@ -171,7 +171,8 @@ void Attempt::apply(replay::Event event) {
     view.held |= bit;
   else
     view.held &= ~bit;
-  (down ? view.skin.presses : view.skin.releases)[lane] = at + 1;
+  (down ? view.skin.presses : view.skin.releases)[lane] =
+      (playback ? view.skin.us : at) + 1;
 }
 
 namespace {
@@ -513,9 +514,9 @@ Command dispatch(Attempt &attempt, const SDL_Event &e, SDL_WindowID window,
   using namespace settings;
   auto code = normalize(e.key.scancode);
   auto &keys = s.options.keys;
-  if (s.screen == Screen::Result && code >= SDL_SCANCODE_1 &&
+  if (e.key.down && s.screen == Screen::Result && code >= SDL_SCANCODE_1 &&
       code <= SDL_SCANCODE_4) {
-    if (e.key.down && !attempt.flow.closing && attempt.flow.fade < 0 &&
+    if (!attempt.flow.closing && attempt.flow.fade < 0 &&
         captureUs - attempt.flow.since > attempt.flow.timing.input)
       attempt.saveSlot = code - SDL_SCANCODE_1;
     return Command::None;
@@ -762,15 +763,31 @@ Destination run(SDL_Window *selection, const fs::path &path,
           return Destination::Quit;
         auto command =
             sessionEvent(attempt, editor, focus, e, start, returnedAt);
+        if (candidate && e.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
+            e.button.windowID == focus.window && focus.accepts(e, start) &&
+            (e.button.button == SDL_BUTTON_LEFT ||
+             e.button.button == SDL_BUTTON_RIGHT) &&
+            attempt.flow.fade < 0 &&
+            audio::capture(e.common.timestamp) - attempt.flow.since >
+                attempt.flow.timing.input) {
+          int w, h, pw, ph;
+          if (SDL_GetWindowSize(selection, &w, &h) && w > 0 && h > 0 &&
+              SDL_GetWindowSizeInPixels(selection, &pw, &ph) &&
+              pw == viewport.x && ph == viewport.y)
+            attempt.saveSlot =
+                stage.replayButton(e.button.x / w, 1 - e.button.y / h);
+        }
         if (attempt.saveSlot >= 0) {
           int index = std::exchange(attempt.saveSlot, -1);
           if (candidate && !(s.skin.saved & (1u << index))) {
             try {
               replay::save(history::database().parent_path(), chartId, index,
                            *candidate);
+              s.replayError = false;
               s.skin.saved |= 1u << index;
               s.skin.slots |= 1u << index;
             } catch (const std::exception &ex) {
+              s.replayError = true;
               std::fprintf(stderr, "Replay save failed: %s\n", ex.what());
             }
           }

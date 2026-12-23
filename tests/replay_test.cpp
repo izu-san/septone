@@ -69,6 +69,15 @@ TEST_F(Replay, Restart) {
   EXPECT_EQ(player.result().trace, manual.result().trace);
   EXPECT_EQ(player.view.skin.counts, saved.counts);
   EXPECT_EQ(player.result().lamp, manual.result().lamp);
+  ASSERT_EQ(player.result().ticks.size(), manual.result().ticks.size());
+  for (size_t i = 0; i < manual.result().ticks.size(); ++i) {
+    auto &a = manual.result().ticks[i];
+    auto &b = player.result().ticks[i];
+    EXPECT_EQ(a.time, b.time);
+    EXPECT_EQ(a.levels, b.levels);
+    EXPECT_EQ(a.active, b.active);
+    EXPECT_EQ(a.judgments, b.judgments);
+  }
   EXPECT_TRUE(player.recording.events.empty());
 }
 
@@ -185,3 +194,35 @@ TEST_F(Replay, LateChordAndSpeed) {
   EXPECT_EQ(a.view.skin.counts, b.view.skin.counts);
 }
 } // namespace
+
+TEST(ReplayInput, TimersAndDigitRelease) {
+  auto chart = bms::load(fs::path(REFERENCE_DIR) / "charge.bms", 0, true);
+  play::Timeline t(chart);
+  replay::Data data;
+  data.events = {{500000, 0, true, 1, false, false}};
+  audio::Song song;
+  play::Attempt player(t, song, bms::layout(bms::Mode::Normal, 0), {}, &data);
+  std::array<float, 2> pcm{};
+  player.engine.mix(pcm, 1000000);
+  player.view.skin.us = 2500000;
+  player.tick(1500000);
+  EXPECT_EQ(player.view.skin.presses[0], 2500001);
+  player.view.options.keys[settings::Start] = SDL_SCANCODE_1;
+  player.flow.edge(player.view, settings::Start, true, false, 1500000);
+  player.view.screen = play::Screen::Result;
+  SDL_Event e{};
+  e.type = SDL_EVENT_KEY_UP;
+  e.key.scancode = SDL_SCANCODE_1;
+  play::dispatch(player, e, 0, 1600000);
+  EXPECT_FALSE(player.flow.pressed(settings::Start));
+}
+
+TEST(ReplayInput, PresentedButtons) {
+  play::Stage stage;
+  stage.buttons = {{{0, 0, .5f, .5f}, 19}, {{.25f, .25f, .5f, .5f}, 318}};
+  EXPECT_EQ(stage.replayButton(0, 0), 0);
+  EXPECT_EQ(stage.replayButton(.25f, .25f), 3);
+  EXPECT_EQ(stage.replayButton(.8f, .9f), -1);
+  stage.buttons.push_back({{0, 0, 1, 1}, 42});
+  EXPECT_EQ(stage.replayButton(.25f, .25f), -1);
+}

@@ -265,7 +265,7 @@ int run_window(Selection *skin, const char *root,
         return fail("Options");
       continue;
     }
-    int confirmation = Open;
+    int confirmation = Open, clickedSlot = -1;
     if (skin && event.type == SDL_EVENT_WINDOW_MOUSE_LEAVE &&
         event.window.windowID == focus.window)
       skin->pointer.reset();
@@ -282,11 +282,16 @@ int run_window(Selection *skin, const char *root,
         continue;
       int id = skin->click(skin->pointer->x, skin->pointer->y,
                            event.button.button == SDL_BUTTON_RIGHT);
-      if (id == Selection::OpenBar || id == Selection::CloseBar) {
+      clickedSlot = replay::button(id < 0 && id >= -318 ? -id : id);
+      if (clickedSlot >= 0 && (!focus.accepts(event, returnedAt) || panel() ||
+                               !skin->highlighted()))
+        continue;
+      if (clickedSlot >= 0 || id == Selection::OpenBar ||
+          id == Selection::CloseBar) {
         confirmation = -1;
         event = {};
         event.type = SDL_EVENT_KEY_DOWN;
-        event.key.scancode = keys[id == Selection::OpenBar ? Open : Parent];
+        event.key.scancode = keys[id == Selection::CloseBar ? Parent : Open];
       } else {
         if (id)
           option(id);
@@ -396,7 +401,7 @@ int run_window(Selection *skin, const char *root,
             auto &row = *skin->confirmed();
             auto source = bms::source(row.path);
             auto id = history::identity(source.bytes, row.digest);
-            int slot = -1;
+            int slot = clickedSlot;
             if (confirmation == Key7) {
               problem = "Cannot read replay slots.";
               records.poll(skin->highlighted());

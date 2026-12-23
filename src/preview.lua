@@ -759,9 +759,9 @@ local function imageCell(img,set)
     return cell(img,x,y,(n<groups and n or 0)*count+cycleIndex(img,count)),img.src
 end
 
-local function sprite(item)
+local function sprite(item,action)
     local r=item.rect
-    return r.angle,item.pivot,item.blend,item.filter,r.clip_x,r.clip_y,r.clip_w,r.clip_h,r.r,r.g,r.b,r.a,item.graph,item.fit,item.range or 0,item.position or 0
+    return r.angle,item.pivot,item.blend,item.filter,r.clip_x,r.clip_y,r.clip_w,r.clip_h,r.r,r.g,r.b,r.a,item.graph,item.fit,item.range or 0,item.position or 0,action or 0
 end
 
 local sliders=index(skin.slider)
@@ -789,7 +789,7 @@ local function label(item)
 end
 local function paint(item, text, selected, relative)
     local target=selectors[item.key] or images[item.key] or item.image
-    if target and target.act then hits[#hits+1]={item=item,target=target} end
+    if not result and not playing and target and target.act then hits[#hits+1]={item=item,target=target} end
     local style = relative or item.label or {}
     local box = relative and style.rect or item.rect
     local x = box.x + (relative and item.x or 0)
@@ -801,7 +801,7 @@ local function paint(item, text, selected, relative)
          selected or false, style.align or 0, style.font or "", style.size or 0,
          style.overflow or 0, x, y, box.w, box.h, field(item, box, "r", 255),
          field(item, box, "g", 255), field(item, box, "b", 255),
-         field(item, box, "a", 255), style.filter or false,sprite(item))
+         field(item, box, "a", 255), style.filter or false,sprite(item,target and target.act))
 end
 
 local function observe(item,text,cells)
@@ -1335,7 +1335,7 @@ for i,d in ipairs(list.lamp or {}) do
     if ok then lamps[i]=item end
 end
 local direct={}
-for _,id in ipairs{40,42,55,59,72,74,75,78,301,302,303,304,305,306,307,330,331} do direct[id]=true end
+for _,id in ipairs{19,316,317,318,40,42,55,59,72,74,75,78,301,302,303,304,305,306,307,330,331} do direct[id]=true end
 
 local graph=list.graph
 local source=graph and index(skin.graph)[graph.id]

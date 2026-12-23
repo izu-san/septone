@@ -1668,3 +1668,33 @@ return {w=1920,h=1080,destination={
   EXPECT_FALSE(tie.visible("rank"));
   EXPECT_TRUE(tie.visible("prior"));
 }
+
+TEST_F(SelectionTest, ReplayButton) {
+  std::ofstream(entry()) << R"(
+local row={id="row",dst={{x=0,y=0,w=10,h=10}}}
+return {type=5,w=100,h=100,songlist={center=0,liston={row},listoff={row}},
+image={{id="row"},{id="button",act=317}},
+text={{id="title",ref=12}},destination={{id="title",dst=row.dst},{id="button",dst={{x=40,y=40,w=10,h=10}}}}}
+)";
+  Selection skin(entry());
+  EXPECT_EQ(skin.click(45, 45), 317);
+}
+
+TEST_F(SelectionTest, ReplayResultStatus) {
+  auto file = root / "result.luaskin";
+  std::ofstream(file) << R"(
+local r={{x=50,y=60,w=30,h=20}}
+return {w=1920,h=1080,image={{id="exists",act=316}},destination={
+{id="empty",op={1196},dst=r},{id="exists",op={1197},dst=r},
+{id="saved",op={1198},dst=r}}}
+)";
+  Selection skin(file, {}, {.ex = 12});
+  skin.sample({.notes = 8});
+  EXPECT_TRUE(skin.visible("empty"));
+  skin.sample({.notes = 8, .slots = 2});
+  ASSERT_EQ(skin.items().size(), 1u);
+  EXPECT_EQ(skin.items().front().action, 316);
+  skin.sample({.notes = 8, .slots = 2, .saved = 2});
+  ASSERT_EQ(skin.items().size(), 1u);
+  EXPECT_TRUE(skin.visible("saved"));
+}

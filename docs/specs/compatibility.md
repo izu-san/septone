@@ -42,7 +42,7 @@ Skin support covers the installed Decide header and background, play and result 
 | Mines, hidden sound and scroll changes | MineNoteModifier, KeySoundProcessor, LaneRenderer | [Event traces](../../tests/reference/README.md#mines-hidden-assignments-and-scroll) compare gauge, audio calls, modifiers and position | #68 |
 | Standard updates disabled by modes 5–9, custom windows and effective CONSTANT/LEGACY. Separate assisted history | PatternModifier, BMSPlayer, MusicResult | Play.AssistedPlacement, History.GaugeAndAssistPartitions. Compare save eligibility after modifiers | #70 |
 | Held 5 rerolls, 7 retains eligible seed at fade end. Failure START/SELECT quick retry bypasses Result | MusicResult, PlayerResource, BMSPlayer | Play.RetrySeeds, Stage.Retry, Stage.FailureRetryButtons, Stage.PreparationAndResultHolds | #40, #70 |
-| 5 auto, 6 next replay, 7 replay on selection, score protection | MusicSelectKeyProperty, BMSPlayerMode, ReplayData, MusicResult | Autoplay and History tests. Replay comparison pending. Verify unchanged standard records and reproduced seed and inputs | #72, #73 |
+| 5 auto, 6 next replay, 7 replay on selection, score protection | MusicSelectKeyProperty, BMSPlayerMode, ReplayData, MusicResult | Autoplay and History tests. See [replay](replay.md) and Replay tests. Verify unchanged standard records and reproduced seed and inputs | #72, #73 |
 | Restart, play, inspect previous best, retry and return | MusicSelector, BMSPlayer, MusicResult | History.Reopen and Stage.LocalPlayback cover parts. Repeat route with unmodified skins before sign-off | #40, #74 |
 
 See [shared skin evaluation](skin-evaluation.md) for the updated runtime coverage, property inventory and boundary traces for #63.
