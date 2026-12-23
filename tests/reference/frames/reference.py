@@ -85,14 +85,19 @@ def main(root, native, output, selected=None):
             (dest / f"{name}.json").write_text(json.dumps(layers))
             actual = json.loads((native / dest.name / f"{name}.json").read_text())
             primitives = actual
-            if scene == "select":
+            drawn = scene
+            if scene == "decide":
+                drawn, us = (native / dest.name / f"{name}.scene").read_text().splitlines()
+                if int(us) != (state_ms := (f["ms"] * 1000 if observed == scene else 0)):
+                    raise ValueError(f"expected scene clock {state_ms} for {name}")
+            if drawn == "select":
                 actual = json.loads((native / dest.name / f"{name}.objects.json").read_text())
             with Image.open(native / dest.name / f"{name}.bmp") as bmp:
                 rgb = bmp.convert("RGB")
                 diff = compare(image, layers, rgb, actual)
                 ImageChops.difference(image, rgb).save(dest / f"{name}.diff.bmp")
-            if observed != scene:
-                diff["transition"] = [observed, scene]
+            if observed != drawn:
+                diff["transition"] = [observed, drawn]
             record = {"scene": scene, "state": f, "size": SIZE, "diff": diff}
             if scene == "select":
                 record["primitives"] = compare(image, layers, rgb, primitives)

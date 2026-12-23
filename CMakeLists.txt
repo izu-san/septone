@@ -28,7 +28,7 @@ set_source_files_properties(src/scoring.cpp src/chart.cpp PROPERTIES COMPILE_OPT
 
 add_library(window STATIC src/controller.cpp src/settings.cpp src/settings_screen.cpp src/history.cpp src/flow.cpp src/session.cpp src/stage.cpp src/video.cpp src/window.cpp src/selection.cpp src/song_details.cpp src/menu_records.cpp src/preview_renderer.cpp src/sprite.cpp src/bitmap_font.cpp src/text.cpp)
 # Keep per-pixel sampling practical in Debug captures too.
-set_source_files_properties(src/sprite.cpp PROPERTIES COMPILE_OPTIONS "-O2")
+set_source_files_properties(src/sprite.cpp PROPERTIES COMPILE_OPTIONS "-O2;-ffp-contract=off")
 target_include_directories(window PRIVATE ${LUA_INCLUDE_DIR} ${CMAKE_CURRENT_BINARY_DIR})
 target_link_libraries(window PRIVATE PkgConfig::SQLite chart PkgConfig::Audio PkgConfig::Media ${LUA_LIBRARIES} PNG::PNG Freetype::Freetype Fontconfig::Fontconfig PkgConfig::HarfBuzz)
 target_link_libraries(window PUBLIC SDL3::SDL3)

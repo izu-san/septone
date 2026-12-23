@@ -20,6 +20,9 @@ struct Target {
   uint32_t *pixels;
   int width, height, stride;
   double scaleX, scaleY;
+  // Opt in per composition after cross-engine verification. Keep the
+  // existing single rounding step for scenes using native overlays.
+  bool byteBlend{};
   void draw(const Sheet &, const Element &, bool glyph = false,
             const Sheet *fontPage = nullptr) const;
 };

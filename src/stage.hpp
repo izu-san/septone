@@ -55,7 +55,8 @@ struct Flow {
   void release(bool pad);
   void begin(int64_t now);
   void adjust(settings::LaneView &, int direction);
-  void edge(Snapshot &, int action, bool down, bool pad, int64_t now);
+  void edge(Snapshot &, int action, bool down, bool pad, int64_t now,
+            bool carried = false);
   Command advance(Snapshot &, int64_t now);
 };
 // Main thread owns each attempt. Song and timeline outlive it.
@@ -89,8 +90,11 @@ public:
 };
 
 Command joystick(Attempt &, settings::Editor &, const SDL_Event &, bool focused,
-                 int64_t captureUs);
-Command dispatch(Attempt &, const SDL_Event &, SDL_WindowID, int64_t captureUs);
+                 int64_t captureUs, bool carried = false);
+Command dispatch(Attempt &, const SDL_Event &, SDL_WindowID, int64_t captureUs,
+                 bool carried = false);
+Command sessionEvent(Attempt &, settings::Editor *, settings::InputFocus &,
+                     const SDL_Event &, Uint64 start, Uint64 returnedAt);
 // Synchronous offscreen capture. Both arguments expire on return.
 using Sink = std::function<void(std::span<const uint32_t>, const Selection &)>;
 struct Stage {
@@ -98,6 +102,7 @@ struct Stage {
   // this lock during drawing, decoding or server communication.
   std::mutex mutex;
   Snapshot state;
+  std::optional<SongDetails> decided;
   SkinTiming timing;
   std::atomic<bool> ready{}, failed{};
   void draw(std::stop_token, uint32_t, const std::filesystem::path &,

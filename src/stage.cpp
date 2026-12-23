@@ -45,7 +45,8 @@ struct Canvas {
         for (auto v = xcb_depth_visuals_iterator(d.data); v.rem;
              xcb_visualtype_next(&v))
           if (v.data->visual_id == attr->visual) {
-            output.reset(cairo_xcb_surface_create(x, window, v.data, 960, 540));
+            output.reset(
+                cairo_xcb_surface_create(x, window, v.data, size.x, size.y));
 
             return;
           }
@@ -121,14 +122,6 @@ struct Canvas {
     paint(src.get(), e);
   }
 };
-fs::path decideBackground(const fs::path &root) {
-  fs::path path;
-  for (auto &f : fs::directory_iterator(root / "Luxe_Flat/customize/decide_bg"))
-    if (f.is_regular_file() && f.path().extension() == ".png" &&
-        (path.empty() || f.path() < path))
-      path = f.path();
-  return path;
-}
 std::string number(int v) { return std::to_string(v); }
 constexpr const char *modes[] = {"NORMAL",   "MIRROR",   "RANDOM",   "R-RANDOM",
                                  "S-RANDOM", "SPIRAL",   "H-RANDOM", "ALL-SCR",
@@ -145,8 +138,6 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
                  const fs::path &dir, const Timeline &t, bms::Mapping mapping,
                  size_t warnings, Sink sink, SDL_Point size) {
   try {
-    if (!sink)
-      size = {960, 540};
     if (size.x <= 0 || size.y <= 0 || size.x > 8192 || size.y > 8192)
       throw std::invalid_argument("invalid capture size");
     Canvas canvas(sink ? 0 : id, size);
@@ -171,12 +162,14 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
                         size.y,
                         cairo_image_surface_get_stride(canvas.buffer.get()) / 4,
                         size.x / 1920.,
-                        size.y / 1080.};
-    auto background = initial == Screen::Decide
-                          ? decideBackground(root).string()
-                          : std::string{};
-    if (initial == Screen::Decide && background.empty())
-      throw std::runtime_error("missing Decide background");
+                        size.y / 1080.,
+                        initial == Screen::Decide};
+    TextRenderer text;
+    if (initial != Screen::Result) {
+      skin.record.details = decided;
+      if (sink)
+        skin.trace.emplace();
+    }
     Video tracks[3];
     auto passed = t.notes.begin();
     std::array<const scoring::Note *, 8> holds{};
@@ -209,12 +202,30 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
       cairo_surface_flush(canvas.buffer.get());
       for (auto &e : skin.items()) {
         items[e.id] = e;
-        const auto &path = initial == Screen::Decide ? background : e.path;
-        if (path.empty() || e.id == "bga")
+        if (initial != Screen::Result) {
+          if (e.id == "-110") {
+            static const skin::Sheet black(0xff000000u);
+            target.draw(black, e);
+          }
+          if (e.id == "-100" && decided && decided->stage)
+            target.draw(*decided->stage, e);
+          if (!e.text.empty()) {
+            auto style = e.style;
+            if (!style.box.h) {
+              style.box.h = style.size;
+              style.box.y -= style.size;
+            }
+            text.draw(e.text, style, target, e.clip);
+          }
+        }
+        const auto &path = e.path;
+        if (path.empty() || e.id == "bga" ||
+            (initial == Screen::Game && e.id == "fade"))
           continue;
         auto &sheet = sheets.try_emplace(path, path).first->second;
         if (sheet.pixels.empty()) {
-          if (e.id.starts_with("score:"))
+          if (e.id.starts_with("score:") ||
+              (initial == Screen::Decide && e.id != "bg"))
             continue;
           throw std::runtime_error("missing skin image: " + e.id);
         }
@@ -383,7 +394,16 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
         for (size_t i = 0; i < s.records.size(); i++)
           canvas.label(210, 850 + i * 48, 26, s.records[i]);
       }
-      if (s.fade > 0)
+      if (initial == Screen::Game && items.contains("fade")) {
+        auto &fade = items.at("fade");
+        if (!fade.path.empty()) {
+          cairo_surface_flush(canvas.buffer.get());
+          target.draw(sheets.try_emplace(fade.path, fade.path).first->second,
+                      fade);
+          cairo_surface_mark_dirty(canvas.buffer.get());
+        }
+      }
+      if (initial != Screen::Decide && s.fade > 0)
         canvas.box(0, 0, 1920, 1080, 0, s.fade);
       if (s.loss) {
         canvas.box(0, 0, 1920, 65, 0x962235);

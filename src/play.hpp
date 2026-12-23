@@ -48,6 +48,7 @@ RetrySeeds retrySeeds(uint32_t, bool reroll, bool assisted, bool branches,
 bms::Mapping arrange(bms::Chart &, int mode, uint32_t seed);
 void run(SDL_Window *selection, const std::filesystem::path &,
          const std::filesystem::path &, const bms::Source &,
-         const std::string &, const settings::Options &,
-         settings::Editor * = nullptr, int confirmation = -1, bool pad = false);
+         const std::string &, const settings::Options &, uint64_t returnedAt,
+         settings::Editor * = nullptr, int confirmation = -1, bool pad = false,
+         std::string tableLabel = {});
 } // namespace play

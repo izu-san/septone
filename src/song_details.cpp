@@ -1,8 +1,10 @@
 #include "play.hpp"
 #include "resolver.hpp"
 #include "selection.hpp"
+#include "video.hpp"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <iconv.h>
 
 namespace {
@@ -39,6 +41,9 @@ SongDetails::SongDetails(const bms::Chart &chart, bool graphs) {
   play::Timeline timeline(chart);
   level = chart.level;
   rank = std::clamp((chart.rules.rank - 10) / 25, 0, 4);
+  title = label(chart.title);
+  subtitle = label(chart.subtitle);
+  chartDifficulty = chart.difficulty;
   artist = label(chart.artist);
   subartist = label(chart.subartist);
   genre = label(chart.genre);
@@ -194,4 +199,26 @@ skin::Sheet TempoGraph::raster(int width, int height) const {
     previous = y;
   }
   return line;
+}
+
+void SongDetails::loadStage(const bms::Chart &decoded,
+                            const std::filesystem::path &dir) {
+  stage.reset();
+  if (decoded.stageFile.empty())
+    return;
+  try {
+    assets::Resolver assets{std::filesystem::canonical(dir)};
+    auto file = assets.resolve(decoded.stageFile,
+                               {"", ".png", ".bmp", ".jpg", ".jpeg"});
+    if (!file.empty()) {
+      auto sheet = std::make_shared<skin::Sheet>(file.string(), 4096u * 4096u);
+      if (!sheet->pixels.empty())
+        stage = std::move(sheet);
+      else
+        stage = play::artwork(file);
+    }
+  } catch (const std::runtime_error &) {
+    // Optional artwork must never prevent launching a playable chart.
+    std::fprintf(stderr, "Skipping unavailable stage artwork\n");
+  }
 }

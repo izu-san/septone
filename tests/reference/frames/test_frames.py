@@ -439,13 +439,23 @@ page id=1 file="last.png"
             result = root / "WMII_FHD/result"
             for directory in (decide, bg, play, result):
                 directory.mkdir(parents=True)
+            (root / "Luxe_Flat/music_select.luaskin").write_text("""
+                local row={dst={{x=0,y=0,w=1,h=1,a=0}}}
+                return {type=5,w=1920,h=1080,
+                    songlist={center=0,liston={row},listoff={row}},
+                    text={{id="title",ref=12}},
+                    destination={{id="title",dst={{x=0,y=0,w=200,h=24}}},
+                                 {id=-110,op={1},dst={{x=0,y=0,w=50,h=50}}}}}
+            """)
             (decide / "decide.json").write_text(
                 json.dumps(
                     {
                         "input": 700,
                         "fadeout": 500,
                         "scene": 3000,
-                        "source": [{"path": "../customize/decide_bg/*.png"}],
+                        "w": 1920, "h": 1080,
+                        "source": [{"id": 1, "path": "../customize/decide_bg/*.png"}],
+                        "image": [{"id": "bg", "src": 1}],
                         "destination": [
                             {
                                 "id": "bg",
@@ -463,10 +473,14 @@ page id=1 file="last.png"
                 )
             )
             Image.new("RGB", (1920, 1080), "red").save(bg / "red.png")
+            Image.new("RGB", (8, 8), "blue").save(bg / "z.png")
+            Image.new("RGB", (1, 1), "green").save(play / "fade.png")
             (play / "play7ac.luaskin").write_text("""
                 local lanes={}
                 for i=1,8 do lanes[i]={x=i*80,y=200,w=80,h=800} end
-                return {type=0,w=1920,h=1080,note={dst=lanes},destination={}}
+                return {type=0,w=1920,h=1080,note={dst=lanes},
+                    source={{id=1,path="fade.png"}},image={{id="fade",src=1}},
+                    destination={{id="fade",dst={{x=0,y=0,w=1920,h=1080}}}}}
             """)
             (result / "result.luaskin").write_text("""
                 return {type=7,w=1920,h=1080,input=500,fadeout=1000,
@@ -497,18 +511,30 @@ page id=1 file="last.png"
                     name = frame["name"]
                     with Image.open(root / f"{name}.bmp") as image:
                         self.assertEqual(image.size, (2560, 1440))
+                        if name == "skip-1202":
+                            self.assertEqual(image.getpixel((1280, 720)), (0, 128, 0))
                         if name in {"skip-700", "cancel-700"}:
                             self.assertEqual(image.getpixel((1280, 720)), (65, 0, 0))
                             self.assertEqual(image.getpixel((800, 720)), (0, 0, 0))
                     ids = [
                         o["id"] for o in json.loads((root / f"{name}.json").read_text())
                     ]
+                    if run["scene"] == "decide":
+                        target = {"skip-1202": "play", "cancel-1202": "select"}.get(name, "decide")
+                        clock = frame["ms"] * 1000 if target == "decide" else 0
+                        self.assertEqual((root / f"{name}.scene").read_text(), f"{target}\n{clock}")
+                        if target == "select":
+                            self.assertEqual(ids, ["-110"])
+                            continue
+                        if target == "play":
+                            self.assertEqual(ids, ["fade"])
+                            continue
                     self.assertEqual(
                         ids,
                         {
                             "play": [f"lane{i}" for i in range(1, 9)],
                             "result": ["mainFrame"],
-                            "decide": ["background"],
+                            "decide": ["bg"],
                         }[run["scene"]],
                     )
 

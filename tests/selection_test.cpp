@@ -312,29 +312,144 @@ destination={{id="title",dst=row.dst,draw=function() return count==1 end,timer=1
   skin.click(10, 0);
   EXPECT_FALSE(skin.visible("title"));
 }
+TEST_F(SelectionTest, DecideComposition) {
+  auto file = root / "decide.json";
+  std::ofstream(root / "alternative.png") << "placeholder";
+  std::ofstream(file) << R"({
+"type":6,"w":1920,"h":1080,"input":700,
+"source":[{"id":9,"path":"alternative.png"}],
+"image":[{"id":"bg","src":9},{"id":"badge","src":9}],
+"text":[{"id":"name","ref":12,"size":40,"overflow":1}],
+"destination":[
+{"id":"bg","dst":[{"x":0,"y":0,"w":20,"h":10}]},
+{"id":"name","timer":1,"dst":[{"x":10,"y":10,"w":30}]},
+{"id":"badge","op":[154],"dst":[{"x":2,"y":0,"w":10,"h":20}]}]})";
+  Selection skin(file);
+  bms::Chart chart = bms::parse(
+      "#TITLE Long title\n#SUBTITLE Extra\n#BPM 120\n#00019:01\n", 0, true);
+  chart.difficulty = 4;
+  skin.record.details.emplace(chart, false);
+  skin.sample({.us = 700000});
+  ASSERT_EQ(skin.items().size(), 2u);
+  EXPECT_EQ(skin.items()[0].path, root / "alternative.png");
+  skin.sample({.us = 701000});
+  EXPECT_FALSE(skin.visible("name"));
+  skin.sample({.us = 701000, .inputStart = 701000});
+  ASSERT_EQ(skin.items().size(), 3u);
+  EXPECT_EQ(skin.items()[1].text, "Long title Extra");
+  EXPECT_EQ(skin.items()[1].style.overflow, 1);
+  EXPECT_EQ(skin.items()[2].id, "badge");
+  chart.stageFile = "alternative.png";
+  chart.title = "Next";
+  chart.subtitle.clear();
+  chart.difficulty = 2;
+  skin.record.details.emplace(chart, false);
+  skin.record.details->loadStage(chart, root);
+  EXPECT_FALSE(skin.record.details->stage);
+  skin.sample({.us = 702000, .inputStart = 701000});
+  ASSERT_EQ(skin.items().size(), 2u);
+  EXPECT_EQ(skin.items()[1].text, "Next");
+  skin.record.details.reset();
+  skin.sample({.us = 703000, .inputStart = 701000});
+  EXPECT_EQ(skin.items().size(), 1u);
+}
+
+TEST_F(SelectionTest, DecideReturnAndCarry) {
+  std::ofstream(entry()) << R"(
+local row={dst={{x=0,y=0,w=40,h=10}}}
+return {type=5,w=100,h=100,songlist={center=0,liston={row},listoff={row}},
+text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
+)";
+  auto file = root / "tables.tsv";
+  for (auto title : {"First", "Second"}) {
+    auto chart = root / (std::string(title) + ".bms");
+    std::ofstream(chart) << "#TITLE " << title << "\n#BPM 120\n#00019:01\n";
+    std::string path;
+    for (unsigned char c : chart.string())
+      path += std::format("{:02x}", c);
+    std::ofstream(file, std::ios::app)
+        << "Songs\t1\t" << title << "\t" << std::string(64, 'a') << "\t" << path
+        << "\n";
+  }
+  auto decide = root / "decide.json";
+  std::ofstream(decide)
+      << R"({"type":6,"w":1920,"h":1080,"input":700,"scene":3000,"fadeout":500,
+"text":[{"id":"title","ref":12,"size":40}],
+"destination":[{"id":"title","dst":[{"x":0,"y":70,"w":200}]}]})";
+  Selection menu(entry(), file);
+  menu.open();
+  menu.open();
+  play::Flow flow;
+  for (bool cancel : {true, false}) {
+    menu.open();
+    ASSERT_TRUE(menu.confirmed());
+    auto row = *menu.confirmed();
+    Selection scene(decide);
+    scene.record.details.emplace(bms::source(row.path).decode(0, true), false);
+    flow.begin(0);
+    flow.timing = scene.timing;
+    play::Snapshot s;
+    flow.edge(s, settings::Key1, true, false, 0);
+
+    for (int ms : {0, 700, 701, 1201, 1202}) {
+      s.skin.us = ms * 1000;
+      if (ms == 700)
+        flow.edge(s, cancel ? settings::Leave : settings::Start, true, false,
+                  700000);
+      auto command = flow.advance(s, s.skin.us);
+      if (ms == 1202) {
+        EXPECT_EQ(command, cancel ? play::Command::Leave : play::Command::Play);
+        break;
+      }
+      EXPECT_EQ(command, play::Command::None);
+      scene.sample(s.skin);
+      ASSERT_EQ(scene.items().size(), 1u);
+      EXPECT_EQ(scene.items().front().text, menu.title());
+    }
+    if (cancel) {
+      menu.resume({}, true);
+      EXPECT_EQ(menu.highlighted(), row);
+      menu.move(1);
+      EXPECT_EQ(menu.title(), "Second");
+    }
+  }
+  flow.begin(1202000);
+  play::Snapshot loading{play::Screen::Game};
+  EXPECT_EQ(flow.advance(loading, 6000000), play::Command::None);
+  EXPECT_TRUE(loading.adjusting);
+  EXPECT_FALSE(flow.pressed(settings::Key1));
+  EXPECT_FALSE(loading.ready);
+}
+
 TEST_F(SelectionTest, DecideReload) {
   auto file = root / "decide.json";
   auto write = [&](int ms) {
     std::ofstream(file) << R"({
 "scene":)" << ms << R"(,
 "input":5,
-"source":[{"path":"../customize/decide_bg/*.png"}],
+"w":1920,"h":1080,"source":[{"id":1,"path":"base.png"}],
+"image":[{"id":"bg","src":1}],
 "destination":[{"id":"bg","center":5.0,"blend":"bad","timer":1,"loop":-1,"dst":[
 {"time":0,"x":0,"y":1,"w":20,"h":10,"r":50}
 // ignored frame
 {"time":10,"r":150}]}]})";
   };
+  std::ofstream(root / "base.png") << "placeholder";
   write(30);
   Selection first(file);
   EXPECT_EQ(first.timing.scene, 30000);
   first.sample({.us = 5000});
-  EXPECT_FALSE(first.visible("background"));
-  first.sample({.us = 6000});
-  first.sample({.us = 11000});
-  ASSERT_TRUE(first.visible("background"));
+  EXPECT_FALSE(first.visible("bg"));
+  first.sample({.us = 6000, .inputStart = 6000});
+  first.sample({.us = 11000, .inputStart = 6000});
+  ASSERT_TRUE(first.visible("bg"));
   EXPECT_EQ(first.items()[0].style.color.r, 100);
-  first.sample({.us = 17000});
-  EXPECT_FALSE(first.visible("background"));
+  Selection delayed(file);
+  delayed.sample({.us = 11999, .inputStart = 6999});
+  ASSERT_TRUE(delayed.visible("bg"));
+  EXPECT_EQ(delayed.items()[0].style.color.r, 100);
+  first.sample({.us = 17000, .inputStart = 6000});
+  EXPECT_FALSE(first.visible("bg"));
   write(40);
   Selection second(file);
   EXPECT_EQ(second.timing.scene, 40000);
@@ -351,6 +466,8 @@ TEST_F(SelectionTest, DecideReload) {
   EXPECT_EQ(command(second.timing, 31000), play::Command::None);
   EXPECT_EQ(command(second.timing, 40000), play::Command::None);
   EXPECT_EQ(command(second.timing, 41000), play::Command::Play);
+  fs::remove(root / "base.png");
+  EXPECT_THROW({ Selection missing(file); }, std::runtime_error);
   write(-1);
   EXPECT_THROW({ Selection bad(file); }, std::runtime_error);
 }
@@ -946,6 +1063,11 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
   ASSERT_TRUE(skin.confirmed());
   EXPECT_EQ(skin.confirmed()->path, chart);
   EXPECT_EQ(skin.confirmed()->digest, hash);
+  EXPECT_EQ(skin.tableLabel(), "2Second");
+  skin.resume({}, true);
+  ASSERT_TRUE(skin.highlighted());
+  EXPECT_EQ(skin.highlighted()->path, chart);
+  EXPECT_FALSE(skin.confirmed());
   EXPECT_EQ(skin.title(), "Example");
   skin.record = {5, 123, 0, 2, 1};
   skin.panel(0, {}, true);
@@ -1422,4 +1544,27 @@ return skin
   blank(indexed);
   indexed.move(1);
   blank(indexed);
+}
+TEST(Sprites, ClippedDiagonal) {
+  // Column-coded synthetic atlas sampled by #82 on Mesa llvmpipe.
+  skin::Sheet atlas(0u);
+  atlas.width = 1920;
+  atlas.pixels.clear();
+  for (int i = 0; i < atlas.width; i++)
+    atlas.pixels.push_back(0xff000000u | i);
+  std::vector<uint32_t> pixels(2560 * 1440);
+  skin::Target target{pixels.data(), 2560, 1440, 2560, 4. / 3, 4. / 3};
+  Element image{};
+  image.x = -138.49091f;
+  image.y = -37.201817f;
+  image.w = 2166.982f;
+  image.h = 1129.8937f;
+  image.sw = image.sh = -1;
+  target.draw(atlas, image);
+  auto col = [&](int x, int y) { return pixels[y * 2560 + x] & 65535u; };
+  EXPECT_EQ(col(790, 980), 648u);
+  EXPECT_EQ(col(790, 990), 647u);
+  EXPECT_EQ(col(790, 1013), 648u);
+  EXPECT_EQ(col(789, 990), 647u);
+  EXPECT_EQ(col(791, 990), 648u);
 }

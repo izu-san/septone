@@ -206,7 +206,7 @@ void persist(Snapshot &view, std::optional<history::Record> &pending,
   }
 }
 Command dispatch(Attempt &attempt, const SDL_Event &e, SDL_WindowID window,
-                 int64_t captureUs) {
+                 int64_t captureUs, bool carried) {
   auto &s = attempt.view;
   if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST && e.window.windowID == window) {
     attempt.flow.release(false);
@@ -229,13 +229,14 @@ Command dispatch(Attempt &attempt, const SDL_Event &e, SDL_WindowID window,
   if ((s.screen == Screen::Decide && code == keys[Open]) ||
       (s.screen == Screen::Result && code == SDL_SCANCODE_RETURN))
     action = Open;
-  attempt.flow.edge(s, action, e.key.down, false, captureUs);
+  attempt.flow.edge(s, action, e.key.down, false, captureUs, carried);
   if (s.screen == Screen::Game && attempt.engine.active())
     attempt.key(e.key.scancode, e.key.down, captureUs);
   return Command::None;
 }
 Command joystick(Attempt &attempt, settings::Editor &editor,
-                 const SDL_Event &event, bool focused, int64_t time) {
+                 const SDL_Event &event, bool focused, int64_t time,
+                 bool carried) {
   using namespace settings;
   attempt.expireMotion(time);
   if (event.type == SDL_EVENT_JOYSTICK_AXIS_MOTION &&
@@ -260,12 +261,50 @@ Command joystick(Attempt &attempt, settings::Editor &editor,
   }
   if (edge) {
     int action = attempt.view.options.pad.action(std::abs(edge));
-    attempt.flow.edge(attempt.view, action, edge > 0, true, time);
+    attempt.flow.edge(attempt.view, action, edge > 0, true, time, carried);
     if (attempt.view.screen == Screen::Game && attempt.engine.active() &&
         ((action >= Key1 && action <= Scratch) || action == SecondScratch))
       attempt.button(action, edge > 0, time);
   }
   return Command::None;
+}
+Command sessionEvent(Attempt &attempt, settings::Editor *editor,
+                     settings::InputFocus &focus, const SDL_Event &e,
+                     Uint64 start, Uint64 returnedAt) {
+  // The queue is already past confirmation. Different devices can timestamp
+  // events in the same batch out of order. Reject prior sessions only.
+  bool carried = false;
+  // Across the final Decide poll carry only system holds into loading.
+  // A late lane edge must never trigger an adjustment or a judgment.
+  if (attempt.view.screen == Screen::Game && !attempt.engine.active() &&
+      e.common.timestamp < start) {
+    const auto &options = attempt.view.options;
+    if (e.type == SDL_EVENT_JOYSTICK_BUTTON_DOWN) {
+      auto action = options.pad.action(e.jbutton.button + 1);
+      if (action == settings::Start || action == settings::Select)
+        carried = true;
+    } else if (e.type == SDL_EVENT_KEY_DOWN) {
+      auto code = settings::normalize(e.key.scancode);
+      if (code == options.keys[settings::Start] ||
+          code == options.keys[settings::Select])
+        carried = true;
+    }
+  }
+  auto cutoff =
+      attempt.view.screen == Screen::Decide || carried ? returnedAt : start;
+  focus.observe(e);
+  if (editor && e.type >= SDL_EVENT_JOYSTICK_AXIS_MOTION &&
+      e.type <= SDL_EVENT_JOYSTICK_REMOVED)
+    return joystick(attempt, *editor, e, focus.accepts(e, cutoff),
+                    audio::capture(std::max(start, e.common.timestamp)),
+                    carried);
+  if (e.type == SDL_EVENT_KEY_DOWN && !focus.active)
+    return Command::None;
+  if (e.common.timestamp < cutoff && e.type != SDL_EVENT_KEY_UP &&
+      e.type != SDL_EVENT_WINDOW_FOCUS_LOST)
+    return Command::None;
+  return dispatch(attempt, e, focus.window, audio::capture(e.common.timestamp),
+                  carried);
 }
 void applyVolume(audio::Song &song, int volume) {
   if (volume != 100)
@@ -275,8 +314,9 @@ void applyVolume(audio::Song &song, int volume) {
 }
 void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
          const bms::Source &source, const std::string &chartId,
-         const settings::Options &options, settings::Editor *editor,
-         int confirmation, bool pad) {
+         const settings::Options &options, uint64_t returnedAt,
+         settings::Editor *editor, int confirmation, bool pad,
+         std::string tableLabel) {
   auto seed = std::random_device{}();
   std::seed_seq lanes{seed, 0x4c414e45u};
   std::mt19937 rng(lanes);
@@ -284,22 +324,24 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
   std::optional<Timeline> prepared(std::in_place, chart);
   std::optional<audio::Song> samples(std::in_place);
   RetrySeeds seeds{uint32_t(rng()), std::nullopt, true};
-  SDL_HideWindow(selection);
-  std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window(
-      SDL_CreateWindow("Septone Play", 960, 540, 0), SDL_DestroyWindow);
-  if (!window)
+  // Keep the previous complete frame and input focus through preparation.
+  SDL_Point viewport{};
+  if (!SDL_GetWindowSizeInPixels(selection, &viewport.x, &viewport.y))
     throw std::runtime_error(SDL_GetError());
-  auto xid = SDL_GetNumberProperty(SDL_GetWindowProperties(window.get()),
+  auto xid = SDL_GetNumberProperty(SDL_GetWindowProperties(selection),
                                    SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0);
   if (!xid)
     throw std::runtime_error("Play requires X11");
+  SongDetails selected(chart, false);
+  selected.tableLabel = std::move(tableLabel);
+  selected.loadStage(chart, path.parent_path());
   Snapshot next{Screen::Decide, options.view.mode, options};
   Flow flow;
   next.hidden = !options.visible;
   std::optional<history::Record> pending;
   auto mapping = bms::layout(bms::Mode::Normal, 0);
-  settings::InputFocus focus{SDL_GetWindowID(window.get()),
-                             SDL_GetKeyboardFocus() == window.get()};
+  settings::InputFocus focus{SDL_GetWindowID(selection),
+                             SDL_GetKeyboardFocus() == selection};
   unsigned generation = 0;
   auto transition = SDL_GetTicksNS();
   for (;;) {
@@ -326,6 +368,8 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
     auto &song = *samples;
     bool assisted = timeline.assisted(next.mode, next.options.view.assist);
     Stage stage;
+    if (next.screen != Screen::Result)
+      stage.decided = selected;
     Attempt attempt(timeline, song, mapping, next.options.view);
     auto &s = attempt.view;
     if (next.screen == Screen::Result)
@@ -350,8 +394,8 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
     }
     auto dir = path.parent_path();
     std::jthread renderer([&, mapping](std::stop_token token) {
-      stage.draw(token, xid, root, dir, timeline, mapping,
-                 song.warnings.size());
+      stage.draw(token, xid, root, dir, timeline, mapping, song.warnings.size(),
+                 {}, viewport);
     });
     int64_t frames = 0;
     auto last = SDL_GetTicks();
@@ -374,31 +418,8 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
         }
         if (e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED)
           return;
-        focus.observe(e);
-        Command command;
-        if (editor && e.type >= SDL_EVENT_JOYSTICK_AXIS_MOTION &&
-            e.type <= SDL_EVENT_JOYSTICK_REMOVED) {
-          command =
-              joystick(attempt, *editor, e, focus.accepts(e, start),
-                       audio::capture(std::max(start, e.common.timestamp)));
-        } else {
-          if (e.type == SDL_EVENT_KEY_DOWN && !focus.active)
-            continue;
-          if (e.common.timestamp < start && e.type != SDL_EVENT_KEY_UP &&
-              e.type != SDL_EVENT_WINDOW_FOCUS_LOST)
-            continue;
-          // A release queued during chart loading still targets selection.
-          if (s.screen == Screen::Decide && !pad &&
-              e.type == SDL_EVENT_KEY_UP &&
-              e.key.windowID == SDL_GetWindowID(selection) &&
-              (confirmation == settings::Open ||
-               confirmation == settings::Key1) &&
-              settings::normalize(e.key.scancode) == options.keys[confirmation])
-            attempt.flow.edge(s, confirmation, false, false,
-                              audio::capture(pump));
-          command = dispatch(attempt, e, focus.window,
-                             audio::capture(e.common.timestamp));
-        }
+        auto command =
+            sessionEvent(attempt, editor, focus, e, start, returnedAt);
         if (command == Command::Leave)
           return;
       }
@@ -441,7 +462,7 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
       auto command = attempt.flow.advance(s, now);
       if (attempt.flow.ready >= 0)
         s.skin.ready = attempt.flow.ready - attempt.flow.since;
-      if (attempt.flow.fade >= 0)
+      if (s.screen != Screen::Decide && attempt.flow.fade >= 0)
         s.skin.fade = attempt.flow.fade - attempt.flow.since;
       if (command == Command::Leave)
         return;

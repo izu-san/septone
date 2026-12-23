@@ -72,7 +72,12 @@ struct Selection::Script {
     const char *name = luaL_checklstring(L, 1, &length);
     bool image = lua_toboolean(L, 2);
     try {
-      host.resolved = resolve(host.root, std::string(name, length), image);
+      std::string path(name, length);
+      if (image && host.root.filename() == "decide" &&
+          path == "../customize/decide_bg/*.png")
+        host.resolved = resolve(host.root.parent_path(), path.substr(3), true);
+      else
+        host.resolved = resolve(host.root, path, image);
     } catch (...) {
       return 0;
     }
@@ -268,6 +273,21 @@ void Selection::panel(int number, const settings::LaneView &options,
   bga = visible;
   update(0, "panel", number);
 }
+std::string Selection::tableLabel() const {
+  // The cursor starts with table and level, separated by tabs.
+  auto split = cursor.find('\t');
+  if (!row || split == std::string::npos)
+    return {};
+  return cursor.substr(split + 1, cursor.find('\t', split + 1) - split - 1) +
+         cursor.substr(0, split);
+}
+void Selection::resume(settings::LaneView options, bool visible) {
+  epoch = std::chrono::steady_clock::now();
+  frame = {};
+  view = options;
+  bga = visible;
+  update(0, "resume", 0, 0, 0, false, true);
+}
 void Selection::sample(SkinFrame next, int panel, settings::LaneView options,
                        bool visible, int step, Navigation navigation) {
   if (next.us < 0)
@@ -402,6 +422,13 @@ void Selection::update(int step, const char *action, int panel, float x,
     };
     auto pushDetails = [&](const SongDetails &details) {
       lua_newtable(L);
+      lua_pushstring(L, details.title.c_str());
+      lua_setfield(L, -2, "title");
+      lua_pushstring(L, details.subtitle.c_str());
+      lua_setfield(L, -2, "subtitle");
+      lua_pushstring(L, details.tableLabel.c_str());
+      lua_setfield(L, -2, "tableLabel");
+      integer("chartDifficulty", details.chartDifficulty);
       lua_pushstring(L, details.artist.c_str());
       lua_setfield(L, -2, "artist");
       lua_pushstring(L, details.subartist.c_str());
@@ -466,6 +493,8 @@ void Selection::update(int step, const char *action, int panel, float x,
     number("lift", v.lifted ? v.lift / 1000. : 0);
     number("cover", v.sudden ? v.cover / 1000. : 0);
     integer("us", f.us);
+    integer("inputStart", f.inputStart);
+    flag("retained", f.retained && bool(skin.record.details));
     integer("fade", f.fade);
     integer("ready", f.ready);
     integer("play", f.play);

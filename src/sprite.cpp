@@ -14,6 +14,60 @@ struct Reader {
   ~Reader() { png_image_free(&image); }
 };
 
+// A SpriteBatch quad is split on the ascending diagonal. When both ends
+// are clipped by the vertical viewport edges, the clipped polygons have
+// thin fan triangles along that diagonal. Their single-precision texture
+// gradients can cross a nearest-texel boundary inside a column.
+struct ClippedQuad {
+  float bottomLeft{}, bottomRight{}, leftU{}, rightU{}, lowerStep{},
+      upperStep{};
+  int width{}, height{};
+
+  static float gradient(float du, float dx, float dy1, float dy2) {
+    float area = dx * dy2 - dx * dy1;
+    if (std::abs(area) < 1.f)
+      return du / dx;
+    float reciprocal = 1.f / area;
+    return du * (dy2 * reciprocal) - du * (dy1 * reciprocal);
+  }
+
+  void prepare(float x, float y, float right, float top, int w, int h) {
+    if (!(x < 0 && right > w && y < 0 && top > h))
+      return;
+    leftU = -x / (right - x);
+    rightU = (w - x) / (right - x);
+    bottomLeft = y + leftU * (top - y);
+    bottomRight = y + rightU * (top - y);
+    if (!(bottomLeft > 0 && bottomRight < h))
+      return;
+    lowerStep =
+        gradient(leftU - rightU, -w, -bottomRight, bottomLeft - bottomRight);
+    upperStep =
+        gradient(rightU - leftU, w, h - bottomLeft, bottomRight - bottomLeft);
+    width = w;
+    height = h;
+  }
+
+  struct Band {
+    int column, low, high, texel;
+  };
+  // Only columns that change texel across a fan edge need per-row work.
+  void bands(std::vector<Band> &out, int i, float x, double sx, double sw,
+             int texels, int normal) const {
+    auto t = x / width;
+    auto diagonal = bottomLeft + t * (bottomRight - bottomLeft);
+    auto add = [&](float low, float high, float u) {
+      int col = int(std::clamp(sx + u * sw, 0., double(texels - 1)));
+      if (col != normal)
+        out.push_back(
+            {i, int(std::ceil(low - .5f)), int(std::ceil(high - .5f)), col});
+    };
+    add(t * bottomRight, diagonal, rightU + (x - width) * lowerStep);
+    add(diagonal, bottomLeft + t * (height - bottomLeft),
+        leftU + x * upperStep);
+  }
+};
+
 struct Color {
   double r, g, b, a;
   explicit Color(uint32_t p)
@@ -28,7 +82,7 @@ struct Color {
 };
 
 uint32_t composite(uint32_t dst, Color src, SDL_Color tint, int blend,
-                   bool filtered) {
+                   bool filtered, bool byteBlend) {
   // SpriteBatch packs alpha into seven bits. Its default shader restores
   // the range to 1.0, while the skin filter uses the packed value directly.
   const double alpha = src.a * (tint.a & 254) / (filtered ? 255. : 254.);
@@ -39,7 +93,8 @@ uint32_t composite(uint32_t dst, Color src, SDL_Color tint, int blend,
     switch (blend) {
     case 2:
     case 3:
-      value = d + s * alpha / 255.;
+      value = d + (byteBlend ? std::round(s) * std::round(alpha) : s * alpha) /
+                      255.;
       break;
     case 4:
       value = d * s / 255.;
@@ -48,7 +103,14 @@ uint32_t composite(uint32_t dst, Color src, SDL_Color tint, int blend,
       value = (255 - d) * s / 255.;
       break;
     default:
-      value = d + (s - d) * alpha / 255.;
+      if (!byteBlend) {
+        value = d + (s - d) * alpha / 255.;
+        break;
+      }
+      // RGBA8 blending rounds the source and destination products separately.
+      const auto a = std::round(alpha);
+      value = std::round(std::round(s) * a / 255.) +
+              std::round(d * (255 - a) / 255.);
     }
     return unsigned(std::min(255., value) + .5) << shift;
   };
@@ -151,16 +213,32 @@ void Target::draw(const Sheet &sheet, const Element &e, bool glyph,
   // Most screen-sized layers use nearest sampling. A column map keeps
   // coordinate conversion outside the hot loop even during a tint ramp.
   if (!filter && !e.angle && !glyph && e.blend <= 2 && x1 - x0 >= 64) {
+    ClippedQuad quad;
+    quad.prepare(float(e.x * scaleX) + .01f, float(e.y * scaleY) + .01f,
+                 float((e.x + e.w) * scaleX) + .01f,
+                 float((e.y + e.h) * scaleY) + .01f, width, height);
+    std::vector<ClippedQuad::Band> bands;
     std::vector<int> columns(x1 - x0);
     for (int x = x0; x < x1; ++x) {
       double u = e.sx + (x + .5 - xStart) * sw / w;
       columns[x - x0] = int(std::clamp(u, 0., double(sheet.width - 1)));
+      if (quad.width)
+        quad.bands(bands, x - x0, x + .5f, e.sx, sw, sheet.width,
+                   columns[x - x0]);
     }
 
+    auto baseColumns = bands.empty() ? std::vector<int>{} : columns;
     if (tint.a < 2)
       return;
     bool copy = tint.r == 255 && tint.g == 255 && tint.b == 255;
     for (int y = y0; y < y1; ++y) {
+      for (auto &band : bands)
+        columns[band.column] = baseColumns[band.column];
+      for (auto &band : bands) {
+        int row = height - 1 - y;
+        if (row >= band.low && row < band.high)
+          columns[band.column] = band.texel;
+      }
       double v = e.sy + (y + .5 - yStart) * sh / h;
       int j = int(std::clamp(v, 0., double(sheet.height - 1)));
       auto src = sheet.pixels.data() + j * sheet.width;
@@ -169,21 +247,27 @@ void Target::draw(const Sheet &sheet, const Element &e, bool glyph,
         uint32_t p = src[columns[i]];
         if (!(p >> 24))
           continue;
-        // Keep the packed 7-bit vertex alpha exact. Even the additive
-        // numerator fits uint32_t (2 * 255^3 * 127 plus rounding).
+        // Expand packed vertex alpha before rounding to framebuffer bytes.
         constexpr unsigned full = 255 * 127;
         unsigned alpha = (p >> 24) * (tint.a >> 1);
         if (copy && alpha == full && e.blend != 2) {
           dst[i] = p;
           continue;
         }
-        unsigned keep = e.blend == 2 ? full : full - alpha;
+        unsigned a = (alpha + 63) / 127;
+        unsigned keep = e.blend == 2 ? 255 : 255 - a;
         uint32_t background = dst[i];
         auto mix = [&](int bit, unsigned scale) {
-          constexpr unsigned denominator = full * 255;
-          unsigned sum = (p >> bit & 255) * scale * alpha +
-                         (background >> bit & 255) * keep * 255;
-          unsigned value = (sum + denominator / 2) / denominator;
+          if (!byteBlend) {
+            constexpr unsigned denominator = full * 255;
+            unsigned remaining = e.blend == 2 ? full : full - alpha;
+            unsigned sum = (p >> bit & 255) * scale * alpha +
+                           (background >> bit & 255) * remaining * 255;
+            return std::min(255u, (sum + denominator / 2) / denominator) << bit;
+          }
+          unsigned src = ((p >> bit & 255) * scale + 127) / 255;
+          unsigned value = (src * a + 127) / 255 +
+                           ((background >> bit & 255) * keep + 127) / 255;
           return std::min(255u, value) << bit;
         };
         dst[i] =
@@ -237,7 +321,8 @@ void Target::draw(const Sheet &sheet, const Element &e, bool glyph,
           src.add(sample(l + dxTex, t + dyTex), fx * fy);
         }
       }
-      row[x] = composite(row[x], src, tint, e.blend, filter && !glyph);
+      row[x] =
+          composite(row[x], src, tint, e.blend, filter && !glyph, byteBlend);
     }
   }
 }
