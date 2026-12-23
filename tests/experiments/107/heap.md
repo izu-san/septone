@@ -108,7 +108,22 @@ virtual sink. A one-return pilot outside these totals also exited zero.
   `audio::prepare` (audio.cpp:97), distinct from the system bank.
   All 16 Results had 631177096 bytes at the PCM decode site. Back
   on selection only the original 50001472-byte system bank size
-  remained and the song allocation stack was absent.
+  remained and the song allocation stack was absent. The extra
+  transition buffer seen after ordinary returns was absent here.
+  Transition activity at replacement can depend on timing, including
+  the extra Result waits. We did not log the active cue, so the
+  difference remains unexplained.
+
+Together the PCM, sheet and element vector changes account for over
+99% of the first non-Lua step in the return runs. The remaining net
+10719–11535 bytes and small later differences are not fully attributed.
+
+Lua live bytes at Results 1–16 were 6266845, 6425013, 6162747,
+7819497, 9057933, 7988457, 8905199, 8646801, 7803145, 5573583,
+6171651, 6031931, 5872239, 6032387, 6607301 and 6148839. The net
+decrease of 118006 bytes does not exclude reachable growth. The GC
+control covers selection only. **Lua retention across retries remains
+unresolved** because these snapshots include uncollected garbage.
 
 ### Implication for #48
 
@@ -121,8 +136,9 @@ evidence.
 The first-return step has identifiable owners. We did not observe a
 comparable staircase of live heap bytes on subsequent returns. This
 weakens the hypothesis of a growing client heap leak as the explanation
-for the [late RSS slopes](README.md#interpretation). It does not
-attribute the resident pages. In particular, the profiles exclude
+starting at the first return. The profiles end at 16 returns (12 with
+GC), before the [late RSS window](README.md#interpretation) at 17–32.
+They cannot exclude a later onset or attribute the resident pages. In particular, the profiles exclude
 quarantine, allocator slack, direct mappings and server memory.
 Equal totals at one stack can hide object turnover, and ASan can
 change allocation behavior. Check more charts and longer sessions
