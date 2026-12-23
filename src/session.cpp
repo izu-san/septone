@@ -96,11 +96,11 @@ void Attempt::scratch(int attack, int64_t us, bool silent) {
       edge(7, true, us, silent, attack);
       // The scorer keeps the original owner independently of current pressure.
       lastAttack = attack;
-    } else if (!(lastAttack > 0 ? positive : negative) &&
-               (view.held & (1u << 7))) {
-      edge(7, false, us, silent, lastAttack, held);
-      if (held)
-        lastAttack = positive ? 1 : -1;
+    } else if ((view.held & (1u << 7)) &&
+               (!held ||
+                (lastAttack && !(lastAttack > 0 ? positive : negative)))) {
+      edge(7, false, us, silent, lastAttack < 0 ? -1 : 1, held);
+      lastAttack = 0;
     }
     return;
   }
@@ -108,7 +108,7 @@ void Attempt::scratch(int attack, int64_t us, bool silent) {
     if (lastAttack > 0 ? positive : negative)
       return;
     edge(7, false, us, silent, lastAttack, held);
-    lastAttack = held ? (positive ? 1 : -1) : 0;
+    lastAttack = 0;
     return;
   }
   if (attack && attack != lastAttack && (view.held & (1u << 7)))

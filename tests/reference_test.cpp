@@ -304,3 +304,26 @@ TEST(Reference, MaximumGaugeOnSustain) {
   EXPECT_TRUE(a.view.skin.maximum);
   EXPECT_EQ(a.result().trace.size(), 1u);
 }
+
+TEST(Reference, ScratchHandoffAcrossSources) {
+  for (int mode : {1, 2, 3})
+    for (int release : {1200000, 1950000, 2400000}) {
+      auto chart = bms::parse(
+          std::format("#BPM 120\n#RANK 3\n#LNMODE "
+                      "{}\n#00056:0001\n#00156:01\n#00116:0001\n#00219:01\n",
+                      mode),
+          0, true);
+      play::Timeline t(chart);
+      audio::Song song;
+      play::Attempt a(t, song, bms::layout(bms::Mode::Normal, 0));
+      a.engine.mix({}, 0);
+      a.key(SDL_SCANCODE_A, true, 300000);
+      a.button(settings::SecondScratch, true, 1000000);
+      a.button(settings::SecondScratch, false, release);
+      a.button(settings::Scratch, true, 3000000);
+      a.tick(3100000);
+      EXPECT_EQ(a.result().trace.size(), t.judgments - 1);
+      EXPECT_EQ(a.result().trace.back().time, 3000000);
+      EXPECT_EQ(a.result().trace.back().grade, scoring::Grade::PG);
+    }
+}
