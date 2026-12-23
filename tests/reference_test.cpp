@@ -837,3 +837,21 @@ TEST(Autoplay, BackgroundAndMine) {
   EXPECT_FALSE(a.view.hidden);
   EXPECT_TRUE(a.view.skin.autoplay);
 }
+
+TEST(Autoplay, PlayTimerTracksSongAcrossNegativeOrigins) {
+  auto chart = bms::parse("#BPM 120\n#00019:01\n#004D1:ZZ", 0, true);
+  play::Timeline t(chart, 0, true);
+  EXPECT_EQ(t.finish, 13000000);
+  play::Snapshot s{play::Screen::Game};
+  s.skin.autoplay = true;
+  s.skin.play = 1000000;
+  for (auto [scene, song] : {std::pair{11000000, 2500000},
+                             {21000000, 32500000},
+                             {22000000, 33500000}}) {
+    s.skin.us = scene;
+    s.now = song;
+    s.advanceTimers(t);
+    EXPECT_EQ(scene - s.skin.play, song);
+    EXPECT_TRUE(s.skin.playing());
+  }
+}

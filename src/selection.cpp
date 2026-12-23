@@ -532,6 +532,7 @@ void Selection::update(int step, const char *action, int panel, float x,
     integer("fade", f.fade);
     integer("ready", f.ready);
     integer("play", f.play);
+    flag("playing", f.playing());
     integer("ex", f.ex);
     integer("combo", f.combo);
     integer("maxCombo", f.maxCombo);

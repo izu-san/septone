@@ -340,10 +340,10 @@ void Snapshot::observe(const scoring::Outcome &event,
   skin.maxCombo = std::max(skin.maxCombo, event.combo);
 }
 void Snapshot::advanceTimers(const Timeline &timeline, bool laneActive) {
-  if (skin.play < 0)
+  if (!skin.playing())
     return;
   // Advance on the publisher clock even when presentation drops a frame.
-  if (previousPlayTick < 0 || skin.us == skin.play)
+  if (previousPlayTick < 0 || (!skin.shiftedPlay && skin.us == skin.play))
     skin.rhythm = skin.play;
   else if (skin.us > previousPlayTick) {
     auto bpm =
@@ -357,6 +357,10 @@ void Snapshot::advanceTimers(const Timeline &timeline, bool laneActive) {
     skin.rhythm = rhythmOrigin;
   }
   previousPlayTick = skin.us;
+  if (timeline.autoplay) {
+    skin.play = skin.us - std::max<int64_t>(0, now);
+    skin.shiftedPlay = true;
+  }
   if (skin.ended < 0 && now > timeline.finish - 5000000)
     skin.ended = skin.us;
 }
@@ -783,16 +787,17 @@ Destination run(SDL_Window *selection, const fs::path &path,
           throw std::runtime_error("PipeWire playback unavailable");
         if (engine.active()) {
           attempt.tick(audio::capture(pump));
-          if (s.skin.play < 0) {
+          if (!s.skin.playing()) {
             s.skin.play = s.skin.us;
             s.songOrigin = audio::capture(pump) - attempt.flow.since -
                            engine.songTime(audio::capture(pump));
           }
           s.advanceTimers(timeline, stage.laneActive);
           if (attempt.flow.closing) {
-            std::fprintf(stderr,
-                         "Playback ended after %lld frames, %lld non-silent blocks\n",
-                         (long long)frames, (long long)device->audible.load());
+            std::fprintf(
+                stderr,
+                "Playback ended after %lld frames, %lld non-silent blocks\n",
+                (long long)frames, (long long)device->audible.load());
             end = now;
             device.reset();
             if (attempt.result().stopped)
