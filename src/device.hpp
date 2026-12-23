@@ -61,8 +61,14 @@ template <class Mixer> struct Output {
     if (pw_stream_queue_buffer(stream, buf) < 0)
       self.failed = true;
   }
+  static void stateChanged(void *data, pw_stream_state, pw_stream_state state,
+                           const char *) {
+    if (state == PW_STREAM_STATE_ERROR || state == PW_STREAM_STATE_UNCONNECTED)
+      static_cast<Output *>(data)->failed = true;
+  }
   void open() {
     static const pw_stream_events events{.version = PW_VERSION_STREAM_EVENTS,
+                                         .state_changed = stateChanged,
                                          .process = process};
     loop = pw_thread_loop_new("septone", nullptr);
     if (!loop)

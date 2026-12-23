@@ -383,11 +383,11 @@ void applyVolume(audio::Song &song, int volume) {
       for (float &v : pcm)
         v *= volume / 100.f;
 }
-void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
-         const bms::Source &source, const std::string &chartId,
-         const settings::Options &options, uint64_t returnedAt,
-         settings::Editor *editor, int confirmation, bool pad,
-         std::string tableLabel, audio::Sounds *sounds) {
+Destination run(SDL_Window *selection, const fs::path &path,
+                const fs::path &root, const bms::Source &source,
+                const std::string &chartId, const settings::Options &options,
+                uint64_t returnedAt, settings::Editor *editor, int confirmation,
+                bool pad, std::string tableLabel, audio::Sounds *sounds) {
   auto seed = std::random_device{}();
   std::seed_seq lanes{seed, 0x4c414e45u};
   std::mt19937 rng(lanes);
@@ -498,17 +498,14 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
         attempt.flow.since = audio::capture(pump);
       }
       while (SDL_PollEvent(&e)) {
-        if (e.type == SDL_EVENT_QUIT) {
-          SDL_PushEvent(&e);
-          return;
-        }
-        if (e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED)
-          return;
+        if (e.type == SDL_EVENT_QUIT ||
+            e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED)
+          return Destination::Quit;
         auto command =
             sessionEvent(attempt, editor, focus, e, start, returnedAt);
         if (command == Command::Leave) {
           leave();
-          return;
+          return Destination::Selection;
         }
       }
       if (!visible) {
@@ -554,7 +551,7 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
 
       if (command == Command::Leave) {
         leave();
-        return;
+        return Destination::Selection;
       }
       if (command == Command::Play || command == Command::Retry ||
           command == Command::Reroll) {

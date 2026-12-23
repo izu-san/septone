@@ -386,9 +386,12 @@ int run_window(Selection *skin, const char *root,
             auto id = history::identity(source.bytes, row.digest);
             problem.clear();
             sounds.play(audio::Silence);
-            play::run(window.get(), row.path, root, source, id, editor.active,
-                      returnedAt, &editor, confirmation, joystick,
-                      skin->tableLabel(), output ? &sounds : nullptr);
+            if (play::run(window.get(), row.path, root, source, id,
+                          editor.active, returnedAt, &editor, confirmation,
+                          joystick, skin->tableLabel(),
+                          output ? &sounds : nullptr) ==
+                play::Destination::Quit)
+              return 0;
           } catch (const play::UnsupportedRules &ex) {
             problem = ex.what();
           } catch (const std::exception &ex) {

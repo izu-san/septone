@@ -49,9 +49,11 @@ struct RetrySeeds {
 RetrySeeds retrySeeds(uint32_t, bool reroll, bool assisted, bool branches,
                       std::mt19937 &);
 bms::Mapping arrange(bms::Chart &, int mode, uint32_t seed);
-void run(SDL_Window *selection, const std::filesystem::path &,
-         const std::filesystem::path &, const bms::Source &,
-         const std::string &, const settings::Options &, uint64_t returnedAt,
-         settings::Editor * = nullptr, int confirmation = -1, bool pad = false,
-         std::string tableLabel = {}, audio::Sounds *sounds = nullptr);
+enum class Destination { Selection, Quit };
+Destination run(SDL_Window *selection, const std::filesystem::path &,
+                const std::filesystem::path &, const bms::Source &,
+                const std::string &, const settings::Options &,
+                uint64_t returnedAt, settings::Editor * = nullptr,
+                int confirmation = -1, bool pad = false,
+                std::string tableLabel = {}, audio::Sounds *sounds = nullptr);
 } // namespace play
