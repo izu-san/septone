@@ -485,7 +485,7 @@ TEST_F(Profile, DropLegacyLayout) {
   e.press(SDL_SCANCODE_F10);
   std::string current;
   std::getline(std::ifstream(file), current);
-  EXPECT_TRUE(current.starts_with("6 "));
+  EXPECT_TRUE(current.starts_with("7 "));
   Options migrated;
   migrated.view.gauge = 2;
   EXPECT_EQ(Editor(file).active, migrated);
@@ -509,9 +509,35 @@ TEST_F(Profile, CanonicalEnter) {
   EXPECT_EQ(Editor(file).active.keys[Key1], SDL_SCANCODE_RETURN);
 }
 
+TEST_F(Profile, GaugeFloor) {
+  Editor e(file);
+  for (int i : {1, 2, 0}) {
+    for (auto key : {SDL_SCANCODE_F2, SDL_SCANCODE_UP, SDL_SCANCODE_RETURN,
+                     SDL_SCANCODE_F10})
+      e.press(key);
+    EXPECT_EQ(Editor(file).active.view.bottom, i);
+  }
+  std::string line;
+  std::getline(std::ifstream(file), line);
+  ASSERT_TRUE(line.starts_with("7 "));
+  line.erase(line.rfind(' '));
+  for (auto tail : {"", " -1", " 3", " x"}) {
+    std::ofstream(file) << line << tail;
+    EXPECT_FALSE(Editor(file).warning.empty());
+    EXPECT_THROW(save(file, Options{}), std::exception);
+  }
+  line[0] = '6';
+  std::ofstream(file) << line;
+  Editor legacy(file);
+  EXPECT_TRUE(legacy.warning.empty());
+  EXPECT_EQ(legacy.active.view.bottom, 0);
+}
+
 TEST_F(Profile, PreviousCategory) {
   Editor e(file);
   e.press(SDL_SCANCODE_F2);
+  e.press(SDL_SCANCODE_UP);
+  EXPECT_EQ(e.selected(), GaugeFloor);
   e.press(SDL_SCANCODE_UP);
   EXPECT_EQ(e.selected(), ShowBga);
   e.press(SDL_SCANCODE_UP);
@@ -936,7 +962,7 @@ TEST_F(Profile, ControllerCaptureAndOff) {
   for (auto k :
        {SDL_SCANCODE_F2, SDL_SCANCODE_F3, SDL_SCANCODE_TAB, SDL_SCANCODE_F10})
     e.press(k);
-  EXPECT_EQ(std::ifstream(file).get(), '6');
+  EXPECT_EQ(std::ifstream(file).get(), '7');
   Editor again(file);
   EXPECT_TRUE(again.warning.empty());
   EXPECT_TRUE(again.active.pad.guid.empty());

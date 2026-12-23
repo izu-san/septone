@@ -9,7 +9,7 @@ Attempt::Attempt(const Timeline &t, const audio::Song &song,
                  const replay::Data *data)
     : timeline(t),
       judge(t.notes, {t.rules.total, t.rules.rank, scoring::Gauge(v.gauge),
-                      scoring::Shift(v.shift), scoring::Gauge::Assist,
+                      scoring::Shift(v.shift), scoring::Gauge(v.bottom),
                       bool(v.assist & 1), t.assistLevel(v.mode, v.assist)}),
       playback(data), destination(mapping), engine(song, t.autoplay || data) {
   view.skin.autoplay = t.autoplay;
@@ -909,10 +909,10 @@ Destination run(SDL_Window *selection, const fs::path &path,
       if (playback && s.options.view.gauge == saved->view.gauge &&
           s.skin.counts != saved->counts)
         throw std::runtime_error("Divergent replay counts");
-      pending = history::finish(chartId, seeds.placement, s.mode, mapping,
-                                s.loss, attempt.result(), timeline.rules,
-                                s.options.view.gauge, s.options.view.shift,
-                                assisted, timeline.judgments);
+      pending = history::finish(
+          chartId, seeds.placement, s.mode, mapping, s.loss, attempt.result(),
+          timeline.rules, s.options.view.gauge, s.options.view.shift, assisted,
+          timeline.judgments, s.options.view.bottom);
       s.bp = pending->bp;
       if (!playback && !assisted && !attempt.overflow) {
         candidate = std::move(attempt.recording);

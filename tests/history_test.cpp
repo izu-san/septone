@@ -219,11 +219,15 @@ TEST_F(History, LatestCompletedConditions) {
 }
 
 TEST_F(History, GaugeAndAssistPartitions) {
-  auto record = [](int gauge, int shift, bool assist) {
+  auto record = [](int gauge, int shift, bool assist, int bottom = 0) {
     return finish("chart", 42, 2, bms::layout(bms::Mode::Random, 42), false, {},
                   bms::ChartRules{.rank = 100, .total = 300}, gauge, shift,
-                  assist);
+                  assist, 0, bottom);
   };
+  for (int shift : {3, 4})
+    for (int floor : {0, 1, 2})
+      EXPECT_FALSE(save(path, record(3, shift, false, floor)).previous);
+  EXPECT_EQ(record(3, 2, false, 2).rules, record(3, 2, false).rules);
   auto standard = record(2, 0, false);
   EXPECT_FALSE(save(path, standard).previous);
   EXPECT_FALSE(save(path, record(3, 0, false)).previous);

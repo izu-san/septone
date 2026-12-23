@@ -41,7 +41,7 @@ std::filesystem::path database();
 Record finish(std::string chart, uint32_t seed, int mode, bms::Mapping mapping,
               bool loss, const scoring::Result &, const bms::ChartRules &,
               int gauge = 2, int shift = 0, bool assisted = false,
-              size_t heads = 0);
+              size_t heads = 0, int bottom = 0);
 Summary save(const std::filesystem::path &, const Record &);
 Summary read(const std::filesystem::path &, const std::string &chart,
              bool competitive = false);

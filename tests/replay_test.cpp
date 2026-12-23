@@ -41,6 +41,8 @@ TEST_F(Replay, Restart) {
   data.placement = 123;
   data.branch = 44;
   data.view.mode = 2;
+  data.view.bottom = 2;
+  data.view.shift = 3;
   auto chart = source.decode(data.branch, true);
   auto mapping = play::arrange(chart, 2, data.placement);
   play::Timeline timeline(chart);
@@ -57,6 +59,7 @@ TEST_F(Replay, Restart) {
   data.counts = manual.view.skin.counts;
   replay::save(root, id, 0, data);
   auto saved = replay::load(root, id, 0);
+  EXPECT_EQ(saved.view, data.view);
   auto fresh = source.decode(saved.branch, true);
   auto layout = play::arrange(fresh, saved.view.mode, saved.placement);
   EXPECT_EQ(mapping, layout);
@@ -94,7 +97,12 @@ TEST_F(Replay, IntegrityAndCompatibility) {
   EXPECT_THROW(replay::load(root, wrong, 0), std::exception);
   std::ifstream in(file);
   std::string bytes(std::istreambuf_iterator<char>(in), {});
-  for (auto token : {"seven-1", "septone-1"}) {
+  auto old = bytes.substr(65);
+  old.replace(0, 9, "septone-1");
+  old.erase(old.find('\n', old.find('\n') + 1) - 2, 2);
+  std::ofstream(file) << history::sha256(old) << '\n' << old;
+  EXPECT_EQ(replay::load(root, id, 0).view.bottom, 0);
+  for (auto token : {"seven-1", "septone-2"}) {
     auto body = bytes.substr(65);
     body.at(body.find(token)) = 'X';
     std::ofstream(file) << history::sha256(body) << '\n' << body;
