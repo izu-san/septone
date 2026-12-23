@@ -49,7 +49,10 @@ class LatencyTest(unittest.TestCase):
                   "enqueue_us,accepted,consumed_us,block_presentation_us,"
                   "offset_frames,block_frames,block,complete,graph_delay_us\n")
         row = "0,1,2,100,105,400,110,1,120,200,48,256,1,1,80\n"
-        report = software([header, row, "# events=1 dropped=0\n"])["1"]
+        data = software([header, row, "# skipped=1 rejected=2\n",
+                         "# events=1 dropped=0\n"])
+        self.assertEqual(data["counters"], {"skipped": 1, "rejected": 2})
+        report = data["1"]
         self.assertEqual(report["delivery"]["median_us"], 5)
         self.assertEqual(report["queue"]["median_us"], 10)
         self.assertEqual(report["estimated"]["median_us"], 1100)

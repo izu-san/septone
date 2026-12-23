@@ -33,3 +33,14 @@ The report groups the following durations by generation in microseconds.
 Use `ctest -R 'Latency[.]|latency_statistics'` in the isolated build directory
 for deterministic checks. The 8,000-command test compares the samples with
 tracing enabled and disabled. It does not measure timing overhead.
+
+File counters cover skipped PipeWire buffers and all rejected commands,
+including releases. These counts cannot substitute for a device xrun count.
+An unsubmitted attack can be a silent key. Verify its expected sound against
+the chart before interpreting it as loss. The graph estimate starts at the
+PipeWire clock sample and overlaps other stages. Never sum the columns.
+
+The final four event fields preserve raw SDL ticks, the bracketing SDL reads
+and the monotonic clock sample in nanoseconds. Per-event samples alone do
+not verify clock stability through periods without input. Per-lane software
+statistics do not establish chord-level electrical latency.

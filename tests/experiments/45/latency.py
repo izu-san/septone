@@ -62,11 +62,15 @@ def electrical_limits(report, uncertainty_us, dropouts, xruns):
 def software(lines):
     """Report stages for observed attacks only, grouped by retry generation."""
     import csv
+    import re
     from itertools import groupby
 
     lines = list(lines)
-    if len(lines) < 2 or lines[-1] != f"# events={len(lines)-2} dropped=0\n":
+    if len(lines) < 3 or lines[-1] != f"# events={len(lines)-3} dropped=0\n":
         raise ValueError("Incomplete latency trace")
+    counters = re.fullmatch(r"# skipped=(\d+) rejected=(\d+)\n", lines.pop(-2))
+    if not counters:
+        raise ValueError("Missing callback counters")
     records = []
     for index, row in enumerate(csv.DictReader(lines[:-1])):
         event = {key: int(value) for key, value in row.items()}
@@ -77,18 +81,19 @@ def software(lines):
         records.append(event)
     if len(records) != len(lines) - 2:
         raise ValueError("Missing event")
-    result = {}
+    result = {"counters": {"skipped": int(counters[1]), "rejected": int(counters[2])}}
     for generation, group in groupby(records, key=lambda e: e["generation"]):
         rows = list(group)
         stages = {key: [] for key in ("delivery", "dispatch", "queue",
                                       "graph", "estimated")}
-        rejected = incomplete = 0
+        rejected = incomplete = unsubmitted = 0
         for i, e in enumerate(rows):
             def add(stage, start, end):
                 stages[stage].append((generation, i, start, end))
 
             add("delivery", e["capture_us"], e["dispatch_us"])
             if not e["enqueue_us"]:
+                unsubmitted += 1
                 continue
             add("dispatch", e["dispatch_us"], e["enqueue_us"])
             if not e["accepted"]:
@@ -106,7 +111,7 @@ def software(lines):
             offset = (e["offset_frames"] * 1000000 + 24000) // 48000
             add("estimated", e["capture_us"], e["block_presentation_us"] + offset)
         result[str(generation)] = {
-            "rejected": rejected, "incomplete": incomplete,
+            "rejected": rejected, "incomplete": incomplete, "unsubmitted": unsubmitted,
             **{key: summarize(generation, len(rows), values)
                for key, values in stages.items()},
         }

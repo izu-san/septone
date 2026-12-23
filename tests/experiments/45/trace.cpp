@@ -88,3 +88,35 @@ TEST(Latency, ThousandChordsAndScratchAttacksPreserveAudio) {
   EXPECT_EQ(trace->count, 8000u);
   EXPECT_EQ(trace->dropped, 0u);
 }
+
+TEST(Latency, OnlyMatchingAttackIsTagged) {
+  audio::Song song;
+  float pulse[]{1, 0};
+  for (int key : {0, 1, 8})
+    song.keys[key][key].push_back(pulse);
+  auto trace = std::make_unique<audio::LatencyTrace>();
+  audio::Engine engine(song, false, trace.get());
+  float block[2]{};
+  engine.mix(block, 0);
+  engine.beginAttack(0, 0);
+  engine.auditionKey(1, false, 1, 0);
+  engine.auditionKey(0, true, 8, 0);
+  engine.auditionKey(0, false, 0, 0);
+  engine.endAttack();
+  engine.mix(block, 21);
+  EXPECT_EQ(trace->events[0].selected, 0);
+  EXPECT_TRUE(trace->mixed[0].complete);
+}
+
+TEST(Latency, EmptyLayerDoesNotHideAudibleStart) {
+  audio::Song song;
+  float pulse[]{1, 0};
+  song.keys[0][0] = {audio::Clip{}, pulse};
+  auto trace = std::make_unique<audio::LatencyTrace>();
+  audio::Engine engine(song, false, trace.get());
+  float block[2]{};
+  engine.mix(block, 0);
+  engine.edge(0, false, 0, 0);
+  engine.mix(block, 21);
+  EXPECT_TRUE(trace->mixed[0].complete);
+}

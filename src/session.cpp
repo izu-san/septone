@@ -616,15 +616,16 @@ Command sessionEvent(Attempt &attempt, settings::Editor *editor,
   if (editor && e.type >= SDL_EVENT_JOYSTICK_AXIS_MOTION &&
       e.type <= SDL_EVENT_JOYSTICK_REMOVED)
     return joystick(attempt, *editor, e, focus.accepts(e, cutoff),
-                    audio::capture(std::max(start, e.common.timestamp)),
+                    audio::capture(std::max(start, e.common.timestamp),
+                                   &attempt.engine, e.common.timestamp),
                     carried);
   if (e.type == SDL_EVENT_KEY_DOWN && !focus.active)
     return Command::None;
   if (e.common.timestamp < cutoff && e.type != SDL_EVENT_KEY_UP &&
       e.type != SDL_EVENT_WINDOW_FOCUS_LOST)
     return Command::None;
-  return dispatch(attempt, e, focus.window, audio::capture(e.common.timestamp),
-                  carried);
+  return dispatch(attempt, e, focus.window,
+                  audio::capture(e.common.timestamp, &attempt.engine), carried);
 }
 void applyVolume(audio::Song &song, int volume) {
   if (volume != 100)

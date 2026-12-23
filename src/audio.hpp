@@ -48,11 +48,16 @@ static_assert(std::atomic<unsigned>::is_always_lock_free &&
 // The input thread owns events. The callback writes only mixed, indexed
 // by a published command. Read both arrays only after stopping playback.
 struct LatencyTrace {
+  struct Stamp {
+    uint64_t raw, before, after;
+    int64_t monotonic;
+  };
   struct Event {
     unsigned generation;
     int lane;
     int64_t capture, dispatch, selected, enqueue;
     bool accepted;
+    Stamp stamp;
   };
   struct Mix {
     int64_t consumed, presentation;
@@ -64,7 +69,8 @@ struct LatencyTrace {
   static constexpr unsigned capacity = 16384;
   std::array<Event, capacity> events{};
   std::array<Mix, capacity> mixed{};
-  unsigned count = 0, dropped = 0;
+  unsigned count = 0, dropped = 0, rejected = 0; // Input only.
+  unsigned skipped = 0; // Callback only.
 };
 
 class Engine {
@@ -81,7 +87,8 @@ class Engine {
   unsigned pending = 0; // Input only. Zero denotes an untracked command.
   uint64_t block = 0;   // Callback only.
   int64_t graphDelayUs = 0;
-  void submit(Command, int64_t selected);
+  LatencyTrace::Stamp stamp{};
+  void submit(Command, int64_t selected, int lane);
   std::atomic<unsigned> requested{1}, ready{};
   std::atomic<int64_t> anchor{};
   int64_t previous = std::numeric_limits<int64_t>::min(); // input only
@@ -113,6 +120,14 @@ public:
   explicit Engine(const Song &s, bool autoplay = false,
                   LatencyTrace *record = nullptr)
       : song(s), trace(record), automatic(autoplay) {}
+  void inputStamp(LatencyTrace::Stamp value) {
+    if (trace)
+      stamp = value;
+  }
+  void skippedBuffer() {
+    if (trace)
+      ++trace->skipped;
+  }
   void beginAttack(int lane, int64_t capture);
   void endAttack() { pending = 0; }
   void graphDelay(int64_t us) { graphDelayUs = us; }

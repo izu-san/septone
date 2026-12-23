@@ -182,21 +182,25 @@ void Engine::beginAttack(int lane, int64_t capture) {
   }
   pending = ++trace->count;
   trace->events[pending - 1] = {
-      generation(), lane, capture, monotonicUs(), 0, 0, false};
+      generation(), lane, capture, monotonicUs(), 0, 0, false, stamp};
 }
 
-void Engine::submit(Command cmd, int64_t selected) {
-  if (pending && !cmd.mute) {
+void Engine::submit(Command cmd, int64_t selected, int lane) {
+  if (pending && !cmd.mute && trace->events[pending - 1].lane == lane) {
     cmd.tag = pending;
     pending = 0;
     auto &event = trace->events[cmd.tag - 1];
     event.selected = selected;
     event.enqueue = monotonicUs();
-    event.accepted = commands.push(cmd);
-    if (!event.accepted)
-      lost = true;
-  } else if (!commands.push(cmd))
+  }
+  bool accepted = commands.push(cmd);
+  if (cmd.tag)
+    trace->events[cmd.tag - 1].accepted = accepted;
+  if (!accepted) {
     lost = true;
+    if (trace)
+      ++trace->rejected;
+  }
 }
 
 void Engine::retry() {
@@ -231,24 +235,21 @@ void Engine::auditionKey(int lane, bool up, int64_t scheduled, int64_t time) {
        scheduled - std::prev(it)->first <= it->first - scheduled))
     --it;
   if (!it->second.empty())
-    submit({frame(time), &it->second}, it->first);
+    submit({frame(time), &it->second}, it->first, up ? -1 : lane);
 }
 void Engine::extra(int lane, bool mine, int64_t scheduled, int64_t time) {
   const auto &groups = (mine ? song.mines : song.hidden).at(lane);
   auto it = groups.find(scheduled);
   if (!active() || it == groups.end() || it->second.empty())
     return;
-  if (!mine)
-    submit({frame(time), &it->second}, scheduled);
-  else if (!commands.push({frame(time), &it->second}))
-    lost = true;
+  submit({frame(time), &it->second}, scheduled, mine ? -1 : lane);
 }
 void Engine::endpoint(int lane, bool up, int64_t scheduled, int64_t time,
                       std::optional<bool> mute) {
   const auto &groups = song.keys.at(lane + 8 * up);
   auto it = groups.find(scheduled);
   if (active() && it != groups.end() && !it->second.empty())
-    submit({frame(time), &it->second, mute}, scheduled);
+    submit({frame(time), &it->second, mute}, scheduled, up ? -1 : lane);
 }
 void Engine::start(Clip clip, const Group *group) {
   if (clip.empty())
@@ -321,13 +322,18 @@ void Engine::mix(std::span<float> stereo, int64_t presentationUs) {
       } else {
         auto before = live;
         auto consumed = cmd->tag ? monotonicUs() : 0;
-        for (auto clip : *cmd->group)
-          start(clip, cmd->group);
+        size_t layers = 0;
+        for (auto clip : *cmd->group) {
+          if (!clip.empty()) {
+            ++layers;
+            start(clip, cmd->group);
+          }
+        }
         if (cmd->tag)
           trace->mixed[cmd->tag - 1] = {
               consumed,    presentationUs,
               i / 2,       stereo.size() / 2,
-              block,       live - before == cmd->group->size(),
+              block,       layers && live - before == layers,
               graphDelayUs};
       }
       commands.pop();

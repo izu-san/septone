@@ -99,7 +99,8 @@ void run(const Song &song, const std::array<int, 26> &keys, int offset) {
     if (bool(display.held & bit) != up)
       return;
     bool lost = engine.lost;
-    if (auto us = engine.edge(lane, up, capture(stamp), offset, !focus)) {
+    if (auto us =
+            engine.edge(lane, up, capture(stamp, &engine), offset, !focus)) {
       if (!lost && engine.lost)
         overflow = engine.generation();
       display.held ^= bit;

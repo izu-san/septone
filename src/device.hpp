@@ -32,8 +32,11 @@ template <class Mixer> struct Output {
     auto &self = *static_cast<Output *>(data);
     auto stream = self.stream;
     auto buf = pw_stream_dequeue_buffer(stream);
-    if (!buf)
+    if (!buf) {
+      if constexpr (std::is_same_v<Mixer, Engine>)
+        self.engine.skippedBuffer();
       return;
+    }
     auto &d = buf->buffer->datas[0];
     constexpr unsigned stride = 2 * sizeof(float);
     unsigned n = d.maxsize / stride;
@@ -42,6 +45,8 @@ template <class Mixer> struct Output {
     pw_time time{};
     if (!d.data || !n || pw_stream_get_time_n(stream, &time, sizeof time) < 0 ||
         !time.rate.denom || time.now <= 0) {
+      if constexpr (std::is_same_v<Mixer, Engine>)
+        self.engine.skippedBuffer();
       d.chunk->size = 0;
       buf->size = 0;
     } else {
@@ -60,8 +65,11 @@ template <class Mixer> struct Output {
       d.chunk->stride = stride;
       d.chunk->size = n * stride;
     }
-    if (pw_stream_queue_buffer(stream, buf) < 0)
+    if (pw_stream_queue_buffer(stream, buf) < 0) {
+      if constexpr (std::is_same_v<Mixer, Engine>)
+        self.engine.skippedBuffer();
       self.failed = true;
+    }
   }
   static void stateChanged(void *data, pw_stream_state, pw_stream_state state,
                            const char *) {
@@ -103,11 +111,16 @@ template <class Mixer> struct Output {
   }
 };
 using Device = Output<Engine>;
-inline int64_t capture(uint64_t ticks) {
+inline int64_t capture(uint64_t ticks, Engine *engine = nullptr,
+                       std::optional<uint64_t> raw = {}) {
   auto before = SDL_GetTicksNS();
   timespec ts{};
   clock_gettime(CLOCK_MONOTONIC, &ts);
-  auto mid = before + (SDL_GetTicksNS() - before) / 2;
+  auto after = SDL_GetTicksNS();
+  if (engine)
+    engine->inputStamp({raw.value_or(ticks), before, after,
+                        ts.tv_sec * 1000000000LL + ts.tv_nsec});
+  auto mid = before + (after - before) / 2;
   return ts.tv_sec * 1000000 +
          (ts.tv_nsec + int64_t(ticks) - int64_t(mid)) / 1000;
 }
