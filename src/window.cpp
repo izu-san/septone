@@ -49,13 +49,16 @@ int run_window(Selection *skin, const char *root,
     try {
       std::mt19937 rng(std::random_device{}());
       sounds.master = editor.active.volume;
-      if (output && (output->failed || !output->frames))
-        output.reset();
       audio::Sounds fresh;
       bool available = fresh.load(root, rng);
       // Without PW_STREAM_FLAG_RT_PROCESS, process runs on this thread loop.
-      if (output)
+      if (output) {
         pw_thread_loop_lock(output->loop);
+        if (output->failed || !output->frames) {
+          pw_thread_loop_unlock(output->loop);
+          output.reset();
+        }
+      }
       sounds.replace(fresh, output.has_value());
       sounds.play(audio::Select);
       if (output)
