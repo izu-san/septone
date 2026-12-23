@@ -20,7 +20,8 @@ enum class Lamp {
   ExHard,
   FullCombo,
   Perfect,
-  Max
+  Max,
+  AssistEasy // Appended to preserve persisted lamp IDs.
 };
 struct Rules {
   double total;
@@ -29,6 +30,7 @@ struct Rules {
   Shift shift = Shift::None;
   Gauge bottom = Gauge::Assist;
   bool custom = false;
+  int assistLevel = 0;
 };
 struct Note {
   int lane;

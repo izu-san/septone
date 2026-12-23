@@ -33,7 +33,11 @@ struct Timeline {
   std::vector<bms::LaneEvent> mines;
   bool hasMines = false;
   bool hasHolds = false, variableSpeed = false;
-  bool assisted(int mode, int flags) const;
+  bool variableBpm = false;
+  int assistLevel(int mode, int flags) const;
+  bool assisted(int mode, int flags) const {
+    return assistLevel(mode, flags) != 0;
+  }
   struct Segment {
     int64_t time;
     double bpm, bars, running;
@@ -59,7 +63,7 @@ struct RetrySeeds {
 };
 RetrySeeds retrySeeds(uint32_t, bool reroll, bool assisted, bool branches,
                       std::mt19937 &);
-bms::Mapping arrange(bms::Chart &, int mode, uint32_t seed);
+bms::Mapping arrange(bms::Chart &, int mode, uint32_t seed, int flags = 0);
 enum class Destination { Selection, Quit };
 Destination run(SDL_Window *selection, const std::filesystem::path &,
                 const std::filesystem::path &, const bms::Source &,

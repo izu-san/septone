@@ -58,6 +58,8 @@ struct Snapshot {
 void persist(Snapshot &, std::optional<history::Record> &,
              const std::filesystem::path &path = {});
 enum class Command { None, Leave, Play, Retry, Reroll, Audio };
+void restart(Snapshot &, RetrySeeds &, Command, bool assisted, bool branches,
+             std::mt19937 &);
 // Event and frame times are monotonic microseconds. One instance per play
 // session.
 struct Flow {
@@ -82,6 +84,7 @@ struct Flow {
   void adjust(settings::LaneView &, int direction);
   void edge(Snapshot &, int action, bool down, bool pad, int64_t now,
             bool carried = false);
+  Command failureRetry() const;
   Command advance(Snapshot &, int64_t now);
 };
 // Main thread owns each attempt. Song and timeline outlive it.

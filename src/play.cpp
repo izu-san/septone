@@ -89,6 +89,8 @@ Timeline::Timeline(const bms::Chart &chart, int assist)
   for (size_t i = 0; i < scroll.size(); ++i) {
     if (i + 1 < scroll.size() && scroll[i].time == scroll[i + 1].time)
       continue;
+    if (scroll[i].running != initial)
+      variableBpm = true;
     if (scroll[i].bpm != initial)
       variableSpeed = true;
   }
@@ -139,11 +141,11 @@ Timeline::Timeline(const bms::Chart &chart, int assist)
               })->first;
   finish += 5000000;
 }
-bool Timeline::assisted(int mode, int flags) const {
-  // SPIRAL through S-RANDOM+ always set an assist level. CONSTANT and
-  // LEGACY only affect score eligibility if they modify the chart.
-  return ((flags & 64) && hasMines) || mode >= 5 || (flags & 1) ||
-         ((flags & 2) && variableSpeed) || ((flags & 8) && hasHolds);
+int Timeline::assistLevel(int mode, int flags) const {
+  if ((flags & 1) || ((flags & 8) && hasHolds))
+    return 2;
+  return mode >= 5 || ((flags & 64) && hasMines) ||
+         ((flags & 2) && variableSpeed) || ((flags & 32) && variableBpm);
 }
 Frame Timeline::at(int64_t now, std::optional<int64_t> miss) const {
   Frame result{};
@@ -165,13 +167,13 @@ Frame Timeline::at(int64_t now, std::optional<int64_t> miss) const {
 RetrySeeds retrySeeds(uint32_t placement, bool reroll, bool assisted,
                       bool branches, std::mt19937 &rng) {
   if (reroll || assisted)
-    placement = rng();
-  RetrySeeds next{placement, std::nullopt, reroll || assisted || branches};
-  if (branches)
+    placement = rng() % 16777216;
+  RetrySeeds next{placement, std::nullopt, reroll || assisted};
+  if (branches && next.reload)
     next.branch = rng();
   return next;
 }
-bms::Mapping arrange(bms::Chart &chart, int mode, uint32_t seed) {
+bms::Mapping arrange(bms::Chart &chart, int mode, uint32_t seed, int flags) {
   if (mode < 0 || mode > 9)
     throw UnsupportedRules("Invalid layout");
   if (mode <= 2)
@@ -202,52 +204,100 @@ bms::Mapping arrange(bms::Chart &chart, int mode, uint32_t seed) {
     chart.validateEvents();
     return bms::layout(bms::Mode::Normal, 0);
   }
-  if (!chart.events.empty())
-    throw UnsupportedRules(
-        "Dynamic placement with mines or hidden keysounds is unsupported");
-  Timeline t(chart);
-  int count = mode >= 7 ? 8 : 7;
-  int step = mode == 5 ? random.pick(6) + 1 : 0, head = 0;
-  std::array<int64_t, 8> last;
-  last.fill(-10000000);
-  int64_t previous = -1;
+  // Only occupied rows consume draws. Tails release their lanes after
+  // the row, returning each lane to the end of its own free list.
+  struct Row {
+    std::vector<size_t> heads, events;
+    std::vector<int> tails;
+  };
+  Timeline t(chart, flags);
+  std::map<int64_t, Row> rows;
   for (size_t i = 0; i < t.notes.size(); ++i) {
     auto &n = t.notes[i];
-    if (n.start != previous) {
-      if (*std::max_element(last.begin(), last.begin() + count) < n.start)
-        head = (head + step) % 7;
-      previous = n.start;
-    }
-    if (n.lane >= count)
-      continue;
-    int dest = -1;
-    if (mode == 5)
-      dest = (n.lane + head) % 7;
-    else if (mode == 7 && n.start / 1000 - last[7] / 1000 > 125)
-      dest = 7;
-    else {
-      int threshold = mode == 6 ? 125 : 40;
-      std::array<int, 8> choices{};
-      int size = 0;
-      int64_t best = -1;
-      for (int lane = 0; lane < count; ++lane) {
-        if (last[lane] >= n.start)
+    rows[n.start].heads.push_back(i);
+    if (n.end)
+      rows[*n.end].tails.push_back(n.lane);
+  }
+  for (size_t i = 0; i < chart.events.size(); ++i) {
+    auto &e = chart.events[i];
+    if (!e.damage || !(flags & 64))
+      rows[e.time].events.push_back(i);
+  }
+  int count = mode >= 7 ? 8 : 7;
+  int step = mode == 5 ? random.pick(6) + 1 : 0, rotation = 0;
+  auto dest = mapping;
+  std::vector<int> sources(mapping.begin(), mapping.begin() + count),
+      free = sources;
+  std::array<int64_t, 8> last;
+  last.fill(-10000);
+  for (auto &[us, row] : rows) {
+    auto ms = us / 1000;
+    if (auto it = chart.shuffleMillis.find(us); it != chart.shuffleMillis.end())
+      ms = it->second;
+    std::array<bool, 8> hits{};
+    for (auto i : row.heads)
+      hits.at(t.notes[i].lane) = true;
+    if (mode == 5) {
+      if (sources.size() == 7)
+        rotation = (rotation + step) % 7;
+      for (int lane : sources)
+        dest[lane] = (lane + rotation) % 7;
+    } else {
+      std::vector<int> ready, recent;
+      for (int lane : free)
+        (ms - last[lane] > (mode == 6 || mode == 7 ? 125 : 40) ? ready : recent)
+            .push_back(lane);
+      auto draw = [&](std::vector<int> &pool) {
+        int index = random.pick(pool.size());
+        int lane = pool[index];
+        pool.erase(pool.begin() + index);
+        return lane;
+      };
+      for (int lane : sources) {
+        if (!hits[lane])
           continue;
-        auto delay = std::min<int64_t>(threshold + 1,
-                                       n.start / 1000 - last[lane] / 1000);
-        if (delay > best) {
-          best = delay;
-          size = 0;
+        if (mode == 7 && ms - last[7] > 40 &&
+            std::ranges::find(free, 7) != free.end()) {
+          dest[lane] = 7;
+          std::erase(ready, 7);
+          std::erase(recent, 7);
+        } else if (!ready.empty())
+          dest[lane] = draw(ready);
+        else {
+          auto oldest =
+              std::ranges::min(recent, {}, [&](int l) { return last[l]; });
+          std::vector<int> tied;
+          for (int l : recent)
+            if (last[l] == last[oldest])
+              tied.push_back(l);
+          dest[lane] = draw(tied);
+          std::erase(recent, dest[lane]);
         }
-        if (delay == best)
-          choices[size++] = lane;
+        last[dest[lane]] = ms;
       }
-      dest = choices[random.pick(size)];
+      ready.insert(ready.end(), recent.begin(), recent.end());
+      for (int lane : sources)
+        if (!hits[lane])
+          dest[lane] = draw(ready);
     }
-    if (last[dest] >= n.start)
-      throw UnsupportedRules("Overlapping placement");
-    last[dest] = n.end.value_or(n.start);
-    chart.notes[i].lane = dest;
+    for (auto i : row.heads) {
+      auto &n = t.notes[i];
+      chart.notes[i].lane = dest[n.lane];
+      if (n.end && n.lane < count) {
+        std::erase(sources, n.lane);
+        std::erase(free, dest[n.lane]);
+      }
+    }
+    for (auto i : row.events) {
+      auto &lane = chart.events[i].lane;
+      lane = dest.at(lane);
+    }
+    std::ranges::sort(row.tails);
+    for (int lane : row.tails)
+      if (lane < count) {
+        sources.push_back(lane);
+        free.push_back(dest[lane]);
+      }
   }
   return mapping;
 }

@@ -109,6 +109,11 @@ void Flow::edge(Snapshot &s, int action, bool down, bool pad, int64_t now,
     }
   }
 }
+Command Flow::failureRetry() const {
+  if (pressed(Start) == pressed(Select))
+    return Command::None;
+  return pressed(Start) ? Command::Reroll : Command::Retry;
+}
 Command Flow::advance(Snapshot &s, int64_t now) {
   auto elapsed = now - since;
   bool chord = pressed(Start) && pressed(Select);

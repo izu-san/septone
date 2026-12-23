@@ -19,7 +19,7 @@ struct SkinTiming {
   int64_t input{}, scene{}, fade{}, load{}, play{}, close{}, margin{};
 };
 constexpr int skinLamp(scoring::Lamp lamp) {
-  constexpr int ids[] = {1, 3, 4, 5, 6, 7, 8, 9, 10};
+  constexpr int ids[] = {1, 3, 4, 5, 6, 7, 8, 9, 10, 2};
   return ids[static_cast<int>(lamp)];
 }
 struct SkinFrame {

@@ -31,6 +31,8 @@ std::string describe(std::string_view key) {
   std::string label;
   if (key.starts_with("assist-")) {
     key.remove_prefix(7);
+    if (key.starts_with("v2-"))
+      key.remove_prefix(3);
     label = "Assist ";
   }
   if (key.starts_with("g")) {
@@ -160,7 +162,7 @@ struct Statement {
         number(7) > 1 || number(8) != 2 * r.counts[0] + r.counts[1] ||
         number(8) > 2000000 ||
         r.bp != r.counts[3] + r.counts[4] + r.counts[5] || number(5) < 0 ||
-        number(5) > 9 || number(10) < 0 || number(10) > 8 ||
+        number(5) > 9 || number(10) < 0 || number(10) > 9 ||
         lanes != "01234567" || r.mapping.back() != '7')
       throw std::runtime_error("Invalid record");
     return r;
@@ -227,7 +229,10 @@ Summary summarize(Database &db, const std::string &chart,
       s.ex = r;
     if (!s.bp || s.bp->bp > r.bp)
       s.bp = r;
-    if (!s.lamp || s.lamp->lamp < r.lamp)
+    auto rank = [](scoring::Lamp lamp) {
+      return lamp == scoring::Lamp::AssistEasy ? 1 : 2 * int(lamp);
+    };
+    if (!s.lamp || rank(s.lamp->lamp) < rank(r.lamp))
       s.lamp = r;
   }
   return s;
@@ -261,7 +266,7 @@ Totals totals(const fs::path &path) {
   return result;
 }
 
-Summary read(const fs::path &path, const std::string &chart) {
+Summary read(const fs::path &path, const std::string &chart, bool competitive) {
   if (!fs::exists(path))
     return {};
   Database db(path, false);
@@ -269,7 +274,9 @@ Summary read(const fs::path &path, const std::string &chart) {
   if (!initialized(db))
     return {};
   Statement latest(db, "SELECT rules FROM attempts WHERE chart=? AND "
-                       "completed=1 ORDER BY seq DESC LIMIT 1");
+                       "completed=1 AND (?=0 OR rules NOT LIKE 'assist-%') "
+                       "ORDER BY seq DESC LIMIT 1");
+  latest.bind(2, competitive);
   latest.bind(1, chart);
   if (!latest.next())
     return {};
@@ -362,7 +369,7 @@ Record finish(std::string chart, uint32_t seed, int mode, bms::Mapping mapping,
            0,
            result.lamp,
            {},
-           std::string(assisted ? "assist-" : "") +
+           std::string(assisted ? "assist-v2-" : "") +
                (gauge == 2 && !shift ? std::string{}
                                      : std::format("g{}{}-", gauge, shift)) +
                ruleKey(rules)};
@@ -397,9 +404,9 @@ std::string Summary::heading() const {
 Lines Summary::lines() const {
   if (!previous)
     return {"Unplayed"};
-  static constexpr const char *lamps[] = {"FAILED", "ASSIST",  "EASY",
-                                          "CLEAR",  "HARD",    "EX HARD",
-                                          "FC",     "PERFECT", "MAX"};
+  static constexpr const char *lamps[] = {
+      "FAILED",  "ASSIST", "EASY",    "CLEAR", "HARD",
+      "EX HARD", "FC",     "PERFECT", "MAX",   "ASSIST EASY"};
   auto info = [](const Record &r) {
     auto lanes = r.mapping.substr(0, 7);
     for (auto &lane : lanes)

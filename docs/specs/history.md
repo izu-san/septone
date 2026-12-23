@@ -8,7 +8,7 @@ Result shows current and preceding saved plays. Show the previous play, highest 
 
 Check temporary DB reopen, retry, conflicts, write failure and recovery, distinct plays winning each record, chart isolation, unplayed vs zero, grades and display text. Exercise real table charts and skins read-only with isolated history.
 
-Use scoring.md lamp order (Failed=0 through Max=8) and judgment grades, no letter ranks. All finished attempts are eligible, mark loss on records. Sequence determines ties and previous, independent of clock. On first successful insert use the preceding sequence prefix even for later retries. Refresh on navigation and return, hashing at most the chart loader limit. Ignore relative XDG paths. Use FULL synchronous writes and atomic schema creation only on empty databases. Open, schema, corruption or lock errors must not reset history or prevent play. Test held lock recovery, invalid databases and stale digests.
+Keep stored lamp IDs 0 through 8. ID 9 is AssistEasy, ordered between Failed and LightAssistEasy. Save all finished attempts locally and mark loss. Only unassisted records compete. See [placement and eligibility](compatibility.md#seven-key-placement-and-eligibility-70). Sequence determines ties and previous, independent of clock. On first successful insert use the preceding sequence prefix even for later retries. Refresh on navigation and return, hashing at most the chart loader limit. Ignore relative XDG paths. Use FULL synchronous writes and atomic schema creation only on empty databases. Open, schema, corruption or lock errors must not reset history or prevent play. Test held lock recovery, invalid databases and stale digests.
 
 For offscreen checks in an isolated environment, follow [play](play.md) and set SEPTONE_PLAY_DIGEST to the chart row digest. Stage.LocalPlayback confirms a temporary table row through the unmodified selection skin, runs the attempt with no presses, saves twice, reopens a temporary history and renders record lines. Run the History tests for deterministic failure cases.
 
@@ -18,6 +18,6 @@ Keep schema 1. Non-default gauge and shift pairs have their own comparison keys.
 
 Previous and best records use only completed attempts (including Failed) with equal chart hash and conditions, ordered by the explicit seq primary key. Layout, seed and loss remain annotations. Branches with identical effective conditions share records even if note counts differ.
 
-The history reader uses the latest completed rule group. An invalid latest key makes history unavailable.
+The history reader uses the latest completed rule group. Selection uses the latest competitive group. An invalid latest key makes history unavailable.
 
 Verify mixed conditions, including a newer incomplete row. Repeat with BMS and bmson using both MD5 and SHA-256 table rows.

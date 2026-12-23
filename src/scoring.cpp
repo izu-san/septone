@@ -85,6 +85,10 @@ struct Score {
   Lamp lamp() const {
     if (result.stopped || !qualified(levels, active))
       return Lamp::Failed;
+    if (rules.custom || rules.assistLevel == 2)
+      return Lamp::AssistEasy;
+    if (rules.assistLevel == 1)
+      return Lamp::LightAssistEasy;
     if (worst == Grade::PG)
       return Lamp::Max;
     if (worst == Grade::Great)

@@ -110,11 +110,25 @@ TEST(Play, RetrySeeds) {
       for (bool branches : {false, true}) {
         std::mt19937 rng(31), expected(31);
         auto seeds = play::retrySeeds(7, reroll, assisted, branches, rng);
-        EXPECT_EQ(seeds.placement, reroll || assisted ? expected() : 7);
-        EXPECT_EQ(seeds.branch.has_value(), branches);
-        if (branches)
+        EXPECT_EQ(seeds.placement,
+                  reroll || assisted ? expected() % 16777216 : 7);
+        EXPECT_EQ(seeds.branch.has_value(), branches && (reroll || assisted));
+        if (branches && (reroll || assisted))
           EXPECT_EQ(*seeds.branch, expected());
-        EXPECT_EQ(seeds.reload, reroll || assisted || branches);
+        EXPECT_EQ(seeds.reload, reroll || assisted);
         EXPECT_EQ(rng, expected);
       }
+}
+TEST(Play, EffectiveAssist) {
+  play::Timeline speed(bms::parse("#BPM 120\n#00003:00F0\n#00019:01", 0, true),
+                       34);
+  EXPECT_EQ(speed.assistLevel(0, 32), 1);
+  EXPECT_EQ(speed.assistLevel(0, 4 | 16), 0);
+  EXPECT_EQ(speed.assistLevel(5, 33), 2);
+  std::mt19937 rng(42), expected(42);
+  auto seed = expected() % 16777216;
+  auto again = play::retrySeeds(seed, true, false, true, rng);
+  EXPECT_TRUE(again.reload);
+  EXPECT_EQ(again.placement, seed);
+  EXPECT_EQ(again.branch, expected());
 }
