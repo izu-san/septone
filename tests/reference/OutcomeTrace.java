@@ -2,6 +2,7 @@ package bms.player.beatoraja.play;
 
 import bms.model.BMSModel;
 import bms.player.beatoraja.PlayerConfig;
+import bms.player.beatoraja.ClearType;
 import java.nio.file.*;
 import java.util.Scanner;
 import static org.mockito.Mockito.*;
@@ -15,11 +16,11 @@ public class OutcomeTrace {
                 var base = new JudgeProperty.JudgeWindow(rule, 100, rates);
                 System.out.print(rate + " " + type);
                 for (boolean early : new boolean[]{false, true}) {
-                    for (int i = 0; i < 4; i++) {
+                    for (int i = 0; i < 5; i++) {
                         long edge = base.getTime(type, i, early);
                         for (int rank = 25; rank <= 125; rank++) {
                             var w = new JudgeProperty.JudgeWindow(rule, rank, rates);
-                            if (w.getTime(type, i, early) != edge * rank / 100)
+                            if (w.getTime(type, i, early) != (i == 4 ? edge : edge * rank / 100))
                                 throw new AssertionError();
                         }
                         System.out.print(" " + edge);
@@ -34,13 +35,16 @@ public class OutcomeTrace {
         var model = mock(BMSModel.class);
         when(model.getTotalNotes()).thenReturn(24);
         var config = new PlayerConfig();
-        for (boolean drain : new boolean[]{true, false}) {
-            double[] totals = drain
+        for (String grades : new String[]{"3012" + "4".repeat(16) + "0000",
+                "3012" + "0".repeat(20), "0".repeat(24), "01" + "0".repeat(22),
+                "012" + "0".repeat(21), "0".repeat(23) + "3",
+                "50" + "4".repeat(7) + "5" + "4".repeat(8) + "0".repeat(8)}) {
+            double[] totals = grades.startsWith("30124")
                     ? new double[]{0.01, 159.99, 160, 160.01, 161.79, 161.8, 161.81, 240, 1000000}
                     : new double[]{240};
             for (double total : totals) {
                 when(model.getTotal()).thenReturn(total);
-                System.out.println(total);
+                System.out.println(total + " " + grades);
                 for (int selected = 0; selected < 6; selected++) {
                     config.setGauge(selected);
                     for (int shift = 0; shift < 5; shift++) {
@@ -50,8 +54,11 @@ public class OutcomeTrace {
                             var gauge = new GrooveGauge(model, selected, GaugeProperty.SEVENKEYS);
                             StringBuilder active = new StringBuilder();
                             boolean stopped = false;
-                            for (int i = 0; i < 24; i++) {
-                                gauge.update(i == 0 ? 3 : i < 4 ? i - 1 : drain && i < 20 ? 4 : 0);
+                            int worst = 0;
+                            for (int i = 0; i < grades.length(); i++) {
+                                int grade = grades.charAt(i) - '0';
+                                if (grade != 5) worst = Math.max(worst, grade);
+                                gauge.update(grade);
                                 if (selected == 0 && shift == 0 && bottom == 0) {
                                     for (int g = 0; g < 6; g++)
                                         System.out.print(Float.floatToIntBits(gauge.getValue(g)) + " ");
@@ -61,7 +68,13 @@ public class OutcomeTrace {
                                 active.append(gauge.getType());
                                 if (stopped) break;
                             }
-                            int lamp = gauge.isQualified() ? gauge.getClearType().id : 1;
+                            // Unassisted single-song branch inspected in BMSPlayer.
+                            int lamp = !gauge.isQualified() ? ClearType.Failed.id : switch (worst) {
+                                case 0 -> ClearType.Max.id;
+                                case 1 -> ClearType.Perfect.id;
+                                case 2 -> ClearType.FullCombo.id;
+                                default -> gauge.getClearType().id;
+                            };
                             System.out.print(active + "/" + (stopped ? 1 : 0) + "/" + lamp);
                             System.out.print(bottom == 5 ? "\n" : " ");
                         }

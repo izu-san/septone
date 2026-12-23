@@ -120,24 +120,31 @@ the client or CI. The self-authored inputs use identity placement and song
 microseconds. Read outcomes.txt in three sections.
 
 1. JudgeProperty.JudgeWindow gives signed late then early PG through BAD
-   limits for keys, scratches and their ends at rank 100. Rates are
+   limits for keys, scratches and their ends at rank 100. Each side
+   ends with the fixed empty limit (zero for ends). Rates are
    100/100/100 or 400/400/100. The probe verifies exact linear scaling for
    every integer rank 25 through 125 before emitting the compact table.
    The native evaluator checks equality and both adjacent microseconds
-   for both head sides and early ordinary ends, 14,544 comparisons in all.
+   for both head sides and early ordinary ends (14,544 cases). Another
+   2,424 cases check the exclusive early scan and inclusive late empty
+   limit on consumed heads at every rank with both presets.
    A held end settles at tail + 1 us before a late release. Outside BAD
    the native test also applies the fixed empty window and expiry rules.
-2. Ten blocks start with resolved TOTAL. Each contains 24 rows of six
+2. Fifteen blocks start with resolved TOTAL and a grade string, 0–5
+   in checkpoint count order below. Each outcome has a row of six
    binary32 bit patterns in gauge order followed by a dot. The next 30
    rows are selected gauge 0–5 then shift 0–4, each with six bottom columns
    0–5. Each token contains consecutive active gauge IDs, stop flag and
    ClearType ID separated by slashes. GrooveGauge receives a mocked model
    with 24 heads. BMSPlayer.updateGaugeAutoShift runs after every outcome.
-   Use one key tap per second starting at 1 s. Play BAD, PG, Great, Good
+   Use one key per second starting at 1 s. Play BAD, PG, Great, Good
    (200, 0, 40, 100 ms early), miss 16, then hit four PG. Repeat at TOTAL
-   240 replacing the misses with PG. The first BAD rules out combo lamps,
-   so the probe reads qualification and gauge clear type directly. All
-   1,800 runs agreed on gauge bits through stop, active choices, stop index
+   240 replacing the misses with PG. Five more runs at 240 cover Max,
+   Perfect, FullCombo, a final BAD and two empty hits 400 ms early (before
+   the first PG and after seven misses). Empty hits do not advance the
+   head index. Read qualification and gauge clear type directly. The
+   combo override follows source inspection of BMSPlayer for completed
+   standard plays. All 2,700 runs agreed on gauge bits through stop, active choices, stop index
    and lamp. The bottom matrix exercises scoring directly. The live
    Attempt uses Assist as its bottom. UI coverage belongs to #41.
 3. Each buttons.txt line starts a fresh run with preset (0 standard
@@ -180,4 +187,8 @@ AssistEasy on qualified runs, Failed otherwise. Standard qualified runs
 use combo or gauge lamps. Septone sets the assisted flag and stores separate
 local history but awards Max for the widened run. This lamp and score
 eligibility gap is tracked in [#70](https://github.com/izu-san/septone/issues/70#issuecomment-7979649131).
-The probe does not run upstream persistence or render a result screen.
+The restart test also reproduces one BAD and five MISS after the lethal
+Hazard chord and confirms that LEGACY and widened attempts on the same LN
+chart share the assisted partition. #70 blocks sign-off on these assist
+conditions. The strict switch covers FIFO checkpoints only. The probe does
+not run upstream persistence or render a result screen.

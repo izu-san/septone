@@ -498,6 +498,41 @@ TEST_F(History, OutcomeRestart) {
   EXPECT_EQ(widened.lamp, scoring::Lamp::Max);
   EXPECT_EQ(worse.lamp, scoring::Lamp::Perfect);
   EXPECT_EQ(failed.lamp, scoring::Lamp::Failed);
+  auto chords =
+      bms::load(std::filesystem::path(REFERENCE_DIR) / "outcomes.bms", 0, true);
+  play::Timeline holds(chords);
+  audio::Song song;
+  play::Attempt hazard(holds, song, mapping, {.gauge = 5});
+  std::array<float, 2> samples{};
+  hazard.engine.mix(samples, 0);
+  hazard.input(1, true, 1160000);
+  hazard.input(6, true, 1160000);
+  hazard.tick(1180000);
+  ASSERT_TRUE(hazard.result().stopped);
+  auto stopped = finish("chord", 0, 0, mapping, false, hazard.result(),
+                        holds.rules, 5, 0, false, holds.judgments);
+  // #94: the second BAD is currently included in the unplayed MISS count.
+  EXPECT_EQ(stopped.counts[3], 1);
+  EXPECT_EQ(stopped.counts[4], 5);
+  EXPECT_EQ(stopped.bp, 6);
+  EXPECT_EQ(stopped.lamp, scoring::Lamp::Failed);
+
+  // #70: two effective assists on this LN chart share one rules key.
+  auto assistedHold = [&](int mask) {
+    play::Timeline modified(chords, mask);
+    play::Attempt attempt(modified, song, mapping, {.assist = mask});
+    attempt.engine.mix(samples, 0);
+    attempt.input(1, true, 1000000);
+    attempt.tick(modified.finish + 30000);
+    return finish("hold", 0, 0, mapping, false, attempt.result(),
+                  modified.rules, 2, 0, modified.assisted(0, mask),
+                  modified.judgments);
+  };
+  auto legacy = assistedHold(8);
+  auto wide = assistedHold(1);
+  EXPECT_TRUE(legacy.rules.starts_with("assist-"));
+  EXPECT_EQ(legacy.rules, wide.rules);
+
   // Only the child opens the writer before the first reload.
   GTEST_FLAG_SET(death_test_style, "fast");
   ASSERT_EXIT(
@@ -505,9 +540,15 @@ TEST_F(History, OutcomeRestart) {
         save(path, worse);
         save(path, perfect);
         save(path, widened);
+        save(path, stopped);
+        save(path, legacy);
+        save(path, wide);
         std::_Exit(0);
       },
       testing::ExitedWithCode(0), "");
+  EXPECT_EQ(read(path, "chord").previous, stopped);
+  EXPECT_EQ(read(path, "hold").previous, wide);
+  EXPECT_EQ(save(path, wide).previous, legacy);
   auto assisted = read(path, "chart");
   EXPECT_EQ(assisted.previous, widened);
   EXPECT_EQ(assisted.plays, 1);

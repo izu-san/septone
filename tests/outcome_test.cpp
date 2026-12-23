@@ -26,6 +26,31 @@ void windows(std::istream &in) {
         std::array<int, 4> limits;
         for (auto &v : limits)
           ASSERT_TRUE(in >> v);
+        int emptyLimit;
+        ASSERT_TRUE(in >> emptyLimit);
+        if (!tail) {
+          // The scan excludes the early endpoint. A previously consumed
+          // head remains eligible through the inclusive late endpoint.
+          for (int rank = 25; rank <= 125; rank++)
+            for (int delta : {-1, 0, 1}) {
+              Note note{lane, 1000000};
+              int offset = emptyLimit + delta;
+              std::vector<Edge> edges;
+              if (sign < 0)
+                edges = {{lane, note.start}, {lane, note.start + 1, false}};
+              edges.push_back({lane, note.start - offset});
+              auto r =
+                  evaluate(std::span(&note, 1), edges,
+                           {.total = 240, .rank = rank, .custom = rate == 400});
+              bool hit = sign > 0 ? delta < 0 : delta >= 0;
+              ASSERT_EQ(r.trace.size(), 1 + size_t(hit));
+              if (hit) {
+                const auto &event = r.trace.at(sign < 0);
+                ASSERT_EQ(event.grade, Grade::Empty);
+                ASSERT_EQ(event.offset, offset);
+              }
+            }
+        }
         if (tail && sign < 0)
           continue; // Held ordinary LNs settle before late releases.
         for (int rank = 25; rank <= 125; rank++)
@@ -39,7 +64,7 @@ void windows(std::istream &in) {
               if (grade == 4) {
                 // Beyond BAD a head can still give an empty POOR before
                 // expiry. An early ordinary release bottoms out at BAD.
-                bool empty = sign > 0 || -offset <= (lane ? 160000 : 150000);
+                bool empty = sign > 0 || offset >= emptyLimit;
                 grade = int(tail    ? Grade::Bad
                             : empty ? Grade::Empty
                                     : Grade::Miss);
@@ -64,26 +89,29 @@ void windows(std::istream &in) {
     }
 }
 
-void gauges(std::istream &in, bool drain) {
-  std::vector<Note> notes;
-  std::vector<Edge> edges;
-  for (int i = 0; i < 24; i++) {
-    int time = (i + 1) * 1000000;
-    notes.push_back({0, time});
-    if (drain && i >= 4 && i < 20)
-      continue;
-    int at = time - (i == 0 ? 200000 : i == 2 ? 40000 : i == 3 ? 100000 : 0);
-    edges.push_back({0, at});
-    edges.push_back({0, at + 1, false});
-  }
-  for (double total :
-       {0.01, 159.99, 160., 160.01, 161.79, 161.8, 161.81, 240., 1000000.}) {
-    if (!drain && total != 240)
-      continue;
-    double value;
-    ASSERT_TRUE(in >> value);
-    ASSERT_EQ(total, value);
-    std::array<std::array<uint32_t, 6>, 24> levels;
+void gauges(std::istream &in) {
+  for (int block = 0; block < 15; block++) {
+    double total;
+    std::string grades;
+    ASSERT_TRUE(in >> total >> grades);
+    SCOPED_TRACE(grades);
+    std::vector<Note> notes;
+    std::vector<Edge> edges;
+    constexpr int offsets[]{0, 40000, 100000, 200000, 0, 400000};
+    for (char c : grades) {
+      ASSERT_GE(c, '0');
+      ASSERT_LE(c, '5');
+      auto time = int64_t(notes.size() + 1) * 1000000;
+      if (c != '5')
+        notes.push_back({0, time});
+      if (c == '4')
+        continue;
+      auto at = time - offsets[c - '0'];
+      edges.push_back({0, at});
+      edges.push_back({0, at + 1, false});
+    }
+    ASSERT_EQ(notes.size(), 24);
+    std::vector<std::array<uint32_t, 6>> levels(grades.size());
     for (auto &row : levels) {
       for (auto &v : row)
         ASSERT_TRUE(in >> v);
@@ -101,6 +129,7 @@ void gauges(std::istream &in, bool drain) {
           std::string actual, expected;
           size_t i = 0;
           for (auto &event : result.trace) {
+            ASSERT_EQ(int(event.grade), grades.at(i) - '0');
             for (int g = 0; g < 6; g++)
               ASSERT_EQ(std::bit_cast<uint32_t>(event.levels[g]),
                         levels.at(i)[g])
@@ -178,8 +207,7 @@ void buttons(std::istream &in) {
 TEST(Reference, JudgmentOutcomes) {
   std::ifstream in(root / "outcomes.txt");
   ASSERT_NO_FATAL_FAILURE(windows(in));
-  ASSERT_NO_FATAL_FAILURE(gauges(in, true));
-  ASSERT_NO_FATAL_FAILURE(gauges(in, false));
+  ASSERT_NO_FATAL_FAILURE(gauges(in));
   ASSERT_NO_FATAL_FAILURE(buttons(in));
   EXPECT_TRUE((in >> std::ws).eof());
 }
