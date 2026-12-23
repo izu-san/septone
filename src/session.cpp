@@ -922,7 +922,7 @@ Destination run(SDL_Window *selection, const fs::path &path,
         std::lock_guard lock(stage.mutex);
         stage.state = s;
       }
-      SDL_Delay(2);
+      SDL_Delay(audio::pollDelayMs(device && engine.active(), autoplay, playback));
     }
     transition = SDL_GetTicksNS();
     if (!autoplay && end >= 0 && s.screen == Screen::Result) {

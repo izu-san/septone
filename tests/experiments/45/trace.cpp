@@ -178,3 +178,37 @@ TEST(Latency, LargeFrameChangeAtConstantRateStartsNewEntry) {
   ASSERT_EQ(trace->formats, 2u);
   EXPECT_EQ(trace->history[1].firstBlock, 2u);
 }
+
+TEST(Latency, PollDelayOnlyDuringManualPlay) {
+  for (unsigned flags = 0; flags < 8; ++flags)
+    EXPECT_EQ(audio::pollDelayMs(flags & 1, flags & 2, flags & 4),
+              flags == 1 ? 1 : 2);
+}
+
+TEST(Latency, LateAndDeferredAreDistinct) {
+  audio::Song song;
+  float pulse[]{.001f, 0};
+  song.keys[0][0] = {pulse};
+  for (int i = 0; i < 513; ++i)
+    song.bgm.emplace_back(0, pulse);
+  auto trace = std::make_unique<audio::LatencyTrace>();
+  audio::Engine engine(song, false, trace.get());
+  float block[2]{};
+  engine.mix(block, 0);
+  EXPECT_EQ(trace->deferredBgm, 1u);
+  EXPECT_EQ(trace->lateBgm, 0u);
+  engine.auditionKey(0, false, 0, 0);
+  engine.endpoint(0, false, 0, 0);
+  engine.endpoint(0, false, 0, 21);
+  engine.endpoint(0, false, 0, 42);
+  engine.mix(block, 21);
+  EXPECT_EQ(trace->lateAudition, 1u);
+  EXPECT_EQ(trace->lateEndpoint, 1u);
+  EXPECT_EQ(trace->lateBgm, 256u);
+  EXPECT_EQ(trace->deferredBgm, 2u);
+  EXPECT_EQ(trace->deferredInput, 0u);
+  engine.mix(block, 42);
+  EXPECT_EQ(trace->lateEndpoint, 1u);
+  EXPECT_EQ(trace->lateBgm, 257u);
+  EXPECT_EQ(trace->deferredBgm, 2u);
+}

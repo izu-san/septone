@@ -53,6 +53,9 @@ class LatencyTest(unittest.TestCase):
                          "# events=1 dropped=0\n"])
         self.assertEqual(data["counters"], {"skipped": 1, "rejected": 2, "voice_loss": 3})
         footer = "# skipped=3 rejected=2 voice_loss=3 start_us=100 warmup_skips=2\n"
+        extended = footer.rstrip() + " late_audition=1 late_endpoint=2 late_bgm=3 deferred_input=4 deferred_bgm=5\n"
+        counts = software([header, row, extended, "# events=1 dropped=0\n"])["counters"]
+        self.assertEqual(counts["deferred_bgm"], 5)
         measured = software([header, row, footer, "# events=1 dropped=0\n"])
         self.assertEqual(measured["counters"]["measured_skips"], 1)
         self.assertEqual(measured["measured"]["1"]["delivery"]["observed"], 1)
