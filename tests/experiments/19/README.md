@@ -75,15 +75,19 @@ spanned only 62 KiB of live heap. A's late return heap varied by about
 5 MiB, enough to mask growth of hundreds of KiB per cycle. Treat the
 late slopes as descriptive. They include fluctuations in anonymous pages
 and may include allocator retention. They cannot prove a plateau or identify a leak.
-The A run (16 MiB) and the B run with a 1 MiB quarantine did not demonstrate a
-plateau. Both had positive late slopes in just five samples. Selection
+B Results also showed a positive late RSS slope (+255.2 KiB per attempt).
+Neither a retry plateau nor a return plateau was established. Retries
+used single samples with ASan only. Consider the A return run (16 MiB)
+and the B return run with a 1 MiB quarantine. Both had positive late slopes in just five samples. Selection
 alone varied by 5262 KiB in live heap, comparable with the entire late
 return spread. A single sample after each refresh is sensitive to this
 variation.
 
 A disposable positive control lost a 19319-byte array in a joined thread
 before entering selection. The same isolated quit path reported exactly
-one 19319-byte leak and exited 1. The original seven logs cover shutdown
+one 19319-byte leak and exited 1 under ASan. Repeating this check with
+standalone LSan (default runtime options, `LSAN_OPTIONS` unset) reported
+the same leak and exited 23. The original seven logs cover shutdown
 but individual exit codes were not retained for all of them.
 
 ## Repeated samples per return
@@ -106,12 +110,26 @@ the fitted slope over returns 6–10 in KiB per return in parentheses.
 | B ASan | 344586 / 349199 / 349618 (+365.7) | 548632 / 573128 / 586364 (+193.2) | 439876 / 454060 / 467296 (+193.2) |
 | B LSan only | 351132 / 351580 / 350888 (-389.7) | 483704 / 507132 / 511892 (+153.2) | 378352 / 391600 / 396360 (+153.2) |
 
-All four late RSS slopes were positive (+153 to +270 KiB per return)
+To check selection warm-up, repeat each configuration with `MODE=s`
+and `COUNT=76`. Group the 77 consecutive samples into 11 blocks of
+seven. Fit the same slope to the RSS medians of blocks 6–10 (zero-based).
+All four selection controls exited 0 without leak reports. In table order
+the slopes were +88.8, +0.4, +565.2 and +1.2 KiB per block. These match the number
+of selection samples only. They omit time spent playing and reloading.
+The return slopes below include any warm-up and do not measure the
+causal effect of play. B ASan selection alone rose faster than its
+return series in this window. Both standalone LSan selection slopes
+were close to zero.
+
+All four late RSS slopes in the median return runs were positive (+153 to +270 KiB per return)
 and matched the anonymous PSS slopes. The live heap slopes varied in
 sign. Removing ASan reduced the rise from first to tenth return on both
 charts but did not eliminate it. This is evidence of residual resident
 growth over the measured interval. It does not establish indefinite
 growth, a plateau or a client allocation that should have been freed.
+In particular, the longer single-sample B series had a negative late
+slope and finished at 586180 KiB, close to the B ASan median of
+586364 KiB after ten returns.
 
 Standalone LSan still intercepts allocations. Neither build estimates
 a normal release build's absolute footprint. These short series cannot
