@@ -22,6 +22,10 @@ public class ChargeTrace {
     }
 
     ChargeTrace(Path path) throws Exception {
+        this(path, false);
+    }
+
+    ChargeTrace(Path path, boolean widened) throws Exception {
         model = ChartDecoder.getDecoder(path).decode(path);
         BMSPlayerRule.validate(model);
         gauge = new GrooveGauge(model, GrooveGauge.NORMAL, GaugeProperty.SEVENKEYS);
@@ -39,7 +43,9 @@ public class ChargeTrace {
         when(player.getKeyinput()).thenReturn(mock(KeyInputProccessor.class));
         when(resource.getOriginalMode()).thenReturn(model.getMode());
         when(resource.getConfig()).thenReturn(mock(Config.class, RETURNS_DEEP_STUBS));
-        when(resource.getPlayerConfig()).thenReturn(new PlayerConfig());
+        var config = new PlayerConfig();
+        config.setCustomJudge(widened);
+        when(resource.getPlayerConfig()).thenReturn(config);
         when(resource.getPlayMode()).thenReturn(BMSPlayerMode.PLAY);
         when(resource.getConstraint()).thenReturn(new CourseData.CourseDataConstraint[0]);
         judge = new JudgeManager(player);
