@@ -327,9 +327,31 @@ TEST_F(History, SelectionTimingAndIndependentCombo) {
       sqlite3_exec(db, "DROP TABLE attempt_timing", nullptr, nullptr, nullptr),
       SQLITE_OK);
   sqlite3_close(db);
+  std::filesystem::permissions(path, std::filesystem::perms::owner_read);
+  EXPECT_FALSE(totals(path).seconds);
   best = read(path, "chart");
   ASSERT_TRUE(best.ex);
   EXPECT_FALSE(best.ex->timing);
   EXPECT_FALSE(best.combo);
   EXPECT_EQ(best.plays, 2);
+  std::filesystem::permissions(path, std::filesystem::perms::owner_write,
+                               std::filesystem::perm_options::add);
+  auto tied = make(4, 1, scoring::Lamp::Normal);
+  tied.timing->combo = 3;
+  save(path, tied);
+  auto lower = make(3, 0, scoring::Lamp::Normal);
+  lower.timing->combo = 2;
+  save(path, lower);
+  best = read(path, "chart");
+  ASSERT_TRUE(best.ex);
+  EXPECT_EQ(best.ex->id, better.id);
+  EXPECT_FALSE(best.ex->timing);
+  EXPECT_EQ(best.combo, 3);
+  auto other = make(5, 0, scoring::Lamp::Normal);
+  other.rules = "assist-" + other.rules;
+  other.timing->combo = 5;
+  save(path, other);
+  EXPECT_EQ(read(path, "chart").combo, 5);
+  save(path, make(1, 0, scoring::Lamp::Normal));
+  EXPECT_EQ(read(path, "chart").combo, 3);
 }

@@ -941,6 +941,7 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
   EXPECT_EQ(skin.title(), "[Missing] Absent");
   EXPECT_FALSE(skin.highlighted());
   skin.move(1);
+  EXPECT_EQ(skin.title(), "Example");
   skin.open();
   ASSERT_TRUE(skin.confirmed());
   EXPECT_EQ(skin.confirmed()->path, chart);
@@ -1363,4 +1364,40 @@ destination={{id="list",dst=row.dst},{id="title",dst=row.dst}}}
   ++skin.generation;
   skin.move(0);
   EXPECT_FALSE(skin.visible("status"));
+}
+
+TEST_F(SelectionTest, ScoreRateAndRankBoundaries) {
+  std::ofstream(entry()) << R"(
+local row={dst={{x=0,y=0,w=10,h=10}}}
+local skin={type=5,w=100,h=100,songlist={center=0,liston={row},listoff={row}},
+source={{id=1,path="sheet.png"}},text={{id="title",ref=10}},
+value={},destination={{id="title",dst=row.dst}}}
+for i=102,103 do
+  table.insert(skin.value,{id=i,ref=i,src=1,w=100,h=10,divx=10,digit=3})
+  table.insert(skin.destination,{id=i,dst=row.dst})
+end
+for i=200,207 do
+  table.insert(skin.destination,{id="rank"..i,op={i},dst=row.dst})
+end
+return skin
+)";
+  Selection skin(entry());
+  skin.trace.emplace();
+  skin.record.details.emplace(
+      bms::load(fs::path(REFERENCE_DIR) / "taps.bms", 42, true));
+  auto check = [&](int score, int notes, int whole, int fraction, int rank) {
+    skin.record.ex = score;
+    skin.record.details->notes = notes;
+    skin.move(0);
+    ASSERT_EQ(skin.trace->size(), 3);
+    EXPECT_EQ(skin.trace->at(1).value, std::to_string(whole));
+    EXPECT_EQ(skin.trace->at(2).value, std::to_string(fraction));
+    for (int i = 200; i <= 207; ++i)
+      EXPECT_EQ(skin.visible("rank" + std::to_string(i)), i == rank);
+  };
+  check(29, 50, 29, 0, 206);
+  check(14, 9, 77, 77, 201);
+  check(16, 9, 88, 88, 200);
+  check(4, 9, 22, 22, 206);
+  check(3, 9, 16, 66, 207);
 }

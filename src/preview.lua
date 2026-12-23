@@ -259,7 +259,7 @@ local function distribution(f,n)
             if entry and not entry.missing then add(entry.lamp) end
         else
             local chart=level.charts[i]
-            if chart.path then
+            if chart.path and chart.digest then
                 local bar=f.bars[chart.path]
                 if not bar or bar.digest~=chart.digest then
                     if not f.seen[chart.path] and #f.requests<128 then
@@ -319,11 +319,10 @@ local function settings(f)
         refs[420]=score.best>=0 and score.empty or nil
         refs[423],refs[424]=score.early,score.late
         refs[425]=score.best>=0 and score[83]+score[84] or nil
-        local rated=score.best>=0 and data and data[74]>0
-        local rate=rated and score.best/(2*data[74])
-        for i=0,7 do flags[200+i]=rated and math.max(0,math.min(7,8-math.floor(rate*9)))==i or false end
-        refs[102]=rated and math.floor(rate*100) or nil
-        refs[103]=rated and math.floor(rate*10000)%100 or nil
+        local rated=score.best>=0 and data and score.scoreRank
+        for i=0,7 do flags[200+i]=rated==i end
+        refs[102]=rated and score.rateWhole or nil
+        refs[103]=rated and score.rateFraction or nil
     end
     for i=1,7 do indices[300+i]=(f.assist >> (i-1)) & 1 end
     refs[12],refs[310],refs[311]=f.offset,f.speed//100,f.speed%100

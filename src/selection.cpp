@@ -371,7 +371,20 @@ void Selection::update(int step, const char *action, int panel, float x,
       integer("totalClears", skin.totals->clears);
       integer("totalNotes", skin.totals->notes);
     }
-    auto pushScore = [&](const SongRecord &record) {
+    auto pushScore = [&](const SongRecord &record,
+                         const std::optional<SongDetails> &details) {
+      if (record.ex >= 0 && record.ex <= 2000000 && details &&
+          details->notes > 0) {
+        // ScoreDataProperty rounds each operation to Java float before
+        // truncation.
+        float rate = float(record.ex) / (2.f * details->notes);
+        integer("rateWhole", int64_t(rate * 100));
+        integer("rateFraction", int64_t(rate * 10000) % 100);
+        int rank = 0;
+        while (rank < 7 && rate < float(24 - 3 * rank) / 27)
+          ++rank;
+        integer("scoreRank", rank);
+      }
       integer("recordCombo", record.combo);
       integer("early", record.early);
       integer("late", record.late);
@@ -424,7 +437,7 @@ void Selection::update(int step, const char *action, int panel, float x,
       else
         lua_newtable(L);
       flag("missing", !entry.details);
-      pushScore(entry.score);
+      pushScore(entry.score, entry.details);
       flag("fresh", entry.fresh);
       lua_rawseti(L, -2, ++id);
     }
@@ -433,7 +446,7 @@ void Selection::update(int step, const char *action, int panel, float x,
       pushDetails(*skin.record.details);
       lua_setfield(L, -2, "chart");
     }
-    pushScore(skin.record);
+    pushScore(skin.record, skin.record.details);
     integer("generation", skin.generation);
     integer("panel", skin.activePanel);
     integer("mode", v.mode);
