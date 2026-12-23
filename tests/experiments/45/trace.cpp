@@ -170,3 +170,11 @@ TEST(Latency, ResamplingDoesNotExhaustHistory) {
   EXPECT_EQ(trace->history[0].maxFrames, 279u);
   EXPECT_FALSE(trace->formatOverflow);
 }
+
+TEST(Latency, LargeFrameChangeAtConstantRateStartsNewEntry) {
+  auto trace = std::make_unique<audio::LatencyTrace>();
+  trace->format(1, 48000, 256, 48000);
+  trace->format(1, 48000, 1024, 48000);
+  ASSERT_EQ(trace->formats, 2u);
+  EXPECT_EQ(trace->history[1].firstBlock, 2u);
+}

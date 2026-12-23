@@ -89,7 +89,8 @@ struct LatencyTrace {
     if (formats) {
       auto &last = history[formats - 1];
       if (last.numerator == num && last.denominator == den &&
-          last.streamRate == rate) {
+          last.streamRate == rate &&
+          std::max(last.maxFrames, frames) - std::min(last.frames, frames) <= 1) {
         last.frames = std::min(last.frames, frames);
         last.maxFrames = std::max(last.maxFrames, frames);
         return;

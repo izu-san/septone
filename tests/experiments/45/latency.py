@@ -220,9 +220,10 @@ def software(lines, ledger=None, *, diagnostic=False):
     issues = []
     if not result.get("clock", {}).get("within_budget"):
         issues.append("unverified_clock")
-    if not formats or len(formats) != 1:
+    if len(formats) != 1 or formats[0]["max_stream_frames"] - formats[0]["stream_frames"] > 1:
         issues.append("unverified_format")
-    if any(result["counters"].values()):
+    counts = result["counters"]
+    if counts.get("measured_skips", counts["skipped"]) or counts["rejected"] or counts["voice_loss"]:
         issues.append("callback_or_command_loss")
     if ledger is None:
         issues.append("no_ledger")

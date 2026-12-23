@@ -69,6 +69,20 @@ class LatencyTest(unittest.TestCase):
                             "# events=1 dropped=0\n"])
         self.assertEqual(stalled["stall"]["1"]["estimated"]["max_us"], 1100)
         self.assertFalse(stalled["valid"])
+        from workload import schedule
+        ledger = schedule("idle")
+        anchors = [f"# anchor={i},{i},{i}\n" for i in range(0, 510000000001, 1000000000)]
+        samples = []
+        for i, attack in enumerate(ledger):
+            t = attack["at_us"] + 100
+            samples.append(f"{i},1,0,{t},{t+5},0,{t+10},1,{t+15},{t+20},0,256,{i+1},1,"
+                           f"5,{t*1000},{t*1000},{t*1000},{t*1000}\n")
+        lines = anchors + ["# format=1,1,48000,256,48000\n", header] + samples + [
+            "# skipped=1 rejected=0 voice_loss=0 start_us=100 warmup_skips=1\n",
+            "# events=1000 dropped=0\n"]
+        self.assertTrue(software(lines, ledger)["valid"])
+        lines[-2] = lines[-2].replace("warmup_skips=1", "warmup_skips=0")
+        self.assertFalse(software(lines, ledger)["valid"])
         report = data["1"]
         self.assertEqual(report["max_half_width_ns"], 10000)
         self.assertEqual(report["delivery"]["observed"], 1)

@@ -115,3 +115,9 @@ The optional `stall` section groups events by actual renderer sleep windows.
 blocks, frame spread is unavailable. `valid` applies only to software
 trace consistency. Inspect `issues` before using any distributions.
 No software report qualifies physical latency.
+
+One frame of variation within a rate pair is allowed for resampling.
+A wider range begins a new history entry and prevents pooling the run as
+valid. Inspect such changes even during startup. Warmup-only skips remain
+visible and do not invalidate the measured interval. Voice loss and command
+rejection counts are conservative file-wide checks.
