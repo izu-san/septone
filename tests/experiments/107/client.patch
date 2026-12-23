@@ -1,0 +1,73 @@
+diff --git a/src/session.cpp b/src/session.cpp
+index 38aee57..fd5a5a5 100644
+--- a/src/session.cpp
++++ b/src/session.cpp
+@@ -0,0 +1 @@
++#include "sample.hpp"
+@@ -848,0 +850,17 @@ Destination run(SDL_Window *selection, const fs::path &path,
++      if (s.screen == Screen::Result && s.skin.us > attempt.flow.timing.input &&
++          attempt.flow.fade < 0) {
++        if (*std::getenv("MODE") == 'r') {
++          for (int i = 0; i < 7; ++i) {
++            SDL_Delay(100);
++            sample("result", generation);
++          }
++        }
++        // run_window validated the process settings before entering play.
++        bool retry =
++            *std::getenv("MODE") == 'r' &&
++            generation < std::strtoul(std::getenv("COUNT"), nullptr, 10);
++        attempt.flow.edge(s, settings::Key7, false, false, now);
++        attempt.flow.edge(s, settings::Open, false, false, now);
++        attempt.flow.edge(s, retry ? settings::Key7 : settings::Open, true,
++                          false, now);
++      }
+diff --git a/src/window.cpp b/src/window.cpp
+index 30ec129..0bf5dc5 100644
+--- a/src/window.cpp
++++ b/src/window.cpp
+@@ -0,0 +1 @@
++#include "sample.hpp"
+@@ -47,0 +49,13 @@ int run_window(Selection *skin, const char *root,
++  editor.active.view.gauge = 5;
++  int cycles = 0, samples = 0;
++  const char *modeText = std::getenv("MODE");
++  const char *countText = std::getenv("COUNT");
++  if (!skin || !root || !modeText || !countText ||
++      std::string_view(modeText).size() != 1 ||
++      !std::string_view("srmn").contains(*modeText))
++    return 2;
++  char *end = nullptr;
++  long count = std::strtol(countText, &end, 10);
++  if (*end || count < 1 || count > 1000)
++    return 2;
++  char mode = *modeText;
+@@ -143,0 +158,23 @@ int run_window(Selection *skin, const char *root,
++    static Uint64 due = 0;
++    if (SDL_GetTicks() >= due) {
++      due = SDL_GetTicks() + 500;
++      SDL_Event key{};
++      key.type = SDL_EVENT_KEY_DOWN;
++      key.key.scancode = keys[Open];
++      key.key.down = true;
++      if (skin->highlighted()) {
++        sample("select", cycles);
++        if (++samples < 7)
++          continue;
++        samples = 0;
++        if (cycles >= count || (mode == 'r' && cycles)) {
++          __sanitizer_purge_allocator();
++          sample("purged", cycles);
++          key.type = SDL_EVENT_QUIT;
++        } else if (mode == 's')
++          key.type = SDL_EVENT_FIRST;
++        ++cycles;
++      }
++      if (key.type && !SDL_PushEvent(&key))
++        return fail("Push test event");
++    }
+@@ -414 +451 @@ int run_window(Selection *skin, const char *root,
+-            if (play::run(window.get(), row.path, root, source, id,
++            if (mode != 'n' && play::run(window.get(), row.path, root, source, id,
+@@ -446,0 +484 @@ int run_window(Selection *skin, const char *root,
++          due = SDL_GetTicks() + 500;
