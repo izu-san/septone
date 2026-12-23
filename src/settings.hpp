@@ -90,6 +90,8 @@ struct Options {
       SDL_SCANCODE_A,         SDL_SCANCODE_0};
   bool operator==(const Options &) const = default;
   bool visible = true;
+  std::string sink;
+  int bufferFrames = 256;
   int volume = 100;
   int inputMs = 0;
   std::string error() const;
@@ -108,6 +110,9 @@ enum Media {
   InputTiming,
   DisplayTiming,
   GaugeFloor,
+  Sink,
+  Buffer,
+  RetryAudio,
   Axis,
   Direction,
   Travel,
@@ -118,7 +123,8 @@ struct Category {
   const char *name;
   std::span<const int> items;
 };
-std::span<const Category> categories(bool controller = false);
+std::span<const Category> categories(bool controller = false,
+                                     bool audioPage = false);
 const char *caption(int item);
 class Editor {
   std::filesystem::path file;
@@ -148,6 +154,9 @@ class Editor {
 
 public:
   Options active;
+  std::set<std::string> sinks;
+  bool audioPage = false, retryAudio = false;
+  std::string audioStatus, audioClock, audioDelay;
   Devices devices;
   bool controller = false;
   SDL_JoystickID current() const;
@@ -176,8 +185,15 @@ public:
   void blur();
   void press(SDL_Scancode, bool shift = false);
   std::optional<int> editingTiming() const { return timing; }
+  size_t tab() const {
+    return controller ? 5 + section : audioPage ? 4 : section;
+  }
+  void selectTab(size_t);
+  void clickTab(float x, float y, int width, int height);
   size_t category() const { return section; }
-  int selected() const { return categories(controller)[section].items[row]; }
+  int selected() const {
+    return categories(controller, audioPage)[section].items[row];
+  }
   const Options &values() const { return draft.value(); }
   const std::string &status() const {
     return message.empty() ? warning : message;

@@ -120,27 +120,39 @@ struct Prism {
     box(0, 67, 210, 413, panel);
     box(210, 67, 1, 413, divider);
     label(27, 106, 162, 12, "CATEGORIES", secondary, true);
-    label(28, 442, 158, 15,
-          editor.guiding()    ? "Quick setup"
-          : editor.controller ? "F3   Keyboard"
-                              : "F3   Controller",
-          focus, true);
-    int y = 145;
-    size_t index = 0;
-    for (auto category : categories(editor.controller)) {
-      bool current = index == editor.category();
+    constexpr const char *tabs[] = {
+        "Song selection", "Keyboard keys",     "Commands",        "Playback",
+        "Audio",          "Controller system", "Controller keys", "Turntable"};
+    int y = 135;
+    for (size_t index = 0; index < std::size(tabs); ++index, y += 44) {
+      bool current = index == editor.tab();
       if (current) {
-        box(14, y - 23, 182, 44, section, 6);
-        box(14, y - 13, 3, 24, focus, 1.5);
+        box(14, y - 21, 182, 42, section, 6);
+        box(14, y - 12, 3, 24, focus, 1.5);
       }
-      label(28, y + 4, 24, 13, std::format("{:02}", ++index),
+      label(27, y + 4, 22, 13, std::format("{:02}", index + 1),
             current ? focus : secondary, true);
-      label(60, y + 5, 132, 16, category.name, current ? text : secondary,
+      label(53, y + 5, 139, 15, tabs[index], current ? text : secondary,
             current);
-      y += 48;
     }
   }
+  static std::string shorten(const std::string &name, size_t limit) {
+    if (SDL_utf8strlen(name.c_str()) <= limit)
+      return name;
+    const char *start = name.c_str(), *end = start + name.size();
+    for (size_t i = 0; i < limit / 2; i++) {
+      SDL_StepUTF8(&start, nullptr);
+      SDL_StepBackUTF8(name.c_str(), &end);
+    }
+    return std::string(name.c_str(), start) + "…" + end;
+  }
   std::string value(int id) const {
+    if (id == Sink)
+      return draft.sink.empty() ? "System default" : draft.sink;
+    if (id == Buffer)
+      return std::to_string(draft.bufferFrames) + " frames";
+    if (id == RetryAudio)
+      return "Retry";
     if (id >= Axis) {
       auto c = draft.calibration();
       switch (id) {
@@ -188,7 +200,8 @@ struct Prism {
     return draft.label(id);
   }
   void list() {
-    auto group = categories(editor.controller)[editor.category()];
+    auto group =
+        categories(editor.controller, editor.audioPage)[editor.category()];
     label(239, 115, 208, 28, group.name, text, true);
     box(544, 94, 1, 360, divider);
     for (size_t i = 0; i < group.items.size(); ++i) {
@@ -204,8 +217,10 @@ struct Prism {
         line(247, y, -4, 4, onFocus, 2);
       } else if (i + 1 < group.items.size() && group.items[i + 1] != item)
         box(240, y + 19, 276, 1, divider);
-      auto key = value(id);
+      auto key = id == Sink ? shorten(value(id), 14) : value(id);
       double w = key != "—" && key.size() > 2 ? 68 : 40;
+      if (id == Sink || id == Buffer)
+        w = 150;
       if (id >= LaneCover && id <= DisplayTiming)
         w = 104;
       label(259, y + 6, 240 - w, 17, caption(id), current ? onFocus : text,
@@ -323,6 +338,24 @@ struct Prism {
         label(568, 445, 358, 14,
               "Adjust the axis and sensitivity in Turntable.", secondary);
       }
+      return;
+    }
+    if (item >= Sink && item <= RetryAudio) {
+      label(568, 111, 350, 12, "LIVE OUTPUT   /   PIPEWIRE", secondary, true);
+      label(584, 169, 326, 18, editor.audioStatus,
+            editor.audioStatus == "Playing" ? text : warning, true);
+      label(584, 208, 326, 15, editor.audioClock, text);
+      label(584, 238, 326, 15, editor.audioDelay, text);
+      label(584, 288, 326, 15, "Request   48000 Hz / " + value(Buffer),
+            secondary);
+      label(568, 352, 350, 16, shorten(value(Sink), 36), text, true);
+      label(568, 395, 350, 15,
+            item == RetryAudio
+                ? "Enter refreshes outputs and retries saved settings."
+                : "Enter cycles and saves the selection.",
+            secondary);
+      label(568, 432, 350, 15, "Choose System default to reset routing.",
+            secondary);
       return;
     }
     if (item >= Key1 && item <= Scratch)

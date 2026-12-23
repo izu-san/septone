@@ -441,3 +441,22 @@ TEST(Audio, MemoryHeadroom) {
   EXPECT_EQ(available(), 0);
   fs::remove_all(proc);
 }
+TEST(Audio, OutputHealth) {
+  EXPECT_EQ(health(false, 0, 100, 5100), Health::Starting);
+  EXPECT_EQ(health(false, 0, 100, 5101), Health::Stalled);
+  EXPECT_EQ(health(false, 100, 50, 600), Health::Live);
+  EXPECT_EQ(health(false, 100, 50, 601), Health::Waiting);
+  EXPECT_EQ(health(false, 100, 50, 5101), Health::Stalled);
+  EXPECT_EQ(health(true, 5100, 50, 5101), Health::Failed);
+  EXPECT_EQ(health(false, 5101, 50, 5101), Health::Live);
+}
+TEST(Audio, RenegotiationPreservesProgress) {
+  OutputSnapshot current{48000, 48000, 128, 9990, 2667};
+  current.resetFormat();
+  EXPECT_EQ(current.rate, 0u);
+  EXPECT_EQ(current.graph, 0u);
+  EXPECT_EQ(current.quantum, 0u);
+  EXPECT_EQ(current.delayUs, 0);
+  EXPECT_EQ(current.state(false, 0, 10001), Health::Waiting);
+  EXPECT_EQ(current.state(false, 0, 14991), Health::Stalled);
+}

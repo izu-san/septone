@@ -12,6 +12,7 @@
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <cstdio>
+#include <format>
 #include <memory>
 #include <optional>
 
@@ -45,6 +46,16 @@ int run_window(Selection *skin, const char *root,
 
   audio::Sounds sounds;
   std::optional<audio::Output<audio::Sounds>> output;
+  auto openOutput = [&] {
+    editor.audioStatus = "Connecting";
+    try {
+      output.emplace(sounds).open(editor.active.sink,
+                                  editor.active.bufferFrames);
+    } catch (const std::exception &) {
+      output.reset();
+      editor.audioStatus = "Output unavailable. Retry.";
+    }
+  };
   auto selectionMusic = [&] {
     if (!root)
       return;
@@ -52,7 +63,7 @@ int run_window(Selection *skin, const char *root,
       std::mt19937 rng(std::random_device{}());
       sounds.master = editor.active.volume;
       audio::Sounds fresh;
-      bool available = fresh.load(root, rng);
+      fresh.load(root, rng);
       // Without PW_STREAM_FLAG_RT_PROCESS, process runs on this thread loop.
       if (output) {
         pw_thread_loop_lock(output->loop);
@@ -65,10 +76,11 @@ int run_window(Selection *skin, const char *root,
       sounds.play(audio::Select);
       if (output)
         pw_thread_loop_unlock(output->loop);
-      else if (available)
-        output.emplace(sounds).open();
+      else
+        openOutput();
     } catch (const std::exception &e) {
       output.reset();
+      editor.audioStatus = "Scene audio unavailable. Retry.";
       std::fprintf(stderr, "Scene sounds unavailable: %s\n", e.what());
     }
   };
@@ -109,10 +121,68 @@ int run_window(Selection *skin, const char *root,
   };
   Turntable wheel;
   std::string problem;
+  bool inAudio = false, discoveryFailed = false;
+  auto monitorAudio = [&] {
+    bool visible = editor.open() && editor.audioPage;
+    if ((visible && !inAudio) || editor.retryAudio) {
+      editor.sinks.clear();
+      discoveryFailed = false;
+      try {
+        for (auto &[name, serial] : audio::discover())
+          if (!serial.empty() && name.size() <= 255)
+            editor.sinks.insert(name);
+      } catch (const std::exception &) {
+        discoveryFailed = true;
+      }
+    }
+    inAudio = visible;
+    if (editor.retryAudio) {
+      editor.retryAudio = false;
+      output.reset();
+      openOutput();
+    }
+    editor.audioClock = "Rate and quantum unavailable";
+    editor.audioDelay = "Delay unavailable";
+    if (!output)
+      return true;
+    auto info = output->read();
+    auto state = info.state(output->failed, output->opened, SDL_GetTicks());
+    switch (state) {
+    case audio::Health::Failed:
+      editor.audioStatus = "Disconnected. Retry.";
+      break;
+    case audio::Health::Stalled:
+      editor.audioStatus = "Output stalled. Retry.";
+      break;
+    case audio::Health::Starting:
+      editor.audioStatus = "Connecting";
+      return false;
+    case audio::Health::Waiting:
+      editor.audioStatus = "Waiting for audio";
+      return false;
+    case audio::Health::Live:
+      editor.audioStatus =
+          discoveryFailed               ? "Scan failed. Retry."
+          : !info.quantum || !info.rate ? "Negotiating"
+          : info.quantum != unsigned(editor.active.bufferFrames) ||
+                  info.graph != 48000
+              ? "Graph differs from request"
+              : "Playing";
+      if (info.rate && info.graph && info.quantum)
+        editor.audioClock = std::format("PCM {} Hz   Graph {} Hz / {} frames",
+                                        info.rate, info.graph, info.quantum);
+      editor.audioDelay =
+          std::format("Estimated delay   {:.2f} ms", info.delayUs / 1000.);
+      return false;
+    }
+    output.reset();
+    return true;
+  };
   auto refresh = [&] {
     sounds.master = editor.active.volume;
     if (!skin)
       return present(window.get());
+    bool inactive = monitorAudio();
     history::Lines lines{};
     std::string heading;
     if (editor.open())
@@ -125,7 +195,9 @@ int run_window(Selection *skin, const char *root,
     }
     return SDL_SetWindowTitle(window.get(),
                               ("Septone - " + skin->title()).c_str()) &&
-           preview->present(*skin, lines, heading, editor.footer());
+           preview->present(*skin, lines, heading,
+                            inactive ? "Audio inactive. F2   Audio   Reconnect"
+                                     : editor.footer());
   };
   if (skin)
     showPanel();
@@ -162,6 +234,14 @@ int run_window(Selection *skin, const char *root,
           return fail("Animate selection");
       }
       if (!SDL_WaitEventTimeout(&event, 16))
+        continue;
+    } else if (editor.open() && editor.audioPage) {
+      if (SDL_GetTicks() - lastDraw >= 250) {
+        if (!refresh())
+          return fail("Refresh audio");
+        lastDraw = SDL_GetTicks();
+      }
+      if (!SDL_WaitEventTimeout(&event, 250))
         continue;
     } else if (monitorDirty) {
       if (!SDL_WaitEventTimeout(&event, 33))
@@ -273,6 +353,17 @@ int run_window(Selection *skin, const char *root,
     if (skin && event.type == SDL_EVENT_MOUSE_MOTION &&
         event.motion.windowID == focus.window) {
       skin->pointer = pointer(event.motion.x, event.motion.y);
+    }
+    if (skin && editor.open() && event.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
+        event.button.windowID == focus.window &&
+        event.button.button == SDL_BUTTON_LEFT &&
+        focus.accepts(event, returnedAt)) {
+      int w, h;
+      if (SDL_GetWindowSize(window.get(), &w, &h))
+        editor.clickTab(event.button.x, event.button.y, w, h);
+      if (!refresh())
+        return fail("Select settings category");
+      continue;
     }
     if (skin && !editor.open() && event.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
         event.button.windowID == focus.window &&
@@ -428,8 +519,8 @@ int run_window(Selection *skin, const char *root,
                 problem = "Replay unavailable, incompatible or out of sync.";
               else if (reason == "Play requires X11")
                 problem = "Start with X11 or XWayland enabled.";
-              else if (reason == "PipeWire playback unavailable")
-                problem = "Check the PipeWire output and try again.";
+              else if (reason.contains("PipeWire"))
+                problem = "Audio unavailable. F2   Audio   Reconnect.";
               else if (reason == "Cannot render play stage")
                 problem = "Check the play skin and its image files.";
               else
