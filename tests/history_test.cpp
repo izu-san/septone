@@ -327,15 +327,28 @@ TEST_F(History, SelectionTimingAndIndependentCombo) {
       sqlite3_exec(db, "DROP TABLE attempt_timing", nullptr, nullptr, nullptr),
       SQLITE_OK);
   sqlite3_close(db);
-  std::filesystem::permissions(path, std::filesystem::perms::owner_read);
+
   EXPECT_FALSE(totals(path).seconds);
   best = read(path, "chart");
   ASSERT_TRUE(best.ex);
   EXPECT_FALSE(best.ex->timing);
   EXPECT_FALSE(best.combo);
   EXPECT_EQ(best.plays, 2);
-  std::filesystem::permissions(path, std::filesystem::perms::owner_write,
-                               std::filesystem::perm_options::add);
+  // Even a privileged CI process must leave legacy databases untouched.
+  {
+    ASSERT_EQ(sqlite3_open_v2(path.c_str(), &db, SQLITE_OPEN_READONLY, nullptr),
+              SQLITE_OK);
+    std::unique_ptr<sqlite3, decltype(&sqlite3_close)> reader(db,
+                                                              sqlite3_close);
+    sqlite3_stmt *stmt = nullptr;
+    ASSERT_EQ(sqlite3_prepare_v2(
+                  db, "SELECT 1 FROM sqlite_master WHERE name='attempt_timing'",
+                  -1, &stmt, nullptr),
+              SQLITE_OK);
+    std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> query(
+        stmt, sqlite3_finalize);
+    EXPECT_EQ(sqlite3_step(stmt), SQLITE_DONE);
+  }
   auto tied = make(4, 1, scoring::Lamp::Normal);
   tied.timing->combo = 3;
   save(path, tied);
@@ -351,7 +364,42 @@ TEST_F(History, SelectionTimingAndIndependentCombo) {
   other.rules = "assist-" + other.rules;
   other.timing->combo = 5;
   save(path, other);
+  // read() selects the latest completed attempt's rules.
   EXPECT_EQ(read(path, "chart").combo, 5);
   save(path, make(1, 0, scoring::Lamp::Normal));
   EXPECT_EQ(read(path, "chart").combo, 3);
+}
+
+TEST_F(History, OrphanTimingConflictRollsBack) {
+  auto record = make(3, 0, scoring::Lamp::Normal);
+  record.timing->combo = 3;
+  save(path, record);
+  sqlite3 *raw = nullptr;
+  ASSERT_EQ(sqlite3_open(path.c_str(), &raw), SQLITE_OK);
+  std::unique_ptr<sqlite3, decltype(&sqlite3_close)> db(raw, sqlite3_close);
+  ASSERT_EQ(
+      sqlite3_exec(raw, "DELETE FROM attempts", nullptr, nullptr, nullptr),
+      SQLITE_OK);
+  for (bool timed : {true, false}) {
+    if (!timed)
+      record.timing.reset();
+    try {
+      save(path, record);
+      FAIL() << "Expected a conflict";
+    } catch (const std::runtime_error &e) {
+      EXPECT_STREQ(e.what(), "Conflicting attempt ID");
+    }
+    EXPECT_EQ(totals(path).plays, 0);
+    sqlite3_stmt *stmt = nullptr;
+    ASSERT_EQ(sqlite3_prepare_v2(raw, "SELECT combo FROM attempt_timing", -1,
+                                 &stmt, nullptr),
+              SQLITE_OK);
+    std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> query(
+        stmt, sqlite3_finalize);
+    ASSERT_EQ(sqlite3_step(stmt), SQLITE_ROW);
+    EXPECT_EQ(sqlite3_column_int(stmt, 0), 3);
+    EXPECT_EQ(sqlite3_step(stmt), SQLITE_DONE);
+  }
+  save(path, make(1, 0, scoring::Lamp::Normal));
+  EXPECT_EQ(totals(path).plays, 1);
 }

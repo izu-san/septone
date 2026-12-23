@@ -373,6 +373,7 @@ void Selection::update(int step, const char *action, int panel, float x,
     }
     auto pushScore = [&](const SongRecord &record,
                          const std::optional<SongDetails> &details) {
+      // Match the EX ceiling enforced by history::read.
       if (record.ex >= 0 && record.ex <= 2000000 && details &&
           details->notes > 0) {
         // ScoreDataProperty rounds each operation to Java float before

@@ -293,13 +293,16 @@ Summary save(const fs::path &path, const Record &r) {
       "INTEGER NOT NULL, early INTEGER NOT NULL, late INTEGER NOT NULL, "
       "seconds INTEGER NOT NULL)");
   if (added && r.timing) {
-    Statement timing(db, "INSERT INTO attempt_timing VALUES(?,?,?,?,?)");
+    Statement timing(db, "INSERT INTO attempt_timing VALUES(?,?,?,?,?) ON "
+                         "CONFLICT(id) DO NOTHING");
     timing.bind(1, r.id);
     timing.bind(2, r.timing->combo);
     timing.bind(3, r.timing->early);
     timing.bind(4, r.timing->late);
     timing.bind(5, r.timing->seconds);
     timing.next();
+    if (!sqlite3_changes(db.handle.get()))
+      throw std::runtime_error("Conflicting attempt ID");
   }
   Statement find(db,
                  "SELECT a.*, t.combo, t.early, t.late, t.seconds FROM "

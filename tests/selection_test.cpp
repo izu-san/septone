@@ -1400,4 +1400,26 @@ return skin
   check(16, 9, 88, 88, 200);
   check(4, 9, 22, 22, 206);
   check(3, 9, 16, 66, 207);
+  auto blank = [](Selection &scene) {
+    EXPECT_FALSE(scene.visible("102"));
+    EXPECT_FALSE(scene.visible("103"));
+    for (int i = 200; i <= 207; ++i)
+      EXPECT_FALSE(scene.visible("rank" + std::to_string(i)));
+  };
+  auto details = *skin.record.details;
+  skin.record.details->notes = 0;
+  skin.move(0);
+  blank(skin);
+  auto file = root / "catalog";
+  std::ofstream(file)
+      << "Pack\tLevel\tRated\nPack\tLevel\tUnplayed\nPack\tLevel\tAbsent\n";
+  Selection indexed(entry(), file, {},
+                    {.folderDepth = 2,
+                     .catalog = {{details, false, {.ex = 16}}, {details}, {}}});
+  EXPECT_TRUE(indexed.visible("rank200"));
+  EXPECT_TRUE(indexed.visible("102"));
+  indexed.move(1);
+  blank(indexed);
+  indexed.move(1);
+  blank(indexed);
 }
