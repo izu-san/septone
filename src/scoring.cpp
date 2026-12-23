@@ -181,7 +181,8 @@ struct Replay {
       update(score.levels, gain ? Grade::Great : Grade::Bad, score.rules.total,
              score.count, .5f);
       score.shift();
-      score.result.ticks.push_back({next, score.levels, score.active});
+      score.result.ticks.push_back(
+          {next, score.levels, score.active, score.result.trace.size()});
     }
   }
   void startBody(size_t i, int64_t time) {
@@ -375,6 +376,15 @@ void Live::advance(int64_t time) {
     r.expire(r.deadlines[state->next++]);
   r.sustain(time);
   r.score.result.lamp = r.score.lamp();
+}
+void Live::mine(int64_t time, double damage) {
+  auto &score = state->replay.score;
+  for (size_t i = 0; i < score.levels.size(); ++i)
+    score.levels[i] = std::max(floorValue[i], score.levels[i] - float(damage));
+  score.shift();
+  score.result.ticks.push_back(
+      {time, score.levels, score.active, score.result.trace.size()});
+  score.result.lamp = score.lamp();
 }
 std::optional<size_t> Live::passing(int lane) const {
   const auto &body = state->replay.lanes.at(lane).body;

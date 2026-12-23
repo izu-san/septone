@@ -56,6 +56,7 @@ struct Tick {
   int64_t time;
   std::array<float, 6> levels;
   Gauge active;
+  size_t judgments; // Trace size when this gauge update was applied.
 };
 struct Result {
   std::vector<Outcome> trace;
@@ -74,6 +75,7 @@ public:
   Live(std::span<const Note>, Rules);
   ~Live();
   void advance(int64_t);
+  void mine(int64_t time, double damage);
   void input(Edge, bool otherHeld = false);
   bool holdingScratch() const;
   std::optional<size_t> passing(int lane) const;

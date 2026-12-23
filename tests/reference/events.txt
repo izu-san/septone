@@ -1,0 +1,11 @@
+1000000 10.0 240.0 250000 2.0 hidden.wav
+1750000
+mine.wav
+hidden.wav
+1000000 10.0
+mine.wav
+hidden.wav
+800000 10.0
+hidden.wav
+-1 20.0
+null 120.0 0 1.0

@@ -28,6 +28,10 @@ struct Timeline {
   std::array<std::vector<Cue>, 3> tracks;
   int64_t finish = 0;
   size_t judgments = 0;
+  enum class Sound { Head, Hidden, Mine };
+  std::array<std::map<int64_t, Sound>, 8> assignments;
+  std::vector<bms::LaneEvent> mines;
+  bool hasMines = false;
   bool hasHolds = false, variableSpeed = false;
   bool assisted(int mode, int flags) const;
   struct Segment {
@@ -37,6 +41,12 @@ struct Timeline {
   std::vector<Segment> scroll;
   std::array<double, 5> base{};
   const Segment &segment(int64_t) const;
+  struct Rate {
+    int64_t time;
+    double multiplier, bars, position;
+  };
+  std::vector<Rate> rates;
+  double musicalDistance(int64_t) const;
   double distance(int64_t) const;
   explicit Timeline(const bms::Chart &, int assist = 0);
   Frame at(int64_t now, std::optional<int64_t> miss) const;

@@ -71,7 +71,16 @@ struct Tempo {
   double bpm; // Zero during a STOP.
   bool operator==(const Tempo &) const = default;
 };
+struct LaneEvent {
+  int64_t time;
+  int lane, sound;
+  double damage; // Zero denotes a hidden assignment.
+  bool operator==(const LaneEvent &) const = default;
+};
 struct Chart {
+  std::vector<LaneEvent> events;
+  std::vector<std::pair<int64_t, double>> rates;
+  void validateEvents();
   std::vector<Tempo> tempo;
   ChartRules rules;
   std::vector<std::pair<int64_t, std::optional<int64_t>>> times;

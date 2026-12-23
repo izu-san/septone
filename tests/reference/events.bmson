@@ -1,0 +1,11 @@
+{
+  "version":"1.0.0",
+  "info":{"title":"Lane events","mode_hint":"beat-7k","resolution":240,"init_bpm":120},
+  "lines":[{"y":0},{"y":960}],
+  "bpm_events":[{"y":480,"bpm":240}],
+  "stop_events":[{"y":480,"duration":240}],
+  "scroll_events":[{"y":480,"rate":2}],
+  "sound_channels":[{"name":"tap.wav","notes":[{"x":7,"y":960}]}],
+  "key_channels":[{"name":"hidden.wav","notes":[{"x":1,"y":480}]}],
+  "mine_channels":[{"name":"mine.wav","notes":[{"x":2,"y":480,"damage":10}]}]
+}

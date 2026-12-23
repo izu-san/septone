@@ -182,15 +182,21 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
       if (s.displayedGraph)
         s.graph = *s.displayedGraph;
       int active = initial == Screen::Result ? s.graph
+                   : s.gaugeTick             ? int(s.gaugeTick->active)
                    : s.last                  ? int(s.last->active)
                                              : s.options.view.gauge;
-      int gauge = s.last ? int(s.last->levels[active]) : active < 3 ? 20 : 100;
+      int gauge = s.gaugeTick  ? int(s.gaugeTick->levels[active])
+                  : s.last     ? int(s.last->levels[active])
+                  : active < 3 ? 20
+                               : 100;
       auto frame = s.skin;
       frame.ex = ex;
       frame.clear = s.lamp != scoring::Lamp::Failed;
       frame.scratch = (s.held & 128) != 0;
       frame.combo = s.last ? s.last->combo : 0;
-      frame.gauge = s.last ? s.last->levels[active] : gauge;
+      frame.gauge = s.gaugeTick ? s.gaugeTick->levels[active]
+                    : s.last    ? s.last->levels[active]
+                                : gauge;
       frame.gaugeType = active;
       frame.notes = t.judgments;
       const auto &view = s.options.view;
@@ -299,7 +305,7 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
         auto first = std::ranges::lower_bound(t.notes, display, {},
                                               &scoring::Note::start);
         // Include holds whose heads have passed the line.
-        auto note = [&](const scoring::Note &n) {
+        auto note = [&](const scoring::Note &n, bool mine = false) {
           auto i = mapping[n.lane];
           auto &lane = items.at("lane" + number(i + 1));
           auto y = [&](int64_t time) {
@@ -327,6 +333,10 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
             target.draw(sheet, e);
           };
           auto bottom = y(n.start);
+          if (mine) {
+            tile("mine", bottom);
+            return;
+          }
           if ((v.assist & 16) && s.last &&
               s.last->note == size_t(&n - t.notes.data()) &&
               items.contains("processed" + number(i + 1))) {
@@ -366,6 +376,10 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
           } else
             tile("note", bottom);
         };
+        for (auto it = std::ranges::lower_bound(t.mines, display, {},
+                                                &bms::LaneEvent::time);
+             it != t.mines.end() && offset(it->time) <= 1; ++it)
+          note({it->lane, it->time}, true);
         if (passed > first) {
           passed = t.notes.begin();
           holds = {};
