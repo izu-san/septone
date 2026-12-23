@@ -684,3 +684,156 @@ TEST(Reference, RetryRoutes) {
           }
         }
 }
+
+TEST(Autoplay, ChargeAndScratch) {
+  for (auto file : {"charge.bms", "charge.bmson", "cn.bms", "cn.bmson"}) {
+    SCOPED_TRACE(file);
+    auto chart = bms::load(directory / file, 0, true);
+    play::Timeline t(chart, 0, true);
+    auto mapping = bms::layout(bms::Mode::Mirror, 0);
+    audio::Song song;
+    std::array<float, 2> clip{.5f, .5f};
+    for (auto [time, i, tail] : t.actions)
+      song.keys[t.notes[i].lane + 8 * tail][time].push_back(clip);
+    play::scheduleAutoplay(song, t);
+    play::Attempt a(t, song, mapping, {.gauge = 2});
+    std::vector<float> pcm(2 * 48001 * 4);
+    a.engine.mix(pcm, 0);
+    for (auto [time, i, tail] : t.actions)
+      EXPECT_EQ(pcm[2 * audio::frame(time)], .5f);
+    a.button(settings::Scratch, true, 1);
+    a.input(6, true, 2);
+    a.tick(499999);
+    EXPECT_EQ(a.view.held, 0u);
+    a.tick(500000);
+    EXPECT_TRUE(a.view.activeHold(6, 0));
+    a.view.skin.us = 2500000;
+    a.tick(2500000);
+    EXPECT_TRUE(a.view.activeHold(7, 1));
+    a.view.skin.us = 3500000;
+    a.tick(3500000);
+    EXPECT_FALSE(a.view.activeHold(7, 1));
+    EXPECT_EQ(a.view.held, 128u);
+    a.view.skin.us += 80999;
+    a.tick(3580999);
+    EXPECT_EQ(a.view.held, 128u);
+    ++a.view.skin.us;
+    a.tick(3581000);
+    EXPECT_EQ(a.view.held, 0u);
+    a.tick(4000000);
+    ASSERT_EQ(a.result().trace.size(), 5u);
+    int combo = 0;
+    for (auto &hit : a.result().trace) {
+      EXPECT_EQ(hit.grade, scoring::Grade::PG);
+      EXPECT_EQ(hit.offset, 0);
+      EXPECT_EQ(hit.ex, 2 * ++combo);
+      int level = t.notes.front().type == bms::Hold::HCN && combo > 1
+                      ? 10000
+                      : std::min(10000, 2000 + 2080 * combo);
+      EXPECT_EQ(std::lround(hit.levels[2] * 100), level);
+    }
+  }
+}
+
+TEST(Autoplay, TrailingMusicAndReset) {
+  auto chart = bms::parse(
+      "#BPM 120\n#LNMODE 1\n#WAV01 head.wav\n#WAV02 "
+      "end.wav\n#00051:00010002\n#00156:00010002\n#00219:01\n#00401:01\n",
+      0, true);
+  play::Timeline t(chart, 0, true), manual(chart);
+  EXPECT_EQ(t.finish, 13000000);
+  EXPECT_EQ(manual.finish, 9000000);
+  auto map = bms::layout(bms::Mode::Normal, 0);
+  audio::Song song;
+  play::Attempt a(t, song, map);
+  std::array<float, 2> out{};
+  a.engine.mix(out, 0);
+  a.tick(13000999);
+  ASSERT_EQ(a.result().trace.size(), 3u);
+  EXPECT_EQ(a.result().trace.back().ex, 6);
+  EXPECT_FALSE(a.flow.closing);
+  a.flow.edge(a.view, settings::Start, true, false, 13000999);
+  EXPECT_EQ(a.flow.advance(a.view, 13000999), play::Command::Leave);
+  a.tick(13001000);
+  EXPECT_TRUE(a.flow.closing);
+  EXPECT_EQ(a.view.screen, play::Screen::Game);
+  play::Attempt ordinary(manual, song, map);
+  ordinary.engine.mix(out, 0);
+  EXPECT_EQ(ordinary.view.held, 0u);
+  EXPECT_FALSE(ordinary.view.skin.autoplay);
+  ordinary.input(0, true, 500000);
+  ordinary.tick(600000);
+  EXPECT_TRUE(ordinary.view.activeHold(0, 0));
+  ordinary.tick(9030000);
+  EXPECT_EQ(ordinary.view.screen, play::Screen::Result);
+}
+
+TEST(Autoplay, SpeedAndCancel) {
+  auto chart = bms::load(directory / "taps.bms", 0, true);
+  play::Timeline t(chart, 0, true);
+  audio::Song song;
+  play::Attempt a(t, song, bms::layout(bms::Mode::Normal, 0));
+  std::array<float, 96> out{};
+  auto key = [&](SDL_Scancode code, bool down = true) {
+    SDL_Event e{};
+    e.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+    e.key.scancode = code;
+    e.key.down = down;
+    return play::dispatch(a, e, 0, 0);
+  };
+  key(SDL_SCANCODE_4);
+  key(SDL_SCANCODE_1);
+  a.engine.mix(out, 0);
+  key(SDL_SCANCODE_1, false);
+  a.engine.mix(out, 1000);
+  key(SDL_SCANCODE_2);
+  a.engine.mix(out, 2000);
+  key(SDL_SCANCODE_2, false);
+  key(SDL_SCANCODE_3);
+  a.engine.mix(out, 3000);
+  a.blur(4000);
+  a.engine.mix(out, 4000);
+  EXPECT_EQ(a.engine.songTime(800), 200);
+  EXPECT_EQ(a.engine.songTime(1000), 250);
+  EXPECT_EQ(a.engine.songTime(1500), 1750);
+  EXPECT_EQ(a.engine.songTime(2000), 3250);
+  EXPECT_EQ(a.engine.songTime(3000), 3750);
+  EXPECT_EQ(a.engine.songTime(4000), 5750);
+  EXPECT_EQ(a.engine.songTime(5000), 6750);
+  EXPECT_EQ(key(a.view.options.keys[settings::Leave]), play::Command::Leave);
+  a.flow.edge(a.view, settings::Start, true, false, 0);
+  a.flow.edge(a.view, settings::Select, true, false, 0);
+  a.flow.advance(a.view, 0);
+  EXPECT_EQ(a.flow.advance(a.view, 1000001), play::Command::Leave);
+}
+
+TEST(Autoplay, BackgroundAndMine) {
+  auto chart = bms::parse(
+      "#BPM 120\n#00019:01\n#001D1:01\n#00204:01\n#00307:02\n#00406:03\n", 0,
+      true);
+  play::Timeline t(chart, 0, true);
+  EXPECT_EQ(t.finish, 11000000);
+  audio::Song song;
+  play::Attempt a(t, song, bms::layout(bms::Mode::Normal, 0));
+  std::array<float, 96> block{};
+  a.key(SDL_SCANCODE_4, true, 0);
+  a.engine.mix(block, 0);
+  a.input(0, true, 666666);
+  a.tick(1999999);
+  EXPECT_FALSE(t.at(a.view.now, {})[1]);
+  a.tick(2000000);
+  auto cues = t.at(a.view.now, {});
+  ASSERT_TRUE(cues[0]);
+  ASSERT_TRUE(cues[1]);
+  EXPECT_EQ(cues[0]->id, 1u);
+  EXPECT_EQ(cues[1]->id, 2u);
+  EXPECT_TRUE(a.result().ticks.empty());
+  EXPECT_EQ(a.result().trace.size(), 1u);
+  a.view.options.visible = false;
+  a.view.options.view.autoBga = true;
+  std::mt19937 rng;
+  play::RetrySeeds seeds{};
+  play::restart(a.view, seeds, play::Command::Play, false, false, rng);
+  EXPECT_FALSE(a.view.hidden);
+  EXPECT_TRUE(a.view.skin.autoplay);
+}

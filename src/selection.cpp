@@ -563,6 +563,7 @@ void Selection::update(int step, const char *action, int panel, float x,
     number("progress", f.progress);
     const auto &stats = f.statistics;
     flag("restarted", f.restarted);
+    flag("autoplay", f.autoplay);
     if (f.notes > 0) {
       int64_t remaining = f.notes;
       for (int i = 0; i < 5; ++i)

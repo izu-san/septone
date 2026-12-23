@@ -1119,6 +1119,7 @@ if playing or result or deciding then
     end
     return function(f)
         settings(f)
+        if playing then flags[32], flags[33] = not f.autoplay, f.autoplay end
         flags[90],flags[91]=f.clear,not f.clear
         refs[74],refs[75]=f.notes,f.maxCombo
         if playing or result then

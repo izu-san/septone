@@ -1,0 +1,19 @@
+# Single-song autoplay (#72)
+
+Compare beatoraja e58f5f889784d3efd5891bb98b1e1615f5faed30, select/MusicSelectKeyProperty and MusicSelectInputProcessor, play/BMSPlayer, JudgeManager and ControlInputProcessor, AudioConfig and BMSModel. Limit scope to the existing seven-key single-song route. Folder playlists, practice and replay are excluded.
+
+Key 5 on a song launches autoplay through Decide. Preserve folder and panel actions. Keep mode attempt-local. Ignore manual lane input in play, including scratch and mines. At chart microseconds, play assigned heads and judge perfect, hold LN to its end for one judgment, judge both CN/HCN endpoints and play their end sounds, sustain HCN and reverse scratch charges. Show automatic presses through 80 ms and while holding. Use normal BGM and BGA schedules including automatic BGA visibility. Held number keys 1 through 4 in priority order select 25, 50, 200 and 300 percent, otherwise 100. Advance song time continuously and scale audio pitch with speed. Reset on focus loss.
+
+Compare trailing BGM against ordinary last-note play. Autoplay includes hidden notes, BGM, base and layer changes in its last event. Finish after that millisecond plus 5000 ms. Escape and the system button chord cancel. After all judgments, either system button cancels even during trailing BGM. Return to selection without result, retry, score or best updates on finish or cancellation. Failure must never fall through to ordinary play. Start the next manual play with fresh inputs, speed, media and judgment state.
+
+Check deterministic event traces, speed transitions and media scheduling, selection and cancellation, temporary history and subsequent ordinary play. Exercise local charts and skins under isolation. Keep the JVM outside the runtime.
+
+Use strict song milliseconds > last event onset ms + 5000 regardless of sample length. Use scene milliseconds for the >80 press timeout, refreshed on each head. Process all crossed events chronologically with tails before heads at ties. Use parsed hold types (default LN, play assigned plain tail sounds), existing song-time HCN ticks, primary scratch heads and opposite charge tails. Suppress physical lanes in Game. Speed needs fresh Game key presses after entry or blur. Use the default FREQUENCY mode only.
+
+Premerge automatic audio into immutable BGM off the callback. At each buffer boundary read one requested rate, publish matching presentation and song anchors coherently and step all voices and deadlines in quarter frames. Retain existing 256 starts per buffer (defer excess and flag overload) and 512 voices (drop excess and flag). Check rapid toggles, sustained clips and overflow.
+
+Keep mode fixed through Decide and Game. Gate record creation and persistence. No history fields change even on cancellation, gauge failure or chart, audio or render errors. Use the existing error route to selection and never retry autoplay. Compare temporary history, simulated input and captured PCM under desktop isolation. Record revision, cases, results and limitations in the PR.
+
+Queue 256 presentation anchors from callback to main thread. Consume through the observed presentation time only, extrapolate the oldest before playback, flag overflow and retain the prior rate until space returns. Mix independent voices in stable BGM then chronological key order (tails before heads, chart order within each kind). Defer excess starts in order from sample zero. Overload is diagnostic and teardown discards backlog. Use the current whole source frame until its fractional phase reaches the next frame, then retire exhausted voices. Compare synthetic PCM exactly. JudgeManager.finishTime plays assigned LN tails on crossing the end.
+
+Use the existing 48 kHz mixer after decoding. Round event microseconds to the nearest whole 48 kHz frame (half up), start on the first output frame at or beyond it with zero voice phase, including when a fast rate skips the deadline.

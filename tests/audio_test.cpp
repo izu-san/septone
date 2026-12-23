@@ -320,3 +320,42 @@ TEST(SceneSounds, StopSpansLiveBankReplacement) {
     EXPECT_EQ(block.front(), -.4375);
   }
 }
+
+TEST(Audio, AutoplayRateAndOverflow) {
+  std::array<float, 8> clip{.25f, 0, .5f, 0, .75f, 0, 1, 0};
+  Song song;
+  song.bgm.emplace_back(1, clip);
+  for (auto [held, step] :
+       {std::pair{1u, 1}, {2u, 2}, {0u, 4}, {4u, 8}, {8u, 12}}) {
+    Engine engine(song, true);
+    engine.speed(held);
+    std::array<float, 48> out{};
+    engine.mix(out, 0);
+    int first = (4 + step - 1) / step;
+    for (int i = 0; i < 24; ++i) {
+      int index = (i - first) * step / 4;
+      EXPECT_EQ(out[2 * i], i < first || index >= 4 ? 0.f : clip[2 * index]);
+    }
+  }
+  Engine changing(song, true);
+  std::array<float, 96> block{};
+  int64_t expected = 0;
+  for (int i = 0; i < 3000; i++) {
+    changing.speed(i % 2 ? 8 : 1);
+    changing.mix(block, 1000 * i);
+    EXPECT_EQ(changing.songTime(1000 * i), expected);
+    expected += i % 2 ? 3000 : 250;
+  }
+  EXPECT_FALSE(changing.overloaded);
+  changing.retry();
+  changing.mix(block, 4000000);
+  EXPECT_EQ(changing.songTime(4001000), 1000);
+  Song burst;
+  burst.bgm.resize(257, {0, clip});
+  Engine full(burst, true);
+  full.speed(8);
+  full.mix(block, 0);
+  EXPECT_TRUE(full.overloaded);
+  full.mix(block, 1000);
+  EXPECT_EQ(block[0], .25f);
+}

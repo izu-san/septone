@@ -23,6 +23,13 @@ struct UnsupportedRules : std::runtime_error {
 };
 struct Timeline {
   const bms::ChartRules rules;
+  const bool autoplay;
+  struct Action {
+    int64_t time;
+    size_t note;
+    bool tail;
+  };
+  std::vector<Action> actions;
   std::vector<scoring::Note> notes;
   std::map<uint32_t, std::string> images;
   std::array<std::vector<Cue>, 3> tracks;
@@ -52,7 +59,7 @@ struct Timeline {
   std::vector<Rate> rates;
   double musicalDistance(int64_t) const;
   double distance(int64_t) const;
-  explicit Timeline(const bms::Chart &, int assist = 0);
+  explicit Timeline(const bms::Chart &, int assist = 0, bool autoplay = false);
   Frame at(int64_t now, std::optional<int64_t> miss) const;
 };
 

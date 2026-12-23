@@ -9,18 +9,53 @@ Attempt::Attempt(const Timeline &t, const audio::Song &song,
       judge(t.notes, {t.rules.total, t.rules.rank, scoring::Gauge(v.gauge),
                       scoring::Shift(v.shift), scoring::Gauge::Assist,
                       bool(v.assist & 1), t.assistLevel(v.mode, v.assist)}),
-      engine(song) {
+      destination(mapping), engine(song, t.autoplay) {
+  view.skin.autoplay = t.autoplay;
   view.options.view = v;
   for (int i = 0; i < 8; i++)
     source.at(mapping[i]) = i;
 }
 void Attempt::input(int lane, bool down, int64_t captureUs, bool focus) {
+  if (timeline.autoplay)
+    return;
   if (lane < 0 || lane >= 8 || view.screen != Screen::Game)
     return;
   unsigned bit = 1u << lane;
   if (bool(view.held & bit) == down)
     return;
   edge(lane, down, captureUs, focus, lane == 7 && lastAttack < 0 ? -1 : 1);
+}
+void scheduleAutoplay(audio::Song &song, const Timeline &timeline) {
+  for (auto [time, index, tail] : timeline.actions) {
+    auto &groups = song.keys.at(timeline.notes[index].lane + 8 * tail);
+    if (auto it = groups.find(time); it != groups.end())
+      for (auto clip : it->second)
+        song.bgm.emplace_back(audio::frame(time), clip);
+  }
+  std::stable_sort(song.bgm.begin(), song.bgm.end(),
+                   [](auto a, auto b) { return a.first < b.first; });
+}
+void Attempt::automate(int64_t through) {
+  auto &skin = view.skin;
+  while (nextAction < timeline.actions.size() &&
+         timeline.actions[nextAction].time <= through) {
+    auto [time, index, tail] = timeline.actions[nextAction++];
+    auto &note = timeline.notes[index];
+    int lane = destination[note.lane];
+    bool reverse = tail && note.lane == 7 && note.type != bms::Hold::LN;
+    judge.input({note.lane, time, !tail || reverse, reverse ? -1 : 1});
+    if (!tail || reverse) {
+      view.held |= 1u << lane;
+      skin.presses[lane] = skin.us + 1;
+    }
+  }
+  judge.advance(through);
+  for (int lane = 0; lane < 8; ++lane)
+    if ((view.held & (1u << lane)) && !judge.heldNote(source[lane]) &&
+        skin.us / 1000 - (skin.presses[lane] - 1) / 1000 > 80) {
+      view.held &= ~(1u << lane);
+      skin.releases[lane] = skin.us + 1;
+    }
 }
 void Attempt::advanceJudge(int64_t time) {
   while (nextMine < timeline.mines.size() &&
@@ -178,6 +213,8 @@ void Attempt::expireMotion(int64_t us) {
     scratch(0, motion.deadline);
 }
 void Attempt::axis(int value, int64_t us) {
+  if (timeline.autoplay)
+    return;
   expireMotion(us);
   if (view.screen != Screen::Game || !engine.active())
     return;
@@ -192,6 +229,14 @@ void Attempt::key(SDL_Scancode code, bool down, int64_t captureUs,
   expireMotion(captureUs);
   if (repeat)
     return;
+  if (timeline.autoplay) {
+    if (code >= SDL_SCANCODE_1 && code <= SDL_SCANCODE_4) {
+      unsigned bit = 1u << (code - SDL_SCANCODE_1);
+      speeds = down ? speeds | bit : speeds & ~bit;
+      engine.speed(speeds);
+    }
+    return;
+  }
   // Both physical Enter keys share a binding. Release after the last up.
   if (settings::normalize(code) == SDL_SCANCODE_RETURN) {
     unsigned bit = code == SDL_SCANCODE_RETURN ? 1u : 2u;
@@ -216,6 +261,8 @@ void Attempt::key(SDL_Scancode code, bool down, int64_t captureUs,
   input(lane, down || (buttonHeld & controllerMask(lane)), captureUs);
 }
 void Attempt::button(int action, bool down, int64_t captureUs) {
+  if (timeline.autoplay)
+    return;
   expireMotion(captureUs);
   int lane = action == settings::SecondScratch ? 7 : action - settings::Key1;
   if (lane < 0 || lane >= 8)
@@ -236,6 +283,8 @@ void Attempt::button(int action, bool down, int64_t captureUs) {
   input(lane, held, captureUs);
 }
 void Attempt::disconnect(int64_t captureUs) {
+  if (timeline.autoplay)
+    return;
   expireMotion(captureUs);
   motion = {};
   buttonHeld = 0;
@@ -245,6 +294,11 @@ void Attempt::disconnect(int64_t captureUs) {
       input(i, false, captureUs, true);
 }
 void Attempt::blur(int64_t captureUs) {
+  if (timeline.autoplay) {
+    speeds = 0;
+    engine.speed(0);
+    return;
+  }
   expireMotion(captureUs);
   motion = {};
   buttonHeld = keyboardHeld = enterHeld = 0;
@@ -311,8 +365,12 @@ void Attempt::tick(int64_t nowUs) {
     return;
   expireMotion(nowUs);
   view.now = std::max(view.now, engine.songTime(nowUs));
-  watermark = std::max(watermark, view.now - 20000);
-  advanceJudge(watermark);
+  if (timeline.autoplay)
+    automate(view.now);
+  else {
+    watermark = std::max(watermark, view.now - 20000);
+    advanceJudge(watermark);
+  }
   auto &result = judge.result();
   if (!seen && view.options.view.gauge >= 3)
     view.skin.maximum = 1;
@@ -352,6 +410,10 @@ void Attempt::tick(int64_t nowUs) {
       view.skin.maximum = view.skin.us + 1;
   }
   view.loss |= engine.lost || engine.overloaded;
+  if (timeline.autoplay) {
+    flow.closing = result.stopped || view.now / 1000 > timeline.finish / 1000;
+    return;
+  }
   if (result.stopped || watermark >= timeline.finish) {
     view.graph = view.gaugeTick ? int(view.gaugeTick->active)
                  : view.last    ? int(view.last->active)
@@ -387,7 +449,7 @@ void Attempt::tick(int64_t nowUs) {
 }
 void persist(Snapshot &view, std::optional<history::Record> &pending,
              const fs::path &path) {
-  if (!pending)
+  if (view.skin.autoplay || !pending)
     return;
   view.scores = {pending->ex, pending->bp};
   try {
@@ -434,7 +496,7 @@ Command dispatch(Attempt &attempt, const SDL_Event &e, SDL_WindowID window,
       (s.screen == Screen::Result && code == SDL_SCANCODE_RETURN))
     action = Open;
   attempt.flow.edge(s, action, e.key.down, false, captureUs, carried);
-  if (s.screen == Screen::Game && attempt.engine.active())
+  if (s.screen == Screen::Game && (s.skin.autoplay || attempt.engine.active()))
     attempt.key(e.key.scancode, e.key.down, captureUs);
   return Command::None;
 }
@@ -446,7 +508,7 @@ Command joystick(Attempt &attempt, settings::Editor &editor,
   if (event.type == SDL_EVENT_JOYSTICK_AXIS_MOTION &&
       editor.acceptsAxis(event.jaxis, focused)) {
     auto &flow = attempt.flow;
-    if (attempt.view.screen == Screen::Game &&
+    if (attempt.view.screen == Screen::Game && !attempt.view.skin.autoplay &&
         (flow.pressed(Start) || flow.pressed(Select))) {
       flow.motion.expire(time);
       int direction = flow.motion.sample(attempt.view.options.calibration(),
@@ -522,14 +584,17 @@ void restart(Snapshot &s, RetrySeeds &seeds, Command command, bool assisted,
     seeds = retrySeeds(seeds.placement, command == Command::Reroll, assisted,
                        branches, rng);
   // Quick retry enters Game directly and bypasses the Result save.
+  bool autoplay = s.skin.autoplay;
   s = Snapshot{Screen::Game, s.mode, s.options};
-  s.hidden = !s.options.visible;
+  s.skin.autoplay = autoplay;
+  s.hidden = !s.options.visible && !(autoplay && s.options.view.autoBga);
 }
 Destination run(SDL_Window *selection, const fs::path &path,
                 const fs::path &root, const bms::Source &source,
                 const std::string &chartId, const settings::Options &options,
                 uint64_t returnedAt, settings::Editor *editor, int confirmation,
                 bool pad, std::string tableLabel, audio::Sounds *sounds) {
+  const bool autoplay = confirmation == settings::Key5;
   auto seed = std::random_device{}();
   std::seed_seq lanes{seed, 0x4c414e45u};
   std::mt19937 rng(lanes);
@@ -568,7 +633,7 @@ Destination run(SDL_Window *selection, const fs::path &path,
       auto placed = chart;
       mapping =
           arrange(placed, next.mode, seeds.placement, next.options.view.assist);
-      prepared.emplace(placed, next.options.view.assist);
+      prepared.emplace(placed, next.options.view.assist, autoplay);
       samples.reset();
       samples.emplace(audio::prepare(placed, path.parent_path()));
       for (auto &warning : samples->warnings)
@@ -576,6 +641,8 @@ Destination run(SDL_Window *selection, const fs::path &path,
       if (next.options.view.assist & 8)
         for (int i = 8; i < 16; ++i)
           samples->keys[i].clear();
+      if (autoplay)
+        scheduleAutoplay(*samples, *prepared);
       applyVolume(*samples, options.volume);
       seeds.reload = false;
     }
@@ -594,7 +661,7 @@ Destination run(SDL_Window *selection, const fs::path &path,
                    .fastCounts = next.skin.fastCounts,
                    .statistics = next.skin.statistics};
     else
-      next.skin = {.restarted = generation > 0};
+      next.skin = {.restarted = generation > 0, .autoplay = autoplay};
     s = stage.state = next;
     auto &engine = attempt.engine;
     std::optional<audio::Device> device;
@@ -663,13 +730,15 @@ Destination run(SDL_Window *selection, const fs::path &path,
         auto elapsed = now - end - (failed ? 0 : timing.margin);
         auto fade = failed ? timing.close : timing.fade;
         auto retry = attempt.flow.failureRetry();
-        if (failed && retry != Command::None) {
+        if (!autoplay && failed && retry != Command::None) {
           if (editor)
             editor->remember(s.options.view, s.options.visible);
           restart(s, seeds, retry, assisted, !chart.choices.empty(), rng);
           break;
         }
         if (elapsed > fade) {
+          if (autoplay)
+            return Destination::Selection;
           s.screen = Screen::Result;
           break;
         }
@@ -720,9 +789,9 @@ Destination run(SDL_Window *selection, const fs::path &path,
                            engine.songTime(audio::capture(pump));
           }
           s.advanceTimers(timeline, stage.laneActive);
-          if (s.screen == Screen::Result) {
+          if (attempt.flow.closing) {
             std::fprintf(stderr,
-                         "Result after %lld frames, %lld non-silent blocks\n",
+                         "Playback ended after %lld frames, %lld non-silent blocks\n",
                          (long long)frames, (long long)device->audible.load());
             end = now;
             device.reset();
@@ -739,7 +808,7 @@ Destination run(SDL_Window *selection, const fs::path &path,
       SDL_Delay(2);
     }
     transition = SDL_GetTicksNS();
-    if (end >= 0 && s.screen == Screen::Result) {
+    if (!autoplay && end >= 0 && s.screen == Screen::Result) {
       s.fade = 0;
       device.reset();
       if (editor)

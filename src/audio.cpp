@@ -9,8 +9,8 @@
 #include <sndfile.h>
 namespace audio {
 namespace fs = std::filesystem;
-namespace {
 int64_t frame(int64_t us) { return std::llround(us * .048); }
+namespace {
 std::vector<float> decode(const fs::path &path, size_t &budget) {
   if (fs::file_size(path) == 0)
     return {};
@@ -159,6 +159,9 @@ int64_t origin(int64_t nowUs, int64_t delay, unsigned num, unsigned den,
                               (queued - submitted) * 1e6 / 48000);
 }
 void Engine::retry() {
+  current.reset();
+  clocks.discard();
+  requestedStep = 4;
   ++requested;
   lost = false;
   previous = std::numeric_limits<int64_t>::min();
@@ -207,6 +210,23 @@ void Engine::start(Clip clip, const Group *group) {
   else
     voices[live++] = {clip, group};
 }
+int64_t Engine::songTime(int64_t now) {
+  if (!automatic)
+    return now - anchor.load();
+  while (auto next = clocks.front()) {
+    if (next->generation != requested.load()) {
+      clocks.pop();
+      continue;
+    }
+    if (current && next->presentation > now)
+      break;
+    current = *next;
+    clocks.pop();
+  }
+  if (!current)
+    return -1;
+  return current->song + (now - current->presentation) * current->step / 4;
+}
 void Engine::mix(std::span<float> stereo, int64_t presentationUs) {
   // Only the input producer can request retry. It cannot enqueue again
   // until ready acknowledges the reset, so discard includes all old work.
@@ -215,14 +235,23 @@ void Engine::mix(std::span<float> stereo, int64_t presentationUs) {
   if (reset) {
     commands.discard();
     live = 0;
-    submitted = 0;
+    quarters = 0;
     background = 0;
     overloaded = false;
   }
-  anchor = presentationUs - std::llround(submitted * 1e6 / 48000);
+  int64_t songUs = std::llround(quarters * 1e6 / 192000);
+  if (automatic) {
+    auto rate = requestedStep.load();
+    if (clocks.push({presentationUs, songUs, rate, gen}))
+      step = rate;
+    else
+      overloaded = true;
+  } else
+    anchor = presentationUs - songUs;
   ready = gen;
   unsigned bg = 0, inputs = 0;
-  for (size_t i = 0; i < stereo.size(); i += 2, ++submitted) {
+  for (size_t i = 0; i < stereo.size(); i += 2, quarters += step) {
+    auto submitted = quarters / 4;
     while (background < song.bgm.size() &&
            song.bgm[background].first <= submitted) {
       if (bg == 256) {
@@ -253,7 +282,10 @@ void Engine::mix(std::span<float> stereo, int64_t presentationUs) {
         l += v[0];
         r += v[1];
       }
-      v = v.subspan(2);
+      auto &phase = voices[j].phase;
+      phase += step;
+      v = v.subspan(std::min(v.size(), size_t(phase / 4) * 2));
+      phase %= 4;
       if (v.empty())
         voices[j] = voices[--live];
       else

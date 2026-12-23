@@ -48,7 +48,7 @@ struct SkinFrame {
   struct Statistics {
     int64_t absoluteUs{}, samples{}, sumMs{}, squaresMs{};
   } statistics;
-  bool restarted{};
+  bool restarted{}, autoplay{};
 };
 struct Element {
   std::string id;

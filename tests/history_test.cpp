@@ -570,3 +570,18 @@ TEST_F(History, OutcomeRestart) {
   EXPECT_EQ(latest.combo, 8);
   EXPECT_EQ(latest.plays, 3);
 }
+
+TEST_F(History, AutoplayCannotReplaceBest) {
+  auto first = make(1, 1, scoring::Lamp::Failed);
+  save(path, first);
+  play::Snapshot view;
+  view.skin.autoplay = true;
+  std::optional<Record> pending = make(6, 0, scoring::Lamp::Max);
+  play::persist(view, pending, path);
+  auto h = read(path, "chart");
+  ASSERT_TRUE(h.previous);
+  EXPECT_EQ(h.previous->id, first.id);
+  EXPECT_EQ(h.ex->id, first.id);
+  EXPECT_EQ(h.lamp->id, first.id);
+  EXPECT_EQ(h.bp->id, first.id);
+}
