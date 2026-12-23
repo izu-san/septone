@@ -591,8 +591,8 @@ void Selection::update(int step, const char *action, int panel, float x,
     series("releases", f.releases);
     for (int i = 3; i <= 7; ++i)
       lua_pushvalue(L, i);
-    lua_call(L, 6, 19);
-    return 19;
+    lua_call(L, 6, 20);
+    return 20;
   });
   lua_pushvalue(L, 1);
   lua_pushlightuserdata(L, this);
@@ -601,7 +601,7 @@ void Selection::update(int step, const char *action, int panel, float x,
   lua_pushnumber(L, x);
   lua_pushnumber(L, y);
   lua_pushinteger(L, right ? -1 : 1);
-  script->check(lua_pcall(L, 7, 19, 0));
+  script->check(lua_pcall(L, 7, 20, 0));
   neighbors.clear();
   if (lua_istable(L, 19)) {
     auto length = lua_rawlen(L, 19);
@@ -614,6 +614,7 @@ void Selection::update(int step, const char *action, int panel, float x,
     }
   }
   event = lua_tointeger(L, 18);
+  depth = lua_tointeger(L, 21);
   directory = lua_toboolean(L, 17);
   timing = {lua_tointeger(L, 10), lua_tointeger(L, 11), lua_tointeger(L, 12),
             lua_tointeger(L, 13), lua_tointeger(L, 14), lua_tointeger(L, 15),

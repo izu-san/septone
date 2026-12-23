@@ -1,10 +1,12 @@
 #include "window.hpp"
+#include "device.hpp"
 #include "menu.hpp"
 #include "menu_records.hpp"
 #include "play.hpp"
 #include "preview_renderer.hpp"
 #include "selection.hpp"
 #include "settings.hpp"
+#include "sounds.hpp"
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <cstdio>
@@ -39,6 +41,40 @@ int run_window(Selection *skin, const char *root,
   using namespace settings;
   Editor editor(skin ? file : std::filesystem::path{});
 
+  audio::Sounds sounds;
+  std::optional<audio::Output<audio::Sounds>> output;
+  auto selectionMusic = [&] {
+    if (!root)
+      return;
+    try {
+      std::mt19937 rng(std::random_device{}());
+      sounds.master = editor.active.volume;
+      audio::Sounds fresh;
+      bool available = fresh.load(root, rng);
+      // Without PW_STREAM_FLAG_RT_PROCESS, process runs on this thread loop.
+      if (output) {
+        pw_thread_loop_lock(output->loop);
+        if (output->failed || !output->frames) {
+          pw_thread_loop_unlock(output->loop);
+          output.reset();
+        }
+      }
+      sounds.replace(fresh, output.has_value());
+      sounds.play(audio::Select);
+      if (output)
+        pw_thread_loop_unlock(output->loop);
+      else if (available)
+        output.emplace(sounds).open();
+    } catch (const std::exception &e) {
+      output.reset();
+      std::fprintf(stderr, "Scene sounds unavailable: %s\n", e.what());
+    }
+  };
+  selectionMusic();
+  auto move = [&](int step) {
+    sounds.play(audio::Scratch);
+    skin->move(step);
+  };
   const auto &keys = editor.active.keys;
   SDL_Scancode movement = SDL_SCANCODE_UNKNOWN;
 
@@ -64,12 +100,15 @@ int run_window(Selection *skin, const char *root,
     auto v = editor.active.view;
     bool visible = editor.active.visible;
     optionEvent(v, visible, id, step);
+    if (v != editor.active.view || visible != editor.active.visible)
+      sounds.play(audio::Change);
     editor.remember(v, visible);
     showPanel();
   };
   Turntable wheel;
   std::string problem;
   auto refresh = [&] {
+    sounds.master = editor.active.volume;
     if (!skin)
       return present(window.get());
     history::Lines lines{};
@@ -114,7 +153,7 @@ int run_window(Selection *skin, const char *root,
           option(delta < 0 ? -59 : 59, std::abs(delta));
         else {
           if (delta)
-            skin->move(delta);
+            move(delta);
           showPanel();
         }
         if (!refresh())
@@ -214,6 +253,10 @@ int run_window(Selection *skin, const char *root,
         modifiers[joystick] &= ~bit;
     }
     if (panel() != oldPanel) {
+      if (!oldPanel)
+        sounds.play(audio::PanelOpen);
+      else if (!panel())
+        sounds.play(audio::PanelClose);
       repeat = {};
       movement = SDL_SCANCODE_UNKNOWN;
       showPanel();
@@ -296,6 +339,7 @@ int run_window(Selection *skin, const char *root,
       movement = SDL_SCANCODE_UNKNOWN;
       wheel = {};
       if (panel()) {
+        sounds.play(audio::PanelClose);
         modifiers[0] = modifiers[1] = 0;
         showPanel();
       }
@@ -329,11 +373,14 @@ int run_window(Selection *skin, const char *root,
         problem.clear();
         if (!analog)
           repeat.press(source, code == keys[Down] ? 1 : -1, SDL_GetTicks());
-        skin->move(code == keys[Down] ? 1 : -1);
+        move(code == keys[Down] ? 1 : -1);
       } else if (code == keys[Open]) {
         problem.clear();
         repeat = {};
+        int before = skin->folderDepth();
         skin->open();
+        if (skin->folderDepth() > before)
+          sounds.play(audio::FolderOpen);
         if (root && skin->confirmed()) {
           problem = "Chart unavailable or changed. Rescan tables.";
           try {
@@ -341,9 +388,13 @@ int run_window(Selection *skin, const char *root,
             auto source = bms::source(row.path);
             auto id = history::identity(source.bytes, row.digest);
             problem.clear();
-            play::run(window.get(), row.path, root, source, id, editor.active,
-                      returnedAt, &editor, confirmation, joystick,
-                      skin->tableLabel());
+            sounds.play(audio::Silence);
+            if (play::run(window.get(), row.path, root, source, id,
+                          editor.active, returnedAt, &editor, confirmation,
+                          joystick, skin->tableLabel(),
+                          output ? &sounds : nullptr) ==
+                play::Destination::Quit)
+              return 0;
           } catch (const play::UnsupportedRules &ex) {
             problem = ex.what();
           } catch (const std::exception &ex) {
@@ -362,6 +413,7 @@ int run_window(Selection *skin, const char *root,
           }
           settling = false;
           wheel = {};
+          selectionMusic();
           records.reset();
           skin->resume(editor.active.view, editor.active.visible);
           if (!refresh())
@@ -373,6 +425,8 @@ int run_window(Selection *skin, const char *root,
       } else if (code == keys[Parent]) {
         problem.clear();
         repeat = {};
+        if (skin->folderDepth())
+          sounds.play(audio::FolderClose);
         skin->back();
       } else
         break;

@@ -4,6 +4,7 @@
 #include "play.hpp"
 #include "selection.hpp"
 #include "settings.hpp"
+#include "sounds.hpp"
 #include <SDL3/SDL_events.h>
 #include <atomic>
 #include <functional>
@@ -57,6 +58,9 @@ enum class Command { None, Leave, Play, Retry, Reroll, Audio };
 // Event and frame times are monotonic microseconds. One instance per play
 // session.
 struct Flow {
+  audio::Sounds *sounds = nullptr;
+  void prepared(const Snapshot &);
+  void cue(audio::Sound) const;
   SkinTiming timing;
   bool cancelled = false, closing = false;
   int64_t closeRequested = -1;

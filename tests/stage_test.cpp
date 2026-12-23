@@ -2,6 +2,7 @@
 #include "menu.hpp"
 #include "result_graph.hpp"
 #include "selection.hpp"
+#include "sounds.hpp"
 #include "stage.hpp"
 #include "video.hpp"
 #include <algorithm>
@@ -386,6 +387,14 @@ TEST(Stage, StalledRendererPreservesMixAndJudgment) {
   if (stalled) {
     std::unique_lock lock(stage.mutex, std::try_to_lock);
     EXPECT_TRUE(lock.owns_lock());
+    audio::Sounds sounds;
+    sounds.pcm[audio::Ready] = {1, 1};
+    attempt.flow.sounds = &sounds;
+    attempt.flow.begin(0);
+    attempt.flow.timing.load = 3500000;
+    attempt.flow.advance(attempt.view, 3501000);
+    sounds.mix(samples, 3501000);
+    EXPECT_EQ(samples[0], .5);
     attempt.engine.mix(samples, 0);
     attempt.input(mapping[6], true, 21);
     attempt.engine.mix(samples, 21);
@@ -1104,5 +1113,61 @@ TEST(Stage, EqualSizedResultGraphsRespectEachPalette) {
     graphs.gauge(target, e, s);
     EXPECT_EQ(pixels[1400 * 2560 + 50] & 0xffffff,
               std::stoul(color, nullptr, 16));
+  }
+}
+
+TEST(Stage, ReferenceCueBoundaries) {
+  using namespace settings;
+  audio::Sounds bank;
+  bank.loopResult = true;
+  bank.pcm[audio::Decide] = {.5, .5};
+  bank.pcm[audio::Ready] = {1, 1};
+  bank.pcm[audio::Clear] = {.25, .25};
+  bank.pcm[audio::Fail] = {-.25, -.25};
+  bank.pcm[audio::Close] = {.75, .75};
+  Flow flow;
+  flow.sounds = &bank;
+  auto sample = [&](float expected) {
+    std::array<float, 4> block{};
+    bank.mix(block, 0);
+    EXPECT_EQ(block.front(), expected);
+  };
+  Snapshot s;
+  flow.begin(0);
+  flow.prepared(s);
+  sample(.25);
+  flow.timing = {700000, 3000000, 500000};
+  flow.edge(s, Leave, true, false, 701000);
+  flow.advance(s, 701000);
+  EXPECT_EQ(flow.advance(s, 1202000), Command::Leave);
+  sample(0);
+  for (int key : {Key7, Key5, Key1}) {
+    flow.begin(0);
+    s = Snapshot{Screen::Game};
+    flow.prepared(s);
+    flow.timing.load = 3500000;
+    flow.timing.play = 1200000;
+    flow.advance(s, 3500000);
+    sample(0);
+    flow.advance(s, 3501000);
+    sample(.5);
+    EXPECT_EQ(flow.advance(s, 4702000), Command::Audio);
+    sample(0);
+    flow.begin(0);
+    s = Snapshot{Screen::Result};
+    if (key != Key5)
+      s.lamp = scoring::Lamp::Normal;
+    flow.prepared(s);
+    flow.timing = {500000, 4000000, 1000000};
+    sample(key == Key5 ? -.125 : .125);
+    flow.edge(s, key, true, false, 1000000);
+    flow.advance(s, 1000000);
+    sample(.375);
+    flow.advance(s, 2000000);
+    sample(0);
+    EXPECT_EQ(flow.advance(s, 2001000), key == Key7   ? Command::Retry
+                                        : key == Key5 ? Command::Reroll
+                                                      : Command::Leave);
+    sample(0);
   }
 }

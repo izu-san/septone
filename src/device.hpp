@@ -11,15 +11,15 @@
 #include <xcb/xcb.h>
 
 namespace audio {
-struct Device {
-  Engine &engine;
+template <class Mixer> struct Output {
+  Mixer &engine;
   pw_thread_loop *loop = nullptr;
   pw_stream *stream = nullptr;
   bool started = false;
   std::atomic<bool> failed{};
   std::atomic<int64_t> frames{}, audible{};
-  explicit Device(Engine &e) : engine(e) { pw_init(nullptr, nullptr); }
-  ~Device() {
+  explicit Output(Mixer &e) : engine(e) { pw_init(nullptr, nullptr); }
+  ~Output() {
     if (started)
       pw_thread_loop_stop(loop);
     if (stream)
@@ -29,7 +29,7 @@ struct Device {
     pw_deinit();
   }
   static void process(void *data) {
-    auto &self = *static_cast<Device *>(data);
+    auto &self = *static_cast<Output *>(data);
     auto stream = self.stream;
     auto buf = pw_stream_dequeue_buffer(stream);
     if (!buf)
@@ -61,8 +61,14 @@ struct Device {
     if (pw_stream_queue_buffer(stream, buf) < 0)
       self.failed = true;
   }
+  static void stateChanged(void *data, pw_stream_state, pw_stream_state state,
+                           const char *) {
+    if (state == PW_STREAM_STATE_ERROR || state == PW_STREAM_STATE_UNCONNECTED)
+      static_cast<Output *>(data)->failed = true;
+  }
   void open() {
     static const pw_stream_events events{.version = PW_VERSION_STREAM_EVENTS,
+                                         .state_changed = stateChanged,
                                          .process = process};
     loop = pw_thread_loop_new("septone", nullptr);
     if (!loop)
@@ -94,6 +100,7 @@ struct Device {
     started = true;
   }
 };
+using Device = Output<Engine>;
 inline int64_t capture(uint64_t ticks) {
   auto before = SDL_GetTicksNS();
   timespec ts{};
