@@ -383,7 +383,8 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
           if (n.end) {
             auto top = y(*n.end);
             if (top > bottom)
-              tile(frame.holds[i] && items.contains("lnactive" + number(i + 1))
+              tile(s.activeHold(i, size_t(&n - t.notes.data())) &&
+                           items.contains("lnactive" + number(i + 1))
                        ? "lnactive"
                        : "lnbody",
                    bottom, top - bottom);

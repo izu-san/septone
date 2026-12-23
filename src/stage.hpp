@@ -24,6 +24,10 @@ struct Snapshot {
     return std::max<int64_t>(0, songOrigin + songUs);
   }
   unsigned held = 0;
+  std::array<std::optional<size_t>, 8> heldNotes{};
+  bool activeHold(int lane, size_t index) const {
+    return heldNotes.at(lane) == index;
+  }
   bool hidden = false, loss = false;
   std::optional<scoring::Outcome> last;
   std::optional<int64_t> miss;

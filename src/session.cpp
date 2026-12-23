@@ -178,6 +178,8 @@ void Attempt::tick(int64_t nowUs) {
   watermark = std::max(watermark, view.now - 20000);
   judge.advance(watermark);
   auto &result = judge.result();
+  if (!seen && view.options.view.gauge >= 3)
+    view.skin.maximum = 1;
   while (seen < result.trace.size()) {
     view.last = result.trace[seen++];
     view.observe(*view.last, timeline);
@@ -193,9 +195,11 @@ void Attempt::tick(int64_t nowUs) {
       view.miss = view.last->time;
   }
   if (timeline.hasHolds)
-    for (int lane = 0; lane < 8; ++lane)
+    for (int lane = 0; lane < 8; ++lane) {
+      view.heldNotes[lane] = judge.heldNote(source[lane]);
       view.skin.holds[lane] =
-          judge.holding(source[lane]) ? view.skin.presses[lane] : 0;
+          view.heldNotes[lane] ? view.skin.presses[lane] : 0;
+    }
   view.loss |= engine.lost || engine.overloaded;
   if (result.stopped || watermark >= timeline.finish) {
     view.graph = view.last ? int(view.last->active) : view.options.view.gauge;
@@ -413,7 +417,7 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
                    .late = next.skin.late,
                    .statistics = next.skin.statistics};
     else
-      next.skin = {};
+      next.skin = {.restarted = generation > 0};
     s = stage.state = next;
     auto &engine = attempt.engine;
     std::optional<audio::Device> device;
@@ -533,7 +537,8 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
           attempt.tick(audio::capture(pump));
           if (s.skin.play < 0) {
             s.skin.play = s.skin.us;
-            s.songOrigin = audio::capture(pump) - attempt.flow.since - s.now;
+            s.songOrigin = audio::capture(pump) - attempt.flow.since -
+                           engine.songTime(audio::capture(pump));
           }
           if (s.screen == Screen::Result) {
             std::fprintf(stderr,

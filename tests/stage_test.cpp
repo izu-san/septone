@@ -955,3 +955,21 @@ clip_x=0,clip_y=0,clip_w=300,clip_h=300},{time=1,a=128},{time=2,a=255}}}}}
   EXPECT_EQ(i, 3);
   fs::remove_all(root);
 }
+
+TEST(Stage, HoldIdentityDoesNotExtendToNextNote) {
+  Timeline t(bms::parse("#BPM 120\n#00059:01010101\n", 0, true));
+  ASSERT_EQ(t.notes.size(), 2u);
+  audio::Song song;
+  Attempt a(t, song, bms::layout(bms::Mode::Normal, 0), {.gauge = 3});
+  std::array<float, 2> samples{};
+  a.engine.mix(samples, 0);
+  a.input(6, true, 0);
+  a.tick(50000);
+  EXPECT_TRUE(a.view.activeHold(6, 0));
+  EXPECT_FALSE(a.view.activeHold(6, 1));
+  EXPECT_EQ(a.view.skin.maximum, 1);
+  a.input(6, false, 500000);
+  a.tick(550000);
+  EXPECT_FALSE(a.view.activeHold(6, 0));
+  EXPECT_EQ(a.view.skin.maximum, 1);
+}

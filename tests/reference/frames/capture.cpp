@@ -210,6 +210,7 @@ void stageCapture(const fs::path &root, SDL_Point size, const Json &frames,
   }
   auto transition = play::Command::None;
   auto set = [&](const Json &f) {
+    s.skin.restarted = f.value("restarted", false);
     s.skin.us = f.at("ms").get<int64_t>() * 1000;
     s.skin.ready = f.value("ready", -1LL) * 1000;
     s.skin.play = f.value("play", -1LL) * 1000;
@@ -285,6 +286,7 @@ void stageCapture(const fs::path &root, SDL_Point size, const Json &frames,
     auto incoming =
         Json::array({{{"name", frames.at(i).at("name")}, {"ms", 0}}});
     incoming.front()["returning"] = true;
+    incoming.front()["restarted"] = screen == play::Screen::Result;
     if (transition == play::Command::Reroll)
       incoming.front()["seed"] = 43;
     if (transition == play::Command::Leave)

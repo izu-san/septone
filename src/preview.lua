@@ -1140,7 +1140,9 @@ if playing or result or deciding then
                     else gauge(item,f) end
                 elseif item.key=="hidden-cover" then
                     if item.observe then
-                        item.rect.a=0
+                        -- A fresh stage has no hidden offset until lane evaluation.
+                        -- A retry inherits the disabled cover from the previous play.
+                        if clock>0 or f.restarted then item.rect.a=0 end
                         observe(item,"",{0,0,-1,-1})
                     end
                 elseif not item.ref or text~="" then widget(item,text) end

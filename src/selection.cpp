@@ -547,8 +547,14 @@ void Selection::update(int step, const char *action, int panel, float x,
     };
     number("progress", f.progress);
     const auto &stats = f.statistics;
-    if (f.notes > 0)
-      integer("meanDuration", stats.absoluteUs / f.notes / 10);
+    flag("restarted", f.restarted);
+    if (f.notes > 0) {
+      int64_t remaining = f.notes;
+      for (int i = 0; i < 5; ++i)
+        remaining -= f.counts[i];
+      auto total = stats.absoluteUs + std::max<int64_t>(0, remaining) * 1000000;
+      integer("meanDuration", total / f.notes / 10);
+    }
     if (stats.samples > 0) {
       double mean = double(stats.sumMs) / stats.samples;
       double variance = double(stats.squaresMs) / stats.samples - mean * mean;
