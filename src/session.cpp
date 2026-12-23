@@ -1,4 +1,5 @@
 #include "device.hpp"
+#include "frame.hpp"
 #include "latency.hpp"
 #include "stage.hpp"
 #include <algorithm>
@@ -761,10 +762,12 @@ Destination run(SDL_Window *selection, const fs::path &path,
       std::fprintf(stderr, "\n");
     }
     auto dir = path.parent_path();
+    Uint64 retryRefresh{};
     auto updateRefresh = [&] {
       auto mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(selection));
-      if (mode && mode->refresh_rate >= 24 && mode->refresh_rate <= 1000)
-        stage.refreshMilliHz = int(mode->refresh_rate * 1000 + .5f);
+      const int rate = displayRate(mode ? mode->refresh_rate : 0);
+      stage.refreshMilliHz = rate;
+      retryRefresh = rate ? 0 : SDL_GetTicksNS() + SDL_NS_PER_SECOND;
     };
     updateRefresh();
     std::jthread renderer([&, mapping](std::stop_token token) {
@@ -781,6 +784,8 @@ Destination run(SDL_Window *selection, const fs::path &path,
       SDL_Event e;
       latency.poll();
       auto pump = SDL_GetTicksNS();
+      if (retryRefresh && pump >= retryRefresh)
+        updateRefresh();
       if (!visible && stage.ready) {
         visible = true;
         attempt.flow.prepared(s);

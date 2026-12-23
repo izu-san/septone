@@ -643,10 +643,11 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
         const auto finished = Clock::now();
         if (!sink)
           milliHz = refreshMilliHz.load();
-        if (gpu && !sink && !swaps.needsTimer(finished - started, milliHz))
-          continue;
         const auto wake =
-            epoch + nextFrame(started - epoch, finished - epoch, milliHz);
+            epoch +
+            (gpu && !sink
+                 ? swaps.wake(started - epoch, finished - epoch, milliHz)
+                 : nextFrame(started - epoch, finished - epoch, milliHz));
         if (wake > finished)
           std::this_thread::sleep_until(wake);
       } else {

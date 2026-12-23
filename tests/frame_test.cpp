@@ -1,5 +1,6 @@
 #include "frame.hpp"
 #include <gtest/gtest.h>
+#include <limits>
 
 namespace play {
 using namespace std::chrono_literals;
@@ -66,5 +67,59 @@ TEST(Frame, RechecksSwapBlockingAfterTimerFallback) {
   ASSERT_LT(timed, 256);
   for (int i = 0; i < 100; ++i)
     EXPECT_FALSE(guard.needsTimer(i < 4 ? 1ms : 7ms, 144000));
+}
+TEST(Frame, PersistentNonblockingSwapsBackOff) {
+  SwapGuard guard;
+  for (int expected : {256, 512, 1024, 2048, 2048}) {
+    for (int i = 0; i < 31; ++i)
+      ASSERT_FALSE(guard.needsTimer(1ms, 144000));
+    for (int i = 0; i < expected; ++i)
+      ASSERT_TRUE(guard.needsTimer(1ms, 144000)) << expected << " " << i;
+  }
+  for (int i = 0; i < 31; ++i)
+    ASSERT_FALSE(guard.needsTimer(1ms, 60000));
+  for (int i = 0; i < 256; ++i)
+    ASSERT_TRUE(guard.needsTimer(1ms, 60000));
+  EXPECT_FALSE(guard.needsTimer(1ms, 60000));
+}
+TEST(Frame, UnknownRefreshHasACeilingWithoutThrottlingFastDisplays) {
+  SwapGuard guard;
+  EXPECT_EQ(displayRate(143.86f), 143860);
+  EXPECT_EQ(displayRate(0), 0);
+  EXPECT_EQ(displayRate(1001), 0);
+  EXPECT_EQ(displayRate(std::numeric_limits<float>::quiet_NaN()), 0);
+  for (int i = 0; i < 50; ++i)
+    guard.wake(0ns, 1ms, 60000);
+  EXPECT_EQ(guard.wake(2ms, 2100us, 0), 3ms);
+  EXPECT_EQ(guard.wake(2ms, 4ms, 0), 4ms);
+  EXPECT_EQ(guard.wake(2ms, 32ms, 0), 32ms);
+  EXPECT_EQ(guard.wake(32ms, 36ms, 240000), 36ms);
+}
+TEST(Frame, StallDoesNotCancelGuardAndProbesAreBounded) {
+  SwapGuard guard;
+  for (int i = 0; i < 32; ++i)
+    guard.needsTimer(300us, 144000);
+  ASSERT_TRUE(guard.needsTimer(200ms, 144000));
+  for (int i = 2; i < 256; ++i)
+    ASSERT_TRUE(guard.needsTimer(300us, 144000));
+  for (int i = 0; i < 31; ++i)
+    EXPECT_EQ(guard.wake(0ns, 300us, 144000), 3472222ns);
+  EXPECT_EQ(guard.wake(0ns, 300us, 144000), 6944445ns);
+}
+TEST(Frame, RestoredVsyncRefillsQueueDuringProbe) {
+  for (int depth = 2; depth <= 4; ++depth) {
+    SwapGuard guard;
+    auto now = 0ns;
+    for (int i = 0; i < 31 + 256; ++i)
+      now = guard.wake(now, now + 300us, 144000);
+    auto restored = now;
+    for (int i = 0; i < 100; ++i) {
+      auto finish =
+          std::max(now + 300us, restored + (i + 1 - depth) * 6944445ns);
+      now = guard.wake(now, finish, 144000);
+      if (i >= 31)
+        ASSERT_EQ(now, finish) << depth << " " << i;
+    }
+  }
 }
 } // namespace play

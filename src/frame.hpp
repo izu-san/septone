@@ -5,6 +5,10 @@
 #include <chrono>
 
 namespace play {
+inline int displayRate(float hz) {
+  return hz >= 24 && hz <= 1000 ? int(hz * 1000 + .5f) : 0;
+}
+
 // Both times are elapsed since stage entry. Round deadlines up so a wake
 // exactly on a fractional boundary always belongs to the new slot.
 inline std::chrono::nanoseconds nextFrame(std::chrono::nanoseconds started,
@@ -27,26 +31,56 @@ inline std::chrono::nanoseconds nextFrame(std::chrono::nanoseconds started,
 class SwapGuard {
   std::array<std::chrono::nanoseconds, 32> history{};
   int rate{}, count{}, index{}, timed{};
+  int interval = 256;
+  bool probing{};
 
 public:
   bool needsTimer(std::chrono::nanoseconds work, int milliHz) {
-    auto period = nextFrame({}, {}, milliHz);
-    // Recheck swap blocking periodically even if our timer masks its return.
-    if (rate != milliHz || timed == 256) {
+    if (rate != milliHz) {
+      *this = SwapGuard{};
       rate = milliHz;
-      timed = count = index = 0;
     }
     if (!rate)
       return false;
-    history[index] = std::min(work, 32 * period);
+    const auto period = nextFrame({}, {}, rate);
+    if (timed == interval) {
+      // A software wait can hide restored vsync. Sample a fresh window.
+      probing = true;
+      timed = count = index = 0;
+    }
+    // One stall must not disable the guard for the next 31 frames.
+    history[index] = std::min(work, 4 * period);
     index = (index + 1) % history.size();
     if (count < 32 && ++count < 32)
       return false;
     auto total = std::chrono::nanoseconds::zero();
     for (auto sample : history)
       total += sample;
-    timed = total < 24 * period ? timed + 1 : 0;
+    if (total < (timed ? 27 : 24) * period) {
+      if (probing)
+        interval = std::min(2048, interval * 2);
+      ++timed;
+    } else {
+      timed = 0;
+      interval = 256;
+    }
+    probing = false;
     return timed != 0;
+  }
+
+  // Only live GPU windows use this policy. Do not apply the software
+  // renderer's 144 Hz default to a display whose mode is unknown.
+  std::chrono::nanoseconds wake(std::chrono::nanoseconds started,
+                                std::chrono::nanoseconds finished,
+                                int milliHz) {
+    if (needsTimer(finished - started, milliHz))
+      return nextFrame(started, finished, milliHz);
+    if (!rate)
+      return std::max(finished, started + std::chrono::milliseconds(1));
+    // Refill the swap queue without a burst at unrestricted speed.
+    if (probing)
+      return std::max(finished, started + nextFrame({}, {}, rate) / 2);
+    return finished;
   }
 };
 } // namespace play
