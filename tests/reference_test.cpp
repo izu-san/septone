@@ -535,3 +535,46 @@ TEST(Reference, EmptyKeyPrecedence) {
     EXPECT_EQ(pcm.back(), expected);
   }
 }
+
+TEST(Reference, ScratchAdvanceRespectsMines) {
+  for (int type : {1, 2, 3}) {
+    auto chart = bms::parse(
+        "#BPM 120\n#RANK 3\n#LNMODE " + std::to_string(type) +
+            "\n#00056:0101\n#00019:00010000\n#000D1:000000ZZ00000000",
+        0, true);
+    play::Timeline t(chart);
+    audio::Song song;
+    for (bool tick : {false, true}) {
+      play::Attempt a(t, song, bms::layout(bms::Mode::Normal, 0), {.gauge = 3});
+      a.engine.mix({}, 0);
+      a.button(settings::Scratch, true, 0);
+      a.input(0, true, 700000);
+      if (tick)
+        a.tick(770000);
+      a.button(settings::Scratch, false, 800000);
+      a.tick(830000);
+      ASSERT_TRUE(a.result().stopped);
+      EXPECT_EQ(a.result().trace.size(), size_t(type != 1));
+      ASSERT_FALSE(a.result().ticks.empty());
+      EXPECT_EQ(a.result().ticks.back().time, 750000);
+      EXPECT_EQ(a.result().ticks.back().levels[3], 0);
+      EXPECT_EQ(a.result().lamp, scoring::Lamp::Failed);
+    }
+  }
+}
+TEST(Reference, ScrollLeadInAndRests) {
+  for (int rate : {0, 2}) {
+    auto chart = bms::parse("#BPM 120\n#00019:01\n#000SC:01\n#SCROLL01 " +
+                                std::to_string(rate),
+                            0, true);
+    for (int assist : {0, 2})
+      EXPECT_DOUBLE_EQ(play::Timeline(chart, assist).distance(-500000),
+                       -.25 * rate);
+  }
+  EXPECT_NO_THROW(bms::parse(
+      "#BPM 120\n#00019:01\n#00037:00\n#000D7:0000\n#000SP:00", 0, true));
+  for (auto line : {"#00037:0", "#000SP:01", "#000D7:0"})
+    EXPECT_THROW(
+        bms::parse(std::string("#BPM 120\n#00019:01\n") + line, 0, true),
+        std::runtime_error);
+}

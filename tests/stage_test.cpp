@@ -445,9 +445,9 @@ TEST(Stage, Composition) {
   png("tap.png", 1, 0, 1);
   png("main.png", 1, 0, 0);
   png("poor.png", 0, 1, 0);
-  Timeline t(bms::parse(
-      "#BPM 120\n#BMP01 main.png\n#BMP00 poor.png\n#00004:01\n#00019:01\n", 0,
-      true));
+  Timeline t(bms::parse("#BPM 120\n#BMP01 main.png\n#BMP00 "
+                        "poor.png\n#000D1:01\n#00004:01\n#00019:01\n",
+                        0, true));
   Stage stage;
   stage.state.screen = Screen::Game;
   stage.state.now = 0;
@@ -463,6 +463,8 @@ TEST(Stage, Composition) {
                }
                auto color = pixels[907 * 2560 + 1867] & 0xffffff;
                EXPECT_EQ(pixels[1160 * 2560 + 800] & 0xffffff, 0xff00ff);
+               if (!frames)
+                 EXPECT_EQ(pixels[1160 * 2560 + 160] & 0xffffff, 0xff3030);
                if (color == 0xff0000) {
                  main = true;
                  stage.state.miss = 0;

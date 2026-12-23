@@ -135,7 +135,7 @@ void Attempt::scratch(int attack, int64_t us, bool silent) {
   // A second direction cannot take ownership of an ordinary long note.
   if (judge.holdingScratch()) {
     if (auto time = engine.edge(7, false, us, 0, false))
-      judge.advance(std::max(*time, watermark + 1) - 1);
+      advanceJudge(std::max(*time, watermark + 1) - 1);
   }
   if (auto index = judge.heldNote(7);
       index && timeline.notes[*index].type != bms::Hold::LN) {

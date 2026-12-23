@@ -15,7 +15,9 @@ double Timeline::distance(int64_t time) const {
   auto it = std::ranges::upper_bound(rates, time, {}, &Rate::time);
   double bars = musicalDistance(time);
   if (it == rates.begin())
-    return bars;
+    return !rates.empty() && rates.front().time == 0
+               ? bars * rates.front().multiplier
+               : bars;
   auto &r = *std::prev(it);
   return r.position + (bars - r.bars) * r.multiplier;
 }

@@ -230,13 +230,20 @@ struct Timing {
   }
   // Called after channel() validates the measure prefix.
   void add(View s, int base, size_t line) {
+    auto data = trim(s.substr(6));
+    bool rests = !data.empty() && data.size() % 2 == 0 &&
+                 data.find_first_not_of('0') == View::npos;
     char kind = s[4];
     int lane = -1;
     if (upper(s[3]) == 'S' && upper(s[4]) == 'C')
       kind = 'S';
-    else if (upper(s[3]) == 'S' && upper(s[4]) == 'P')
+    else if (upper(s[3]) == 'S' && upper(s[4]) == 'P') {
+      if (rests)
+        return;
       fail(line, "unsupported SP");
-    else if (s[3] == '3' || upper(s[3]) == 'D') {
+    } else if (s[3] == '3' || upper(s[3]) == 'D') {
+      if (rests)
+        return;
       auto index = View("12345896").find(s[4]);
       if (index == View::npos)
         fail(line, "unsupported event lane");
@@ -246,8 +253,6 @@ struct Timing {
       return;
     uint32_t bar = 0;
     std::from_chars(s.data(), s.data() + 3, bar);
-    auto data = trim(s.substr(6));
-
     if (kind == '2') {
       scale[bar] = decimal(data, line);
       return;

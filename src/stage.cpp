@@ -313,28 +313,41 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
                    lane.h *
                        (lift + (1 - lift) * std::clamp(offset(time), 0., 1.));
           };
+          SDL_FRect clip{lane.x, float(lane.y + lane.h * lift), lane.w,
+                         float(lane.h * (1 - lift))};
           auto tile = [&](std::string kind, double pos, double height = 0) {
             auto it = items.find(kind + number(i + 1));
             if (it == items.end() || it->second.path.empty())
-              return;
+              return false;
             auto e = it->second;
             e.y = pos;
             if (height > 0)
               e.h = height;
-            e.clip = {lane.x, float(lane.y + lane.h * lift), lane.w,
-                      float(lane.h * (1 - lift))};
+            e.clip = clip;
             auto &sheet = sheets.try_emplace(e.path, e.path).first->second;
             if (sheet.pixels.empty()) {
               if (missing.insert(e.path).second)
                 std::fprintf(stderr, "Missing lane sheet for %s\n",
                              e.id.c_str());
-              return;
+              return false;
             }
             target.draw(sheet, e);
+            return true;
           };
           auto bottom = y(n.start);
           if (mine) {
-            tile("mine", bottom);
+            if (!tile("mine", bottom)) {
+              // Keep damaging objects visible even on skins without mine art.
+              static const skin::Sheet warning(0xffff3030u);
+              Element marker{};
+              marker.x = lane.x;
+              marker.y = bottom;
+              marker.w = lane.w;
+              marker.h = 18;
+              marker.sw = marker.sh = 1;
+              marker.clip = clip;
+              target.draw(warning, marker);
+            }
             return;
           }
           if ((v.assist & 16) && s.last &&
