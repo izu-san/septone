@@ -166,7 +166,7 @@ struct Stage {
   SkinTiming timing;
   std::atomic<bool> ready{}, failed{};
   // Main thread publishes display changes without touching the render context.
-  std::atomic<int> refreshMilliHz{144000};
+  std::atomic<int> refreshMilliHz{};
   // The lane supplies BPM only after its first draw.
   std::atomic<bool> laneActive{};
   // Published with mutex after each Result presentation. The Stage

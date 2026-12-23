@@ -53,4 +53,18 @@ TEST(Frame, SwapPacingOnlyGuardsSustainedRunaway) {
   for (int i = 0; i < 1000; ++i)
     EXPECT_FALSE(guard.needsTimer(6944us, 143970));
 }
+TEST(Frame, RechecksSwapBlockingAfterTimerFallback) {
+  SwapGuard guard;
+  for (int i = 0; i < 100; ++i)
+    EXPECT_FALSE(guard.needsTimer(1ms, 0));
+  for (int i = 0; i < 32; ++i)
+    guard.needsTimer(1ms, 144000);
+  ASSERT_TRUE(guard.needsTimer(1ms, 144000));
+  int timed = 0;
+  while (timed < 300 && guard.needsTimer(1ms, 144000))
+    ++timed;
+  ASSERT_LT(timed, 256);
+  for (int i = 0; i < 100; ++i)
+    EXPECT_FALSE(guard.needsTimer(i < 4 ? 1ms : 7ms, 144000));
+}
 } // namespace play

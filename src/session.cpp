@@ -763,10 +763,8 @@ Destination run(SDL_Window *selection, const fs::path &path,
     auto dir = path.parent_path();
     auto updateRefresh = [&] {
       auto mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(selection));
-      stage.refreshMilliHz =
-          mode && mode->refresh_rate >= 24 && mode->refresh_rate <= 1000
-              ? int(mode->refresh_rate * 1000 + .5f)
-              : 144000;
+      if (mode && mode->refresh_rate >= 24 && mode->refresh_rate <= 1000)
+        stage.refreshMilliHz = int(mode->refresh_rate * 1000 + .5f);
     };
     updateRefresh();
     std::jthread renderer([&, mapping](std::stop_token token) {
