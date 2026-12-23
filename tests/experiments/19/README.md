@@ -75,13 +75,47 @@ spanned only 62 KiB of live heap. A's late return heap varied by about
 5 MiB, enough to mask growth of hundreds of KiB per cycle. Treat the
 late slopes as descriptive. They include fluctuations in anonymous pages
 and may include allocator retention. They cannot prove a plateau or identify a leak.
-The smaller quarantine changed the absolute footprint, so these are
-sanitizer baselines only.
+The A run (16 MiB) and the B run with a 1 MiB quarantine did not demonstrate a
+plateau. Both had positive late slopes in just five samples. Selection
+alone varied by 5262 KiB in live heap, comparable with the entire late
+return spread. A single sample after each refresh is sensitive to this
+variation.
 
 A disposable positive control lost a 19319-byte array in a joined thread
 before entering selection. The same isolated quit path reported exactly
 one 19319-byte leak and exited 1. The original seven logs cover shutdown
 but individual exit codes were not retained for all of them.
+
+## Repeated samples per return
+
+To reduce sensitivity to sampling time, use `MODE=m COUNT=10` with the
+same fixed banks. Sample at 500 ms intervals seven times per selection
+visit, including before play. Take the median of each metric separately
+within each visit. Repeat with standalone `-fsanitize=leak` in place of
+`-fsanitize=address,undefined` to remove ASan instrumentation while
+keeping leak detection enabled. All four processes exited 0 without a
+leak report.
+
+Each cell gives **before play / first return / tenth return** in KiB and
+the fitted slope over returns 6–10 in KiB per return in parentheses.
+
+| Run | Live heap | RSS | Anonymous PSS |
+| --- | --- | --- | --- |
+| A ASan | 380108 / 383510 / 383739 (-57.2) | 585548 / 596440 / 610832 (+154.0) | 476416 / 484328 / 498720 (+154.0) |
+| A LSan only | 385472 / 388033 / 385547 (-122.1) | 520900 / 535808 / 538900 (+270.4) | 415140 / 427140 / 430232 (+270.4) |
+| B ASan | 344586 / 349199 / 349618 (+365.7) | 548632 / 573128 / 586364 (+193.2) | 439876 / 454060 / 467296 (+193.2) |
+| B LSan only | 351132 / 351580 / 350888 (-389.7) | 483704 / 507132 / 511892 (+153.2) | 378352 / 391600 / 396360 (+153.2) |
+
+All four late RSS slopes were positive (+153 to +270 KiB per return)
+and matched the anonymous PSS slopes. The live heap slopes varied in
+sign. Removing ASan reduced the rise from first to tenth return on both
+charts but did not eliminate it. This is evidence of residual resident
+growth over the measured interval. It does not establish indefinite
+growth, a plateau or a client allocation that should have been freed.
+
+Standalone LSan still intercepts allocations. Neither build estimates
+a normal release build's absolute footprint. These short series cannot
+exclude slower growth or attribute all retained pages to one owner.
 
 ## Reproduction
 
@@ -116,10 +150,13 @@ any process in the test tree.
 - In a clean disposable copy of the measured revision apply
   [client.patch](client.patch) with `git apply --unidiff-zero` before
   building. The patch is line-specific. It preserves the follow-up hooks
-  with added parameter, statm and event error checks. Supply `MODE=s`
+  with parameter, statm, PSS and event error checks. Supply `MODE=s`
   for selection, `c` for returns or `r` for retries and set `COUNT`
   to intervals, returns or total attempts respectively (1–1000).
-  A returns used `MODE=a`, an alias of `c` in the client.
+  Single-sample follow-up A returns used `MODE=a`, an alias of `c` in the client.
+  The repeated-sample runs used the retained patch. Applying it to a
+  fresh checkout and rebuilding also passed smoke runs of `s` (three
+  intervals), `c` (two returns) and `r` (two attempts), all exit 0.
   The patch simulates input and writes temporary player data. Run only
   inside the isolated environment with a timeout.
 - Instrument the top of the selection loop in `src/window.cpp`. Every 500 ms
