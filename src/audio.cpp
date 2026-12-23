@@ -172,6 +172,11 @@ static int64_t monotonicUs() {
   return now.tv_sec * 1000000 + now.tv_nsec / 1000;
 }
 
+void Engine::beginCallback() {
+  if (trace && trace->warming)
+    trace->callback(monotonicUs());
+}
+
 void Engine::beginAttack(int lane, int64_t capture) {
   pending = 0;
   if (!trace)

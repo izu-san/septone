@@ -115,6 +115,7 @@ void run(const Song &song, const std::array<int, 26> &keys, int offset) {
   };
   bool warned = false, stalled = false;
   for (;;) {
+    recording.poll();
     if (display.failed)
       throw std::runtime_error("display connection failed");
     if (device.frames != frames) {

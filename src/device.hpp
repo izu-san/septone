@@ -16,6 +16,7 @@ template <class Mixer> struct Output {
   pw_thread_loop *loop = nullptr;
   pw_stream *stream = nullptr;
   bool started = false;
+  std::atomic<unsigned> streamRate{};
   std::atomic<bool> failed{};
   std::atomic<int64_t> frames{}, audible{};
   explicit Output(Mixer &e) : engine(e) { pw_init(nullptr, nullptr); }
@@ -31,6 +32,8 @@ template <class Mixer> struct Output {
   static void process(void *data) {
     auto &self = *static_cast<Output *>(data);
     auto stream = self.stream;
+    if constexpr (std::is_same_v<Mixer, Engine>)
+      self.engine.beginCallback();
     auto buf = pw_stream_dequeue_buffer(stream);
     if (!buf) {
       if constexpr (std::is_same_v<Mixer, Engine>)
@@ -54,8 +57,12 @@ template <class Mixer> struct Output {
           origin(time.now / 1000, time.delay, time.rate.num, time.rate.denom,
                  time.queued + time.buffered, 0);
       std::span<float> samples(static_cast<float *>(d.data), n * 2);
-      if constexpr (std::is_same_v<Mixer, Engine>)
+      if constexpr (std::is_same_v<Mixer, Engine>) {
+        self.engine.blockFormat(
+            time.rate.num, time.rate.denom, n,
+            self.streamRate.load(std::memory_order_relaxed));
         self.engine.graphDelay(presentation - time.now / 1000);
+      }
       self.engine.mix(samples, presentation);
       self.frames += n;
       if (std::ranges::any_of(samples, [](float v) { return v != 0; }))
@@ -78,9 +85,19 @@ template <class Mixer> struct Output {
     if (state == PW_STREAM_STATE_ERROR || state == PW_STREAM_STATE_UNCONNECTED)
       static_cast<Output *>(data)->failed = true;
   }
+  static void formatChanged(void *data, uint32_t id, const spa_pod *param) {
+    if (id != SPA_PARAM_Format)
+      return;
+    spa_audio_info_raw info{};
+    auto rate =
+        param && spa_format_audio_raw_parse(param, &info) >= 0 ? info.rate : 0;
+    static_cast<Output *>(data)->streamRate.store(rate,
+                                                  std::memory_order_relaxed);
+  }
   void open() {
     static const pw_stream_events events{.version = PW_VERSION_STREAM_EVENTS,
                                          .state_changed = stateChanged,
+                                         .param_changed = formatChanged,
                                          .process = process};
     loop = pw_thread_loop_new("septone", nullptr);
     if (!loop)

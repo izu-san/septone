@@ -59,16 +59,92 @@ def electrical_limits(report, uncertainty_us, dropouts, xruns):
     )
 
 
-def software(lines):
+def align(rows, anchors, *, diagnostic=False):
+    """Interpolate monotonic timestamps inside the observed SDL clock range."""
+    from bisect import bisect_right
+
+    if len(anchors) < 2:
+        raise ValueError("Insufficient clock anchors")
+    centers, offsets, widths = [], [], []
+    for before, after, mono in anchors:
+        center = (before + after) // 2
+        if before > after or (centers and not 0 < center - centers[-1] <= 1000000000):
+            raise ValueError("Invalid clock bracket or missing anchor")
+        if centers and mono <= centers[-1] + offsets[-1]:
+            raise ValueError("Monotonic clock regression")
+        centers.append(center)
+        offsets.append(mono - center)
+        widths.append((after - before + 1) // 2)
+    spread = max(offsets) - min(offsets)
+    step = max(abs(b - a) for a, b in zip(offsets, offsets[1:]))
+    if max(widths) + step > 500000:
+        raise ValueError("Clock discontinuity or excessive bracket width")
+    within = max(widths) + spread <= 500000
+    if not within and not diagnostic:
+        raise ValueError(f"Clock offset range {spread} ns plus bracket half-width "
+                         f"{max(widths)} ns exceeds 500000 ns (largest step {step} ns)")
+    for row in rows:
+        tick = row["raw_ns"]
+        if not centers[0] <= tick <= centers[-1]:
+            raise ValueError("Input outside clock anchors")
+        i = min(bisect_right(centers, tick), len(centers) - 1)
+        span = centers[i] - centers[i-1]
+        drift = (offsets[i] - offsets[i-1]) * (tick - centers[i-1])
+        row["aligned_ns"] = tick + offsets[i-1] + (drift + span // 2) // span
+    return {"anchors": len(centers), "max_half_width_ns": max(widths),
+            "offset_range_ns": spread, "max_step_ns": step, "within_budget": within}
+
+
+def compare_schedule(rows, ledger):
+    """Check order and timing against the synthetic probe's retained ledger."""
+    expected = [lane for attack in ledger for lane in attack["lanes"]]
+    if len(ledger) != 1000 or not expected or len(rows) != len(expected):
+        raise ValueError(f"Expected {len(expected)} lane attacks, observed {len(rows)}")
+    if any(r["generation"] != 1 or r["lane"] != lane
+           for r, lane in zip(rows, expected)):
+        raise ValueError("Unexpected retry or lane sequence")
+    start = rows[0]["capture_us"]
+    position = matched = split = deviation = 0
+    for attack in ledger:
+        size = len(attack["lanes"])
+        chord = rows[position:position + size]
+        position += size
+        delta = abs(chord[0]["capture_us"] - start - attack["at_us"])
+        deviation = max(deviation, delta)
+        if all(e["complete"] and e["block"] for e in chord):
+            matched += 1
+            blocks = [e["block"] for e in chord]
+            split += max(blocks) - min(blocks) > 1
+    return {"matched_attacks": matched, "incomplete_attacks": len(ledger) - matched,
+            "split_chords": split, "max_relative_deviation_us": deviation}
+
+
+def software(lines, ledger=None, *, diagnostic=False):
     """Report stages for observed attacks only, grouped by retry generation."""
     import csv
     import re
-    from itertools import groupby
 
     lines = list(lines)
+    anchors = []
+    for line in lines:
+        if not line.startswith("# anchor="):
+            break
+        anchors.append(tuple(map(int, line[9:].split(","))))
+    formats = []
+    for line in lines[len(anchors):]:
+        if not line.startswith("# format="):
+            break
+        block, num, den, frames, rate = map(int, line[9:].split(","))
+        if (not formats and block != 1) or (formats and block <= formats[-1]["first_block"]):
+            raise ValueError("Invalid format sequence")
+        if min(num, den, frames) <= 0 or rate < 0:
+            raise ValueError("Invalid audio format")
+        formats.append({"first_block": block, "graph_tick_seconds": [num, den],
+                        "stream_frames": frames, "stream_hz": rate or None})
+    lines = lines[len(anchors)+len(formats):]
     if len(lines) < 3 or lines[-1] != f"# events={len(lines)-3} dropped=0\n":
         raise ValueError("Incomplete latency trace")
-    counters = re.fullmatch(r"# skipped=(\d+) rejected=(\d+) voice_loss=(\d+)\n", lines.pop(-2))
+    counters = re.fullmatch(r"# skipped=(\d+) rejected=(\d+) voice_loss=(\d+)(?: start_us=(\d+) warmup_skips=(\d+))?\n", lines.pop(-2))
     if not counters:
         raise ValueError("Missing callback counters")
     records = []
@@ -86,6 +162,35 @@ def software(lines):
     if len(records) != len(lines) - 2:
         raise ValueError("Missing event")
     result = {"counters": {"skipped": int(counters[1]), "rejected": int(counters[2]), "voice_loss": int(counters[3])}}
+    if formats:
+        result["audio"] = {"requested_frames": 256, "requested_hz": 48000,
+                           "history": formats, "changed": len(formats) > 1}
+    if anchors:
+        result["clock"] = align(records, anchors, diagnostic=diagnostic)
+        for event in records:
+            event["capture_us"] = event["aligned_ns"] // 1000
+    result.update(_stages(records))
+    if counters[4] is not None:
+        start = int(counters[4])
+        warmup = int(counters[5])
+        if warmup > int(counters[1]):
+            raise ValueError("Inconsistent warmup counters")
+        if start:
+            result["counters"].update(warmup_skips=warmup,
+                                      measured_skips=int(counters[1]) - warmup)
+            measured = [e for e in records if e["capture_us"] >= start]
+            result["measured"] = _stages(measured)
+            if ledger is not None:
+                result["schedule"] = compare_schedule(measured, ledger)
+    if ledger is not None and "schedule" not in result:
+        raise ValueError("No callback phase information")
+    return result
+
+
+def _stages(records):
+    from itertools import groupby
+
+    result = {}
     for generation, group in groupby(records, key=lambda e: e["generation"]):
         rows = list(group)
         stages = {key: [] for key in ("delivery", "dispatch", "queue",
@@ -133,4 +238,13 @@ if __name__ == "__main__":
     import json
     import sys
 
-    print(json.dumps(software(sys.stdin), indent=2))
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--ledger", type=argparse.FileType("r"))
+    parser.add_argument("--diagnostic", action="store_true",
+                        help="Report slow clock drift even outside the uncertainty budget")
+    args = parser.parse_args()
+    print(json.dumps(software(sys.stdin, json.load(args.ledger) if args.ledger else None,
+                              diagnostic=args.diagnostic),
+                     indent=2))

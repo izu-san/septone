@@ -70,7 +70,42 @@ struct LatencyTrace {
   std::array<Event, capacity> events{};
   std::array<Mix, capacity> mixed{};
   unsigned count = 0, dropped = 0, rejected = 0; // Input only.
-  unsigned skipped = 0, voiceLoss = 0; // Callback only.
+  // Callback only. A retry in the same stream does not restart warmup.
+  struct Format {
+    uint64_t firstBlock;
+    unsigned numerator, denominator, frames, streamRate;
+  };
+  std::array<Format, 512> history{};
+  unsigned formats = 0;
+  uint64_t blocks = 0;
+  bool formatOverflow = false;
+  void format(unsigned num, unsigned den, unsigned frames, unsigned rate) {
+    ++blocks;
+    if (formats) {
+      auto &last = history[formats - 1];
+      if (last.numerator == num && last.denominator == den &&
+          last.frames == frames && last.streamRate == rate)
+        return;
+    }
+    if (formats == history.size()) {
+      formatOverflow = true;
+      return;
+    }
+    history[formats++] = {blocks, num, den, frames, rate};
+  }
+  unsigned skipped = 0, voiceLoss = 0, warmupSkips = 0;
+  int64_t measurementStart = 0;
+  bool warming = true;
+  void callback(int64_t now) {
+    if (!measurementStart)
+      measurementStart = now + 10000000;
+    warming = now < measurementStart;
+  }
+  void skip() {
+    ++skipped;
+    if (warming)
+      ++warmupSkips;
+  }
 };
 
 class Engine {
@@ -124,9 +159,14 @@ public:
     if (trace)
       stamp = value;
   }
+  void beginCallback();
+  void blockFormat(unsigned num, unsigned den, unsigned frames, unsigned rate) {
+    if (trace)
+      trace->format(num, den, frames, rate);
+  }
   void skippedBuffer() {
     if (trace)
-      ++trace->skipped;
+      trace->skip();
   }
   void beginAttack(int lane, int64_t capture);
   void endAttack() { pending = 0; }

@@ -52,6 +52,19 @@ class LatencyTest(unittest.TestCase):
         data = software([header, row, "# skipped=1 rejected=2 voice_loss=3\n",
                          "# events=1 dropped=0\n"])
         self.assertEqual(data["counters"], {"skipped": 1, "rejected": 2, "voice_loss": 3})
+        footer = "# skipped=3 rejected=2 voice_loss=3 start_us=100 warmup_skips=2\n"
+        measured = software([header, row, footer, "# events=1 dropped=0\n"])
+        self.assertEqual(measured["counters"]["measured_skips"], 1)
+        self.assertEqual(measured["measured"]["1"]["delivery"]["observed"], 1)
+        warm = software([header, row, footer.replace("100 ", "101 "), "# events=1 dropped=0\n"])
+        self.assertEqual(warm["measured"], {})
+        with self.assertRaises(ValueError):
+            software([header, row, footer.replace("skips=2", "skips=4"), "# events=1 dropped=0\n"])
+        formatted = software(["# format=1,1,48000,128,48000\n",
+                              "# format=3,1,44100,256,48000\n", header, row,
+                              footer, "# events=1 dropped=0\n"])
+        self.assertEqual(formatted["audio"]["history"][0]["stream_frames"], 128)
+        self.assertTrue(formatted["audio"]["changed"])
         report = data["1"]
         self.assertEqual(report["max_half_width_ns"], 10000)
         self.assertEqual(report["delivery"]["observed"], 1)
@@ -62,6 +75,66 @@ class LatencyTest(unittest.TestCase):
             software([header, row])
         with self.assertRaises(ValueError):
             software([header, row, "# skipped=0 rejected=0 voice_loss=0\n", "# events=1 dropped=1\n"])
+
+    def test_schedule_match(self):
+        from latency import compare_schedule
+        from workload import schedule
+
+        ledger = schedule("chords")
+        rows = [dict(lane=lane, capture_us=100 + a["at_us"], generation=1,
+                     block=1, complete=1)
+                for a in ledger for lane in a["lanes"]]
+        self.assertEqual(compare_schedule(rows, ledger)["matched_attacks"], 1000)
+        rows[6]["block"] = 3
+        self.assertEqual(compare_schedule(rows, ledger)["split_chords"], 1)
+        rows[0]["lane"] = 3
+        with self.assertRaises(ValueError):
+            compare_schedule(rows, ledger)
+        with self.assertRaises(ValueError):
+            compare_schedule(rows[1:], ledger)
+
+    def test_clock_alignment(self):
+        from latency import align
+
+        anchors = [(0, 20, 1010), (1000000, 1000020, 1001110)]
+        rows = [{"raw_ns": 500010}]
+        report = align(rows, anchors)
+        self.assertEqual(rows[0]["aligned_ns"], 501060)
+        self.assertEqual(report["max_half_width_ns"], 10)
+        self.assertEqual(report["offset_range_ns"], 100)
+        for bad in (anchors[:1], anchors[::-1], [(0, 0, 1), (2000000000, 2000000000, 2)],
+                    [(0, 0, 1), (1000000, 1000000, 3000000)]):
+            with self.assertRaises(ValueError):
+                align(rows, bad)
+
+    def test_slow_drift_remains_unqualified(self):
+        from latency import align
+
+        anchors = [(i * 500000000, i * 500000000, i * 500020000)
+                   for i in range(40)]
+        with self.assertRaises(ValueError):
+            align([], anchors)
+        report = align([], anchors, diagnostic=True)
+        self.assertFalse(report["within_budget"])
+        self.assertEqual(report["offset_range_ns"], 780000)
+        self.assertEqual(report["max_step_ns"], 20000)
+        with self.assertRaises(ValueError):
+            align([], [(0, 0, 1), (1000000, 1000000, 3000000)], diagnostic=True)
+
+    def test_workloads(self):
+        from workload import schedule
+
+        for name, period, lanes in (("idle", 500000, [0]), ("chords", 125000, list(range(7))),
+                                    ("scratch", 50000, [7])):
+            rows = schedule(name)
+            self.assertEqual(rows, schedule(name))
+            self.assertEqual(len(rows), 1000)
+            for i, row in enumerate(rows):
+                self.assertEqual(row["lanes"], lanes)
+                self.assertLessEqual(abs(row["interval_us"] - period), 4000)
+                if i:
+                    self.assertEqual(row["at_us"], rows[i-1]["at_us"] + rows[i-1]["interval_us"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -772,6 +772,7 @@ Destination run(SDL_Window *selection, const fs::path &path,
       if (stage.failed)
         throw std::runtime_error("Cannot render play stage");
       SDL_Event e;
+      latency.poll();
       auto pump = SDL_GetTicksNS();
       if (!visible && stage.ready) {
         visible = true;

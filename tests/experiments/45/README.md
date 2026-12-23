@@ -51,3 +51,53 @@ at most one skip. Software `observed` counts dispatched attacks. A missing
 stage may correspond to a silent key, unmuting a sustained voice or a
 reverse-scratch release. Inspect the chart and input ledger before attributing
 the cause. The maximum bracket half-width is rounded up in nanoseconds.
+
+## Scheduled software workloads
+
+Run only inside the isolated test environment with a private display, session
+bus, PipeWire graph and null sink. Build the optional `audio_device` target.
+From the source root, use a fresh directory for each run. Set `BUILD` to the
+isolated build directory. Choose `idle`, `chords` or `scratch`. For a stall run
+set `SEPTONE_PROBE_STALL=1` before launching. Unset it for ordinary runs.
+
+```sh
+set -eu
+run=$(mktemp -d)
+python3 -B tests/experiments/45/workload.py scratch "$run/input"
+mkdir "$run/trace"
+SEPTONE_PROBE_SCHEDULE="$run/input/input.txt" SEPTONE_LATENCY_DIR="$run/trace" \
+  timeout 550 "$BUILD/audio_device" --audio "$run/input/probe.bms" >"$run/log"
+python3 -B tests/experiments/45/latency.py --ledger "$run/input/ledger.json" \
+  < "$run"/trace/latency-*
+```
+
+The injector waits 12 seconds from thread startup. Warmup lasts 10 seconds
+from the first PipeWire process callback. The full file includes startup and
+retries. Use `measured` for attacks captured at or after that boundary.
+Callback entry determines the skip phase. A retry within a stream does not
+restart warmup. An absent phase or a count mismatch invalidates ledger analysis.
+
+The ledger compares lane order and counts. It reports maximum deviation from
+the planned times relative to the first attack. It cannot disambiguate a lost
+attack replaced by another on the same lane. A chord spanning more than one
+block interval increments `split_chords`. The generated chart reuses the same
+short pulse per lane. This exercises the software queue without physical
+marker identification. The optional stall starts on attack 101.
+
+Clock anchors bracket a monotonic read with SDL ticks during initialization,
+at approximately 500 ms intervals on the input loop and at export. The analyzer
+interpolates offsets, refuses extrapolation and rejects gaps over one second.
+Offset range plus maximum bracket half-width must fit the 0.5 ms budget.
+Older traces without anchors retain their original mapped timestamps.
+The audio history records the first mixed block of each observed graph tick
+period, stream rate and stream frame count. A null stream rate is unknown.
+Stream block size alone cannot establish graph quantum. Investigate any
+configuration change before interpreting distributions.
+
+The default analyzer refuses results when the full offset range plus the
+largest bracket half-width exceeds 500,000 ns. For investigating gradual
+drift, `--diagnostic` retains the interpolated software statistics and
+reports `clock.within_budget=false` when that limit is exceeded. Such a
+result cannot qualify. A single adjacent offset step plus the largest
+half-width above the same limit still rejects the file in diagnostic mode.
+The clock check alone cannot validate the full uncertainty budget.

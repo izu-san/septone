@@ -135,3 +135,28 @@ TEST(Latency, VoiceExhaustionSurvivesRetry) {
   engine.mix(block, 63);
   EXPECT_EQ(trace->voiceLoss, 1u);
 }
+
+TEST(Latency, WarmupBoundaryUsesCallbackEntry) {
+  auto trace = std::make_unique<audio::LatencyTrace>();
+  trace->callback(500);
+  trace->skip();
+  trace->callback(10000499);
+  trace->skip();
+  trace->callback(10000500);
+  trace->skip();
+  EXPECT_EQ(trace->warmupSkips, 2u);
+  EXPECT_EQ(trace->skipped, 3u);
+  EXPECT_EQ(trace->measurementStart, 10000500);
+}
+
+TEST(Latency, GraphChangesPreserveBlockBoundaries) {
+  auto trace = std::make_unique<audio::LatencyTrace>();
+  trace->format(1, 48000, 256, 48000);
+  trace->format(1, 48000, 256, 48000);
+  trace->format(1, 44100, 128, 48000);
+  ASSERT_EQ(trace->formats, 2u);
+  EXPECT_EQ(trace->history[0].firstBlock, 1u);
+  EXPECT_EQ(trace->history[1].firstBlock, 3u);
+  EXPECT_EQ(trace->history[1].denominator, 44100u);
+  EXPECT_EQ(trace->history[1].frames, 128u);
+}
