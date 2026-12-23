@@ -1,4 +1,5 @@
 #include "selection.hpp"
+#include "lane_random.hpp"
 #include "preview.hpp"
 #include <algorithm>
 #include <cmath>
@@ -58,6 +59,16 @@ float coordinate(lua_State *L, int index) {
 struct Selection::Script {
   fs::path root, resolved;
   std::vector<Element> pending;
+  std::optional<bms::LaneRandom> decorations;
+  static int randomDecoration(lua_State *L) {
+    int count = lua_gettop(L);
+    auto low = count == 1 ? 1 : luaL_checkinteger(L, 1);
+    auto high = luaL_checkinteger(L, count);
+    if (low < INT_MIN || high > INT_MAX || high < low || high - low >= INT_MAX)
+      return luaL_error(L, "Invalid decoration range");
+    lua_pushinteger(L, low + self(L).decorations->bounded(int(high - low + 1)));
+    return 1;
+  }
   std::unique_ptr<lua_State, decltype(&lua_close)> vm{luaL_newstate(),
                                                       lua_close};
 
@@ -198,7 +209,13 @@ struct Selection::Script {
     });
     for (int i = 4; i <= 10; ++i)
       lua_pushvalue(L, i);
-    lua_call(L, 12, 1);
+    auto script = static_cast<Script *>(lua_touserdata(L, 2));
+    if (script->decorations) {
+      lua_pushvalue(L, 2);
+      lua_pushcclosure(L, randomDecoration, 1);
+    } else
+      lua_pushnil(L);
+    lua_call(L, 13, 1);
     return 1;
   }
   void check(int status) {
@@ -222,6 +239,8 @@ Selection::Selection(const fs::path &entry, const fs::path &tables,
   auto *L = script->vm.get();
   if (!L)
     throw std::bad_alloc();
+  if (start.decorationSeed)
+    script->decorations.emplace(*start.decorationSeed);
   script->root = fs::canonical(fs::absolute(entry).parent_path());
   lua_pushcfunction(L, Script::setup);
   lua_pushstring(L, entry.filename().c_str());
@@ -527,6 +546,15 @@ void Selection::update(int step, const char *action, int panel, float x,
       lua_setfield(L, -2, name);
     };
     number("progress", f.progress);
+    const auto &stats = f.statistics;
+    if (f.notes > 0)
+      integer("meanDuration", stats.absoluteUs / f.notes / 10);
+    if (stats.samples > 0) {
+      double mean = double(stats.sumMs) / stats.samples;
+      double variance = double(stats.squaresMs) / stats.samples - mean * mean;
+      integer("meanTiming", int(mean * 100));
+      integer("deviation", int(std::sqrt(std::max(0., variance)) * 100));
+    }
     integer("effectiveSpeed", f.speed);
     integer("increase", f.increase);
     integer("maximum", f.maximum);

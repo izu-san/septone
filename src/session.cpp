@@ -145,6 +145,25 @@ void Attempt::blur(int64_t captureUs) {
 void Snapshot::observe(const scoring::Outcome &event,
                        const Timeline &timeline) {
   ++skin.counts[int(event.grade)];
+  if (event.levels[int(event.active)] < 100)
+    skin.maximum = 0;
+  else if (!skin.maximum)
+    skin.maximum = event.time + 1;
+  if (!skin.fullCombo && event.combo == int(timeline.notes.size()))
+    skin.fullCombo = event.time + 1;
+  // AbstractResult uses a +/-150 ms timing histogram. The duration
+  // average instead charges a full second for a missed note.
+  if (event.grade != scoring::Grade::Empty) {
+    auto &stats = skin.statistics;
+    auto ms = event.offset / 1000;
+    bool miss = event.grade == scoring::Grade::Miss;
+    stats.absoluteUs += miss ? 1000000 : std::abs(event.offset);
+    if (!miss && ms >= -150 && ms <= 150) {
+      ++stats.samples;
+      stats.sumMs += ms;
+      stats.squaresMs += ms * ms;
+    }
+  }
   if (event.grade != scoring::Grade::PG)
     ++(event.offset >= 0 ? skin.early : skin.late);
   if (event.grade <= scoring::Grade::Great)
@@ -391,7 +410,8 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
       next.skin = {.maxCombo = next.skin.maxCombo,
                    .counts = next.skin.counts,
                    .early = next.skin.early,
-                   .late = next.skin.late};
+                   .late = next.skin.late,
+                   .statistics = next.skin.statistics};
     else
       next.skin = {};
     s = stage.state = next;
@@ -511,8 +531,10 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
           throw std::runtime_error("PipeWire playback unavailable");
         if (engine.active()) {
           attempt.tick(audio::capture(pump));
-          if (s.skin.play < 0)
+          if (s.skin.play < 0) {
             s.skin.play = s.skin.us;
+            s.songOrigin = audio::capture(pump) - attempt.flow.since - s.now;
+          }
           if (s.screen == Screen::Result) {
             std::fprintf(stderr,
                          "Result after %lld frames, %lld non-silent blocks\n",

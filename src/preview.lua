@@ -1,5 +1,5 @@
 -- Host privileges stay in this chunk. Skin chunks share a separate environment.
-local entry, resolve, emit, snapshot, regular, ex, bp, bestEx, bestBp, depthAtStart, barMovedUs, breaks = ...
+local entry, resolve, emit, snapshot, regular, ex, bp, bestEx, bestBp, depthAtStart, barMovedUs, breaks, randomDecoration = ...
 local songs = {"First Light \u{671d}", "Afterglow \u{5915}", "Favorites \u{661f}"}
 local current = 1
 local parents = {}
@@ -415,6 +415,12 @@ local function run(config)
     for _, name in ipairs({"print", "setmetatable", "getmetatable", "rawget", "rawset",
                            "collectgarbage", "warn", "rawlen", "rawequal", "getfenv", "setfenv"}) do
         env[name] = unsupported(name)
+    end
+    if randomDecoration then
+        env.math.random=function(...)
+            if select("#",...)==0 then return math.random() end
+            return randomDecoration(...)
+        end
     end
     env._G = env
 
@@ -1043,6 +1049,9 @@ if playing or result or deciding then
         refs[420],refs[423],refs[424]=f.counts[6],f.early,f.late
         refs[425]=f.counts[4]+f.counts[5]
         if result then
+            for i,n in pairs({[372]=f.meanDuration,[374]=f.meanTiming,[376]=f.deviation}) do
+                refs[i],refs[i+1]=math.tointeger(math.modf(n/100)),math.abs(n)%100
+            end
             refs.unsaved=f.unsaved
             refs[172]=score-math.max(0,bestEx)
             refs[178]=bestBp>=0 and bp-bestBp or nil

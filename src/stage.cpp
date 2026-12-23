@@ -127,6 +127,8 @@ struct Canvas {
 std::string number(int v) { return std::to_string(v); }
 void graph(Canvas &canvas, const Element &e, const Snapshot::Graph &levels,
            int active) {
+  if (!e.tint.a)
+    return;
   std::array<unsigned, 24> colors{};
   std::string_view rest = e.text;
   for (auto &color : colors) {
@@ -135,6 +137,9 @@ void graph(Canvas &canvas, const Element &e, const Snapshot::Graph &levels,
         std::from_chars(token.data(), token.data() + 6, color, 16).ec !=
             std::errc{})
       return;
+    color = (((color >> 16) * e.tint.r / 255) << 16) |
+            ((((color >> 8) & 255) * e.tint.g / 255) << 8) |
+            ((color & 255) * e.tint.b / 255);
     rest.remove_prefix(std::min(rest.size(), token.size() + 1));
   }
   const double border = active == 0 ? 60 : active < 3 ? 80 : 0;
@@ -142,7 +147,14 @@ void graph(Canvas &canvas, const Element &e, const Snapshot::Graph &levels,
   double h = e.h * border / 100;
   auto c = canvas.c;
   cairo_save(c);
-  if (e.blend == 2)
+  if (e.clip.w > 0 && e.clip.h > 0) {
+    cairo_rectangle(c, e.clip.x, 1080 - e.clip.y - e.clip.h, e.clip.w,
+                    e.clip.h);
+    cairo_clip(c);
+  }
+  if (e.tint.a < 255)
+    cairo_push_group(c);
+  else if (e.blend == 2)
     cairo_set_operator(c, CAIRO_OPERATOR_ADD);
   canvas.box(e.x, line - h, e.w, h, colors[active * 4 + 3]);
   canvas.box(e.x, line - e.h, e.w, e.h - h, colors[active * 4 + 1]);
@@ -157,6 +169,12 @@ void graph(Canvas &canvas, const Element &e, const Snapshot::Graph &levels,
     cairo_line_to(c, e.x + e.w * i / 499.,
                   line - e.h * levels[i][active] / 100);
     cairo_stroke(c);
+  }
+  if (e.tint.a < 255) {
+    cairo_pop_group_to_source(c);
+    if (e.blend == 2)
+      cairo_set_operator(c, CAIRO_OPERATOR_ADD);
+    cairo_paint_with_alpha(c, e.tint.a / 255.);
   }
   cairo_restore(c);
 }
@@ -181,7 +199,10 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
         root / (initial == Screen::Game     ? "WMII_FHD/play/play7ac.luaskin"
                 : initial == Screen::Decide ? "Luxe_Flat/decide/decide.json"
                                             : "WMII_FHD/result/result.luaskin"),
-        {}, start.scores);
+        {}, start.scores,
+        {.decorationSeed = sink && initial == Screen::Result
+                               ? std::optional<uint32_t>(42)
+                               : std::nullopt});
     timing = skin.timing;
     std::map<std::string, skin::Sheet> sheets;
     std::set<std::string> missing;
@@ -242,19 +263,17 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
                 : v.speed / 100.;
       frame.speed = std::lround(speed * 100);
       if (initial == Screen::Game) {
-        auto scene = [&](int64_t song) {
-          return std::max<int64_t>(0, s.skin.us - (s.now - song));
-        };
+        auto scene = [&](int64_t song) { return s.sceneTime(song); };
         if (s.last) {
           frame.grade = int(s.last->grade);
           frame.judgment = scene(s.last->time);
-          if (frame.combo == frame.notes)
-            frame.fullCombo = frame.judgment + 1;
           if (frame.grade <= 1)
             frame.increase = frame.judgment + 1;
-          if (frame.gauge >= 100)
-            frame.maximum = frame.judgment + 1;
         }
+        if (frame.fullCombo)
+          frame.fullCombo = scene(frame.fullCombo - 1) + 1;
+        if (frame.maximum)
+          frame.maximum = scene(frame.maximum - 1) + 1;
         for (int i = 0; i < 8; ++i) {
           if (auto time = s.skin.bombs[i])
             frame.bombs[mapping[i]] = scene(time - 1) + 1;
@@ -346,6 +365,12 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
             e.clip = {lane.x, float(lane.y + lane.h * lift), lane.w,
                       float(lane.h * (1 - lift))};
             auto &sheet = sheets.try_emplace(e.path, e.path).first->second;
+            if (sheet.pixels.empty()) {
+              if (missing.insert(e.path).second)
+                std::fprintf(stderr, "Missing lane sheet for %s\n",
+                             e.id.c_str());
+              return;
+            }
             target.draw(sheet, e);
           };
           auto bottom = y(n.start);

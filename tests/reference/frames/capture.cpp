@@ -221,7 +221,10 @@ void stageCapture(const fs::path &root, SDL_Point size, const Json &frames,
     s.now = screen == play::Screen::Result ? timeline.finish
             : s.skin.play < 0              ? -1
                                            : s.skin.us - s.skin.play - 500000;
+    s.songOrigin = s.skin.us - s.now;
     s.last = last(s.now);
+    s.skin.maximum = s.skin.fullCombo = 0;
+    s.skin.statistics = {};
     s.skin.bombs = {};
     s.skin.counts = {};
     s.skin.early = s.skin.late = s.skin.maxCombo = 0;

@@ -466,6 +466,23 @@ TEST(Stage, Composition) {
   EXPECT_FALSE(stage.failed);
   EXPECT_TRUE(main);
   EXPECT_TRUE(poor);
+  std::ofstream(dir / "tap.png") << "corrupt";
+  std::stop_source again;
+  testing::internal::CaptureStderr();
+  frames = 0;
+  stage.draw(again.get_token(), 0, root, dir, t,
+             bms::layout(bms::Mode::Normal, 0), 0,
+             [&](auto pixels, const Selection &) {
+               EXPECT_EQ(pixels[1160 * 2560 + 800] & 0xffffff, 0);
+               if (++frames == 2)
+                 again.request_stop();
+             },
+             {2560, 1440});
+  auto errors = testing::internal::GetCapturedStderr();
+  EXPECT_NE(errors.find("Missing lane sheet"), std::string::npos);
+  EXPECT_EQ(errors.find("Missing lane sheet"),
+            errors.rfind("Missing lane sheet"));
+  EXPECT_FALSE(stage.failed);
   fs::remove_all(root);
 }
 
@@ -869,4 +886,72 @@ TEST(Stage, SystemHoldsDuringDecideFade) {
     f.advance(loading, 2301000);
     EXPECT_FALSE(loading.adjusting);
   }
+}
+
+TEST(Stage, TimingSummaryExcludesMissesFromDistribution) {
+  Timeline t(bms::parse("#BPM 120\n#00019:0101\n", 0, true));
+  Snapshot s;
+  s.observe({0, 25000, -25000, scoring::Grade::Great}, t);
+  s.observe({1, 1300000, -300000, scoring::Grade::Miss}, t);
+  EXPECT_EQ(s.skin.statistics.samples, 1);
+  EXPECT_EQ(s.skin.statistics.sumMs, -25);
+  EXPECT_EQ(s.skin.statistics.absoluteUs, 1025000);
+}
+
+TEST(Stage, SkinTimerStartsRemainStableDuringClose) {
+  Timeline t(bms::parse("#BPM 120\n#00019:0101\n", 0, true));
+  Snapshot s;
+  s.songOrigin = 4702000;
+  scoring::Outcome event{0, 1000, 0, scoring::Grade::PG, 1};
+  event.levels.fill(100);
+  s.observe(event, t);
+  event.note = 1;
+  event.time = 1001000;
+  event.combo = 2;
+  s.observe(event, t);
+  EXPECT_EQ(s.skin.maximum, 1001);
+  EXPECT_EQ(s.skin.fullCombo, 1001001);
+  event.grade = scoring::Grade::Empty;
+  event.time += 2000;
+  event.levels.fill(98);
+  s.observe(event, t);
+  EXPECT_EQ(s.skin.maximum, 0);
+  EXPECT_EQ(s.skin.fullCombo, 1001001);
+  s.skin.us = 6000000;
+  EXPECT_EQ(s.sceneTime(event.time), 5705000);
+  s.skin.us += 200000;
+  EXPECT_EQ(s.sceneTime(event.time), 5705000);
+}
+
+TEST(Stage, ResultGraphUsesClipTintAndOpacity) {
+  char name[] = "/tmp/septone-XXXXXX";
+  ASSERT_TRUE(mkdtemp(name));
+  fs::path root = name, dir = root / "WMII_FHD/result";
+  fs::create_directories(dir);
+  std::ofstream(dir / "result.luaskin") << R"(
+local colors={}
+for i=1,24 do colors[i]="ffffff" end
+return {w=1920,h=1080,gaugegraph={{id="plot",color=colors}},
+destination={{id="plot",loop=2,dst={{x=0,y=0,w=600,h=300,r=0,a=0,
+clip_x=0,clip_y=0,clip_w=300,clip_h=300},{time=1,a=128},{time=2,a=255}}}}}
+)";
+  Timeline t(bms::parse("#BPM 120\n#00019:01\n", 0, true));
+  Stage stage;
+  stage.state.screen = Screen::Result;
+  stage.state.levels = std::make_shared<Snapshot::Graph>();
+  std::stop_source stop;
+  int i = 0;
+  stage.draw(stop.get_token(), 0, root, dir, t,
+             bms::layout(bms::Mode::Normal, 0), 0,
+             [&](auto pixels, const Selection &) {
+               EXPECT_EQ(pixels[1200 * 2560 + 500] & 0xffffff, 0);
+               auto color = pixels[1200 * 2560 + 100] & 0xffffff;
+               EXPECT_EQ(color, i == 0 ? 0 : i == 1 ? 0x8080 : 0xffff);
+               stage.state.skin.us = ++i * 1000;
+               if (i == 3)
+                 stop.request_stop();
+             },
+             {2560, 1440});
+  EXPECT_EQ(i, 3);
+  fs::remove_all(root);
 }

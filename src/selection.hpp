@@ -42,6 +42,9 @@ struct SkinFrame {
   std::array<int, 8> layout{};
   int64_t increase{}, maximum{}, fullCombo{};
   std::array<int64_t, 8> holds{};
+  struct Statistics {
+    int64_t absoluteUs{}, samples{}, sumMs{}, squaresMs{};
+  } statistics;
 };
 struct Element {
   std::string id;
@@ -131,6 +134,8 @@ struct SelectionStart {
   std::vector<std::string> containerPaths;
   // Offline capture may need the scene entry tick before any callbacks run.
   bool deferFirstSample{};
+  // Use the reference integer draws for reproducible offline result artwork.
+  std::optional<uint32_t> decorationSeed;
 };
 
 // One owner thread per VM. Items live until the next evaluation.

@@ -18,6 +18,11 @@ struct Snapshot {
   int mode = 0;
   settings::Options options;
   int64_t now = -1;
+  // Freeze the clock relationship even when audio stops during close.
+  int64_t songOrigin{};
+  int64_t sceneTime(int64_t songUs) const {
+    return std::max<int64_t>(0, songOrigin + songUs);
+  }
   unsigned held = 0;
   bool hidden = false, loss = false;
   std::optional<scoring::Outcome> last;
