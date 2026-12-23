@@ -1,4 +1,5 @@
 #include "sprite.hpp"
+#include "gpu.hpp"
 #include "selection.hpp"
 #include <algorithm>
 #include <array>
@@ -199,6 +200,13 @@ void Target::draw(const Sheet &sheet, const Element &e, bool glyph,
   // Round each vertex independently. Opposite edges of a snapped
   // rectangle need not stay parallel.
   std::array corners{corner(0, 0), corner(w, 0), corner(w, h), corner(0, h)};
+  if (gpu) {
+    std::array<std::array<float, 2>, 4> positions;
+    for (size_t i = 0; i < corners.size(); ++i)
+      positions[i] = {float(corners[i].x), float(corners[i].y)};
+    gpu->quad(sheet, e, glyph, fontPage, positions);
+    return;
+  }
   auto inside = [&](double x, double y) {
     auto p = corners.back();
     for (auto q : corners) {

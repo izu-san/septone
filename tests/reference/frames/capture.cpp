@@ -291,7 +291,7 @@ void stageCapture(const fs::path &root, SDL_Point size, const Json &frames,
             stop.request_stop();
         }
       },
-      size);
+      size, 144000, std::getenv("SEPTONE_GPU_CAPTURE") != nullptr);
   if (!stage.failed && transition != play::Command::None) {
     auto incoming =
         Json::array({{{"name", frames.at(i).at("name")}, {"ms", 0}}});

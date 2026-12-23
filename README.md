@@ -20,7 +20,7 @@ The initial environment runs CachyOS x86_64 with Wayland and PipeWire on a Core 
 
 Use Python 3.11+, Clang with a C++23 standard library, CMake 3.25 or newer, Ninja, SQLite 3.24+, nlohmann_json 3.11+, SDL 3.2 or newer, Lua 5.4 or 5.5, libpng, PipeWire, libsndfile, XCB, Cairo with XCB, FFmpeg (libavformat, libavcodec, libavutil, libswscale), pkg-config, FreeType, HarfBuzz, Fontconfig, Noto CJK and GoogleTest. The CachyOS build was tested with Clang 23.1.7, CMake 4.5.2, Ninja 1.13.2, SDL 3.4.22 and GoogleTest 1.18.0.
 
-On CachyOS, install the development packages with `sudo pacman -S --needed gcc clang cmake ninja nlohmann-json sqlite sdl3 pipewire libsndfile libxcb cairo ffmpeg gtest lua libpng pkgconf freetype2 harfbuzz fontconfig noto-fonts-cjk ttf-dejavu`. The [Linux workflow](.github/workflows/linux.yml) lists the equivalent Ubuntu 26.04 packages.
+On CachyOS, install the development packages with `sudo pacman -S --needed gcc clang cmake ninja nlohmann-json sqlite sdl3 pipewire libsndfile libglvnd libx11 mesa libxcb cairo ffmpeg gtest lua libpng pkgconf freetype2 harfbuzz fontconfig noto-fonts-cjk ttf-dejavu`. The [Linux workflow](.github/workflows/linux.yml) lists the equivalent Ubuntu 26.04 packages.
 
 From the root of a clean checkout, run
 

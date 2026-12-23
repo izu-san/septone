@@ -673,6 +673,7 @@ Destination run(SDL_Window *selection, const fs::path &path,
                                    SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0);
   if (!xid)
     throw std::runtime_error("Play requires X11");
+  SDL_SyncWindow(selection);
   SongDetails selected(chart, false);
   selected.tableLabel = std::move(tableLabel);
   selected.loadStage(chart, path.parent_path());
