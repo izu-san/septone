@@ -1,0 +1,97 @@
+diff --git a/src/session.cpp b/src/session.cpp
+index 38aee57..607d98a 100644
+--- a/src/session.cpp
++++ b/src/session.cpp
+@@ -0,0 +1,3 @@
++#include <sanitizer/allocator_interface.h>
++#include <fstream>
++#include <cstdlib>
+@@ -848,0 +852,27 @@ Destination run(SDL_Window *selection, const fs::path &path,
++      if (s.screen == Screen::Result && s.skin.us > attempt.flow.timing.input &&
++          attempt.flow.fade < 0) {
++        std::ifstream rollup("/proc/self/smaps_rollup");
++        std::string line;
++        int fields = 0;
++        while (std::getline(rollup, line))
++          if (line.starts_with("Pss_Anon:") || line.starts_with("Pss_File:") ||
++              line.starts_with("Pss_Shmem:")) {
++            ++fields;
++            fprintf(stderr, "%s\n", line.c_str());
++          }
++        if (fields != 3)
++          throw std::runtime_error("Missing PSS fields");
++        long pages, rss;
++        if (!(std::ifstream("/proc/self/statm") >> pages >> rss))
++          throw std::runtime_error("Cannot read process memory");
++        fprintf(stderr, "RESULT %u %zu %ld\n", generation,
++                __sanitizer_get_current_allocated_bytes() / 1024, rss * 4);
++        // run_window validated the process settings before entering play.
++        bool retry =
++            *std::getenv("MODE") == 'r' &&
++            generation < std::strtoul(std::getenv("COUNT"), nullptr, 10);
++        attempt.flow.edge(s, settings::Key7, false, false, now);
++        attempt.flow.edge(s, settings::Open, false, false, now);
++        attempt.flow.edge(s, retry ? settings::Key7 : settings::Open, true,
++                          false, now);
++      }
+diff --git a/src/window.cpp b/src/window.cpp
+index 30ec129..e9e5090 100644
+--- a/src/window.cpp
++++ b/src/window.cpp
+@@ -0,0 +1,3 @@
++#include <sanitizer/allocator_interface.h>
++#include <fstream>
++#include <cstdlib>
+@@ -47,0 +51,13 @@ int run_window(Selection *skin, const char *root,
++  editor.active.view.gauge = 5;
++  int cycles = 0, samples = 0;
++  const char *modeText = std::getenv("MODE");
++  const char *countText = std::getenv("COUNT");
++  if (!skin || !root || !modeText || !countText ||
++      std::string_view(modeText).size() != 1 ||
++      !std::string_view("sacrm").contains(*modeText))
++    return 2;
++  char *end = nullptr;
++  long count = std::strtol(countText, &end, 10);
++  if (*end || count < 1 || count > 1000)
++    return 2;
++  char mode = *modeText;
+@@ -143,0 +160,36 @@ int run_window(Selection *skin, const char *root,
++    static Uint64 due = 0;
++    if (SDL_GetTicks() >= due) {
++      due = SDL_GetTicks() + 500;
++      SDL_Event key{};
++      key.type = SDL_EVENT_KEY_DOWN;
++      key.key.scancode = keys[Open];
++      key.key.down = true;
++      if (skin->highlighted()) {
++        std::ifstream rollup("/proc/self/smaps_rollup");
++        std::string line;
++        int fields = 0;
++        while (std::getline(rollup, line))
++          if (line.starts_with("Pss_Anon:") || line.starts_with("Pss_File:") ||
++              line.starts_with("Pss_Shmem:")) {
++            ++fields;
++            fprintf(stderr, "%s\n", line.c_str());
++          }
++        if (fields != 3)
++          throw std::runtime_error("Missing PSS fields");
++        long pages, rss;
++        if (!(std::ifstream("/proc/self/statm") >> pages >> rss))
++          throw std::runtime_error("Cannot read process memory");
++        fprintf(stderr, "SELECT %d %zu %ld\n", cycles,
++                __sanitizer_get_current_allocated_bytes() / 1024, rss * 4);
++        if (mode == 'm' && ++samples < 7)
++          continue;
++        samples = 0;
++        if (cycles >= count || (mode == 'r' && cycles))
++          key.type = SDL_EVENT_QUIT;
++        else if (mode == 's')
++          key.type = SDL_EVENT_FIRST;
++        ++cycles;
++      }
++      if (key.type && !SDL_PushEvent(&key))
++        return fail("Push test event");
++    }
+@@ -446,0 +499 @@ int run_window(Selection *skin, const char *root,
++          due = SDL_GetTicks() + 500;
