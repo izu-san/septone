@@ -165,6 +165,8 @@ struct Stage {
   std::optional<SongDetails> decided;
   SkinTiming timing;
   std::atomic<bool> ready{}, failed{};
+  // Main thread publishes display changes without touching the render context.
+  std::atomic<int> refreshMilliHz{};
   // The lane supplies BPM only after its first draw.
   std::atomic<bool> laneActive{};
   // Published with mutex after each Result presentation. The Stage
@@ -177,6 +179,7 @@ struct Stage {
   int replayButton(float x, float y);
   void draw(std::stop_token, uint32_t, const std::filesystem::path &,
             const std::filesystem::path &, const Timeline &, bms::Mapping,
-            size_t, Sink = {}, SDL_Point size = {960, 540});
+            size_t, Sink = {}, SDL_Point size = {960, 540},
+            int milliHz = 144000, bool gpuCapture = false);
 };
 } // namespace play

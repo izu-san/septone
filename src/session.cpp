@@ -1,4 +1,5 @@
 #include "device.hpp"
+#include "frame.hpp"
 #include "latency.hpp"
 #include "stage.hpp"
 #include <algorithm>
@@ -673,6 +674,7 @@ Destination run(SDL_Window *selection, const fs::path &path,
                                    SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0);
   if (!xid)
     throw std::runtime_error("Play requires X11");
+  SDL_SyncWindow(selection);
   SongDetails selected(chart, false);
   selected.tableLabel = std::move(tableLabel);
   selected.loadStage(chart, path.parent_path());
@@ -760,6 +762,14 @@ Destination run(SDL_Window *selection, const fs::path &path,
       std::fprintf(stderr, "\n");
     }
     auto dir = path.parent_path();
+    Uint64 retryRefresh{};
+    auto updateRefresh = [&] {
+      auto mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(selection));
+      const int rate = displayRate(mode ? mode->refresh_rate : 0);
+      stage.refreshMilliHz = rate;
+      retryRefresh = rate ? 0 : SDL_GetTicksNS() + SDL_NS_PER_SECOND;
+    };
+    updateRefresh();
     std::jthread renderer([&, mapping](std::stop_token token) {
       stage.draw(token, xid, root, dir, timeline, mapping, song.warnings.size(),
                  {}, viewport);
@@ -774,6 +784,8 @@ Destination run(SDL_Window *selection, const fs::path &path,
       SDL_Event e;
       latency.poll();
       auto pump = SDL_GetTicksNS();
+      if (retryRefresh && pump >= retryRefresh)
+        updateRefresh();
       if (!visible && stage.ready) {
         visible = true;
         attempt.flow.prepared(s);
@@ -781,6 +793,10 @@ Destination run(SDL_Window *selection, const fs::path &path,
         attempt.flow.since = audio::capture(pump);
       }
       while (SDL_PollEvent(&e)) {
+        if (e.type == SDL_EVENT_WINDOW_DISPLAY_CHANGED ||
+            e.type == SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED ||
+            e.type == SDL_EVENT_DISPLAY_DESKTOP_MODE_CHANGED)
+          updateRefresh();
         if (e.type == SDL_EVENT_QUIT ||
             e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED)
           return Destination::Quit;

@@ -1,3 +1,4 @@
+#include "gpu.hpp"
 #include "bitmap_font.hpp"
 #include "selection.hpp"
 #include <algorithm>
@@ -236,6 +237,8 @@ std::optional<TextMetrics> BitmapFont::draw(const std::string &text,
     q.sy = g.y;
     q.sw = g.width;
     q.sh = g.height;
+    if (target.gpu)
+      target.gpu->retain(*pages.at(g.page).sheet);
     target.draw(*pages.at(g.page).sheet, q, false,
                 &*pages.rbegin()->second.sheet);
   }

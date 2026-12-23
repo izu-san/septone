@@ -1,4 +1,6 @@
 #include "stage.hpp"
+#include "frame.hpp"
+#include "gpu.hpp"
 #include "prism.hpp"
 #include "result_graph.hpp"
 #include "selection.hpp"
@@ -23,8 +25,11 @@ struct Canvas {
   Surface buffer;
   Context ctx{cairo_create(buffer.get()), cairo_destroy};
   cairo_t *c = ctx.get();
-  Canvas(uint32_t window, SDL_Point size)
-      : buffer(cairo_image_surface_create(CAIRO_FORMAT_RGB24, size.x, size.y),
+  bool dirty{};
+  Canvas(uint32_t window, SDL_Point size, bool overlay)
+      : buffer(cairo_image_surface_create(overlay ? CAIRO_FORMAT_ARGB32
+                                                  : CAIRO_FORMAT_RGB24,
+                                          size.x, size.y),
                cairo_surface_destroy) {
     if (cairo_status(c))
       throw std::runtime_error("cannot create frame buffer");
@@ -72,6 +77,7 @@ struct Canvas {
   }
   void box(double x, double y, double w, double h, unsigned color,
            double alpha = 1) {
+    dirty = true;
     cairo_set_source_rgba(c, (color >> 16) / 255., ((color >> 8) & 255) / 255.,
                           (color & 255) / 255., alpha);
     cairo_rectangle(c, x, y, w, h);
@@ -79,6 +85,7 @@ struct Canvas {
   }
   void label(int x, int y, int size, const std::string &text,
              unsigned color = 0xffffff) {
+    dirty = true;
     cairo_set_font_size(c, size);
     cairo_move_to(c, x, y);
     cairo_set_source_rgb(c, (color >> 16) / 255., ((color >> 8) & 255) / 255.,
@@ -166,18 +173,18 @@ int Stage::replayButton(float x, float y) {
 }
 void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
                  const fs::path &dir, const Timeline &t, bms::Mapping mapping,
-                 size_t warnings, Sink sink, SDL_Point size) {
+                 size_t warnings, Sink sink, SDL_Point size, int milliHz,
+                 bool gpuCapture) {
   try {
     if (size.x <= 0 || size.y <= 0 || size.x > 8192 || size.y > 8192)
       throw std::invalid_argument("invalid capture size");
-    Canvas canvas(sink ? 0 : id, size);
+
     Snapshot start;
     {
       std::lock_guard lock(mutex);
       start = state;
     }
     auto initial = start.screen;
-
     std::map<std::string, Element> items;
     start.scores.breaks = start.skin.counts[3] + start.skin.counts[4];
     Selection skin(
@@ -191,6 +198,48 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
                                : std::nullopt});
     timing = skin.timing;
     std::map<std::string, skin::Sheet> sheets;
+    std::unique_ptr<skin::Gpu> gpu;
+    auto loadSheet = [&](const std::string &path) -> skin::Sheet & {
+      auto [it, added] = sheets.try_emplace(path, path);
+      if (added && gpu)
+        gpu->retain(it->second);
+      return it->second;
+    };
+    if (initial == Screen::Game && (!sink || gpuCapture)) {
+      try {
+        gpu = std::make_unique<skin::Gpu>(sink ? 0 : id, size.x, size.y);
+        // Preload declared sources before the session starts its song clock.
+        for (const auto &path : skin.gameSheets()) {
+          if (stop.stop_requested())
+            return;
+          loadSheet(path);
+        }
+      } catch (const std::exception &error) {
+        gpu.reset();
+        if (sink)
+          throw;
+        std::fprintf(stderr, "GPU unavailable, using software: %s\n",
+                     error.what());
+      }
+    }
+    Canvas canvas(sink || gpu ? 0 : id, size, bool(gpu));
+    auto overlay = [&] {
+      if (!gpu || !canvas.dirty)
+        return;
+      cairo_surface_flush(canvas.buffer.get());
+      Element full{};
+      full.w = 1920;
+      full.h = 1080;
+      gpu->picture(reinterpret_cast<uint32_t *>(
+                       cairo_image_surface_get_data(canvas.buffer.get())),
+                   size.x, size.y, full, 3);
+      cairo_save(canvas.c);
+      cairo_set_operator(canvas.c, CAIRO_OPERATOR_CLEAR);
+      cairo_paint(canvas.c);
+      cairo_restore(canvas.c);
+      canvas.dirty = false;
+    };
+
     std::set<std::string> missing;
     skin::Target target{reinterpret_cast<uint32_t *>(
                             cairo_image_surface_get_data(canvas.buffer.get())),
@@ -199,7 +248,8 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
                         cairo_image_surface_get_stride(canvas.buffer.get()) / 4,
                         size.x / 1920.,
                         size.y / 1080.,
-                        true};
+                        true,
+                        gpu.get()};
     ResultGraphs plots;
     TextRenderer text;
     skin.record.details = decided;
@@ -207,16 +257,24 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
       skin.trace.emplace();
     std::vector<Button> targets;
     Video tracks[3];
+    std::weak_ptr<Pixels> uploaded[3];
     int laneBpm = 0, laneDuration = 0;
     auto passed = t.notes.begin();
     std::array<const scoring::Note *, 8> holds{};
+    using Clock = std::chrono::steady_clock;
+    SwapGuard swaps;
+    const auto epoch = Clock::now();
     while (!stop.stop_requested()) {
+      const auto started = Clock::now();
       Snapshot s;
       {
         std::lock_guard lock(mutex);
         s = state;
       }
-      canvas.box(0, 0, 1920, 1080, 0);
+      if (gpu)
+        gpu->begin();
+      else
+        canvas.box(0, 0, 1920, 1080, 0);
       int ex = s.last ? s.last->ex : 0;
       if (s.displayedGraph)
         s.graph = *s.displayedGraph;
@@ -295,14 +353,28 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
         for (int i = 0; i < 3; i++)
           images[i] = tracks[i].sample(cues[i], s.now, t, dir, i == 1);
         static const skin::Sheet black(0xff000000u);
+        if (gpu)
+          gpu->retain(black);
         target.draw(black, screen);
         cairo_surface_mark_dirty(canvas.buffer.get());
+        auto picture = [&](int i) {
+          if (!images[i])
+            return;
+          if (gpu) {
+            const auto &frame = images[i];
+            bool cached = uploaded[i].lock() == frame;
+            gpu->picture(cached ? nullptr : frame->data.data(), frame->width,
+                         frame->height, screen, i);
+            uploaded[i] = frame;
+          } else
+            canvas.picture(images[i], screen);
+        };
         if (!s.hidden) {
           if (images[2])
-            canvas.picture(images[2], screen);
+            picture(2);
           else
             for (int i = 0; i < 2; i++)
-              canvas.picture(images[i], screen);
+              picture(i);
         }
       };
       auto display = std::max<int64_t>(0, s.now) + v.offset * 1000;
@@ -343,6 +415,7 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
           }
         }
         cairo_surface_flush(canvas.buffer.get());
+        overlay();
         auto first = std::ranges::lower_bound(t.notes, display, {},
                                               &scoring::Note::start);
         // Include holds whose heads have passed the line.
@@ -365,7 +438,7 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
             if (height > 0)
               e.h = height;
             e.clip = clip;
-            auto &sheet = sheets.try_emplace(e.path, e.path).first->second;
+            auto &sheet = loadSheet(e.path);
             if (sheet.pixels.empty()) {
               if (missing.insert(e.path).second)
                 std::fprintf(stderr, "Missing lane sheet for %s\n",
@@ -500,7 +573,7 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
         const auto &path = e.path;
         if (path.empty())
           continue;
-        auto &sheet = sheets.try_emplace(path, path).first->second;
+        auto &sheet = loadSheet(path);
         if (sheet.pixels.empty()) {
           if (e.id != "bg") {
             if (missing.insert(path).second)
@@ -533,7 +606,14 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
         canvas.box(0, 0, 1920, 65, 0x962235);
         canvas.label(25, 45, 32, "Late input or audio loss");
       }
-      if (sink) {
+      overlay();
+      if (gpu) {
+        if (sink) {
+          auto pixels = gpu->read();
+          sink(pixels, skin);
+        } else
+          gpu->present();
+      } else if (sink) {
         cairo_surface_flush(canvas.buffer.get());
         sink({reinterpret_cast<const uint32_t *>(
                   cairo_image_surface_get_data(canvas.buffer.get())),
@@ -559,7 +639,20 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
         buttons.swap(targets);
       }
       ready = true;
-      std::this_thread::sleep_for(std::chrono::milliseconds(12));
+      if (initial == Screen::Game) {
+        const auto finished = Clock::now();
+        if (!sink)
+          milliHz = refreshMilliHz.load();
+        const auto wake =
+            epoch +
+            (gpu && !sink
+                 ? swaps.wake(started - epoch, finished - epoch, milliHz)
+                 : nextFrame(started - epoch, finished - epoch, milliHz));
+        if (wake > finished)
+          std::this_thread::sleep_until(wake);
+      } else {
+        std::this_thread::sleep_for(std::chrono::milliseconds(12));
+      }
     }
   } catch (const std::exception &e) {
     std::fprintf(stderr, "Stage: %s\n", e.what());
