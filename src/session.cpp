@@ -107,7 +107,7 @@ void Attempt::scratch(int attack, int64_t us, bool silent) {
   if (judge.holdingScratch()) {
     if (lastAttack > 0 ? positive : negative)
       return;
-    edge(7, false, us, silent, lastAttack, held);
+    edge(7, false, us, silent, lastAttack < 0 ? -1 : 1, held);
     lastAttack = 0;
     return;
   }

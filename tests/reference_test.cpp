@@ -327,3 +327,19 @@ TEST(Reference, ScratchHandoffAcrossSources) {
       EXPECT_EQ(a.result().trace.back().grade, scoring::Grade::PG);
     }
 }
+
+TEST(Reference, ScratchReleasesAfterSurvivalStop) {
+  auto chart =
+      bms::parse("#BPM 120\n#RANK 3\n#00056:0101\n#00019:00010000\n", 0, true);
+  play::Timeline t(chart);
+  audio::Song song;
+  play::Attempt a(t, song, bms::layout(bms::Mode::Normal, 0), {.gauge = 5});
+  a.engine.mix({}, 0);
+  a.button(settings::Scratch, true, 0);
+  a.button(settings::SecondScratch, true, 100000);
+  a.input(6, true, 300000);
+  ASSERT_TRUE(a.result().stopped);
+  a.button(settings::Scratch, false, 400000);
+  EXPECT_NO_THROW(a.button(settings::SecondScratch, false, 450000));
+  EXPECT_EQ(a.result().trace.size(), 1u);
+}
