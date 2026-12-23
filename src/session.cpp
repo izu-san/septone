@@ -159,7 +159,7 @@ void Attempt::scratch(int attack, int64_t us, bool silent) {
     if (lastAttack || !attack)
       edge(7, false, us, silent, lastAttack < 0 ? -1 : 1, held);
     if (attack)
-      edge(7, true, us, true, attack);
+      edge(7, true, us, silent, attack);
     lastAttack = attack;
     return;
   }
@@ -250,7 +250,8 @@ void Attempt::blur(int64_t captureUs) {
   buttonHeld = keyboardHeld = enterHeld = 0;
   for (int i = 0; i < 8; i++)
     input(i, false, captureUs, true);
-  if (!judge.holdingScratch())
+  auto hold = judge.heldNote(7);
+  if (!hold || timeline.notes[*hold].type == bms::Hold::LN)
     lastAttack = 0;
 }
 void Snapshot::observe(const scoring::Outcome &event,
