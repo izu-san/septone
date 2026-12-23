@@ -77,9 +77,10 @@ public:
       return nextFrame(started, finished, milliHz);
     if (!rate)
       return std::max(finished, started + std::chrono::milliseconds(1));
-    // Refill the swap queue without a burst at unrestricted speed.
-    if (probing)
-      return std::max(finished, started + nextFrame({}, {}, rate) / 2);
+    // Leave room to fill a four-frame queue at any vblank phase.
+    // Bound both initial detection and recovery to four times refresh.
+    if (count < 32)
+      return std::max(finished, started + nextFrame({}, {}, rate) / 4);
     return finished;
   }
 };

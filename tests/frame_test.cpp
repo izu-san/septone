@@ -93,6 +93,7 @@ TEST(Frame, UnknownRefreshHasACeilingWithoutThrottlingFastDisplays) {
   EXPECT_EQ(guard.wake(2ms, 2100us, 0), 3ms);
   EXPECT_EQ(guard.wake(2ms, 4ms, 0), 4ms);
   EXPECT_EQ(guard.wake(2ms, 32ms, 0), 32ms);
+  EXPECT_EQ(guard.wake(32ms, 32100us, 144000), 33736111ns);
   EXPECT_EQ(guard.wake(32ms, 36ms, 240000), 36ms);
 }
 TEST(Frame, StallDoesNotCancelGuardAndProbesAreBounded) {
@@ -103,23 +104,29 @@ TEST(Frame, StallDoesNotCancelGuardAndProbesAreBounded) {
   for (int i = 2; i < 256; ++i)
     ASSERT_TRUE(guard.needsTimer(300us, 144000));
   for (int i = 0; i < 31; ++i)
-    EXPECT_EQ(guard.wake(0ns, 300us, 144000), 3472222ns);
+    EXPECT_EQ(guard.wake(0ns, 300us, 144000), 1736111ns);
   EXPECT_EQ(guard.wake(0ns, 300us, 144000), 6944445ns);
 }
 TEST(Frame, RestoredVsyncRefillsQueueDuringProbe) {
-  for (int depth = 2; depth <= 4; ++depth) {
-    SwapGuard guard;
-    auto now = 0ns;
-    for (int i = 0; i < 31 + 256; ++i)
-      now = guard.wake(now, now + 300us, 144000);
-    auto restored = now;
-    for (int i = 0; i < 100; ++i) {
-      auto finish =
-          std::max(now + 300us, restored + (i + 1 - depth) * 6944445ns);
-      now = guard.wake(now, finish, 144000);
-      if (i >= 31)
-        ASSERT_EQ(now, finish) << depth << " " << i;
-    }
-  }
+  for (int depth = 2; depth <= 4; ++depth)
+    for (auto work : {100us, 300us, 1000us})
+      for (int phase = 0; phase <= 16; ++phase) {
+        SCOPED_TRACE(::testing::Message()
+                     << depth << " " << work.count() << " " << phase);
+        SwapGuard guard;
+        auto now = 0ns;
+        for (int i = 0; i < 31 + 256; ++i)
+          now = guard.wake(now, now + work, 144000);
+        auto first = now + std::max(1ns, phase * 6944445ns / 16);
+        for (int i = 0; i < 100; ++i) {
+          auto finish = std::max(now + work, first + (i - depth) * 6944445ns);
+          if (i < 31)
+            now = guard.wake(now, finish, 144000);
+          else {
+            ASSERT_FALSE(guard.needsTimer(finish - now, 144000)) << i;
+            now = finish;
+          }
+        }
+      }
 }
 } // namespace play
