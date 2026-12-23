@@ -9,13 +9,15 @@ connection and finishes its Cairo device before disconnecting. A retry
 skips Decide and can retain prepared audio. Compare like screens within
 one process.
 
-## Observations
+## Initial observations
 
-No confirmed client leak. All seven processes returned to or stayed on
+No confirmed client leak. All seven initial processes returned to or stayed on
 selection and quit without an exit-time LeakSanitizer report or other
 sanitizer diagnostic. No production change was indicated.
 
-Each cell gives **first / range of all later samples / last** in KiB.
+These return samples include reload time in the 500 ms wait and may
+capture different phases of selection. Use the follow-up below for
+comparisons after selection has resumed. Each cell gives **first / range of all later samples / last** in KiB.
 For selection and cycles, start at the highlighted chart before play.
 For retries, start at the first Result and compare subsequent Results
 within that session. A and B use different charts and renderer settings
@@ -39,12 +41,51 @@ within that session. A and B use different charts and renderer settings
   by 32252 KiB on the first return and another 9480 KiB net over the
   next five. The source of this residual rise remains uncertain.
 - Retry Result samples retained the song and stayed within 1 MiB of
-  their initial live heap. RSS could still finish higher. The short
-  runs do not establish an upper bound on resident memory.
+  their initial live heap. B retry RSS ended at its maximum, up 11388 KiB.
+  These samples alone establish no RSS plateau for returns or retries.
+
+## Fixed-bank follow-up
+
+Start the 500 ms wait **after** the first successful restored selection
+refresh. Use one music and effect set, fresh processes and the same
+charts. Collect proportional set size (PSS) from `/proc/self/smaps_rollup`
+as well. Unlike RSS, PSS divides shared pages among processes. Some runs
+overlapped, so changes in file PSS may reflect other processes starting
+or exiting. Live heap omits direct mappings. LSan cannot rule out growing
+reachable caches.
+
+All five follow-ups exited 0 with no sanitizer diagnostics. The table
+summarizes the second half of each run in KiB. RSS also shows the first
+sample before warm-up and the final sample. The slope is an ordinary
+least-squares fit to the indicated late samples per interval, return or
+attempt. Shared-memory PSS stayed at 2868 KiB in those windows. The last
+run reduced ASan quarantine from 16 to 1 MiB with leak detection still on.
+
+| Run and late window | Live heap | RSS first / late / last | RSS slope | Anonymous PSS | File PSS |
+| --- | --- | --- | --- | --- | --- |
+| B selection, 241–480 | 342105–347367 | 545144 / 553708–554332 / 554280 | +1.3 | 444876–445500 | 11773–23045 |
+| A returns, 6–10 | 380303–385360 | 579120 / 605200–611652 / 608648 | +1329.6 | 492816–499268 | 10968–18076 |
+| B returns, 9–16 | 345109–350169 | 543212 / 584892–593828 / 586180 | -1217.2 | 465568–474504 | 16627–39604 |
+| B Results, 9–16 | 1032373–1032435 | 1285424 / 1293896–1300180 / 1298160 | +255.2 | 1174656–1180936 | 12139–20901 |
+| B returns, 6–10 (1 MiB) | 347633–350148 | 502596 / 544776–546124 / 546104 | +302.4 | 425324–426672 | 29448–72796 |
+
+The initial RSS increase reproduced. For B, the first return added
+32460 KiB, while the last eight Result samples in the retry process
+spanned only 62 KiB of live heap. A's late return heap varied by about
+5 MiB, enough to mask growth of hundreds of KiB per cycle. Treat the
+late slopes as descriptive. They include fluctuations in anonymous pages
+and may include allocator retention. They cannot prove a plateau or identify a leak.
+The smaller quarantine changed the absolute footprint, so these are
+sanitizer baselines only.
+
+A disposable positive control lost a 19319-byte array in a joined thread
+before entering selection. The same isolated quit path reported exactly
+one 19319-byte leak and exited 1. The original seven logs cover shutdown
+but individual exit codes were not retained for all of them.
 
 ## Reproduction
 
-Use a disposable build outside the source tree. Keep this opt-in experiment
+Use a disposable copy of the source tree. Keep this opt-in experiment
 out of CI. Follow [desktop protection](../../../AGENTS.md) before launching
 any process in the test tree.
 
@@ -54,8 +95,12 @@ any process in the test tree.
   and `ASAN_OPTIONS=detect_leaks=1:quarantine_size_mb=16`. No suppressions.
 - Each process tree used Bubblewrap with all namespaces unshared, an empty
   environment populated only for the test, private proc, dev, tmp and run,
-  read-only system files, builds and assets. Verify distinct network and PID
-  namespaces, no host sockets, runtime, bus, input devices or GPU access.
+  read-only system files, builds and assets. The mount and namespace
+  checks passed. Separate network namespaces blocked host abstract and
+  TCP sockets. Neither host display sockets nor the host runtime or bus
+  were mounted. Private dev had no input, uinput or GPU devices.
+  No X11 case was skipped. Host Wayland and NVIDIA were excluded to
+  preserve desktop isolation.
   Start Xvfb 26.1.0 inside isolation (1280×720×24, TCP disabled), a private
   session bus, PipeWire and WirePlumber with a stereo null sink. Limit each
   run to 420 seconds. Use Mesa software rendering. Set `SDL_RENDER_DRIVER`
@@ -64,15 +109,25 @@ any process in the test tree.
   one-row TSV from the local table snapshot and fresh temporary history and
   settings. A used one seven-key BME, B one seven-key BMS. Use unmodified
   Luxe Flat selection and Decide, WMII FHD 7-key AC play and Result.
+  Chart file sizes were 23671 and 68880 bytes respectively.
   Choose charts with early notes. Set `editor.active.view.gauge = 5` (Hazard)
   before selection music starts. Send no lane hits. Verify each first miss
   ends playback, with non-silent blocks submitted to the virtual output.
+- In a clean disposable copy of the measured revision apply
+  [client.patch](client.patch) with `git apply --unidiff-zero` before
+  building. The patch is line-specific. It preserves the follow-up hooks
+  with added parameter, statm and event error checks. Supply `MODE=s`
+  for selection, `c` for returns or `r` for retries and set `COUNT`
+  to intervals, returns or total attempts respectively (1–1000).
+  A returns used `MODE=a`, an alias of `c` in the client.
+  The patch simulates input and writes temporary player data. Run only
+  inside the isolated environment with a timeout.
 - Instrument the top of the selection loop in `src/window.cpp`. Every 500 ms
   push a synthetic SDL key-down for `keys[Open]` until a chart is highlighted.
   Sample there. For selection alone, leave the cursor still and repeat the
   sample every 500 ms. For cycles and retries, push Open to start. Reset
-  the sampling deadline to 500 ms after each play return before reloading
-  selection music. Push SDL quit at the final selection sample.
+  the deadline after refreshing selection (before reloading selection
+  music in the initial series). Push SDL quit at the final selection sample.
 - In `src/session.cpp`, immediately before `attempt.flow.advance`, sample
   once when Result has `s.skin.us > attempt.flow.timing.input` and
   `attempt.flow.fade < 0`. Simulate releases of Key7 and Open through
@@ -89,27 +144,42 @@ any process in the test tree.
 
 ## Controls
 
-Use the same sanitizers. Initialize SDL video and joystick, create one
+Build [control.cpp](control.cpp) with the same sanitizer flags. Extract
+only the Canvas code through `present` from the measured revision.
+These commands assume the measured revision as the working directory,
+`experiment` pointing here and `out` pointing to a disposable build directory.
+
+```sh
+sed -n '/^using Surface =/,/^  void box/{ /namespace fs/d; /void box/d; p; }' src/stage.cpp > "$out/canvas.inc"
+echo '};' >> "$out/canvas.inc"
+clang++ -std=c++23 -O1 -gline-tables-only -fsanitize=address,undefined -fno-omit-frame-pointer \
+  -I"$out" "$experiment/control.cpp" -o "$out/control" $(pkg-config --cflags --libs sdl3 cairo-xcb xcb)
+```
+
+In isolation pass `sdl` or `canvas` and select the video and render drivers
+with `SDL_VIDEO_DRIVER` and `SDL_RENDER_DRIVER`. Initialize SDL video and
+joystick, create one
 960×540 window and renderer, one XRGB8888 surface and one streaming texture
 of that size. Poll events and upload, render and present 20 frames per
 batch. Sample after batch zero and each of 100 further batches. Destroy
-surface, texture, renderer and window, then call SDL_Quit. For the last row
+surface, texture, renderer and window, then call SDL_Quit. For the last two rows
 insert three sequential joined threads before each further batch. Each
 constructs the revision's `Canvas` from `src/stage.cpp` with the window XID
 and size, presents once and destroys it (300 stage lifetimes). Dummy has
 no XID, so only the SDL portion applies. No skins, audio streams or charts
-in these controls. All four exited zero without LSan reports.
+in these controls. All five exited zero without LSan reports.
 
 | Video / renderer | Live KiB at 0 / 50 / 100 | RSS KiB at 0 / 50 / 100 |
 | --- | --- | --- |
-| Dummy / software | 6283 / 6283 / 6283 | 33324 / 34112 / 34832 |
-| X11 / software | 62479 / 62479 / 62479 | 189564 / 204812 / 204812 |
-| X11 / OpenGL | 58422 / 58422 / 58422 | 188244 / 201056 / 201056 |
-| X11 / OpenGL + Canvas | 58422 / 58426 / 58426 | 185528 / 190400 / 190540 |
+| Dummy / software | 6283 / 6283 / 6283 | 35416 / 36120 / 36756 |
+| X11 / software | 62479 / 62479 / 62479 | 194464 / 209676 / 209676 |
+| X11 / OpenGL | 58422 / 58422 / 58422 | 186036 / 198856 / 198856 |
+| X11 / software + Canvas | 62479 / 62483 / 62482 | 191756 / 197616 / 187784 |
+| X11 / OpenGL + Canvas | 58423 / 58427 / 58426 | 189820 / 194576 / 194628 |
 
-X11 already has a larger footprint at the first SDL sample. Adding Canvas
-cost about 4 KiB of live heap on the first batch and no further change at
-KiB resolution. Even dummy RSS increased with constant live heap. These
+X11 already has a larger footprint at the first SDL sample. With Canvas
+the live heap was 3–4 KiB above baseline at batches 50 and 100.
+Even dummy RSS increased with constant live heap. These
 controls isolate display setup and stage churn but cannot attribute the
 client's remaining RSS variation to a specific library.
 
