@@ -1,4 +1,5 @@
 #include "audio.hpp"
+#include "pcm_budget.hpp"
 #include "resolver.hpp"
 #include "sounds.hpp"
 #include <algorithm>
@@ -11,7 +12,7 @@ namespace audio {
 namespace fs = std::filesystem;
 int64_t frame(int64_t us) { return std::llround(us * .048); }
 namespace {
-std::vector<float> decode(const fs::path &path, size_t &budget) {
+std::vector<float> decode(const fs::path &path, PcmBudget &budget) {
   if (fs::file_size(path) == 0)
     return {};
   SF_INFO info{};
@@ -41,10 +42,9 @@ std::vector<float> decode(const fs::path &path, size_t &budget) {
     return {};
   if (!info.frames)
     throw std::runtime_error("invalid audio frame count");
-  size_t frames = (info.frames * 48000 + info.samplerate - 1) / info.samplerate;
-  if (frames > budget / 2)
-    throw std::runtime_error("PCM budget exceeded");
-  budget -= frames * 2;
+  uint64_t frames =
+      (info.frames * 48000 + info.samplerate - 1) / info.samplerate;
+  budget.charge(frames);
   std::vector<float> pcm(frames * 2);
 
   auto b = read();
@@ -76,7 +76,7 @@ std::vector<float> decode(const fs::path &path, size_t &budget) {
 Song prepare(const bms::Chart &chart, const fs::path &dir) {
   assets::Resolver resolver{fs::canonical(dir.empty() ? "." : dir), {}};
   Song s;
-  size_t budget = (1ull << 30) / sizeof(float);
+  PcmBudget budget(chart.pulses && sizeof(size_t) >= 8 ? 2560 : 1024);
   std::map<int, Clip> loaded;
   auto load = [&](const bms::SoundEvent &e, Group *group) {
     auto it = chart.wav.find(e.channel);
@@ -113,6 +113,9 @@ Song prepare(const bms::Chart &chart, const fs::path &dir) {
       if (clip.empty())
         return;
       auto offset = frame(e.offsetUs);
+      // A bmson continuation can start at EOF. Keep its silent key position.
+      if (chart.pulses && offset > 0 && size_t(offset) >= clip.size() / 2)
+        return;
       if (offset < 0 || size_t(offset) >= clip.size() / 2)
         throw std::runtime_error("slice outside audio");
       clip = clip.subspan(2 * offset);
@@ -126,6 +129,10 @@ Song prepare(const bms::Chart &chart, const fs::path &dir) {
           throw std::runtime_error("too many layers");
         group->push_back(clip);
       }
+    } catch (const PcmError &) {
+      throw;
+    } catch (const std::bad_alloc &) {
+      throw PcmError("Audio allocation failed. Free memory and retry.");
     } catch (const std::exception &ex) {
       throw std::runtime_error(label + ": " + ex.what());
     }
@@ -348,7 +355,7 @@ bool Sounds::load(const fs::path &root, std::mt19937 &rng) {
     if (error == std::errc{} && !*end && n <= 100)
       fresh.volume = n;
   }
-  size_t budget = (256u << 20) / sizeof(float);
+  PcmBudget budget(256);
   for (int i = 1; i < Count; i++) {
     auto path = soundFile(i == Select || i == Decide ? bgm : fx, names[i]);
     if (path.empty())

@@ -161,7 +161,10 @@ namespace fs =""")
         path = dest / "src" / (file + ".cpp")
         path.write_text('#include <set>\n#include <string>\nextern std::set<std::string> keep;\n' + path.read_text())
         anchor = f"auto &{var} : skin.items()) {{"
-        edit(path, anchor, anchor + f"\n        if (!::keep.empty() && !::keep.contains({var}.id)) continue;")
+        # Filter the render loop only. Result hit testing also walks skin.items().
+        suffix = '\n        if (e.id.starts_with("@lane:"))' if file == "stage" else ""
+        guard = f"\n        if (!::keep.empty() && !::keep.contains({var}.id)) continue;"
+        edit(path, anchor + suffix, anchor + guard + suffix)
     for _, frames in route():
         for state in frames:
             filename = state["name"] + ".ids"

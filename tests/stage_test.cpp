@@ -1603,3 +1603,42 @@ TEST(Stage, TimingAtChartStart) {
     }
   }
 }
+
+TEST(Stage, JpegMetadata) {
+  char temp[] = "/tmp/septone-XXXXXX";
+  ASSERT_TRUE(mkdtemp(temp));
+  fs::path dir = temp;
+  auto red = fs::path(REFERENCE_DIR) / "red.jpg";
+  auto original = artwork(red);
+  ASSERT_EQ(original->width, 32);
+  ASSERT_EQ(original->height, 32);
+  std::ifstream input(red, std::ios::binary);
+  std::string bytes(std::istreambuf_iterator<char>(input), {});
+  // APP1 payloads push the scan past the demuxer's probe window.
+  std::string segment("\xff\xe1\xff\xff", 4);
+  segment.append(65533, '\0');
+  for (int i = 0; i < 20; ++i)
+    bytes.insert(2, segment);
+  for (auto name : {"cover.JpEg", "img001.jpg"}) {
+    std::ofstream(dir / name, std::ios::binary) << bytes;
+    EXPECT_EQ(artwork(dir / name)->pixels, original->pixels);
+  }
+  std::ofstream(dir / "img002.jpg", std::ios::binary) << bytes.substr(0, 3);
+  EXPECT_THROW(artwork(dir / "img002.jpg"), std::runtime_error);
+  Timeline t(bms::parse(
+      "#BPM 120\n#BMP01 img001.jpg\n#BMP02 img002.jpg\n#00019:01", 0, true));
+  Video video;
+  for (int pass = 0; pass < 2; pass++) {
+    auto frame = waitFor(video, {0, 1}, t, dir, false);
+    ASSERT_TRUE(frame);
+    ASSERT_GE(frame->data.size(), original->pixels.size());
+    EXPECT_TRUE(std::equal(original->pixels.begin(), original->pixels.end(),
+                           frame->data.begin()));
+    EXPECT_EQ(video.sample(Cue{0, 1}, 3000000, t, dir, false), frame);
+    EXPECT_FALSE(video.sample(Cue{4000000, 2}, 4000000, t, dir, false));
+    std::this_thread::sleep_for(50ms);
+    EXPECT_FALSE(video.sample(Cue{4000000, 2}, 4100000, t, dir, false));
+    video.sample({}, 0, t, dir, false);
+  }
+  fs::remove_all(dir);
+}

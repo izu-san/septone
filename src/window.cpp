@@ -2,6 +2,7 @@
 #include "device.hpp"
 #include "menu.hpp"
 #include "menu_records.hpp"
+#include "pcm_budget.hpp"
 #include "play.hpp"
 #include "preview_renderer.hpp"
 #include "replay.hpp"
@@ -416,6 +417,8 @@ int run_window(Selection *skin, const char *root,
                           output ? &sounds : nullptr,
                           slot) == play::Destination::Quit)
               return 0;
+          } catch (const audio::PcmError &ex) {
+            problem = ex.what();
           } catch (const play::UnsupportedRules &ex) {
             problem = ex.what();
           } catch (const std::exception &ex) {

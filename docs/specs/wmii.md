@@ -173,3 +173,19 @@ A stopped attempt shows actual observed counts for 84, 114, 425 and
 includes those heads in its miss column so the schema 1 BP sum stays
 consistent. No new events enter the timing distribution. Saving happens
 once on transition. The open stage never retries a failed transaction.
+
+### JPEG cues and integrated verification (#74)
+
+For a local .jpg or .jpeg (ASCII case insensitive) with the FF D8 FF
+signature, select FFmpeg's single-file jpeg_pipe explicitly. Require
+that demuxer. Keep the protocol and format restrictions, size limits
+and path resolution unchanged. Retain the first decoded frame through
+the cue, including seek and retry. Other files keep normal detection.
+Never expand a numbered sequence or open its neighbors.
+
+Compare artwork and BGA pixels before and after adding large metadata,
+check a late sample and cue replacement, and reject a truncated header
+without reusing the previous frame. A truncated scan may fail or yield
+the decoder's first frame. Verify the original affected cues privately.
+On the integrated revision repeat the pinned frame route, mutation and
+shared probes, rule traces and isolated client routes with real songs.
