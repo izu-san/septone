@@ -57,3 +57,64 @@ def electrical_limits(report, uncertainty_us, dropouts, xruns):
         and report["p95_us"] + uncertainty_us <= 15000
         and report["p99_us"] + uncertainty_us <= 20000
     )
+
+
+def software(lines):
+    """Report stages for observed attacks only, grouped by retry generation."""
+    import csv
+    from itertools import groupby
+
+    lines = list(lines)
+    if len(lines) < 2 or lines[-1] != f"# events={len(lines)-2} dropped=0\n":
+        raise ValueError("Incomplete latency trace")
+    records = []
+    for index, row in enumerate(csv.DictReader(lines[:-1])):
+        event = {key: int(value) for key, value in row.items()}
+        if event["id"] != index or event["generation"] < 1:
+            raise ValueError("Invalid event ID")
+        if records and event["generation"] < records[-1]["generation"]:
+            raise ValueError("Generation regression")
+        records.append(event)
+    if len(records) != len(lines) - 2:
+        raise ValueError("Missing event")
+    result = {}
+    for generation, group in groupby(records, key=lambda e: e["generation"]):
+        rows = list(group)
+        stages = {key: [] for key in ("delivery", "dispatch", "queue",
+                                      "graph", "estimated")}
+        rejected = incomplete = 0
+        for i, e in enumerate(rows):
+            def add(stage, start, end):
+                stages[stage].append((generation, i, start, end))
+
+            add("delivery", e["capture_us"], e["dispatch_us"])
+            if not e["enqueue_us"]:
+                continue
+            add("dispatch", e["dispatch_us"], e["enqueue_us"])
+            if not e["accepted"]:
+                rejected += 1
+                continue
+            if not e["consumed_us"]:
+                continue
+            add("queue", e["enqueue_us"], e["consumed_us"])
+            if not e["complete"]:
+                incomplete += 1
+                continue
+            if not 0 <= e["offset_frames"] < e["block_frames"]:
+                raise ValueError("Invalid frame offset")
+            add("graph", 0, e["graph_delay_us"])
+            offset = (e["offset_frames"] * 1000000 + 24000) // 48000
+            add("estimated", e["capture_us"], e["block_presentation_us"] + offset)
+        result[str(generation)] = {
+            "rejected": rejected, "incomplete": incomplete,
+            **{key: summarize(generation, len(rows), values)
+               for key, values in stages.items()},
+        }
+    return result
+
+
+if __name__ == "__main__":
+    import json
+    import sys
+
+    print(json.dumps(software(sys.stdin), indent=2))

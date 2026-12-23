@@ -1,0 +1,35 @@
+# Software latency trace
+
+Follow [desktop isolation](../../../AGENTS.md) and the
+[protocol](../../../docs/specs/input-sound-latency.md). In the isolated
+environment, set `SEPTONE_LATENCY_DIR` to an existing private writable
+directory for the audio probe or manual gameplay. Omit it for the control.
+The opt-in `audio_device` target exercises a stall, future timestamps and
+retry using simulated events. Its artificial future timestamps intentionally
+produce invalid delivery intervals. Never qualify from this stress run.
+
+After playback stops, process each private file independently.
+
+```sh
+python3 -B tests/experiments/45/latency.py < "$trace"
+```
+
+Each file has up to 16,384 observed attacks. IDs start at zero within the
+file. Probe retries advance generation. Gameplay recreates the engine and
+file per attempt. A missing footer or storage overflow invalidates the file.
+Compare against the stimulus ledger separately to detect missing inputs
+before dispatch. Never publish raw traces.
+
+The report groups the following durations by generation in microseconds.
+
+- Delivery starts at the mapped SDL timestamp and ends at live attack handling.
+- Dispatch ends immediately before publishing the first keysound command.
+- Queue ends at callback consumption. Rejected commands never reach this stage.
+- Graph includes the PipeWire delay estimate and queued and buffered frames.
+- Estimated runs from mapped capture to the first scheduled voice frame using
+  the 48 kHz block presentation anchor. It already includes graph delay.
+  Silent leading PCM, physical input and speaker onset are outside this measure.
+
+Use `ctest -R 'Latency[.]|latency_statistics'` in the isolated build directory
+for deterministic checks. The 8,000-command test compares the samples with
+tracing enabled and disabled. It does not measure timing overhead.

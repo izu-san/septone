@@ -41,3 +41,22 @@ class LatencyTest(unittest.TestCase):
             changed = rows.copy()
             changed[index] = (1, index, 0, rows[index][-1] + 1)
             self.assertFalse(electrical_limits(summarize(1, 1000, changed), 500, 0, 0))
+
+    def test_software_trace(self):
+        from latency import software
+
+        header = ("id,generation,lane,capture_us,dispatch_us,selected_song_us,"
+                  "enqueue_us,accepted,consumed_us,block_presentation_us,"
+                  "offset_frames,block_frames,block,complete,graph_delay_us\n")
+        row = "0,1,2,100,105,400,110,1,120,200,48,256,1,1,80\n"
+        report = software([header, row, "# events=1 dropped=0\n"])["1"]
+        self.assertEqual(report["delivery"]["median_us"], 5)
+        self.assertEqual(report["queue"]["median_us"], 10)
+        self.assertEqual(report["estimated"]["median_us"], 1100)
+        with self.assertRaises(ValueError):
+            software([header, row])
+        with self.assertRaises(ValueError):
+            software([header, row, "# events=1 dropped=1\n"])
+
+if __name__ == "__main__":
+    unittest.main()

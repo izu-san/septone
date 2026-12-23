@@ -49,6 +49,8 @@ template <class Mixer> struct Output {
           origin(time.now / 1000, time.delay, time.rate.num, time.rate.denom,
                  time.queued + time.buffered, 0);
       std::span<float> samples(static_cast<float *>(d.data), n * 2);
+      if constexpr (std::is_same_v<Mixer, Engine>)
+        self.engine.graphDelay(presentation - time.now / 1000);
       self.engine.mix(samples, presentation);
       self.frames += n;
       if (std::ranges::any_of(samples, [](float v) { return v != 0; }))

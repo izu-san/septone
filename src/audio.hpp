@@ -45,6 +45,28 @@ public:
 static_assert(std::atomic<unsigned>::is_always_lock_free &&
               std::atomic<int64_t>::is_always_lock_free &&
               std::atomic<bool>::is_always_lock_free);
+// The input thread owns events. The callback writes only mixed, indexed
+// by a published command. Read both arrays only after stopping playback.
+struct LatencyTrace {
+  struct Event {
+    unsigned generation;
+    int lane;
+    int64_t capture, dispatch, selected, enqueue;
+    bool accepted;
+  };
+  struct Mix {
+    int64_t consumed, presentation;
+    size_t offset, frames;
+    uint64_t block;
+    bool complete;
+    int64_t graphDelayUs;
+  };
+  static constexpr unsigned capacity = 16384;
+  std::array<Event, capacity> events{};
+  std::array<Mix, capacity> mixed{};
+  unsigned count = 0, dropped = 0;
+};
+
 class Engine {
   // Borrowed immutable storage outlives both threads.
   const Song &song;
@@ -52,8 +74,14 @@ class Engine {
     int64_t frame;
     const Group *group;
     std::optional<bool> mute = {};
+    unsigned tag = 0;
   };
   Ring<Command> commands;
+  LatencyTrace *trace;
+  unsigned pending = 0; // Input only. Zero denotes an untracked command.
+  uint64_t block = 0;   // Callback only.
+  int64_t graphDelayUs = 0;
+  void submit(Command, int64_t selected);
   std::atomic<unsigned> requested{1}, ready{};
   std::atomic<int64_t> anchor{};
   int64_t previous = std::numeric_limits<int64_t>::min(); // input only
@@ -82,8 +110,12 @@ class Engine {
   void start(Clip, const Group *group = nullptr);
 
 public:
-  explicit Engine(const Song &s, bool autoplay = false)
-      : song(s), automatic(autoplay) {}
+  explicit Engine(const Song &s, bool autoplay = false,
+                  LatencyTrace *record = nullptr)
+      : song(s), trace(record), automatic(autoplay) {}
+  void beginAttack(int lane, int64_t capture);
+  void endAttack() { pending = 0; }
+  void graphDelay(int64_t us) { graphDelayUs = us; }
   void speed(unsigned held) {
     requestedStep = held & 1   ? 1
                     : held & 2 ? 2

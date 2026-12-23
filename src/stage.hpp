@@ -137,7 +137,7 @@ public:
   audio::Engine engine;
   Attempt(const Timeline &, const audio::Song &, bms::Mapping,
           settings::LaneView = {}, const replay::Data * = nullptr,
-          int inputMs = 0);
+          int inputMs = 0, audio::LatencyTrace *trace = nullptr);
   void key(SDL_Scancode, bool, int64_t captureUs, bool repeat = false);
   void button(int action, bool down, int64_t captureUs);
   void expireMotion(int64_t captureUs);

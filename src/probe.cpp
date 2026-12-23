@@ -1,4 +1,5 @@
 #include "device.hpp"
+#include "latency.hpp"
 namespace audio {
 namespace {
 using namespace std::chrono_literals;
@@ -67,7 +68,8 @@ void run(const Song &song, const std::array<int, 26> &keys, int offset) {
                                   SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0);
   if (!id)
     throw std::runtime_error("X11 window unavailable");
-  Engine engine(song);
+  LatencyFile recording;
+  Engine engine(song, false, recording.get());
   Device device(engine);
   Display display;
   Ring<Trace> traces;
