@@ -5,7 +5,9 @@
 #include "video.hpp"
 #include <algorithm>
 #include <cairo-xcb.h>
+#include <charconv>
 #include <numbers>
+#include <set>
 
 namespace play {
 namespace {
@@ -123,16 +125,41 @@ struct Canvas {
   }
 };
 std::string number(int v) { return std::to_string(v); }
-constexpr const char *modes[] = {"NORMAL",   "MIRROR",   "RANDOM",   "R-RANDOM",
-                                 "S-RANDOM", "SPIRAL",   "H-RANDOM", "ALL-SCR",
-                                 "RANDOM+",  "S-RANDOM+"};
-constexpr const char *gauges[] = {"ASSIST EASY", "EASY",    "NORMAL",
-                                  "HARD",        "EX HARD", "HAZARD"};
-constexpr const char *grades[] = {"PGREAT", "GREAT", "GOOD",
-                                  "BAD",    "MISS",  "POOR"};
-constexpr const char *lamps[] = {"FAILED",     "ASSIST",  "EASY",
-                                 "CLEAR",      "HARD",    "EX HARD",
-                                 "FULL COMBO", "PERFECT", "MAX"};
+void graph(Canvas &canvas, const Element &e, const Snapshot::Graph &levels,
+           int active) {
+  std::array<unsigned, 24> colors{};
+  std::string_view rest = e.text;
+  for (auto &color : colors) {
+    auto token = rest.substr(0, rest.find(','));
+    if (token.size() != 6 ||
+        std::from_chars(token.data(), token.data() + 6, color, 16).ec !=
+            std::errc{})
+      return;
+    rest.remove_prefix(std::min(rest.size(), token.size() + 1));
+  }
+  const double border = active == 0 ? 60 : active < 3 ? 80 : 0;
+  double line = 1080 - e.y;
+  double h = e.h * border / 100;
+  auto c = canvas.c;
+  cairo_save(c);
+  if (e.blend == 2)
+    cairo_set_operator(c, CAIRO_OPERATOR_ADD);
+  canvas.box(e.x, line - h, e.w, h, colors[active * 4 + 3]);
+  canvas.box(e.x, line - e.h, e.w, e.h - h, colors[active * 4 + 1]);
+  cairo_rectangle(c, e.x, line - e.h, e.w, e.h);
+  cairo_clip(c);
+  for (size_t i = 1; i < levels.size(); ++i) {
+    auto color = colors[active * 4 + (levels[i][active] < border ? 2 : 0)];
+    cairo_set_source_rgb(c, (color >> 16) / 255., ((color >> 8) & 255) / 255.,
+                         (color & 255) / 255.);
+    cairo_move_to(c, e.x + e.w * (i - 1) / 499.,
+                  line - e.h * levels[i - 1][active] / 100);
+    cairo_line_to(c, e.x + e.w * i / 499.,
+                  line - e.h * levels[i][active] / 100);
+    cairo_stroke(c);
+  }
+  cairo_restore(c);
+}
 } // namespace
 void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
                  const fs::path &dir, const Timeline &t, bms::Mapping mapping,
@@ -147,8 +174,9 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
       start = state;
     }
     auto initial = start.screen;
-    const auto rules = t.rules.label();
+
     std::map<std::string, Element> items;
+    start.scores.breaks = start.skin.counts[3] + start.skin.counts[4];
     Selection skin(
         root / (initial == Screen::Game     ? "WMII_FHD/play/play7ac.luaskin"
                 : initial == Screen::Decide ? "Luxe_Flat/decide/decide.json"
@@ -156,6 +184,7 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
         {}, start.scores);
     timing = skin.timing;
     std::map<std::string, skin::Sheet> sheets;
+    std::set<std::string> missing;
     skin::Target target{reinterpret_cast<uint32_t *>(
                             cairo_image_surface_get_data(canvas.buffer.get())),
                         size.x,
@@ -165,18 +194,12 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
                         size.y / 1080.,
                         initial == Screen::Decide};
     TextRenderer text;
-    if (initial != Screen::Result) {
-      skin.record.details = decided;
-      if (sink)
-        skin.trace.emplace();
-    }
+    skin.record.details = decided;
+    if (sink)
+      skin.trace.emplace();
     Video tracks[3];
     auto passed = t.notes.begin();
     std::array<const scoring::Note *, 8> holds{};
-    std::string layout;
-    if (start.mode < 4)
-      for (int i = 0; i < 7; i++)
-        layout += number(mapping[i] + 1);
     while (!stop.stop_requested()) {
       Snapshot s;
       {
@@ -197,12 +220,192 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
       frame.gaugeType = active;
       frame.notes = t.notes.size();
       const auto &view = s.options.view;
+      frame.lamp = skinLamp(s.lamp);
+      frame.bestLamp = s.scores.bestLamp;
+      if (s.mode < 4)
+        for (int i = 0; i < 7; ++i)
+          frame.layout[mapping[i]] = i + 1;
+      frame.unsaved = s.unsaved;
+      frame.adjusting = s.adjusting;
+      frame.bpm = int(std::clamp(t.segment(std::max<int64_t>(0, s.now)).running,
+                                 0., 1000000.));
+      auto elapsed = std::max<int64_t>(0, s.now + 500000);
+      frame.progress =
+          std::clamp(double(elapsed) / (t.finish + 500000), 0., 1.);
+      frame.remaining =
+          std::max<int64_t>(0, t.finish + 500000 - elapsed + 999999) / 1000000;
+      const auto &v = view;
+      double cover = v.sudden ? v.cover / 1000. : 0;
+      double speed =
+          v.fix ? std::clamp(240000. * (1 - cover) / t.base[v.fix] / v.duration,
+                             .01, 20.)
+                : v.speed / 100.;
+      frame.speed = std::lround(speed * 100);
+      if (initial == Screen::Game) {
+        auto scene = [&](int64_t song) {
+          return std::max<int64_t>(0, s.skin.us - (s.now - song));
+        };
+        if (s.last) {
+          frame.grade = int(s.last->grade);
+          frame.judgment = scene(s.last->time);
+          if (frame.combo == frame.notes)
+            frame.fullCombo = frame.judgment + 1;
+          if (frame.grade <= 1)
+            frame.increase = frame.judgment + 1;
+          if (frame.gauge >= 100)
+            frame.maximum = frame.judgment + 1;
+        }
+        for (int i = 0; i < 8; ++i) {
+          if (auto time = s.skin.bombs[i])
+            frame.bombs[mapping[i]] = scene(time - 1) + 1;
+          else
+            frame.bombs[mapping[i]] = 0;
+          if (frame.presses[i])
+            frame.presses[i] = scene(frame.presses[i] - 1) + 1;
+          if (frame.holds[i])
+            frame.holds[i] = scene(frame.holds[i] - 1) + 1;
+          if (frame.releases[i])
+            frame.releases[i] = scene(frame.releases[i] - 1) + 1;
+        }
+      }
       skin.sample(frame, 0, view, !s.hidden);
       items.clear();
       cairo_surface_flush(canvas.buffer.get());
+      for (const auto &e : skin.items())
+        if (e.id.starts_with("@lane:"))
+          items[e.id.substr(6)] = e;
+      auto drawBga = [&](const Element &screen) {
+        auto cues = t.at(s.now, s.miss);
+        Image images[3];
+        for (int i = 0; i < 3; i++)
+          images[i] = tracks[i].sample(cues[i], s.now, t, dir, i == 1);
+        canvas.box(screen.x, 1080 - screen.y - screen.h, screen.w, screen.h, 0);
+        if (!s.hidden) {
+          if (images[2])
+            canvas.picture(images[2], screen);
+          else
+            for (int i = 0; i < 2; i++)
+              canvas.picture(images[i], screen);
+        }
+      };
+      auto drawNotes = [&] {
+        double lift = v.lifted ? v.lift / 1000. : 0;
+        auto display = std::max<int64_t>(0, s.now) + v.offset * 1000;
+        double start = t.distance(display);
+        auto offset = [&](int64_t us) {
+          return (t.distance(us) - start) * speed;
+        };
+        for (int i = 0; i < 8; i++) {
+          auto &lane = items.at("lane" + number(i + 1));
+          auto line = 1080 - lane.y - lane.h * lift;
+          if (v.assist & 4) {
+            for (int ms : {220, 150, 60, 20}) {
+              auto d = offset(display +
+                              (ms + (i == 7 ? 10 : 0)) * 10 * t.rules.rank);
+              double h = lane.h * (1 - lift) * std::min(d, 1 - cover);
+              canvas.box(lane.x, line - h, lane.w - 2, h,
+                         ms == 20    ? 0x50ccff
+                         : ms == 60  ? 0xffff33
+                         : ms == 150 ? 0xff9933
+                                     : 0xff3333,
+                         .35);
+            }
+          }
+        }
+        if (v.assist & 32) {
+          for (auto it = std::ranges::upper_bound(t.scroll, display, {},
+                                                  &Timeline::Segment::time);
+               it != t.scroll.end() && offset(it->time) < 1 - cover; ++it) {
+            auto &lane = items.at("lane1");
+            canvas.label(lane.x,
+                         1080 - lane.y -
+                             lane.h * (lift + (1 - lift) * offset(it->time)),
+                         18, it->bpm ? std::format("{:.1f}", it->bpm) : "STOP");
+          }
+        }
+        cairo_surface_flush(canvas.buffer.get());
+        auto first = std::ranges::lower_bound(t.notes, display, {},
+                                              &scoring::Note::start);
+        // Include holds whose heads have passed the line.
+        auto note = [&](const scoring::Note &n) {
+          auto i = mapping[n.lane];
+          auto &lane = items.at("lane" + number(i + 1));
+          auto y = [&](int64_t time) {
+            return lane.y +
+                   lane.h *
+                       (lift + (1 - lift) * std::clamp(offset(time), 0., 1.));
+          };
+          auto tile = [&](std::string kind, double pos, double height = 0) {
+            auto it = items.find(kind + number(i + 1));
+            if (it == items.end() || it->second.path.empty())
+              return;
+            auto e = it->second;
+            e.y = pos;
+            if (height > 0)
+              e.h = height;
+            e.clip = {lane.x, float(lane.y + lane.h * lift), lane.w,
+                      float(lane.h * (1 - lift))};
+            auto &sheet = sheets.try_emplace(e.path, e.path).first->second;
+            target.draw(sheet, e);
+          };
+          auto bottom = y(n.start);
+          if ((v.assist & 16) && s.last &&
+              s.last->note == size_t(&n - t.notes.data()) &&
+              items.contains("processed" + number(i + 1))) {
+            tile("processed", bottom);
+            return;
+          }
+          if (n.end) {
+            auto top = y(*n.end);
+            if (top > bottom)
+              tile(frame.holds[i] && items.contains("lnactive" + number(i + 1))
+                       ? "lnactive"
+                       : "lnbody",
+                   bottom, top - bottom);
+            tile("lnend", top);
+            tile("lnstart", bottom);
+          } else
+            tile("note", bottom);
+        };
+        if (passed > first) {
+          passed = t.notes.begin();
+          holds = {};
+        }
+        while (passed != first) {
+          if (passed->end)
+            holds[passed->lane] = &*passed;
+          ++passed;
+        }
+        for (auto n : holds)
+          if (n && *n->end >= display)
+            note(*n);
+        for (auto it = first; it != t.notes.end() && offset(it->start) <= 1;
+             ++it)
+          note(*it);
+      };
       for (auto &e : skin.items()) {
-        items[e.id] = e;
-        if (initial != Screen::Result) {
+        if (e.id.starts_with("@lane:"))
+          continue;
+        if (e.id == "@notes" && initial == Screen::Game) {
+          cairo_surface_mark_dirty(canvas.buffer.get());
+          drawNotes();
+          cairo_surface_mark_dirty(canvas.buffer.get());
+          continue;
+        }
+        if (e.id == "bga" && initial == Screen::Game) {
+          cairo_surface_mark_dirty(canvas.buffer.get());
+          drawBga(e);
+          cairo_surface_flush(canvas.buffer.get());
+          continue;
+        }
+        if (e.id == "@gaugegraph") {
+          cairo_surface_mark_dirty(canvas.buffer.get());
+          if (s.levels)
+            graph(canvas, e, *s.levels, active);
+          cairo_surface_flush(canvas.buffer.get());
+          continue;
+        }
+        {
           if (e.id == "-110") {
             static const skin::Sheet black(0xff000000u);
             target.draw(black, e);
@@ -219,192 +422,26 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
           }
         }
         const auto &path = e.path;
-        if (path.empty() || e.id == "bga" ||
-            (initial == Screen::Game && e.id == "fade"))
+        if (path.empty())
           continue;
         auto &sheet = sheets.try_emplace(path, path).first->second;
         if (sheet.pixels.empty()) {
-          if (e.id.starts_with("score:") ||
-              (initial == Screen::Decide && e.id != "bg"))
+          if (e.id != "bg") {
+            if (missing.insert(path).second)
+              std::fprintf(stderr, "Missing skin sheet for %s\n", e.id.c_str());
             continue;
+          }
           throw std::runtime_error("missing skin image: " + e.id);
         }
         target.draw(sheet, e);
       }
       cairo_surface_mark_dirty(canvas.buffer.get());
-      if (initial == Screen::Game) {
-        auto cues = t.at(s.now, s.miss);
-        Image images[3];
-        for (int i = 0; i < 3; i++)
-          images[i] = tracks[i].sample(cues[i], s.now, t, dir, i == 1);
-        if (items.contains("bga")) {
-          auto &screen = items.at("bga");
-          canvas.box(screen.x, 1080 - screen.y - screen.h, screen.w, screen.h,
-                     0);
-          if (!s.hidden) {
-            if (images[2])
-              canvas.picture(images[2], screen);
-            else
-              for (int i = 0; i < 2; i++)
-                canvas.picture(images[i], screen);
-          }
-        }
-        auto &v = s.options.view;
-        double lift = v.lifted ? v.lift / 1000. : 0;
-        double cover = v.sudden ? v.cover / 1000. : 0;
-        double visible = (1 - lift) * (1 - cover);
-        double speed =
-            v.fix
-                ? std::clamp(240000. * (1 - cover) / t.base[v.fix] / v.duration,
-                             .01, 20.)
-                : v.speed / 100.;
-        auto display = std::max<int64_t>(0, s.now) + v.offset * 1000;
-        double start = t.distance(display);
-        auto offset = [&](int64_t us) {
-          return (t.distance(us) - start) * speed;
-        };
-        double duration =
-            240000. * (1 - cover) / t.segment(display).running / speed;
-        for (int i = 0; i < 8; i++) {
-          auto &lane = items.at("lane" + number(i + 1));
-          auto line = 1080 - lane.y - lane.h * lift;
-          canvas.box(lane.x, line - lane.h * visible, lane.w - 2,
-                     lane.h * visible,
-                     s.held & (1 << i) ? 0x326390
-                     : i % 2           ? 0x0c1020
-                                       : 0x202537);
-          if (v.assist & 4) {
-            for (int ms : {220, 150, 60, 20}) {
-              auto d = offset(display +
-                              (ms + (i == 7 ? 10 : 0)) * 10 * t.rules.rank);
-              double h = lane.h * (1 - lift) * std::min(d, 1 - cover);
-              canvas.box(lane.x, line - h, lane.w - 2, h,
-                         ms == 20    ? 0x50ccff
-                         : ms == 60  ? 0xffff33
-                         : ms == 150 ? 0xff9933
-                                     : 0xff3333,
-                         .35);
-            }
-          }
-          canvas.box(lane.x, line, lane.w, 6, 0xef5172);
-        }
-        if (v.assist & 32) {
-          for (auto it = std::ranges::upper_bound(t.scroll, display, {},
-                                                  &Timeline::Segment::time);
-               it != t.scroll.end() && offset(it->time) < 1 - cover; ++it) {
-            auto &lane = items.at("lane1");
-            canvas.label(lane.x,
-                         1080 - lane.y -
-                             lane.h * (lift + (1 - lift) * offset(it->time)),
-                         18, it->bpm ? std::format("{:.1f}", it->bpm) : "STOP");
-          }
-        }
-        auto first = std::ranges::lower_bound(t.notes, display, {},
-                                              &scoring::Note::start);
-        // Include holds whose heads have passed the line.
-        auto note = [&](const scoring::Note &n) {
-          auto i = mapping[n.lane];
-          auto &lane = items.at("lane" + number(i + 1));
-          auto y = [&](int64_t us) {
-            return 1080 - lane.y -
-                   lane.h * (lift + (1 - lift) *
-                                        std::clamp(offset(us), 0., 1. - cover));
-          };
-          auto bottom = y(n.start);
-          if ((v.assist & 16) && s.last &&
-              s.last->note == size_t(&n - t.notes.data())) {
-            canvas.box(lane.x, bottom - 18, lane.w - 2, 18, 0x666666);
-            return;
-          }
-          if (n.end)
-            canvas.box(lane.x, y(*n.end), lane.w - 2, bottom - y(*n.end),
-                       0x36b6a8);
-          canvas.box(lane.x, bottom - 18, lane.w - 2, 18,
-                     i == 7  ? 0xff506a
-                     : i % 2 ? 0x5faaff
-                             : 0xffffff);
-        };
-        if (passed > first) {
-          passed = t.notes.begin();
-          holds = {};
-        }
-        while (passed != first) {
-          if (passed->end)
-            holds[passed->lane] = &*passed;
-          ++passed;
-        }
-        for (auto n : holds)
-          if (n && *n->end >= display)
-            note(*n);
-        for (auto it = first;
-             it != t.notes.end() && offset(it->start) <= 1 - cover; ++it)
-          note(*it);
-        auto &lane = items.at("lane1");
-        if (s.last && s.now - s.last->time < 450000)
-          canvas.label(lane.x, 660, 42,
-                       std::string(grades[int(s.last->grade)]) + "  " +
-                           number(s.last->combo));
-        canvas.box(0, 975, 1920, 105, 0x080d1e, .95);
-        canvas.box(0, 975, gauge * 19.2, 10, gauge >= 80 ? 0xff4860 : 0x52bcff);
-        canvas.label(30, 1043, 33,
-                     "EX " + number(ex) + " " + gauges[active] + " " +
-                         number(gauge) + "%      " + layout);
-        if (s.adjusting || s.now < 0) {
-          canvas.label(780, 480, 32,
-                       "GREEN " + number(int(std::min(1e9, duration * .6))) +
-                           "    WHITE " + number(v.sudden ? v.cover : 0));
-          canvas.label(780, 535, 32,
-                       "SUD+ " + std::string(v.sudden ? "ON" : "OFF") +
-                           "    LIFT " + number(v.lifted ? v.lift : 0));
-          if (s.ready && s.now < 0)
-            canvas.label(780, 610, 44, "READY");
-          else if (s.adjusting && s.now < 0) {
-            canvas.box(760, 565, 740, 60, prism::panel);
-            canvas.label(780, 606, 30, "Release START and SELECT to continue");
-          }
-        }
-      } else if (initial == Screen::Result) {
-        cairo_save(canvas.c);
-        if (auto frame = items.find("mainFrame"); frame != items.end())
-          cairo_translate(canvas.c, frame->second.x < 960 ? 210 : -210, 0);
-        canvas.box(340, 320, 1240, 430, 0x080d1e, .9);
-        canvas.label(425, 465, 65,
-                     std::string(lamps[int(s.lamp)]) + "     BP " +
-                         std::to_string(s.bp));
-        if (s.levels) {
-          for (size_t i = 0; i < s.levels->size(); ++i) {
-            auto h = (*s.levels)[i][active] * .85;
-            canvas.box(430 + i * 2, 728 - h, 2, h, 0x52bcff);
-          }
-        }
-        canvas.label(425, 550, 45,
-                     "EX " + number(ex) + " / " + number(t.notes.size() * 2) +
-                         "      Gauge " + number(gauge) + "%     " + layout);
-        canvas.label(425, 625, 28,
-                     std::string(gauges[active]) + "   " + t.rules.label() +
-                         "   /   Layout " + modes[s.mode]);
-        cairo_restore(canvas.c);
-        canvas.box(170, 750, 1580, 275, 0x080d1e, .95);
-        canvas.label(210, 798, 32,
-                     s.unsaved ? "Score save failed"
-                               : "Saved   /   Before this play");
-        canvas.label(
-            870, 798, 24,
-            "1  Back      Hold 5  Reroll      6  Graph      Hold 7  Retry");
-        for (size_t i = 0; i < s.records.size(); i++)
-          canvas.label(210, 850 + i * 48, 26, s.records[i]);
+      if (initial == Screen::Result && s.unsaved)
+        canvas.label(25, 90, 32, "Score save failed");
+      if (initial == Screen::Game && s.adjusting && s.now < 0 && !s.ready) {
+        canvas.box(760, 565, 740, 60, prism::panel);
+        canvas.label(780, 606, 30, "Release START and SELECT to continue");
       }
-      if (initial == Screen::Game && items.contains("fade")) {
-        auto &fade = items.at("fade");
-        if (!fade.path.empty()) {
-          cairo_surface_flush(canvas.buffer.get());
-          target.draw(sheets.try_emplace(fade.path, fade.path).first->second,
-                      fade);
-          cairo_surface_mark_dirty(canvas.buffer.get());
-        }
-      }
-      if (initial != Screen::Decide && s.fade > 0)
-        canvas.box(0, 0, 1920, 1080, 0, s.fade);
       if (s.loss) {
         canvas.box(0, 0, 1920, 65, 0x962235);
         canvas.label(25, 45, 32, "Late input or audio loss");

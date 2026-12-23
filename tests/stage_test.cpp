@@ -192,7 +192,7 @@ TEST(Stage, LocalPlayback) {
                     {attempt.ex, attempt.bp});
     first.sample({.us = 2000000});
     EXPECT_TRUE(first.visible("whiteBar"));
-    EXPECT_FALSE(first.visible("score:176:1"));
+    EXPECT_FALSE(first.visible("best_miss"));
     play::Snapshot replay{Screen::Result};
     std::optional<history::Record> pending =
         history::finish(id, 0, 2, mapping, false, live.result(), t.rules);
@@ -204,10 +204,8 @@ TEST(Stage, LocalPlayback) {
                      scores);
     result.sample({.us = 2000000});
     EXPECT_FALSE(result.visible("whiteBar"));
-    for (auto ref : {101, 170, 176, 177}) {
-      auto value = ref == 101 || ref == 170 ? attempt.ex : attempt.bp;
-      EXPECT_EQ(result.visible(std::format("score:{}:1", ref)), value < 10000);
-    }
+    for (auto field : {"now_exscore", "best_exscore", "best_miss", "now_miss"})
+      EXPECT_TRUE(result.visible(field)) << field;
     fs::remove_all(name);
   }
   for (auto screen : {Screen::Decide, Screen::Game, Screen::Result}) {
@@ -363,6 +361,12 @@ TEST(Stage, StalledRendererPreservesMixAndJudgment) {
   std::array<float, 2> clip{.5, .5}, samples{};
   song.keys[6][0].push_back(clip);
   Attempt attempt(t, song, mapping);
+  Attempt control(t, song, mapping);
+  std::array<float, 2> expected{};
+  control.engine.mix(expected, 0);
+  control.input(mapping[6], true, 21);
+  control.engine.mix(expected, 21);
+  control.tick(50000);
   Stage stage;
   stage.state = attempt.view;
   std::binary_semaphore entered(0), resume(0);
@@ -386,6 +390,8 @@ TEST(Stage, StalledRendererPreservesMixAndJudgment) {
     attempt.engine.mix(samples, 21);
     EXPECT_EQ(samples[0], .5);
     attempt.tick(50000);
+    EXPECT_EQ(samples, expected);
+    EXPECT_EQ(attempt.result().trace, control.result().trace);
     EXPECT_TRUE(attempt.view.last);
     if (attempt.view.last) {
       EXPECT_EQ(attempt.view.last->time, 21);
@@ -409,10 +415,11 @@ TEST(Stage, Composition) {
   std::ofstream(dir / "play7ac.luaskin") << R"(
  local lanes={}
  for i=1,8 do lanes[i]={x=i*80,y=200,w=80,h=800} end
- return {type=0,w=1920,h=1080,source={{id=1,path="base.png"}},
- image={{id="background",src=1}},note={dst=lanes},
+ return {type=0,w=1920,h=1080,source={{id=1,path="base.png"},{id=2,path="tap.png"}},
+ image={{id="background",src=1},{id="tap",src=2}},
+ note={id="notes",dst=lanes,note={[7]="tap"},size={[7]=18}},
  destination={{id="background",dst={{x=0,y=0,w=1920,h=1080}}},
- {id="bga",dst={{x=1200,y=200,w=400,h=400}}}}}
+ {id="notes"},{id="bga",dst={{x=1200,y=200,w=400,h=400}}}}}
  )";
   auto png = [&](const char *file, double r, double g, double b) {
     auto surface = cairo_image_surface_create(CAIRO_FORMAT_RGB24, 8, 8);
@@ -425,6 +432,7 @@ TEST(Stage, Composition) {
     cairo_surface_destroy(surface);
   };
   png("base.png", 0, 0, 0);
+  png("tap.png", 1, 0, 1);
   png("main.png", 1, 0, 0);
   png("poor.png", 0, 1, 0);
   Timeline t(bms::parse(
@@ -444,7 +452,7 @@ TEST(Stage, Composition) {
                  FAIL() << "wrong surface size";
                }
                auto color = pixels[907 * 2560 + 1867] & 0xffffff;
-               EXPECT_EQ(pixels[1160 * 2560 + 800] & 0xffffff, 0xffffff);
+               EXPECT_EQ(pixels[1160 * 2560 + 800] & 0xffffff, 0xff00ff);
                if (color == 0xff0000) {
                  main = true;
                  stage.state.miss = 0;

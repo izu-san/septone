@@ -191,3 +191,13 @@ and visible content around the skin's intentional black fades. Repeat
 with malformed Decide JSON in a disposable play root and check that
 navigation still works after each failed launch. Sampling does not
 measure display latency or prove delivery of every frame.
+
+## Stage dispatch (#65)
+
+For current captures use the ordered dispatch trace for play and result.
+Internal lane descriptors, gauge segments and individual digit draws stay
+out of the object list. The native probe now uses the incoming scene at
+zero on result exit, retry and reroll, as it does for Decide. The transition
+command comes from Flow. These offscreen samples recreate the incoming
+stage and do not measure device teardown, preload delay or presentation.
+The original inventory above describes the earlier outgoing snapshots.

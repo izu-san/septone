@@ -1,5 +1,5 @@
 -- Host privileges stay in this chunk. Skin chunks share a separate environment.
-local entry, resolve, emit, snapshot, regular, ex, bp, bestEx, bestBp, depthAtStart, barMovedUs = ...
+local entry, resolve, emit, snapshot, regular, ex, bp, bestEx, bestBp, depthAtStart, barMovedUs, breaks = ...
 local songs = {"First Light \u{671d}", "Afterglow \u{5915}", "Favorites \u{661f}"}
 local current = 1
 local parents = {}
@@ -224,7 +224,7 @@ local gaugeType, gaugeLevel = 0, 0
 local result = entry == "result.luaskin"
 local playing = entry == "play7ac.luaskin"
 local deciding = entry == "decide.json"
-if result then refs = {[101]=ex,[177]=bp,[170]=bestEx,[176]=bestBp}
+if result then refs = {[425]=breaks,[71]=ex,[101]=ex,[177]=bp,[170]=bestEx,[176]=bestBp}
 elseif not playing and not deciding then timers[11] = barMovedUs end
 
 local function container(f,n)
@@ -334,6 +334,7 @@ end
 local function number(id)
     local n = refs[id]
     if id==368 and not n and not (playing or result or deciding) then return unset end
+    if result and id==370 and refs.unsaved then return 0 end
     if id == 170 then return math.max(0,n or 0) end
     if id==283 or id==284 or id==71 or id==76 or (id>=80 and id<=84) or id == 101 or id == 177 or id == 176 or id==107 or id==407 or id==74 or id==75 then return n and n >= 0 and n or unset end
     return n or 0
@@ -406,7 +407,7 @@ local function run(config)
             return table.unpack(result, 1, result.n)
         end, select = select, tonumber = tonumber, tostring = tostring,
         type = type, math = copy(math), string = copy(string), table = copy(table), utf8 = copy(utf8),
-        io = api("io", {open = open}), os = api("os"), luajava = api("luajava"),
+        io = api("io", {open = open}), os = api("os",{clock=function() return clock/1000000 end}), luajava = api("luajava"),
         debug = api("debug"), package = api("package"),
         load = unsupported("load"), loadfile = unsupported("loadfile"),
         loadstring = unsupported("loadstring"), unpack = table.unpack
@@ -500,6 +501,7 @@ local function decide()
     return data
 end
 
+if playing or result then flags[32],flags[160]=true,true end
 local header = deciding and decide() or run()
 local choices = {}
 for _, property in ipairs(header.property or {}) do
@@ -563,7 +565,7 @@ end
 local channels = {"x","y","w","h","r","g","b","a","angle"}
 local clips={"clip_x","clip_y","clip_w","clip_h"}
 local function layout(destination, id, rows)
-    local rect = {h=deciding and 0 or nil,time=0,angle=0,r=255,g=255,b=255,a=255}
+    local rect = {h=(deciding or playing or result) and 0 or nil,time=0,angle=0,r=255,g=255,b=255,a=255}
     -- List geometry comes from its rows. The destination gates the group.
     if rows then rect.x,rect.y,rect.w,rect.h=0,0,1,1 end
     local frames, acc = {}, 0
@@ -783,7 +785,7 @@ local function observe(item,text,cells)
     local r=item.rect
     local src=item.image
     local path=""
-    if item.rows then
+    if item.rows or item.group then
         return item.observe(item.id,"","",0,0,0,0,255,255,255,0,{0,0,-1,-1})
     elseif item.key==-100 and metadata then
         cells={0,0,metadata.stageWidth,metadata.stageHeight}
@@ -846,6 +848,10 @@ local function digits(item,value)
             table.insert(cells,c.w)
             table.insert(cells,c.h)
         end
+        if not digit.path and (playing or result) then
+            report("Missing digit sheet for "..item.id)
+            return
+        end
         if item.rect.a>0 then paint(digit) end
     end
     if cells then observe(item,tostring(n),cells) end
@@ -853,10 +859,20 @@ end
 
 local function widget(item,text)
     local value=values[item.key]
-    if value then return digits(item,value) end
+    if value then
+        if (playing or result) and type(value.value)=="function" then
+            value=copy(value)
+            value.sample=invoke(value.value)
+            if not value.digit and item.rect.a==0 then return end
+        end
+        if (playing or result) and (value.ref==153 or value.ref==172 or value.ref==178) then
+            value.sample=refs[value.ref]
+        end
+        return digits(item,value)
+    end
     local set=selectors[item.key]
     if not item.image and not set then
-        if item.observe and (item.ref or tostring(item.key)=="-110" or item.key==-100) then observe(item,text) end
+        if item.observe and (playing or result or item.ref or tostring(item.key)=="-110" or item.key==-100) then observe(item,text) end
         if item.rect.a>0 then paint(item,text) end
         return
     end
@@ -869,80 +885,192 @@ local function widget(item,text)
 end
 
 if playing or result or deciding then
-    local items, seen = {}, {}
-    local laneHeight=skin.note and skin.note.dst[1].h or 0
-    local wanted = {background=true, bga=true, songinfobar=true, songinfobar_center=true,
-                    bg_default_failed=true, bg_default_clear=true, topShadow=true, bottomShadow=true}
-
-    local loading = {["laneframe-bg"]=true, ["judgeline-effect"]=true, laneframe=true,
-                     ["hidden-cover"]=true, ["-110"]=true, fade=true, songTitle=true,
-                     songSubtitle=true, artist=true, genre=true, subArtist=true}
-    if playing then flags[900]=true end
-    if result then wanted.mainFrame, wanted.whiteBar = true, true end
-    local function scoreDigits(d, value, score)
-        -- Right-aligned unsigned values in the installed result skin.
-        if score < 0 or seen[value.ref] or d.op or d.draw or d.timer then return end
-        local digits = tostring(score)
-        if value.divx ~= 11 or (value.divy or 1) ~= 1 or value.cycle
-            or (value.align or 0) ~= 0 or (value.zeropadding or 0) ~= 0
-            or math.type(value.digit) ~= "integer" or value.digit > 19
-            or #digits > value.digit then return end
-        local source = sources[value.src]
-        local path = source and resolve(source, true)
-        if not path then
-            io.stderr:write("Missing result digit sheet for field ", value.ref, "\n")
-            return
+    local items = {}
+    local notes = playing and skin.note
+    local laneHeight = notes and notes.dst[1].h or 0
+    local judges = index(skin.judge)
+    local graphs = index(skin.gaugegraph)
+    local bars = index(skin.graph)
+    local lifts = index(skin.liftCover)
+    local function slider(item,src,f)
+        if item.observe then observe(item,"",{0,0,-1,-1}) end
+        if item.rect.a<=0 then return end
+        local part=copy(item)
+        part.image,part.path=imageCell(src),imagePath(sources[src.src])
+        if not part.image or not part.path then return end
+        if lifts[item.key] then
+            local line=src.disapearLine or 0
+            if item.y+item.h<=line then return end
+            part.rect=copy(item.rect)
+            part.rect.clip_x,part.rect.clip_y=item.x,line
+            part.rect.clip_w,part.rect.clip_h=item.w,item.y+item.h-line
+        else
+            local rate=src.type==5 and f.cover*(1-f.lift) or src.type==6 and f.progress or 0
+            part.y=item.y-(src.range or 0)*rate
         end
-        seen[value.ref] = true
-        -- The eleventh cell is artwork, even when the slot is blank.
-        local cell = value.w // value.divx
-        digits=string.rep("B",value.digit-#digits)..digits
-        for i=1,#digits do
-            local part = layout(d, d.id)
-            part.id = "score:" .. value.ref .. ":" .. i
-            part.dx = i - 1
-            part.path = path
-            part.image = {x=value.x + (tonumber(digits:sub(i,i)) or 10)*cell,
-                          y=value.y,w=cell,h=value.h}
-            items[#items+1] = part
-        end
+        paint(part)
     end
-    for _, d in ipairs(skin.destination) do
-        local value = result and values[d.id]
-        if value and refs[value.ref] then scoreDigits(d, value, refs[value.ref]) end
-        local notes=playing and skin.note and d.id==skin.note.id and not d.dst
-        local startup=playing and (notes or loading[tostring(d.id)] or tostring(d.id):match("^frame_[tblr]+$"))
-        if deciding or (startup and not d.timer) then
-            local item=layout(d,d.id,notes)
-            item.startup=startup
-            item.rows=notes
-            if texts[d.id] then
-                item.ref=texts[d.id].ref
-                item.label=label(item)
-            end
-            if deciding and d.id=="bg" then assert(item.path,"missing Decide background") end
-            items[#items+1]=item
-        elseif wanted[d.id] and not seen[d.id] then
-            items[#items+1] = layout(d, d.id)
-            seen[d.id] = true
+    local rates={}
+    local function bar(item,g)
+        if item.observe then observe(item) end
+        local fraction=math.max(0,math.min(1,rates[g.type] or 0))
+        if fraction==0 or item.rect.a<=0 then return end
+        local part=copy(item)
+        part.image,part.path=imageCell(g),imagePath(sources[g.src])
+        if not part.image or not part.path then return end
+        if g.angle==0 then
+            part.w=part.w*fraction
+            part.image.w=part.image.w*fraction
+        else
+            part.h=part.h*fraction
+            part.image.y=part.image.y+part.image.h*(1-fraction)
+            part.image.h=part.image.h*fraction
         end
+        paint(part)
+    end
+    local function prepare(d)
+        local item=layout(d,d.id,not d.dst)
+        if texts[d.id] then
+            item.ref=texts[d.id].ref
+            item.label=label(item)
+        end
+        return item
+    end
+    for _,d in ipairs(skin.destination) do
+        local item=prepare(d)
+        item.rows=notes and d.id==notes.id
+        item.group=judges[item.key]~=nil
+        if deciding and d.id=="bg" then assert(item.path,"missing Decide background") end
+        items[#items+1]=item
     end
     if deciding then assert(#items>0,"empty Decide composition") end
-    if skin.note then
-        for i, rect in ipairs(skin.note.dst) do
-            items[#items+1] = layout({dst={rect}}, "lane"..i)
+
+    -- Expose source cells separately from the ordered note draw command.
+    local lanesByIndex={}
+    if notes then
+        for i,rect in ipairs(notes.dst) do
+            lanesByIndex[i]=layout({dst={rect}},"@lane:lane"..i)
+        end
+    end
+    local function lanes()
+        for i,lane in ipairs(lanesByIndex) do
+            if visible(lane) then
+                paint(lane)
+                for _,kind in ipairs({"note","lnstart","lnend","lnbody","lnactive","processed"}) do
+                    local id=notes[kind] and notes[kind][i]
+                    local img,source=imageCell(images[id])
+                    if img then
+                        if not imagePath(sources[source]) then report("Missing lane sheet "..tostring(id)) end
+                        local part=copy(lane)
+                        part.id,part.path,part.image="@lane:"..kind..i,imagePath(sources[source]),img
+                        part.h=notes.size and notes.size[i] or 18
+                        paint(part)
+                    elseif id then report("Missing lane sprite "..tostring(id)) end
+                end
+            end
+        end
+    end
+
+    local function gauge(item,f)
+        local nodes=skin.gauge.nodes
+        local count=skin.gauge.parts or 50
+        if math.type(count)~="integer" or count<1 or count>1000 then return end
+        local lit=math.floor(f.level*count/100)
+        for i=1,count do
+            local high=f.gaugeType>=3 or i*100>=count*(f.gaugeType==0 and 60 or 80)
+            local node=1+6*f.gaugeType+(high and 0 or 1)+(i>lit and 2 or 0)
+            local part=copy(item)
+            part.w=item.w/count
+            part.x=item.x+(i-1)*part.w
+            part.key,part.observe=nodes[node],nil
+            part.image=images[part.key]
+            if part.image then widget(part) end
+        end
+    end
+    local function feedback(j,f)
+        local n=f.grade+1
+        if not j.images[n] then return end
+        local image=prepare(j.images[n])
+        if not visible(image) then return end
+        widget(image)
+        if f.combo>0 and j.numbers[n] then
+            local num=prepare(j.numbers[n])
+            if visible(num) and values[num.key] then
+                num.x,num.y=num.x+image.x,num.y+image.y
+                local v=copy(values[num.key])
+                v.sample=f.combo
+                digits(num,v)
+            end
+        end
+    end
+    local function properties(f)
+        metadata=f.chart
+        panel=f.adjusting and 1 or 0
+        flags[160],flags[194],flags[900]=true,true,true
+        flags[270]=f.adjusting
+        flags[80],flags[81]=f.ready<0,f.ready>=0
+        local score=result and ex or f.ex
+        local maximum=math.max(1,2*f.notes)
+        local judged=0
+        for i=1,5 do judged=judged+f.counts[i] end
+        local current=result and maximum or judged*2
+        local rate=score*10000//math.max(1,current)
+        rates[110],rates[111]=score/math.max(1,current),score/maximum
+        rates[112],rates[113]=math.max(0,bestEx)/maximum,math.max(0,bestEx)/maximum
+        rates[114],rates[115]=1,1
+        rates[102]=f.ready>=0 and 1 or 0
+        refs[71],refs[426]=score,f.counts[5]+f.counts[6]
+        refs[100]=(f.counts[1]*100000+f.counts[2]*70000+f.counts[3]*40000)//math.max(1,judged)
+        if f.effectiveSpeed>0 then refs[310],refs[311]=f.effectiveSpeed//100,f.effectiveSpeed%100 end
+        for i=0,4 do flags[180+i]=metadata and metadata.rank==i or false end
+        for i=1,7 do indices[449+i]=f.layout[i] end
+        flags[196],flags[1196],flags[1199],flags[1202]=result,result,result,result
+        indices[40]=f.gaugeType
+        local rank=math.max(0,8-score*9//maximum)
+        for i=0,8 do flags[300+i]=rank==i end
+        for i=0,7 do flags[200+i]=math.max(0,math.min(7,8-score*9//math.max(1,current)))==i end
+        for i=0,5 do flags[150+i]=(metadata and metadata.chartDifficulty or 0)==i end
+        for _,id in ipairs({90,91,92,368,1163,1164}) do refs[id]=metadata and metadata[id] end
+        refs[96],refs[160]=metadata and metadata.level or 0,f.bpm
+        refs[101],refs[104],refs[105]=score,f.combo,f.maxCombo
+        refs[102],refs[103]=rate//100,rate%100
+        refs[115],refs[116]=refs[102],refs[103]
+        refs[121],refs[151],refs[153]=maximum,maximum,score-current
+        refs[150],refs[152]=math.max(0,bestEx),score-math.max(0,bestEx)
+        refs[14],refs[314]=math.floor(f.cover*1000),math.floor(f.lift*1000)
+        refs[163],refs[164]=f.remaining//60,f.remaining%60
+        for i=1,5 do refs[79+i],refs[109+i]=f.counts[i],f.counts[i] end
+        refs[420],refs[423],refs[424]=f.counts[6],f.early,f.late
+        refs[425]=f.counts[4]+f.counts[5]
+        if result then
+            refs.unsaved=f.unsaved
+            refs[172]=score-math.max(0,bestEx)
+            refs[178]=bestBp>=0 and bp-bestBp or nil
+            refs[370],refs[371]=f.lampNow,f.lampBefore
+            indices[370],indices[371]=f.lampNow,f.lampBefore
+            flags[330]=not f.unsaved and score>math.max(0,bestEx)
+            flags[332]=not f.unsaved and (bestBp<0 or bp<bestBp)
+            flags[335]=flags[330] and score*9//maximum>math.max(0,bestEx)*9//maximum
+        else
+            timers[42]=f.increase>0 and f.increase-1 or nil
+            timers[44]=f.maximum>0 and f.maximum-1 or nil
+            timers[48]=f.fullCombo>0 and f.fullCombo-1 or nil
+            timers[46]=f.judgment>=0 and f.judgment or nil
+            for i=1,8 do
+                local k=i%8
+                timers[70+k]=f.holds[i]>0 and f.holds[i]-1 or nil
+                timers[50+k]=f.bombs[i]>0 and f.bombs[i]-1 or nil
+                timers[100+k]=f.presses[i]>f.releases[i] and f.presses[i]-1 or nil
+                timers[120+k]=f.releases[i]>f.presses[i] and f.releases[i]-1 or nil
+            end
         end
     end
     return function(f)
         settings(f)
         flags[90],flags[91]=f.clear,not f.clear
         refs[74],refs[75]=f.notes,f.maxCombo
-        if playing then
-            refs[101],refs[104]=f.ex,f.combo
-            metadata=f.chart
-            flags[80],flags[194]=f.ready<0,true
-        end
         if playing or result then
+            properties(f)
             refs[107]=math.floor(f.level)
             refs[407]=f.level>0 and f.level<0.1 and 1 or math.floor(f.level*10)%10
         end
@@ -959,7 +1087,8 @@ if playing or result or deciding then
             flags[190]=not flags[191]
             hits={}
         else timers[1]=clock>input and input or nil end
-        timers[2]=f.fade>=0 and f.fade or nil
+        timers[2]=not f.failed and f.fade>=0 and f.fade or nil
+        timers[3]=f.failed and f.fade>=0 and f.fade or nil
         timers[40]=f.ready>=0 and f.ready or nil
         timers[41]=f.play>=0 and f.play or nil
         if result then
@@ -969,38 +1098,46 @@ if playing or result or deciding then
         shifts[3],shifts[4]=offset(nil),offset(nil)
         shifts[3].y,shifts[4].y=laneHeight*f.lift,-laneHeight*(1-f.lift)*f.cover
         tick()
+
         for _, item in ipairs(items) do
-            if deciding or item.startup then
-                item.observe=f.observe
-                if (deciding or (f.play<0 and f.fade<0)) and visible(item,true)
-                    and (item.key~=-100 or flags[191]) then
-                    local text=""
-                    if item.ref and metadata then
-                        if item.ref==10 then text=metadata.title
-                        elseif item.ref==11 then text=metadata.subtitle
-                        elseif item.ref==12 then
-                            text=metadata.title..(metadata.subtitle~="" and " "..metadata.subtitle or "")
-                        elseif item.ref==1003 then text=metadata.tableLabel
-                        elseif item.ref>=13 and item.ref<=16 then text=selectionText(item.ref) end
-                    end
+            item.observe=f.observe
+            if visible(item,true) and (item.key~=-100 or flags[191]) then
+                local text=""
+                if item.ref and metadata then
+                    if item.ref==10 then text=metadata.title
+                    elseif item.ref==11 then text=metadata.subtitle
+                    elseif item.ref==12 then
+                        text=metadata.title..(metadata.subtitle~="" and " "..metadata.subtitle or "")
+                    elseif item.ref==1003 then text=metadata.tableLabel
+                    elseif item.ref>=13 and item.ref<=16 then text=selectionText(item.ref) end
+                end
+                if item.ref==1 and not deciding then text="MAX" end
+                if sliders[item.key] or lifts[item.key] then
+                    slider(item,sliders[item.key] or lifts[item.key],f)
+                elseif bars[item.key] then bar(item,bars[item.key])
+                elseif item.rows or judges[item.key] or graphs[item.key] or
+                    (playing and skin.gauge and item.key==skin.gauge.id) then
+                    if item.observe and (not judges[item.key] or timers[46]) then observe(item) end
                     if item.rows then
-                        if item.observe then observe(item) end
-                    elseif item.key=="hidden-cover" then
-                        if item.observe then observe(item,"",{0,0,-1,-1}) end
-                    elseif not item.ref or text~="" then widget(item,text) end
-                end
-            elseif visible(item) then
-                local src = imageCell(item.image) or {}
-                if playing and f.observe and item.image then
-                    local part=copy(item)
-                    part.image,part.observe=src,f.observe
-                    observe(part)
-                end
-                emit(item.id,item.x+(item.dx or 0)*item.w,item.y,item.w,item.h,"",item.path or "",
-                     src.x or 0,src.y or 0,src.w or -1,src.h or -1,false,0,"",0,0,
-                     0,0,0,0,item.rect.r,item.rect.g,item.rect.b,item.rect.a,false,sprite(item))
+                        local command=copy(item)
+                        command.id="@notes"
+                        paint(command)
+                    elseif judges[item.key] then feedback(judges[item.key],f)
+                    elseif graphs[item.key] then
+                        local graph=graphs[item.key]
+                        local part=copy(item)
+                        part.id="@gaugegraph"
+                        paint(part,table.concat(graph.color or {},","))
+                    else gauge(item,f) end
+                elseif item.key=="hidden-cover" then
+                    if item.observe then
+                        item.rect.a=0
+                        observe(item,"",{0,0,-1,-1})
+                    end
+                elseif not item.ref or text~="" then widget(item,text) end
             end
         end
+        if notes then lanes() end
         local function ms(key)
             local n = header[key] or skin[key] or 0
             assert(math.type(n) == "integer" and n >= 0 and n <= 2147483647, "invalid skin time "..key)

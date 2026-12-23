@@ -25,6 +25,7 @@ void Attempt::input(int lane, bool down, int64_t captureUs, bool focus) {
       view.loss = true;
     judge.input({source[lane], std::max(*time, watermark + 1), down});
     view.held ^= bit;
+    (down ? view.skin.presses : view.skin.releases)[lane] = *time + 1;
   }
 }
 
@@ -141,6 +142,15 @@ void Attempt::blur(int64_t captureUs) {
   for (int i = 0; i < 8; i++)
     input(i, false, captureUs, true);
 }
+void Snapshot::observe(const scoring::Outcome &event,
+                       const Timeline &timeline) {
+  ++skin.counts[int(event.grade)];
+  if (event.grade != scoring::Grade::PG)
+    ++(event.offset >= 0 ? skin.early : skin.late);
+  if (event.grade <= scoring::Grade::Great)
+    skin.bombs[timeline.notes[event.note].lane] = event.time + 1;
+  skin.maxCombo = std::max(skin.maxCombo, event.combo);
+}
 void Attempt::tick(int64_t nowUs) {
   if (view.screen != Screen::Game || !engine.active())
     return;
@@ -151,7 +161,7 @@ void Attempt::tick(int64_t nowUs) {
   auto &result = judge.result();
   while (seen < result.trace.size()) {
     view.last = result.trace[seen++];
-    view.skin.maxCombo = std::max(view.skin.maxCombo, view.last->combo);
+    view.observe(*view.last, timeline);
     auto &v = view.options.view;
     auto offset = view.last->offset;
     if (v.autoTiming && view.last->grade <= scoring::Grade::Good &&
@@ -163,6 +173,10 @@ void Attempt::tick(int64_t nowUs) {
         view.last->grade == scoring::Grade::Miss)
       view.miss = view.last->time;
   }
+  if (timeline.hasHolds)
+    for (int lane = 0; lane < 8; ++lane)
+      view.skin.holds[lane] =
+          judge.holding(source[lane]) ? view.skin.presses[lane] : 0;
   view.loss |= engine.lost || engine.overloaded;
   if (result.stopped || watermark >= timeline.finish) {
     view.graph = view.last ? int(view.last->active) : view.options.view.gauge;
@@ -195,6 +209,8 @@ void persist(Snapshot &view, std::optional<history::Record> &pending,
     view.records = prior.lines();
     if (prior.ex)
       view.scores.bestEx = prior.ex->ex;
+    if (prior.lamp)
+      view.scores.bestLamp = skinLamp(prior.lamp->lamp);
     if (prior.bp)
       view.scores.bestBp = prior.bp->bp;
     view.unsaved = false;
@@ -368,12 +384,14 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
     auto &song = *samples;
     bool assisted = timeline.assisted(next.mode, next.options.view.assist);
     Stage stage;
-    if (next.screen != Screen::Result)
-      stage.decided = selected;
+    stage.decided = selected;
     Attempt attempt(timeline, song, mapping, next.options.view);
     auto &s = attempt.view;
     if (next.screen == Screen::Result)
-      next.skin = {.maxCombo = next.skin.maxCombo};
+      next.skin = {.maxCombo = next.skin.maxCombo,
+                   .counts = next.skin.counts,
+                   .early = next.skin.early,
+                   .late = next.skin.late};
     else
       next.skin = {};
     s = stage.state = next;
@@ -449,6 +467,7 @@ void run(SDL_Window *selection, const fs::path &path, const fs::path &root,
           s.screen = Screen::Result;
           break;
         }
+        s.skin.failed = failed;
         if (elapsed >= 0)
           s.skin.fade = s.skin.us - elapsed;
         s.fade = fade ? std::clamp(double(elapsed) / fade, 0., 1.) : 1.;

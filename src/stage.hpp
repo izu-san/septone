@@ -29,6 +29,8 @@ struct Snapshot {
   double fade = 0;
   int graph = 2;
   SkinFrame skin;
+  // Extend the display counters in trace order without rescanning the attempt.
+  void observe(const scoring::Outcome &, const Timeline &);
   using Graph = std::array<std::array<float, 6>, 500>;
   std::shared_ptr<const Graph> levels;
   scoring::Lamp lamp = scoring::Lamp::Failed;

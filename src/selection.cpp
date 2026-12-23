@@ -196,9 +196,9 @@ struct Selection::Script {
       lua_pushboolean(state, lstat(path, &info) == 0 && S_ISREG(info.st_mode));
       return 1;
     });
-    for (int i = 4; i <= 9; ++i)
+    for (int i = 4; i <= 10; ++i)
       lua_pushvalue(L, i);
-    lua_call(L, 11, 1);
+    lua_call(L, 12, 1);
     return 1;
   }
   void check(int status) {
@@ -236,7 +236,8 @@ Selection::Selection(const fs::path &entry, const fs::path &tables,
     throw std::invalid_argument("invalid initial selection state");
   lua_pushinteger(L, start.folderDepth);
   lua_pushinteger(L, start.barMovedUs);
-  script->check(lua_pcall(L, 9, 1, 0));
+  lua_pushinteger(L, scores.breaks);
+  script->check(lua_pcall(L, 10, 1, 0));
   if (!start.deferFirstSample)
     sample({.us = start.us});
 }
@@ -505,6 +506,37 @@ void Selection::update(int step, const char *action, int panel, float x,
     integer("gaugeType", f.gaugeType);
     number("level", f.gauge);
     flag("clear", f.clear);
+    integer("lampNow", f.lamp);
+    integer("lampBefore", f.bestLamp);
+    integer("bpm", f.bpm);
+    integer("remaining", f.remaining);
+    integer("grade", f.grade);
+    integer("judgment", f.judgment);
+    integer("early", f.early);
+    integer("late", f.late);
+    flag("unsaved", f.unsaved);
+    flag("failed", f.failed);
+    flag("adjusting", f.adjusting);
+    auto series = [&](const char *name, const auto &values) {
+      lua_newtable(L);
+      int i = 0;
+      for (auto value : values) {
+        lua_pushinteger(L, value);
+        lua_rawseti(L, -2, ++i);
+      }
+      lua_setfield(L, -2, name);
+    };
+    number("progress", f.progress);
+    integer("effectiveSpeed", f.speed);
+    integer("increase", f.increase);
+    integer("maximum", f.maximum);
+    integer("fullCombo", f.fullCombo);
+    series("layout", f.layout);
+    series("holds", f.holds);
+    series("counts", f.counts);
+    series("bombs", f.bombs);
+    series("presses", f.presses);
+    series("releases", f.releases);
     for (int i = 3; i <= 7; ++i)
       lua_pushvalue(L, i);
     lua_call(L, 6, 19);

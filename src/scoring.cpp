@@ -269,8 +269,9 @@ void Live::advance(int64_t time) {
     r.expire(r.deadlines[state->next++]);
   r.score.result.lamp = r.score.lamp();
 }
-bool Live::holdingScratch() const {
-  return state->replay.lanes[7].hold.has_value();
+bool Live::holdingScratch() const { return holding(7); }
+bool Live::holding(int lane) const {
+  return lane >= 0 && lane < 8 && state->replay.lanes[lane].hold.has_value();
 }
 void Live::input(Edge e) {
   if (e.lane < 0 || e.lane >= 8 || e.time < -1000000000000LL ||

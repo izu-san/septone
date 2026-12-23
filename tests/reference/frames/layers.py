@@ -28,7 +28,7 @@ def audit(native, reference):
             b = keyed(read(native / SIZE / f"{name}.json"))
             record = read(reference / SIZE / f"{name}.diff.json")
             diff = record.get("primitives", record["diff"])
-            if "transition" in diff or (scene == "decide" and state is frames[-1] and "command" in state):
+            if "transition" in diff or (scene in ("decide", "result") and state is frames[-1] and "command" in state):
                 counts["transition"] += 1
                 continue
             if diff.get("order"):
@@ -101,19 +101,13 @@ def masks(native, reference, work):
                 if o["cell"][2] > 0 or o["value"] or o["id"] == "-110"
             }
             keep = upstream & local
-            if "transition" in diff or (scene == "decide" and state is frames[-1] and "command" in state):
+            if "transition" in diff or (scene in ("decide", "result") and state is frames[-1] and "command" in state):
                 counts["transition"] += 1
                 keep.clear()
             else:
                 if scene == "decide":
                     if "bg" not in upstream or "bg" not in local:
                         raise ValueError(f"missing background in {name}")
-                if scene == "result":
-                    for field, alias in ((101, "now_exscore"), (177, "now_miss")):
-                        digits = {k for k in local if k.startswith(f"score:{field}:")}
-                        if digits and alias in upstream:
-                            keep.update(digits)
-                            keep.add(alias)
                 if not keep:
                     raise ValueError(f"empty comparison in {name}")
                 counts[scene] += 1
@@ -167,11 +161,6 @@ namespace fs =""")
         path.write_text('#include <set>\n#include <string>\nextern std::set<std::string> keep;\n' + path.read_text())
         anchor = f"auto &{var} : skin.items()) {{"
         edit(path, anchor, anchor + f"\n        if (!::keep.contains({var}.id)) continue;")
-    stage = dest / "src/stage.cpp"
-    data = stage.read_text()
-    start = data.index("      if (initial == Screen::Game) {", data.index("cairo_surface_mark_dirty"))
-    end = data.index("      if (sink) {", start)
-    stage.write_text(data[:start] + data[end:])
     for _, frames in route():
         for state in frames:
             filename = state["name"] + ".ids"

@@ -519,6 +519,10 @@ page id=1 file="last.png"
                     ids = [
                         o["id"] for o in json.loads((root / f"{name}.json").read_text())
                     ]
+                    if run["scene"] == "result" and name.endswith("-1502"):
+                        self.assertEqual((root / f"{name}.scene").read_text(), "play\n0")
+                        self.assertEqual(ids, ["fade"])
+                        continue
                     if run["scene"] == "decide":
                         target = {"skip-1202": "play", "cancel-1202": "select"}.get(name, "decide")
                         clock = frame["ms"] * 1000 if target == "decide" else 0
@@ -532,7 +536,7 @@ page id=1 file="last.png"
                     self.assertEqual(
                         ids,
                         {
-                            "play": [f"lane{i}" for i in range(1, 9)],
+                            "play": ["fade"],
                             "result": ["mainFrame"],
                             "decide": ["bg"],
                         }[run["scene"]],

@@ -180,13 +180,14 @@ void stageCapture(const fs::path &root, SDL_Point size, const Json &frames,
     return outcome;
   };
   for (size_t i = 0; i < graph->size(); ++i)
-    if (auto e = last(timeline.finish * int64_t(i) / 499))
+    if (auto e = last(timeline.finish * int64_t(i + 1) / 500))
       (*graph)[i] = e->levels;
+    else
+      (*graph)[i] = {20, 20, 20, 100, 100, 100};
 
   play::Stage stage;
   auto &s = stage.state;
-  if (screen != play::Screen::Result)
-    stage.decided.emplace(chart, false);
+  stage.decided.emplace(chart, false);
   s.screen = screen;
   s.mode = s.options.view.mode = 2;
   if (screen == play::Screen::Result) {
@@ -221,6 +222,14 @@ void stageCapture(const fs::path &root, SDL_Point size, const Json &frames,
             : s.skin.play < 0              ? -1
                                            : s.skin.us - s.skin.play - 500000;
     s.last = last(s.now);
+    s.skin.bombs = {};
+    s.skin.counts = {};
+    s.skin.early = s.skin.late = s.skin.maxCombo = 0;
+    for (auto &e : result.trace) {
+      if (e.time > s.now)
+        break;
+      s.observe(e, timeline);
+    }
     if (screen != play::Screen::Game) {
       const std::map<std::string, settings::Action> actions{
           {"skip", settings::Key1},  {"cancel", settings::Leave},
@@ -236,8 +245,7 @@ void stageCapture(const fs::path &root, SDL_Point size, const Json &frames,
       auto expectedFade = s.skin.fade;
       s.skin.fade = -1;
       auto command = flow.advance(s, s.skin.us);
-      if (screen == play::Screen::Decide)
-        transition = command;
+      transition = command;
       if (command != ((&f == &frames.back() && f.contains("command"))
                           ? commands.at(f.at("command"))
                           : play::Command::None))
@@ -260,9 +268,7 @@ void stageCapture(const fs::path &root, SDL_Point size, const Json &frames,
                                   const_cast<uint32_t *>(pixels.data()),
                                   size.x * 4),
             SDL_DestroySurface);
-        save(skin, image.get(), frames.at(i).at("name"),
-             screen == play::Screen::Decide ||
-                 frames.front().contains("returning"));
+        save(skin, image.get(), frames.at(i).at("name"), true);
         if (++i == frames.size())
           stop.request_stop();
         else {
@@ -276,6 +282,8 @@ void stageCapture(const fs::path &root, SDL_Point size, const Json &frames,
     auto incoming =
         Json::array({{{"name", frames.at(i).at("name")}, {"ms", 0}}});
     incoming.front()["returning"] = true;
+    if (transition == play::Command::Reroll)
+      incoming.front()["seed"] = 43;
     if (transition == play::Command::Leave)
       selection(root, size, incoming);
     else
@@ -284,17 +292,18 @@ void stageCapture(const fs::path &root, SDL_Point size, const Json &frames,
   }
   if (stage.failed || i != frames.size())
     throw std::runtime_error("incomplete stage capture");
-  if (screen == play::Screen::Decide) {
+  if (screen != play::Screen::Game) {
     for (const auto &f : frames) {
       auto command = &f == &frames.back() ? transition : play::Command::None;
       std::ofstream out(f.at("name").get<std::string>() + ".scene");
       out.exceptions(std::ios::badbit | std::ios::failbit);
       if (command == play::Command::Leave)
         out << "select\n0";
-      else if (command == play::Command::Play)
+      else if (command != play::Command::None)
         out << "play\n0";
       else
-        out << "decide\n" << f.at("ms").get<int64_t>() * 1000;
+        out << (screen == play::Screen::Decide ? "decide" : "result") << "\n"
+            << f.at("ms").get<int64_t>() * 1000;
     }
   }
 }
