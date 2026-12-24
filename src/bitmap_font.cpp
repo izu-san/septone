@@ -1,6 +1,7 @@
 #include "gpu.hpp"
 #include "bitmap_font.hpp"
-#include "selection.hpp"
+#include "element.hpp"
+#include <SDL3/SDL_stdinc.h>
 #include <algorithm>
 #include <charconv>
 #include <cstdio>

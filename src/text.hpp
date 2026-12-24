@@ -1,16 +1,9 @@
 #pragma once
+#include "element.hpp"
 #include "sprite.hpp"
-#include <SDL3/SDL.h>
+#include <cstddef>
 #include <memory>
 #include <string>
-
-struct TextStyle {
-    std::string font;
-    int size = 0, align = 0, overflow = 0;
-    SDL_Color color{255, 255, 255, 255};
-    SDL_FRect box{}; // Bottom-left skin coordinates.
-    bool filter{};
-};
 
 struct TextMetrics {
     float left, width;
