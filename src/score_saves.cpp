@@ -44,16 +44,6 @@ Status writeScore(Snapshot *view, const history::Record &record,
 }
 } // namespace
 
-void persist(Snapshot &view, std::optional<history::Record> &pending,
-             const std::filesystem::path &path) {
-    if (view.skin.autoplay || view.skin.playback || !pending)
-        return;
-    if (writeScore(&view, *pending, path) == Status::Saved)
-        pending.reset();
-    else
-        unavailable(view, *pending);
-}
-
 ScoreSaves::~ScoreSaves() {
     retry();
     if (!pending.empty())
@@ -68,6 +58,8 @@ bool ScoreSaves::available() {
 }
 
 void ScoreSaves::submit(Snapshot &view, history::Record record, uint64_t now) {
+    if (view.skin.autoplay || view.skin.playback || view.course)
+        return;
     if (pending.size() == capacity)
         throw std::logic_error("Score submitted without a free slot");
     pending.push_back(std::move(record));
@@ -101,5 +93,24 @@ void ScoreSaves::retry(Snapshot *current) noexcept {
         }
         ++it;
     }
+}
+
+ScoreStage::ScoreStage(ScoreSaves &owner, Screen stage, bool course,
+                       bool autoplay, bool playback)
+    : scores(owner), scoring(!course && !autoplay && !playback), screen(stage) {
+}
+
+ScoreStage::~ScoreStage() {
+    if (scoring && screen == Screen::Result)
+        scores.leave();
+}
+
+bool ScoreStage::allowed() {
+    return !scoring || screen != Screen::Game || scores.available();
+}
+
+void ScoreStage::poll(Snapshot &view, uint64_t now) {
+    if (scoring && screen == Screen::Result)
+        scores.poll(view, now);
 }
 } // namespace play

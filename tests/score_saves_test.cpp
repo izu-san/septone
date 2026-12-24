@@ -94,13 +94,14 @@ TEST_F(ScoreRetry, RecoveryOnResult) {
     ScoreSaves saves(db);
     view.matchPending = view.replayError = true;
     saves.submit(view, current, 100);
+    ScoreStage result(saves, Screen::Result, false, false, false);
     EXPECT_TRUE(view.unsaved);
-    saves.poll(view, 2100);
+    result.poll(view, 2100);
     EXPECT_TRUE(view.unsaved);
     sqlite3_close(lock);
-    saves.poll(view, 4099);
+    result.poll(view, 4099);
     EXPECT_TRUE(view.unsaved);
-    saves.poll(view, 4100);
+    result.poll(view, 4100);
     EXPECT_FALSE(view.unsaved);
     EXPECT_TRUE(view.matchPending);
     EXPECT_TRUE(view.replayError);
@@ -135,7 +136,11 @@ TEST_F(ScoreRetry, CapacityAndDuplicate) {
         saves.submit(view, i ? song() : a, 0);
         saves.leave();
     }
-    EXPECT_FALSE(saves.available());
+    EXPECT_FALSE(
+        ScoreStage(saves, Screen::Game, false, false, false).allowed());
+    EXPECT_TRUE(ScoreStage(saves, Screen::Game, true, false, false).allowed());
+    EXPECT_TRUE(ScoreStage(saves, Screen::Game, false, true, false).allowed());
+    EXPECT_TRUE(ScoreStage(saves, Screen::Game, false, false, true).allowed());
     std::filesystem::remove(db);
     history::save(db, a);
     EXPECT_TRUE(saves.available());
@@ -148,7 +153,17 @@ TEST_F(ScoreRetry, LeaveBeforeNextTick) {
     auto current = song();
     saves.submit(view, current, 0);
     std::filesystem::remove(db);
-    saves.leave();
+    for (auto screen : {Screen::Decide, Screen::Game}) {
+        ScoreStage stage(saves, screen, false, false, false);
+        EXPECT_TRUE(stage.allowed());
+        stage.poll(view, 2000);
+    }
+    EXPECT_FALSE(std::filesystem::exists(db));
+    {
+        ScoreStage result(saves, Screen::Result, false, false, false);
+        result.poll(view, 1999);
+        EXPECT_FALSE(std::filesystem::exists(db));
+    }
     EXPECT_EQ(history::read(db, "song").previous, current);
     saves.leave();
     EXPECT_EQ(history::read(db, "song").plays, 1);
@@ -171,6 +186,34 @@ TEST_F(ScoreRetry, FailureDefersOnlyTheSameChart) {
     EXPECT_FALSE(view.unsaved);
     EXPECT_EQ(history::read(db, "other").previous, other);
     EXPECT_EQ(history::read(db, "song").plays, 0);
+}
+
+TEST_F(ScoreRetry, RestartPreservesFailedScore) {
+    for (auto key : {settings::Key5, settings::Key7}) {
+        auto current = song();
+        std::filesystem::create_directory(db);
+        ScoreSaves saves(db);
+        view = Snapshot{Screen::Result};
+        saves.submit(view, current, 0);
+        {
+            ScoreStage stage(saves, view.screen, false, false, false);
+            Flow flow;
+            flow.begin(0);
+            flow.timing = {100, 5000, 200};
+            flow.edge(view, key, true, false, 101);
+            EXPECT_EQ(flow.advance(view, 301), Command::None);
+            auto command = flow.advance(view, 302);
+            ASSERT_EQ(command,
+                      key == settings::Key5 ? Command::Reroll : Command::Retry);
+            RetrySeeds seeds{42, {}, false};
+            std::mt19937 rng(42);
+            restart(view, seeds, command, false, false, rng);
+            ASSERT_EQ(view.screen, Screen::Game);
+            std::filesystem::remove(db);
+        }
+        EXPECT_EQ(history::read(db, "song").previous, current);
+        std::filesystem::remove(db);
+    }
 }
 
 TEST_F(ScoreRetry, ConflictDoesNotBlockLaterScore) {

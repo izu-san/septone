@@ -6,8 +6,9 @@
 
 namespace play {
 struct Snapshot;
+enum class Screen;
 
-// One owner per window, on the main thread. Only call outside active play.
+// One owner per client session, on the main thread. Only call outside active play.
 // Times are monotonic milliseconds.
 class ScoreSaves {
     static constexpr size_t capacity = 8;
@@ -28,5 +29,21 @@ public:
     void poll(Snapshot &, uint64_t now);
 
     void leave() { retry(); }
+};
+
+// One guard per stage generation. Only a scoring Result retries on exit,
+// including early returns, song restarts and exception unwinding.
+class ScoreStage {
+    ScoreSaves &scores;
+    const bool scoring;
+    const Screen screen;
+
+public:
+    ScoreStage(ScoreSaves &, Screen, bool course, bool autoplay, bool playback);
+    ScoreStage(const ScoreStage &) = delete;
+    ScoreStage &operator=(const ScoreStage &) = delete;
+    ~ScoreStage();
+    bool allowed();
+    void poll(Snapshot &, uint64_t now);
 };
 } // namespace play

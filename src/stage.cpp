@@ -11,6 +11,7 @@
 #include <cairo-xcb.h>
 #include <limits>
 #include <numbers>
+#include <random>
 #include <set>
 
 namespace play {
@@ -222,6 +223,8 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
                                    sink && initial != Screen::Decide
                                        ? std::optional<uint32_t>(42)
                                        : std::nullopt};
+        if (!sink && initial == Screen::Result && start.unsaved)
+            options.decorationSeed = std::random_device{}();
         auto load = [&](ResultScores scores) {
             scores.breaks = start.skin.counts[3] + start.skin.counts[4];
             auto skin = configured

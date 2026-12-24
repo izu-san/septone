@@ -763,8 +763,9 @@ Destination run(ScoreSaves &scores, SDL_Window *selection, const fs::path &path,
     for (;;) {
         // Each generation owns all mutable state. Renderer joins first, then
         // PipeWire stops before the engine or borrowed PCM can be released.
-        if (next.screen == Screen::Game && !run && !autoplay && !playback &&
-            !scores.available())
+        ScoreStage scoreStage(scores, next.screen, run != nullptr, autoplay,
+                              playback);
+        if (!scoreStage.allowed())
             return Destination::HistoryFull;
         if (next.screen == Screen::Game && seeds.reload) {
             // PlayerResource reloads chart branches independently of lane seeds.
@@ -858,11 +859,7 @@ Destination run(ScoreSaves &scores, SDL_Window *selection, const fs::path &path,
             run->record(rec, life, complete);
             recorded = true;
         };
-        const bool scoringResult =
-            next.screen == Screen::Result && !run && !playback && !autoplay;
-        auto exitStage = [&] {
-            if (scoringResult)
-                scores.leave();
+        auto exitMatch = [&] {
             if (!match)
                 return;
             if (next.screen == Screen::Result) {
@@ -880,7 +877,7 @@ Destination run(ScoreSaves &scores, SDL_Window *selection, const fs::path &path,
             attempt.settleMatch(*writes, history::database(), r, false);
         };
         auto leave = [&] {
-            exitStage();
+            exitMatch();
             recordCourse(s.screen == Screen::Result);
             if (run)
                 run->withdraw();
@@ -933,8 +930,7 @@ Destination run(ScoreSaves &scores, SDL_Window *selection, const fs::path &path,
             SDL_Event e;
             latency.poll();
             auto pump = SDL_GetTicksNS();
-            if (scoringResult)
-                scores.poll(s, pump / SDL_NS_PER_MS);
+            scoreStage.poll(s, pump / SDL_NS_PER_MS);
             if (retryRefresh && pump >= retryRefresh)
                 updateRefresh();
             if (!visible && stage.ready) {
@@ -958,7 +954,7 @@ Destination run(ScoreSaves &scores, SDL_Window *selection, const fs::path &path,
                     updateRefresh();
                 if (e.type == SDL_EVENT_QUIT ||
                     e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
-                    exitStage();
+                    exitMatch();
                     recordCourse(s.screen == Screen::Result);
                     if (run)
                         run->withdraw();
@@ -1022,7 +1018,7 @@ Destination run(ScoreSaves &scores, SDL_Window *selection, const fs::path &path,
                     retry != Command::None) {
                     if (editor && !saved && !run)
                         editor->remember(s.options.view, s.options.visible);
-                    exitStage();
+                    exitMatch();
                     restart(s, seeds, retry, assisted,
                             !match && !chart.choices.empty(), rng);
                     break;
@@ -1071,7 +1067,7 @@ Destination run(ScoreSaves &scores, SDL_Window *selection, const fs::path &path,
                     s.mode = s.options.view.mode;
                 }
                 candidate.reset();
-                exitStage();
+                exitMatch();
                 restart(s, seeds, command, assisted,
                         !match && !chart.choices.empty(), rng);
                 break;

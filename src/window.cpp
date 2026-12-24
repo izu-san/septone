@@ -1,5 +1,5 @@
-#include "score_saves.hpp"
 #include "window.hpp"
+#include "score_saves.hpp"
 #include "course.hpp"
 #include "device.hpp"
 #include "frame.hpp"
@@ -38,9 +38,14 @@ bool present(SDL_Window *window) {
 } // namespace
 
 int run_window(Selection *skin, const char *root,
+               const std::filesystem::path &file) {
+    play::ScoreSaves scores;
+    return run_window(scores, skin, root, file, nullptr, nullptr);
+}
+
+int run_window(play::ScoreSaves &scores, Selection *skin, const char *root,
                const std::filesystem::path &file, Manage *manage,
                const skins::Set *configured) {
-    play::ScoreSaves scores;
     std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window(
         SDL_CreateWindow("Septone", 960, 540, 0), SDL_DestroyWindow);
     if (!window)

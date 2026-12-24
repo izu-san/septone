@@ -278,3 +278,30 @@ TEST_F(Window, DisplayTrial) {
     EXPECT_EQ(m.live.mode, Windowed);
     std::filesystem::remove_all(dir);
 }
+
+TEST_F(Window, ScoreBacklogOutlivesSelectionWindows) {
+    char dir[] = "/tmp/history-XXXXXX";
+    ASSERT_TRUE(mkdtemp(dir));
+    auto db = std::filesystem::path(dir) / "scores";
+    std::filesystem::create_directory(db);
+    auto record =
+        history::finish("song", 0, 0, bms::layout(bms::Mode::Normal, 0), false,
+                        {}, bms::ChartRules{.rank = 100, .total = 300});
+    {
+        play::ScoreSaves saves(db);
+        play::Snapshot view{play::Screen::Result};
+        saves.submit(view, record, 0);
+        ASSERT_TRUE(view.unsaved);
+        for (int i = 0; i < 2; ++i) {
+            SDL_Event event{};
+            event.type = SDL_EVENT_QUIT;
+            ASSERT_TRUE(SDL_PushEvent(&event));
+            Manage manage = Manage::None;
+            EXPECT_EQ(run_window(saves, nullptr, nullptr, {}, &manage, nullptr),
+                      0);
+        }
+        std::filesystem::remove(db);
+    }
+    EXPECT_EQ(history::read(db, "song").previous, record);
+    std::filesystem::remove_all(dir);
+}
