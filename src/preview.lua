@@ -1026,6 +1026,7 @@ if playing or result or deciding then
     end
 
     local function judgeLayout(d,isNumber)
+        if d==false then return nil end
         assert(type(d)=="table" and d.id~=nil,"missing destination id")
         assert(type(d.dst)=="table","missing destination frames")
         local item=prepare(d)
@@ -1034,7 +1035,9 @@ if playing or result or deciding then
         if value then
             assert(math.type(value.digit)=="integer" and value.digit>=1 and value.digit<=64,
                    "invalid digit count")
-            assert(type(value.space or 0)=="number","invalid digit spacing")
+            for _,key in ipairs({"space","padding","zeropadding"}) do
+                assert(type(value[key] or 0)=="number","invalid digit "..key)
+            end
             item.comboValue=copy(value)
         end
         return item
