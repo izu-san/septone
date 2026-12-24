@@ -172,6 +172,8 @@ TEST(StageRender, LaneReadingsFollowMarkersAndRewindRebuildsHolds) {
     sample(800000, 240, 1000, 1);
     sample(0, 240, 1000, 2);
     sample(400000, 120, 2000, 2);
+    sample(800000, 120, 2000, 1);
+    sample(400000, 240, 1000, 2);
 }
 } // namespace
 } // namespace play
