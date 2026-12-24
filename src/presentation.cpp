@@ -181,7 +181,7 @@ bool Manager::matches(const Preferences &p, SDL_DisplayID id) const {
 }
 bool Manager::set(const Preferences &p) {
   auto o = find(p.monitor);
-  if (!o || (!p.valid() && !recovering))
+  if (!o || !p.valid())
     return false;
   auto r = o->usable;
   auto w = p.mode == Windowed ? p.size.w : std::min(960, r.w);
@@ -213,22 +213,38 @@ bool Manager::set(const Preferences &p) {
     return false;
   if (!matches(p, o->id))
     return false;
-  current = o->id;
+  publish(p, o->id);
+  return true;
+}
+void Manager::publish(const Preferences &p, SDL_DisplayID id) {
+  current = id;
   live = p;
   if (auto renderer = SDL_GetRenderer(window))
     SDL_SetRenderVSync(renderer, p.sync ? 1 : 0);
-  return true;
 }
 void Manager::recover() {
   recovering = true;
   current = 0;
-  Preferences safe;
-  if (auto o = find(0)) {
-    safe.size = {std::min(960, o->usable.w), std::min(540, o->usable.h)};
-  }
+  // A timed-out fullscreen exit must not prevent the remaining requests.
+  SDL_SetWindowFullscreen(window, false);
+  SDL_SyncWindow(window);
+  SDL_SetWindowFullscreenMode(window, nullptr);
   SDL_RestoreWindow(window);
   SDL_ShowWindow(window);
-  recovering = !set(safe);
+  scan();
+  if (auto o = find(0)) {
+    auto r = o->usable;
+    Preferences safe;
+    safe.sync = live.sync;
+    safe.cap = live.cap;
+    safe.size = {std::min(960, r.w), std::min(540, r.h)};
+    SDL_SetWindowSize(window, safe.size.w, safe.size.h);
+    SDL_SetWindowPosition(window, r.x + (r.w - safe.size.w) / 2,
+                          r.y + (r.h - safe.size.h) / 2);
+    SDL_SyncWindow(window);
+    publish(safe, o->id);
+    recovering = !matches(safe, o->id);
+  }
   notice = !recovering ? "Display unavailable. Using a safe window."
                        : "Display recovery failed. Check your monitor.";
 }
@@ -246,7 +262,12 @@ bool Manager::apply(const Preferences &p) {
 }
 void Manager::start(SDL_Window *w, const Preferences &p) {
   window = w;
-  apply(SDL_GetHintBoolean("SEPTONE_SAFE_WINDOW", false) ? Preferences{} : p);
+  live.sync = p.sync;
+  live.cap = p.cap;
+  if (SDL_GetHintBoolean("SEPTONE_SAFE_WINDOW", false))
+    recover();
+  else
+    apply(p);
 }
 bool Manager::event(const SDL_Event &e, bool accepted, bool editing,
                     const Preferences &saved) {
@@ -269,8 +290,13 @@ bool Manager::event(const SDL_Event &e, bool accepted, bool editing,
         p.size = saved.mode == Windowed ? saved.size : Size{};
         auto id = SDL_GetDisplayForWindow(window);
         for (auto &o : outputs)
-          if (o.id == id)
+          if (o.id == id) {
             p.monitor = o.key;
+            if (p.mode == Windowed) {
+              p.size.w = std::min(p.size.w, o.usable.w);
+              p.size.h = std::min(p.size.h, o.usable.h);
+            }
+          }
         apply(p);
       }
       return true;
@@ -292,8 +318,7 @@ bool Manager::event(const SDL_Event &e, bool accepted, bool editing,
   if ((e.type == SDL_EVENT_WINDOW_RESIZED ||
        e.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN ||
        e.type == SDL_EVENT_WINDOW_LEAVE_FULLSCREEN) &&
-      !recovering && !matches(live, current)) {
-    scan();
+      !matches(live, current) && !recovering) {
     recover();
     return true;
   }

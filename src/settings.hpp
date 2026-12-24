@@ -154,7 +154,7 @@ public:
   Options active;
   presentation::Manager screen;
   bool displayPage = false;
-  Uint64 deadline{};
+  Uint64 deadline{}, trialShownNs{};
   presentation::Preferences previous;
   void revert();
   bool expire(Uint64 now);
@@ -187,7 +187,7 @@ public:
   bool capturing() const { return capture; }
   void remember(LaneView, bool bga);
   void blur();
-  void press(SDL_Scancode);
+  void press(SDL_Scancode, Uint64 timestamp = UINT64_MAX);
   size_t tab() const {
     return displayPage ? 8 : controller ? 5 + section : audioPage ? 4 : section;
   }

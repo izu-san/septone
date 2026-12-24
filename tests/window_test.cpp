@@ -1,6 +1,7 @@
 #include "play.hpp"
 #include "selection.hpp"
 #include "settings.hpp"
+#include "stage.hpp"
 #include "window.hpp"
 #include <SDL3/SDL.h>
 #include <atomic>
@@ -179,6 +180,10 @@ TEST_F(Window, DisplayTrial) {
   ASSERT_NE(e.deadline, 0u) << e.status() << " " << SDL_GetError();
   EXPECT_EQ(m.live.mode, Borderless);
   EXPECT_FALSE(std::filesystem::exists(file));
+  e.trialShownNs = 100;
+  e.press(SDL_SCANCODE_F10, 99);
+  ASSERT_TRUE(e.open());
+  EXPECT_FALSE(std::filesystem::exists(file));
   EXPECT_FALSE(e.expire(e.deadline - 1));
   EXPECT_TRUE(e.expire(e.deadline));
   EXPECT_EQ(m.live.mode, Windowed);
@@ -191,6 +196,7 @@ TEST_F(Window, DisplayTrial) {
   EXPECT_FALSE(e.open());
   auto saved = Editor(file).active.display;
   EXPECT_EQ(saved.mode, Borderless);
+  play::Stage stage;
   SDL_Event key{};
   key.type = SDL_EVENT_KEY_DOWN;
   key.key.windowID = SDL_GetWindowID(window.get());
@@ -199,13 +205,17 @@ TEST_F(Window, DisplayTrial) {
   EXPECT_TRUE(m.event(key, false, false, saved));
   EXPECT_TRUE(m.event(key, true, true, saved));
   EXPECT_EQ(m.live.mode, Borderless);
-  EXPECT_TRUE(m.event(key, true, false, saved));
+  EXPECT_TRUE(stage.displayEvent(window.get(), &e, key, true));
   EXPECT_EQ(m.live.mode, Windowed);
+  int width, height;
+  ASSERT_TRUE(SDL_GetWindowSizeInPixels(window.get(), &width, &height));
+  EXPECT_EQ(stage.output.load().x, width);
+  EXPECT_EQ(stage.output.load().y, height);
   key.key.repeat = true;
-  EXPECT_TRUE(m.event(key, true, false, saved));
+  EXPECT_TRUE(stage.displayEvent(window.get(), &e, key, true));
   EXPECT_EQ(m.live.mode, Windowed);
   key.type = SDL_EVENT_KEY_UP;
-  EXPECT_TRUE(m.event(key, true, false, saved));
+  EXPECT_TRUE(stage.displayEvent(window.get(), &e, key, true));
   m.start(window.get(), saved);
   EXPECT_EQ(m.live.mode, Borderless);
   SDL_Event removal{};
@@ -216,8 +226,13 @@ TEST_F(Window, DisplayTrial) {
   EXPECT_FALSE(m.notice.empty());
   EXPECT_EQ(Editor(file).active.display, saved);
   auto bad = saved;
+  bad.cap = 30;
+  bad.sync = false;
+  ASSERT_TRUE(m.apply(bad));
   bad.monitor = 123;
   EXPECT_FALSE(m.apply(bad));
+  EXPECT_EQ(m.live.cap, 30);
+  EXPECT_FALSE(m.live.sync);
   EXPECT_EQ(m.live.mode, Windowed);
   EXPECT_FALSE(SDL_GetWindowFlags(window.get()) & SDL_WINDOW_FULLSCREEN);
   bad.monitor = 0;
@@ -226,6 +241,8 @@ TEST_F(Window, DisplayTrial) {
   EXPECT_FALSE(m.apply(bad));
   EXPECT_EQ(m.live.mode, Windowed);
   ASSERT_FALSE(m.outputs.empty());
+  if (std::string_view(SDL_GetCurrentVideoDriver()) == "x11")
+    ASSERT_FALSE(m.outputs.front().modes.empty());
   if (!m.outputs.front().modes.empty()) {
     bad.size = m.outputs.front().modes.front();
     EXPECT_TRUE(m.apply(bad)) << SDL_GetError();

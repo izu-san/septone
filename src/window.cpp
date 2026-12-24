@@ -220,7 +220,10 @@ int run_window(Selection *skin, const char *root,
     grade.poll();
     if (editor.open()) {
       grade.clear();
-      return preview->settingsScreen(editor);
+      bool shown = preview->settingsScreen(editor);
+      if (shown && editor.deadline && !editor.trialShownNs)
+        editor.trialShownNs = SDL_GetTicksNS();
+      return shown;
     }
     if (panel())
       return preview->present(*skin);
@@ -534,7 +537,7 @@ int run_window(Selection *skin, const char *root,
       if (editor.open() || code == SDL_SCANCODE_F2) {
         repeat = {};
         bool captured = editor.capturing();
-        editor.press(code);
+        editor.press(code, event.key.timestamp);
         settling = false;
         wheel = {};
         if (!editor.open())

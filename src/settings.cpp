@@ -388,6 +388,7 @@ bool Editor::apply(Edit edit) {
     previous = screen.live;
     if (!screen.apply(candidate.display))
       return false;
+    trialShownNs = 0;
     deadline = SDL_GetTicks() + 15000;
     return false;
   }
@@ -479,14 +480,15 @@ void Editor::clickTab(float x, float y, int width, int height) {
   if (u >= 14 && u < 196 && v >= 113 && v < 464)
     selectTab(size_t((v - 113) / 39));
 }
-void Editor::press(SDL_Scancode code) {
+void Editor::press(SDL_Scancode code, Uint64 timestamp) {
   code = normalize(code);
   if (deadline) {
     if (expire(SDL_GetTicks()))
       return;
     if (code == SDL_SCANCODE_ESCAPE)
       revert();
-    else if (code == SDL_SCANCODE_F10 && apply(Edit::Confirm))
+    else if (code == SDL_SCANCODE_F10 && timestamp > trialShownNs &&
+             apply(Edit::Confirm))
       close();
     return;
   }

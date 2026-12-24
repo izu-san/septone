@@ -685,8 +685,11 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
                       ? swaps.wake(started - epoch, finished - epoch, milliHz)
                       : nextFrame(started - epoch, finished - epoch, milliHz));
         if (!sink && presentationOptions.cap)
-          wake =
-              std::max(wake, started + frameInterval(presentationOptions.cap));
+          wake = std::max(wake,
+                          epoch + nextFrame(started - epoch, finished - epoch,
+                                            presentationOptions.cap * 1000));
+        if (initial != Screen::Game)
+          wake = std::max(wake, started + std::chrono::milliseconds(12));
         if (wake > finished)
           std::this_thread::sleep_until(wake);
       } else {

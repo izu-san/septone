@@ -102,6 +102,7 @@ struct Prism {
     label(928, 39, 158, 15,
           dirty                     ? "Unsaved changes"
           : !editor.warning.empty() ? "Read only"
+          : editor.displayPage      ? "F10 to test"
                                     : "Autosave on",
           dirty ? focus : secondary, false, Right);
     auto conflict = draft.error();

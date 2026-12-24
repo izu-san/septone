@@ -38,6 +38,7 @@ class Manager {
   bool set(const Preferences &);
   void scan();
   void recover();
+  void publish(const Preferences &, SDL_DisplayID);
 
 public:
   std::vector<Output> outputs;

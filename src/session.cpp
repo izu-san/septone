@@ -7,6 +7,18 @@
 #include <utility>
 namespace play {
 namespace fs = std::filesystem;
+bool Stage::displayEvent(SDL_Window *window, settings::Editor *editor,
+                         const SDL_Event &e, bool accepted) {
+  bool handled = editor && editor->screen.event(e, accepted, false,
+                                                editor->active.display);
+  if (handled || e.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
+    SDL_Point size;
+    if (SDL_GetWindowSizeInPixels(window, &size.x, &size.y) && size.x > 0 &&
+        size.y > 0)
+      output = size;
+  }
+  return handled;
+}
 Attempt::Attempt(const Timeline &t, const audio::Song &song,
                  bms::Mapping mapping, settings::LaneView v,
                  const replay::Data *data, audio::LatencyTrace *trace,
@@ -902,12 +914,9 @@ Destination run(SDL_Window *selection, const fs::path &path,
       }
       while (SDL_PollEvent(&e)) {
         bool handled =
-            editor && editor->screen.event(e, focus.accepts(e, start), false,
-                                           options.display);
+            stage.displayEvent(selection, editor, e, focus.accepts(e, start));
         if (handled || e.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
-          if (SDL_GetWindowSizeInPixels(selection, &viewport.x, &viewport.y) &&
-              viewport.x > 0 && viewport.y > 0)
-            stage.output = viewport;
+          viewport = stage.output.load();
           updateRefresh();
           if (handled)
             continue;
