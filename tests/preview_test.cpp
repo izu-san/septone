@@ -144,4 +144,48 @@ TEST_F(Preview, HostDiagnosticIdentifiesModuleAndLine) {
             << error.what();
     }
 }
+
+TEST_F(Preview, ResultFieldsAndCommands) {
+    auto file = root / "result.luaskin";
+    std::ofstream(file) << R"(
+local box={{x=11,y=12,w=13,h=14,r=20.75,g=30.5,b=40.25,a=50}}
+return {w=640,h=480,input=1,scene=2,fadeout=3,loadstart=4,loadend=5,
+ playstart=6,close=7,finishmargin=8,
+ timingdistributiongraph={{id=1,graphColor="ffaa00"}},
+ judgegraph={{id=2,type=2,delay=321,orderReverse=1}},
+ gaugegraph={{id=3,color={"foo","bar"}}},
+ destination={{id=1,dst=box},{id=2,dst=box},{id=3,dst=box}}}
+)";
+    Selection skin(file);
+    EXPECT_EQ(skin.width(), 640);
+    EXPECT_EQ(skin.height(), 480);
+    EXPECT_EQ(skin.title(), "result.luaskin");
+    EXPECT_FALSE(skin.folder());
+    EXPECT_FALSE(skin.confirmed());
+    EXPECT_EQ(skin.timing.input, 1000);
+    EXPECT_EQ(skin.timing.scene, 2000);
+    EXPECT_EQ(skin.timing.fade, 3000);
+    EXPECT_EQ(skin.timing.load, 9000);
+    EXPECT_EQ(skin.timing.play, 6000);
+    EXPECT_EQ(skin.timing.close, 7000);
+    EXPECT_EQ(skin.timing.margin, 8000);
+
+    const auto &items = skin.items();
+    ASSERT_EQ(items.size(), 3u);
+    EXPECT_EQ(items[0].id, "@timing");
+    EXPECT_EQ(items[0].text, "ffaa00");
+    EXPECT_EQ(items[0].x, 11);
+    EXPECT_EQ(items[0].y, 12);
+    EXPECT_EQ(items[0].w, 13);
+    EXPECT_EQ(items[0].h, 14);
+    EXPECT_EQ(items[0].tint.r, 21);
+    ASSERT_TRUE(items[0].vertex);
+    EXPECT_EQ(items[0].vertex->r, 20);
+    EXPECT_EQ(items[1].id, "@distribution");
+    EXPECT_EQ(items[1].graph, 2);
+    EXPECT_EQ(items[1].range, 321);
+    EXPECT_EQ(items[1].position, 1);
+    EXPECT_EQ(items[2].id, "@gaugegraph");
+    EXPECT_EQ(items[2].text, "foo,bar");
+}
 } // namespace
