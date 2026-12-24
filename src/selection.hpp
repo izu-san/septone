@@ -191,6 +191,7 @@ public:
   void back();
   void save() const;
   const auto &highlighted() const { return row; }
+  const auto &courseVersion() const { return courseId; }
   const auto &confirmedCourse() const { return selectedCourse; }
   const auto &confirmed() const { return selectedChart; }
   bool visible(const std::string &id) const;
@@ -218,7 +219,7 @@ private:
   std::vector<Element> elements;
   std::string current, cursor;
   std::filesystem::path cursorFile;
-  std::string selectedCourse;
+  std::string selectedCourse, courseId;
   std::optional<ConfirmedChart> selectedChart, row;
   int depth = 0;
   bool directory = false;

@@ -23,6 +23,12 @@ enum class Lamp {
   Max,
   AssistEasy // Appended to preserve persisted lamp IDs.
 };
+struct CourseGauge {
+  enum Profile { Seven, Five, Nine, Keyboard, LR2 } profile = Seven;
+  float initial = 100;
+  int index = 0;
+  Grade limit = Grade::Good;
+};
 struct Rules {
   double total;
   int rank = 100;
@@ -31,6 +37,7 @@ struct Rules {
   Gauge bottom = Gauge::Assist;
   bool custom = false;
   int assistLevel = 0;
+  std::optional<CourseGauge> course = {};
 };
 struct Note {
   int lane;

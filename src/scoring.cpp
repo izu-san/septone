@@ -19,8 +19,43 @@ bool qualified(const Levels &levels, Gauge g) {
   auto i = std::to_underlying(g);
   return levels[i] > 0 && levels[i] >= border[i];
 }
-void update(Levels &levels, Grade grade, double total, size_t count,
+void update(Levels &levels, Grade grade, const Rules &rules, size_t count,
             float rate = 1) {
+  if (rules.course) {
+    auto [profile, initial, index, limit] = *rules.course;
+    constexpr Levels standard[] = {{.15f, .12f, .06f, -1.5f, -3, -1.5f},
+                                   {.15f, .12f, .03f, -3, -6, -3},
+                                   {.15f, .06f, 0, -5, -10, -5}};
+    constexpr Levels lr[] = {{.1f, .1f, .05f, -2, -3, -2},
+                             {.1f, .1f, .05f, -6, -10, -2},
+                             {.1f, .1f, .05f, -12, -20, -2}};
+    auto values = standard[index];
+    if (profile == CourseGauge::LR2)
+      values = lr[index];
+    if (profile == CourseGauge::Five) {
+      constexpr float loss[]{-.5f, -1, -2.5f};
+      float d = loss[index];
+      values = {.01f, .01f, 0, d, 2 * d, d};
+    }
+    if (profile == CourseGauge::Nine)
+      values[5] = values[4];
+    if (profile == CourseGauge::Keyboard) {
+      values[0] = .2f;
+      values[1] = index == 2 ? .1f : .2f;
+      values[2] = index == 2 ? 0 : .1f;
+    }
+    float &life = levels[3];
+    float change = values[std::to_underlying(grade)];
+    if (change < 0 && profile == CourseGauge::LR2 && index < 2 && life < 30)
+      change *= .6f;
+    else if (change < 0 && profile != CourseGauge::Five &&
+             profile != CourseGauge::LR2 && index == 0 && life < 25)
+      change *= std::array{.4f, .5f, .6f, .7f, .8f}[int(life) / 5];
+    if (life > 0)
+      life = std::clamp(life + change * rate, 0.f, 100.f);
+    return;
+  }
+  double total = rules.total;
   // Rows follow judgment order, columns follow gauge order.
   constexpr Levels changes[] = {
       {1, 1, 1, .15f, .15f, .15f},     {1, 1, 1, .12f, .06f, .06f},
@@ -49,7 +84,8 @@ struct Score {
   Rules rules;
   size_t count;
   Result result{};
-  Levels levels{20, 20, 20, 100, 100, 100};
+  Levels levels{20,  20, 20, rules.course ? rules.course->initial : 100.f,
+                100, 100};
   Gauge active = rules.selected;
   int combo = 0, ex = 0;
   Grade worst = Grade::PG;
@@ -78,7 +114,7 @@ struct Score {
       combo = grade <= Grade::Good ? combo + 1 : 0;
       ex += grade == Grade::PG ? 2 : grade == Grade::Great ? 1 : 0;
     }
-    update(levels, grade, rules.total, count);
+    update(levels, grade, rules, count);
     result.trace.push_back(
         {index, time, offset, grade, combo, ex, levels, active, tail});
   }
@@ -102,6 +138,7 @@ struct Score {
 struct Windows {
   int rank, lane;
   bool custom = false;
+  Grade allowed = Grade::Good;
   int us(int ms) const { return (ms + (lane == 7 ? 10 : 0)) * 10 * rank; }
   Grade classify(int64_t offset, bool tail = false) const {
     auto distance = std::abs(offset);
@@ -110,9 +147,9 @@ struct Windows {
     int great = std::min(limit, us(tail ? 160 : 60) * (custom ? 4 : 1));
     if (distance <= pg)
       return Grade::PG;
-    if (distance <= great)
+    if (allowed >= Grade::Great && distance <= great)
       return Grade::Great;
-    if (distance <= us(tail ? 200 : 150))
+    if (allowed >= Grade::Good && distance <= us(tail ? 200 : 150))
       return Grade::Good;
     if (tail || distance <= us(offset > 0 ? 220 : 280))
       return Grade::Bad;
@@ -184,7 +221,7 @@ struct Replay {
         break;
       bool gain = selected->gaining();
       selected->body->balance += gain ? -period : period;
-      update(score.levels, gain ? Grade::Great : Grade::Bad, score.rules.total,
+      update(score.levels, gain ? Grade::Great : Grade::Bad, score.rules,
              score.count, .5f);
       score.shift();
       score.result.ticks.push_back(
@@ -275,7 +312,8 @@ struct Replay {
   void input(Edge edge) {
     auto [lane, time, press, direction] = edge;
     auto &state = lanes[lane];
-    Windows w{score.rules.rank, lane, score.rules.custom};
+    Windows w{score.rules.rank, lane, score.rules.custom,
+              score.rules.course ? score.rules.course->limit : Grade::Good};
     auto &hold = lanes[lane].hold;
     if (hold && notes[hold->index].type != bms::Hold::LN) {
       auto i = hold->index;
@@ -401,6 +439,11 @@ struct Replay {
 } // namespace
 static void validate(std::span<const Note> notes, Rules rules) {
   auto valid = [](Gauge g) { return g >= Gauge::Assist && g <= Gauge::Hazard; };
+  if (rules.course &&
+      (rules.selected != Gauge::Hard || rules.shift != Shift::None ||
+       rules.course->index < 0 || rules.course->index > 2 ||
+       !(rules.course->initial > 0 && rules.course->initial <= 100)))
+    throw std::invalid_argument("Invalid course gauge");
   if (notes.empty() || notes.size() > 1000000 ||
       !bms::supportedRules(rules.rank, rules.total) || !valid(rules.selected) ||
       !valid(rules.bottom) || rules.shift < Shift::None ||

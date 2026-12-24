@@ -361,3 +361,38 @@ TEST(Scoring, WidenedScratchCombo) {
         EXPECT_EQ(r.trace.at(0).note, size_t(late > 280000 && early <= 230000));
       }
 }
+
+TEST(Scoring, CourseCarry) {
+  Rules rules{240, 100, Gauge::Hard};
+  rules.course = CourseGauge{};
+  auto first = run({{1, 1000000}}, {}, rules);
+  ASSERT_FALSE(first.stopped);
+  EXPECT_FLOAT_EQ(first.trace.back().levels[3], 97);
+  rules.course->initial = 1.2f;
+  EXPECT_TRUE(run({{1, 1000000}}, {}, rules).stopped);
+  rules.course->initial = 1.21f;
+  EXPECT_FALSE(run({{1, 1000000}}, {}, rules).stopped);
+}
+
+TEST(Scoring, CourseProfilesAndWindows) {
+  using G = CourseGauge;
+  Rules rules{240, 100, Gauge::Hard};
+  for (auto [profile, expected] :
+       std::array<std::pair<G::Profile, float>, 5>{{{G::Five, 95},
+                                                    {G::Seven, 90},
+                                                    {G::Nine, 90},
+                                                    {G::Keyboard, 90},
+                                                    {G::LR2, 80}}}) {
+    rules.course = G{profile, 100, 2};
+    auto miss = run({{1, 1000000}}, {}, rules);
+    EXPECT_FLOAT_EQ(miss.trace.at(0).levels[3], expected);
+  }
+  rules.course = G{G::Seven, 50, 0, Grade::Great};
+  EXPECT_EQ(run({{1, 1000000}}, {{1, 900000}}, rules).trace.at(0).grade,
+            Grade::Bad);
+  rules.course->limit = Grade::PG;
+  EXPECT_EQ(run({{1, 1000000}}, {{1, 950000}}, rules).trace.at(0).grade,
+            Grade::Bad);
+  EXPECT_EQ(run({{1, 1000000}}, {{1, 980000}}, rules).trace.at(0).grade,
+            Grade::PG);
+}

@@ -2,6 +2,8 @@
 #include "chart.hpp"
 #include "scoring.hpp"
 namespace history {
+void saveCourse(const std::filesystem::path &, const std::string &,
+                const std::string &);
 struct Timing {
   int64_t combo{}, early{}, late{}, seconds{};
   bool operator==(const Timing &) const = default;

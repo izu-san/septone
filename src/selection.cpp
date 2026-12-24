@@ -654,6 +654,7 @@ void Selection::update(int step, const char *action, int panel, float x,
     displayed = catalog[ordinal - 1].details;
   else
     displayed = record.details;
+  courseId = lua_isstring(L, 9) ? lua_tostring(L, 9) : "";
   selectedCourse = lua_type(L, 22) == LUA_TSTRING ? lua_tostring(L, 22) : "";
   selectedChart.reset();
   if (!lua_isnil(L, 6))

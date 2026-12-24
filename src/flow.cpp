@@ -44,7 +44,7 @@ void Flow::configureSpeed(const Timeline &t, const LaneView &v) {
 }
 void Flow::adjust(Snapshot &s, int direction) {
   auto &v = s.options.view;
-  if (closing || pressed(Start) == pressed(Select))
+  if (s.lockSpeed || closing || pressed(Start) == pressed(Select))
     return;
   if (pressed(Select)) {
     v.duration = std::clamp(v.duration + direction, 1, 10000);
@@ -98,14 +98,14 @@ void Flow::edge(Snapshot &s, int action, bool down, bool pad, int64_t now,
       return;
     if (now - since <= timing.input)
       earlyResult |= bit;
-    else if (action == Key6) {
+    else if (!s.course && action == Key6) {
       if (!graphBeforeInput)
         graphBeforeInput = s.graph;
       s.graph = (s.graph + 1) % 6;
     } else if (closeRequested < 0)
       closeRequested = now;
   } else if (s.screen == Screen::Game) {
-    if (closing || s.skin.autoplay || s.skin.playback)
+    if (s.lockSpeed || closing || s.skin.autoplay || s.skin.playback)
       return;
     auto &v = s.options.view;
     if (action == Start && !pressed(Select)) {
@@ -218,7 +218,7 @@ Command Flow::advance(Snapshot &s, int64_t now) {
   // works in either event order. Early taps must still be held at the gate.
   if (!decide && fade < 0 && elapsed > timing.input) {
     constexpr unsigned graph = 1u << Key6;
-    if (earlyResult & graph)
+    if (!s.course && (earlyResult & graph))
       s.graph = (s.graph + 1) % 6;
     if (closeRequested >= 0)
       fade = closeRequested;
@@ -255,7 +255,7 @@ Command Flow::advance(Snapshot &s, int64_t now) {
   if (decide)
     return cancelled ? Command::Leave : Command::Play;
   cue(audio::Silence);
-  if (s.skin.playback)
+  if (s.course || s.skin.playback)
     return Command::Leave;
   if (pressed(Key5))
     return Command::Reroll;

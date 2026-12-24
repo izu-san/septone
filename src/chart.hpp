@@ -102,12 +102,14 @@ struct Chart {
 enum class Mode { Normal, Mirror, Random };
 // Destination indexed by source. Lane 7 is scratch.
 using Mapping = std::array<int, 8>;
-Chart parse(std::string_view text, uint32_t branchSeed, bool playback = false);
-Chart parseBmson(std::string_view text);
+Chart parse(std::string_view text, uint32_t branchSeed, bool playback = false,
+            Hold fallback = Hold::LN);
+Chart parseBmson(std::string_view text, Hold fallback = Hold::LN);
 struct Source {
   std::string bytes;
   bool bmson;
-  Chart decode(uint32_t branchSeed, bool playback) const;
+  Chart decode(uint32_t branchSeed, bool playback,
+               Hold fallback = Hold::LN) const;
 };
 Source source(const std::filesystem::path &);
 Chart load(const std::filesystem::path &path, uint32_t branchSeed,

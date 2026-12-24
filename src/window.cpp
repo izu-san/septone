@@ -87,6 +87,7 @@ int run_window(Selection *skin, const char *root,
   };
   selectionMusic();
   course::Entry grade;
+  std::optional<course::Run> pendingCourse;
   auto move = [&](int step) {
     grade.clear();
     sounds.play(audio::Scratch);
@@ -196,7 +197,11 @@ int run_window(Selection *skin, const char *root,
     }
     if (panel())
       return preview->present(*skin);
-    if (!grade.lines.front().empty()) {
+    if (pendingCourse && !pendingCourse->saved) {
+      heading = "Course not saved";
+      lines = {"Confirm a course to retry saving.",
+               "Exiting discards this attempt."};
+    } else if (!grade.lines.front().empty()) {
       heading = "Grade course";
       lines = grade.lines;
     } else if (!problem.empty()) {
@@ -497,31 +502,92 @@ int run_window(Selection *skin, const char *root,
         skin->open();
         if (skin->folderDepth() > before)
           sounds.play(audio::FolderOpen);
-        if (!skin->confirmedCourse().empty())
-          grade.start(skin->confirmedCourse(), editor.active.view);
-        else
+        auto data = skin->confirmedCourse();
+        auto &view = editor.active.view;
+        bool launch = false;
+        if (!data.empty()) {
+          if (pendingCourse) {
+            if (pendingCourse->save(history::database().parent_path() /
+                                    "courses.sqlite3")) {
+              pendingCourse.reset();
+              grade.lines = {"Course saved."};
+            }
+          } else if (confirmation == Key5 || confirmation == Key7 ||
+                     clickedSlot >= 0) {
+            grade.clear();
+            grade.lines = {"Course replay and autoplay are disabled."};
+          } else if (grade.checked(data, view))
+            launch = true;
+          else
+            grade.start(data, view);
+        } else
           grade.clear();
-        if (root && skin->confirmed()) {
+        if (root && (launch || skin->confirmed())) {
           problem = "Chart unavailable or changed. Rescan tables.";
           try {
-            auto &row = *skin->confirmed();
-            auto source = bms::source(row.path);
-            auto id = history::identity(source.bytes, row.digest);
-            int slot = clickedSlot;
-            if (confirmation == Key7) {
-              problem = "Cannot read replay slots.";
-              records.poll(skin->highlighted());
-              slot = records.selectedReplay(
-                  replay::slots(history::database().parent_path(), id));
+            if (launch) {
+              grade.clear();
+              auto plan = course::check(data, view.mode, view.gauge);
+              problem.clear();
+              if (!plan)
+                grade.lines = {plan.error()};
+              else {
+                auto &run = pendingCourse.emplace(std::move(*plan),
+                                                  skin->courseVersion());
+                auto options = editor.active;
+                options.view = run.plan.apply(options.view);
+                sounds.play(audio::Silence);
+                bool quit = false;
+                try {
+                  for (auto &song : run.plan.songs) {
+                    run.beginStage();
+                    if (!std::filesystem::is_regular_file(
+                            std::filesystem::symlink_status(song.path)))
+                      throw std::runtime_error("Missing course stage");
+                    auto source = bms::source(song.path);
+                    auto id = history::identity(source.bytes, song.digest);
+                    quit = play::run(window.get(), song.path, root, source, id,
+                                     options, returnedAt, &editor,
+                                     run.confirmation(confirmation), joystick,
+                                     skin->tableLabel(),
+                                     output ? &sounds : nullptr, -1,
+                                     &run) == play::Destination::Quit;
+                    returnedAt = SDL_GetTicksNS();
+                    if (quit || run.outcome != "running")
+                      break;
+                  }
+                } catch (const std::exception &ex) {
+                  run.interrupt(ex.what());
+                  problem = "Course interrupted. Check chart, skin and audio.";
+                }
+                if (!run.saved)
+                  run.save(history::database().parent_path() /
+                           "courses.sqlite3");
+                if (run.saved)
+                  pendingCourse.reset();
+                if (quit && !pendingCourse)
+                  return 0;
+              }
+            } else {
+              auto &row = *skin->confirmed();
+              auto source = bms::source(row.path);
+              auto id = history::identity(source.bytes, row.digest);
+              int slot = clickedSlot;
+              if (confirmation == Key7) {
+                problem = "Cannot read replay slots.";
+                records.poll(skin->highlighted());
+                slot = records.selectedReplay(
+                    replay::slots(history::database().parent_path(), id));
+              }
+              problem.clear();
+              sounds.play(audio::Silence);
+              if (play::run(window.get(), row.path, root, source, id,
+                            editor.active, returnedAt, &editor, confirmation,
+                            joystick, skin->tableLabel(),
+                            output ? &sounds : nullptr,
+                            slot) == play::Destination::Quit)
+                return 0;
             }
-            problem.clear();
-            sounds.play(audio::Silence);
-            if (play::run(window.get(), row.path, root, source, id,
-                          editor.active, returnedAt, &editor, confirmation,
-                          joystick, skin->tableLabel(),
-                          output ? &sounds : nullptr,
-                          slot) == play::Destination::Quit)
-              return 0;
           } catch (const audio::PcmError &ex) {
             problem = ex.what();
           } catch (const play::UnsupportedRules &ex) {

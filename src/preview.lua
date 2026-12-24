@@ -229,7 +229,7 @@ local off, unset = math.mininteger, -2147483648
 local timers, events, active, hits, shifts = {}, {}, {}, {}, {}
 local refs, indices, clock, depth, pending = {}, {}, 0, 0
 local gaugeType, gaugeLevel = 0, 0
-local result = entry == "result.luaskin"
+local result = entry == "result.luaskin" or entry == "courseResult.luaskin"
 local playing = entry == "play7ac.luaskin"
 local deciding = entry == "decide.json"
 if result then refs = {[425]=breaks,[71]=ex,[101]=ex,[177]=bp,[170]=bestEx,[176]=bestBp}
@@ -1029,7 +1029,9 @@ if playing or result or deciding then
         local lit=f.level>0 and math.max(1,math.floor(f.level*count/100)) or 0
         for i=1,count do
             local high=f.gaugeType>=3 or i*100>=count*(f.gaugeType==0 and 60 or 80)
-            local node=1+6*f.gaugeType+(high and 0 or 1)+(i==lit and 4 or i<lit-pulse and 0 or 2)
+            local kind=f.gaugeType
+            if kind>=6 and #nodes<6*(kind+1) then kind=kind-3 end
+            local node=1+6*kind+(high and 0 or 1)+(i==lit and 4 or i<lit-pulse and 0 or 2)
             local part=copy(item)
             part.w=item.w/count
             part.x=item.x+(i-1)*part.w
@@ -1264,7 +1266,7 @@ if playing or result or deciding then
     end
 end
 
-if entry=="courseResult.luaskin" then error("unsupported scene: course result") end
+
 assert(skin.type == 5 and skin.w > 0 and skin.h > 0, "invalid selection canvas")
 local list = assert(skin.songlist, "missing song list")
 local center = assert(math.tointeger(list.center), "invalid song list center") + 1

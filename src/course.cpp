@@ -1,6 +1,7 @@
 #include "course.hpp"
 #include "play.hpp"
 #include <charconv>
+#include <ctime>
 #include <format>
 #include <nlohmann/json.hpp>
 #include <utility>
@@ -44,6 +45,18 @@ std::filesystem::path pathFromHex(const std::string &hex) {
 }
 } // namespace
 
+settings::LaneView Plan::apply(settings::LaneView view) const {
+  view.mode = mode;
+  // The hard slot carries the active survival value in the six-channel trace.
+  view.gauge = 3;
+  view.shift = view.assist = 0;
+  if (!rules[1].empty()) {
+    view.speed = 100;
+    view.fix = view.cover = view.lift = 0;
+    view.lifted = view.sudden = false;
+  }
+  return view;
+}
 history::Lines Plan::summary() const {
   std::string constraints;
   for (const auto &rule : rules)
@@ -52,7 +65,7 @@ history::Lines Plan::summary() const {
   return {std::format("{} songs   Layout: {}", songs.size(), layouts[mode]),
           std::format("Gauge: {}   Profile: {}", gauges[gauge - 6],
                       rules[3].empty() ? "7K" : rules[3]),
-          constraints, "Entry checked. Course play is not available yet."};
+          constraints, "Confirm again to start the course."};
 }
 
 Result check(const std::string &payload, int mode, int gauge,
@@ -116,7 +129,7 @@ Result check(const std::string &payload, int mode, int gauge,
       } catch (const std::runtime_error &) {
         return std::unexpected(prefix + "changed. Rescan tables.");
       }
-      play::Timeline timeline(source.decode(0, true));
+      play::Timeline timeline(source.decode(0, true, plan.fallback()));
     } catch (const std::exception &e) {
       std::string_view reason = e.what();
       if (reason.contains("seven-key") || reason.contains("mode_hint") ||
@@ -132,6 +145,7 @@ Result check(const std::string &payload, int mode, int gauge,
 
 void Entry::clear() {
   cancel.request_stop();
+  ready.reset();
   next.reset();
   lines = {};
 }
@@ -141,6 +155,7 @@ void Entry::start(const std::string &data, const settings::LaneView &view) {
   if (active == request && !cancel.stop_requested())
     return;
   cancel.request_stop();
+  ready.reset();
   next = std::move(request);
   lines = {"Checking all songs..."};
   poll();
@@ -150,9 +165,11 @@ void Entry::poll() {
   if (pending.valid()) {
     if (pending.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
       return;
-    active.reset();
+    auto request = std::exchange(active, std::nullopt);
     try {
       auto result = pending.get();
+      if (result && !cancel.stop_requested())
+        ready = std::move(request);
       if (!cancel.stop_requested())
         lines = result ? result->summary() : history::Lines{result.error()};
     } catch (const std::exception &) {
@@ -170,6 +187,87 @@ void Entry::poll() {
   } catch (const std::exception &) {
     active.reset();
     lines = {"Cannot start course check."};
+  }
+}
+using Json = nlohmann::json;
+Run::Run(Plan p, std::string key)
+    : plan(std::move(p)), version(std::move(key)), utc(std::time(nullptr)) {
+  std::random_device rng;
+  id = std::format("{:08x}{:08x}{:08x}{:08x}", rng(), rng(), rng(), rng());
+  gauge.index = plan.gauge - 6;
+  auto &profile = plan.rules[3];
+  using G = scoring::CourseGauge;
+  gauge.profile = profile == "gauge_lr2"   ? G::LR2
+                  : profile == "gauge_5k"  ? G::Five
+                  : profile == "gauge_9k"  ? G::Nine
+                  : profile == "gauge_24k" ? G::Keyboard
+                                           : G::Seven;
+  if (plan.rules[2] == "no_good")
+    gauge.limit = scoring::Grade::Great;
+  if (plan.rules[2] == "no_great")
+    gauge.limit = scoring::Grade::PG;
+}
+void Run::record(const history::Record &r, float life, bool complete) {
+  if (outcome != "running")
+    return;
+  if (stages.size() >= plan.songs.size())
+    throw std::logic_error("Unexpected course stage");
+  for (size_t i = 0; i < counts.size(); ++i)
+    counts[i] += r.counts[i];
+  total.ex += r.ex;
+  total.bp += r.bp;
+  if (life <= 0)
+    outcome = "failed";
+  else if (!complete)
+    outcome = "withdrawn";
+  else if (stages.size() + 1 == plan.songs.size())
+    outcome = "passed";
+  stages.push_back(Json{
+      {"chart", r.chart},
+      {"placement", r.seed},
+      {"branch", 0},
+      {"start", gauge.initial},
+      {"end", life},
+      {"ex", r.ex},
+      {"bp", r.bp},
+      {"counts", r.counts},
+      {"complete", complete && life > 0},
+      {"loss", r.loss}}.dump());
+  if (life > 0)
+    gauge.initial = life;
+}
+void Run::interrupt(std::string_view message) {
+  if (outcome != "running")
+    return;
+  outcome = "error";
+  // Keep paths and backend diagnostics out of the persisted record.
+  reason =
+      message.contains("PipeWire")  ? "Audio unavailable"
+      : message.contains("render")  ? "Rendering failed"
+      : message.contains("changed") ? "Chart changed"
+      : message.contains("Missing course") || message.contains("open chart")
+          ? "Chart missing"
+          : "Chart or stage preparation failed";
+}
+bool Run::save(const std::filesystem::path &path) {
+  if (outcome == "running")
+    return false;
+  try {
+    Json data = {{"schema", 1},        {"utc", utc},
+                 {"version", version}, {"rules", plan.rules},
+                 {"mode", plan.mode},  {"gauge", plan.gauge},
+                 {"outcome", outcome}};
+    for (auto &song : plan.songs)
+      data["slots"].push_back(song.digest);
+    data["results"] = Json::array();
+    for (auto &stage : stages)
+      data["results"].push_back(Json::parse(stage));
+    if (outcome == "error")
+      data["error"] = {{"stage", activeStage}, {"reason", reason}};
+    history::saveCourse(path, id, data.dump());
+    return saved = true;
+  } catch (const std::exception &) {
+    return false;
   }
 }
 } // namespace course

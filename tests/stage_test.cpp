@@ -1642,3 +1642,47 @@ TEST(Stage, JpegMetadata) {
   }
   fs::remove_all(dir);
 }
+
+TEST(Stage, LocalCourseFrames) {
+  auto path = std::getenv("SEPTONE_PLAY_CHART"),
+       root = std::getenv("SEPTONE_PLAY_ROOT");
+  if (!path || !root)
+    GTEST_SKIP();
+  auto chart = bms::source(path).decode(0, true);
+  play::Timeline timeline(chart);
+  for (int scene = 0; scene < 3; ++scene) {
+    auto screen = scene ? play::Screen::Result : play::Screen::Game;
+    play::Stage stage;
+    stage.decided.emplace(chart, false);
+    auto &s = stage.state;
+    s.screen = screen;
+    s.course = scene != 1;
+    s.initial = 65;
+    s.courseGauge = s.course ? 6 : 0;
+    s.options.view.gauge = s.graph = 3;
+    s.skin.us = 2000000;
+    s.skin.counts = {50, 0, 0, 0, 5, 0};
+    s.scores = {100, 5};
+    s.courseNotes = scene == 2 ? 55 : 0;
+    s.lamp = scoring::Lamp::Hard;
+    s.now = 0;
+    int frames = 0;
+    std::stop_source stop;
+    stage.draw(stop.get_token(), 0, root,
+               std::filesystem::path(path).parent_path(), timeline,
+               bms::layout(bms::Mode::Normal, 0), 0,
+               [&](auto pixels, const Selection &skin) {
+                 EXPECT_TRUE(std::ranges::any_of(
+                     pixels, [](auto v) { return (v & 0xffffff) != 0; }));
+                 if (s.courseNotes) {
+                   EXPECT_TRUE(skin.visible("now_exscore"));
+                   EXPECT_TRUE(skin.visible("now_miss"));
+                 }
+                 ++frames;
+                 stop.request_stop();
+               },
+               {1280, 720});
+    EXPECT_FALSE(stage.failed);
+    EXPECT_EQ(frames, 1);
+  }
+}

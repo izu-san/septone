@@ -174,7 +174,7 @@ struct Trigger {
   Hold hold;
 };
 
-std::vector<Trigger> triggers(const Json &root, Chart &chart) {
+std::vector<Trigger> triggers(const Json &root, Chart &chart, Hold fallback) {
   std::vector<Trigger> result;
   auto &p = *chart.pulses;
   const auto &info = root.at("info");
@@ -191,8 +191,7 @@ std::vector<Trigger> triggers(const Json &root, Chart &chart) {
         int effective = type;
         if ((type < 1 || type > 3) && info.contains("ln_type"))
           effective = signedField(info, "ln_type");
-        if (effective == 2 || effective == 3)
-          hold = Hold(effective);
+        hold = effective >= 1 && effective <= 3 ? Hold(effective) : fallback;
       }
       auto tail = uint64_t{y} + length;
       bool up = flag(note, "up");
@@ -279,7 +278,7 @@ void assemble(const std::vector<Trigger> &input, Chart &chart) {
 }
 } // namespace
 
-Chart parseBmson(std::string_view text) {
+Chart parseBmson(std::string_view text, Hold fallback) {
   try {
     auto root = document(text);
     if (root.at("version") != "1.0.0")
@@ -291,7 +290,7 @@ Chart parseBmson(std::string_view text) {
     auto &p = chart.pulses.emplace();
     timing(root, p);
     visuals(root, p);
-    auto input = triggers(root, chart);
+    auto input = triggers(root, chart, fallback);
     if (!array(root, "speed_events").empty())
       invalid("unsupported speed_events");
     for (auto &event : array(root, "scroll_events")) {
