@@ -11,8 +11,9 @@ F2 opens an opaque settings screen in the selection window. Scale the 960 by 540
 | Commands | START, SELECT, Leave song |
 | Playback | Master volume |
 | Audio | Output, Request, Reconnect |
+| Display (after Turntable) | Monitor, Mode, Resolution, Refresh, VSync, FPS cap |
 
-Left and Right jump to the first row of the adjacent category. Up and Down step within the keyboard and playback, audio or controller group. Click any sidebar category to switch directly. Both wrap. Enter starts capture or decreases volume by ten points (zero wraps to 100) in the keyboard and playback group. Valid edits save immediately. F5 stages a full reset including selection options. Only F10 commits that reset, even after a volume edit. Escape returns without reverting saved edits. F10 applies pending changes and closes. See [controller setup](controller-ux.md). Bindings and prompts update immediately. Media changes take effect at the next chart load. Keep the draft open on save failure. These editor controls are fixed.
+Left and Right jump to the first row of the adjacent category. Up and Down step within the keyboard and playback, audio or controller group. Click any sidebar category to switch directly. Both wrap. Enter starts capture or decreases volume by ten points (zero wraps to 100) in the keyboard and playback group. Valid edits outside Display save immediately. F5 stages a full reset including selection options. Only F10 commits that reset, even after a volume edit. Escape returns without reverting saved edits. F10 applies pending changes and closes. See [controller setup](controller-ux.md). Bindings and prompts update immediately. Media changes take effect at the next chart load. Keep the draft open on save failure. These editor controls are fixed.
 
 Only fresh key-down events bind. Ignore releases for commands. Require a fresh movement press after capture or focus loss. During capture F2 aborts and focus loss ends capture. Bind physical US letters, top-row digits, arrows, Enter, Backspace, Escape or Space. Ignore modifier state and logical layout. Other keys including modifiers alone, F5 and F10 show an error. Both Enter keys share one binding. Capture stores RETURN (40) and loading rejects KP_ENTER (88). Only Up and Down repeat in the editor, following a fresh press in the same view. Category jumps require a new press. Reset movement on release, focus loss or a modal transition.
 
@@ -34,7 +35,7 @@ Store 15 scancodes (Up, Down, Open, Parent, START, SELECT, Leave, seven
 keys and Scratch), BGA visibility, volume and the map flag. A map contains
 its GUID and 15 button slots in keyboard order plus Scratch 2 (16 total). Only START,
 SELECT, play keys and scratch buttons can be bound. Append calibration
-count and records, mode, duration, cover, lift, SUDDEN+ and LIFT flags,
+count and records, display fields (below), play mode, duration, cover, lift, SUDDEN+ and LIFT flags,
 gauge, shift, HS-FIX, speed, assist flags, display timing plus 500,
 auto timing, automatic BGA and gauge floor. Always include the requested
 audio buffer size and a 00 prefix followed by the lowercase hex bytes of
@@ -45,6 +46,16 @@ until the file is moved aside and the client restarted. Selection options
 can still change for the session. Preserve the existing file.
 
 Create missing directories with the process umask. Check existing file writability with access(W_OK) before creating the temporary file. Refuse to save on that failure or a read-only directory. Write a private sibling with mkstemp, check write, sync and close, then atomically rename before publishing. On failure remove the temporary file and retain the old profile and active settings. Replacement publishes a new private inode (0600 subject to umask). Existing hard links keep the old contents. Use a trusted directory. Parent symlinks and concurrent path substitution are outside the protection provided here. Concurrent writers are unsupported and the last save may win. No crash durability guarantee.
+
+## Display (#119)
+
+The [ownership inventory and verification plan](https://github.com/izu-san/septone/issues/119#issuecomment-8021941274) cover selection and the stage. Only the F2 page edits the client window. Enter cycles each setting. Windowed sizes fit the usable desktop. Borderless uses the desktop mode. Exclusive cycles SDL fullscreen resolutions and their available rates, including fractional rates. VSync requests synchronized swaps where available. Software stages pace to refresh with the existing 144 Hz fallback for unknown rates. An explicit FPS ceiling also limits frame starts. Unlimited removes that ceiling. Menu animations keep their own cadence.
+
+F10 tests a changed display configuration. Confirm with F10 within 15 seconds to save. Escape or timeout restores the previous live configuration. Save failure restores it and keeps the draft. Other immediate saves preserve the saved display fields. Alt+Enter outside Settings switches between borderless and windowed on the current display for this session, including during play. The song clock continues during window synchronization. F10 on Display can retry the saved setup after a toggle or recovery.
+
+Restore preferences on launch. Failed transitions and output loss request a centered primary window up to 960 × 540. Launch with `SEPTONE_SAFE_WINDOW=1` to bypass the saved mode. SDL calls stay on the main thread. Each stage receives pixel dimensions atomically and fits its 16:9 canvas inside them. Selection fits the authored aspect ratio. Black margins have no pointer targets. The settings page retains Prism margins.
+
+Store seven decimal fields after calibration records. Use a 64-bit FNV-1a fingerprint of the SDL display name (zero selects primary, increment to skip zero and collisions in enumeration order), mode (0 windowed, 1 borderless, 2 exclusive), width, height, refresh in millihertz (zero outside exclusive), VSync flag and FPS cap (zero for unlimited). Identically named monitors depend on enumeration order. Earlier profiles lack these fields. Leave them untouched and block saving until moved aside and the client restarted.
 
 ## Verification
 

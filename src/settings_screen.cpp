@@ -102,6 +102,7 @@ struct Prism {
     label(928, 39, 158, 15,
           dirty                     ? "Unsaved changes"
           : !editor.warning.empty() ? "Read only"
+          : editor.displayPage      ? "F10 to test"
                                     : "Autosave on",
           dirty ? focus : secondary, false, Right);
     auto conflict = draft.error();
@@ -121,13 +122,14 @@ struct Prism {
     box(210, 67, 1, 413, divider);
     label(27, 106, 162, 12, "CATEGORIES", secondary, true);
     constexpr const char *tabs[] = {
-        "Song selection", "Keyboard keys",     "Commands",        "Playback",
-        "Audio",          "Controller system", "Controller keys", "Turntable"};
-    int y = 135;
-    for (size_t index = 0; index < std::size(tabs); ++index, y += 44) {
+        "Song selection",  "Keyboard keys", "Commands",
+        "Playback",        "Audio",         "Controller system",
+        "Controller keys", "Turntable",     "Display"};
+    int y = 132;
+    for (size_t index = 0; index < std::size(tabs); ++index, y += 39) {
       bool current = index == editor.tab();
       if (current) {
-        box(14, y - 21, 182, 42, section, 6);
+        box(14, y - 18, 182, 37, section, 6);
         box(14, y - 12, 3, 24, focus, 1.5);
       }
       label(27, y + 4, 22, 13, std::format("{:02}", index + 1),
@@ -147,6 +149,8 @@ struct Prism {
     return std::string(name.c_str(), start) + "…" + end;
   }
   std::string value(int id) const {
+    if (id >= Monitor)
+      return editor.screen.label(draft.display, id);
     if (id == Sink)
       return draft.sink.empty() ? "System default" : draft.sink;
     if (id == Buffer)
@@ -182,8 +186,8 @@ struct Prism {
     return draft.label(id);
   }
   void list() {
-    auto group =
-        categories(editor.controller, editor.audioPage)[editor.category()];
+    auto group = categories(editor.controller, editor.audioPage,
+                            editor.displayPage)[editor.category()];
     label(239, 115, 208, 28, group.name, text, true);
     box(544, 94, 1, 360, divider);
     for (size_t i = 0; i < group.items.size(); ++i) {
@@ -199,9 +203,10 @@ struct Prism {
         line(247, y, -4, 4, onFocus, 2);
       } else if (i + 1 < group.items.size() && group.items[i + 1] != item)
         box(240, y + 19, 276, 1, divider);
-      auto key = id == Sink ? shorten(value(id), 14) : value(id);
+      auto key =
+          id == Sink || id == Monitor ? shorten(value(id), 14) : value(id);
       double w = key != "—" && key.size() > 2 ? 68 : 40;
-      if (id == Sink || id == Buffer)
+      if (id == Sink || id == Buffer || id >= Monitor)
         w = 150;
       label(259, y + 6, 240 - w, 17, caption(id), current ? onFocus : text,
             current);
@@ -320,6 +325,23 @@ struct Prism {
       }
       return;
     }
+    if (editor.displayPage) {
+      label(568, 111, 350, 12, "DISPLAY   /   PREVIEW", secondary, true);
+      label(584, 178, 326, 20, shorten(value(Monitor), 32), text, true);
+      label(584, 222, 326, 17, value(WindowMode) + "   " + value(Resolution),
+            text);
+      label(584, 266, 326, 16,
+            value(Refresh) + "   /   VSync " + value(Sync) + "   /   " +
+                value(FrameLimit) + " FPS",
+            secondary);
+      label(568, 348, 350, 15, "Enter cycles available choices.", text);
+      label(568, 378, 350, 15, "Exclusive mode selects a refresh rate.",
+            secondary);
+      label(568, 408, 350, 15, "F10 tests changes for 15 seconds.", secondary);
+      label(568, 438, 350, 15, "Alt + Enter toggles outside Settings.",
+            secondary);
+      return;
+    }
     if (item >= Sink && item <= RetryAudio) {
       label(568, 111, 350, 12, "LIVE OUTPUT   /   PIPEWIRE", secondary, true);
       label(584, 169, 326, 18, editor.audioStatus,
@@ -384,6 +406,17 @@ struct Prism {
   void footer() {
     box(0, 480, 960, 60, panel);
     box(0, 480, 960, 1, divider);
+    if (editor.deadline) {
+      auto now = SDL_GetTicks();
+      auto remaining =
+          (editor.deadline - std::min(editor.deadline, now) + 999) / 1000;
+      label(24, 517, 520, 17,
+            std::format("Keep display settings? Reverting in {} s.", remaining),
+            text, true);
+      hint(650, 45, "Esc", "Revert");
+      hint(824, 46, "F10", "Keep");
+      return;
+    }
     if (editor.capturing()) {
       hint(23, 42, "F2", "Cancel");
       if (editor.controller)
@@ -454,7 +487,7 @@ Frame render(const Editor &editor, double scale) {
 bool PreviewRenderer::settingsScreen(const settings::Editor &editor) {
   auto *r = renderer.get();
   int w, h;
-  if (!SDL_GetRenderOutputSize(r, &w, &h))
+  if (!SDL_SetRenderViewport(r, nullptr) || !SDL_GetRenderOutputSize(r, &w, &h))
     return false;
   if (w <= 0 || h <= 0)
     return true;

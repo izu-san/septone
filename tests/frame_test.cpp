@@ -4,6 +4,19 @@
 
 namespace play {
 using namespace std::chrono_literals;
+TEST(Frame, ConfiguredLimit) {
+  EXPECT_EQ(frameInterval(0), 0ns);
+  EXPECT_EQ(frameInterval(60), 16666667ns);
+  EXPECT_EQ(frameInterval(144), 6944445ns);
+}
+TEST(Frame, CapDoesNotAccumulateWakeDelay) {
+  for (int cap : {60, 144}) {
+    auto start = 0ns;
+    for (int i = 0; i < cap; ++i)
+      start = nextFrame(start, start + 1ms, cap * 1000) + 100us;
+    EXPECT_EQ(start, 1s + 100us);
+  }
+}
 TEST(Frame, RenderBudget) {
   EXPECT_EQ(nextFrame(0ns, 2ms, 144000), 6944445ns);
   EXPECT_EQ(nextFrame(0ns, 6944445ns, 144000), 6944445ns);

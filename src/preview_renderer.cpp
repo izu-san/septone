@@ -1,4 +1,5 @@
 #include "preview_renderer.hpp"
+#include "presentation.hpp"
 #include "prism.hpp"
 #include "selection.hpp"
 #include <algorithm>
@@ -28,6 +29,12 @@ bool PreviewRenderer::present(const Selection &skin,
     return false;
   if (width <= 0 || height <= 0)
     return true;
+  auto view = presentation::fit(width, height, skin.width(), skin.height());
+  if (!SDL_SetRenderDrawColor(r, 0, 0, 0, 255) || !SDL_RenderClear(r) ||
+      !SDL_SetRenderViewport(r, &view))
+    return false;
+  width = view.w;
+  height = view.h;
   if (!frame || frame->w != width || frame->h != height) {
     frame.reset();
     surface.reset(SDL_CreateSurface(width, height, SDL_PIXELFORMAT_XRGB8888));

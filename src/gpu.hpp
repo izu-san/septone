@@ -11,9 +11,10 @@ class Gpu {
   std::unique_ptr<State> state;
 
 public:
-  Gpu(uint32_t window, int width, int height);
+  Gpu(uint32_t window, int width, int height, bool sync = true);
   ~Gpu();
   void begin();
+  void viewport(int x, int y, int w, int h);
   void present();
   std::vector<uint32_t> read();
   // Only register immutable sheets that outlive all draws in this stage.

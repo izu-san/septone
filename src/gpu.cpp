@@ -75,6 +75,8 @@ struct Gpu::State {
   EGLSurface surface{EGL_NO_SURFACE};
   EGLContext context{EGL_NO_CONTEXT};
   int width{}, height{}, limit{};
+  int left{}, bottom{};
+  double sx = 1, sy = 1;
   GLuint program{}, buffer{};
   GLint mode{}, step{};
   std::unordered_map<const Sheet *, Texture> resident;
@@ -111,7 +113,7 @@ struct Gpu::State {
       XFree(info);
     return match;
   }
-  void init(uint32_t window, int w, int h) {
+  void init(uint32_t window, int w, int h, bool sync) {
     width = w;
     height = h;
     VisualID visual = 0;
@@ -174,7 +176,8 @@ struct Gpu::State {
               eglMakeCurrent(display, surface, surface, context),
           "Incompatible EGL window or context");
     if (window)
-      check(eglSwapInterval(display, 1), "Cannot request synchronized swap");
+      check(eglSwapInterval(display, sync ? 1 : 0),
+            "Cannot request synchronized swap");
     glGetIntegerv(GL_MAX_TEXTURE_SIZE, &limit);
     program = glCreateProgram();
     auto attach = [&](GLenum type, const char *source) {
@@ -217,7 +220,9 @@ struct Gpu::State {
       return;
     auto &b = batch;
     glEnable(GL_SCISSOR_TEST);
-    glScissor(b.clip[0], b.clip[1], b.clip[2], b.clip[3]);
+    glScissor(left + std::lround(b.clip[0] * sx),
+              bottom + std::lround(b.clip[1] * sy), std::lround(b.clip[2] * sx),
+              std::lround(b.clip[3] * sy));
     glBindTexture(GL_TEXTURE_2D, b.texture);
     glUniform1i(mode, b.mode);
     glUniform2f(step, b.dx, b.dy);
@@ -289,10 +294,18 @@ struct Gpu::State {
     }
   }
 };
-Gpu::Gpu(uint32_t window, int w, int h) : state(std::make_unique<State>()) {
-  state->init(window, w, h);
+Gpu::Gpu(uint32_t window, int w, int h, bool sync)
+    : state(std::make_unique<State>()) {
+  state->init(window, w, h, sync);
 }
 Gpu::~Gpu() = default;
+void Gpu::viewport(int x, int y, int w, int h) {
+  state->left = x;
+  state->bottom = y;
+  state->sx = double(w) / state->width;
+  state->sy = double(h) / state->height;
+  glViewport(x, y, w, h);
+}
 void Gpu::begin() {
   glDisable(GL_SCISSOR_TEST);
   glClearColor(0, 0, 0, 1);

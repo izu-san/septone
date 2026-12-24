@@ -84,4 +84,7 @@ public:
     return finished;
   }
 };
+inline std::chrono::nanoseconds frameInterval(int cap) {
+  return std::chrono::nanoseconds(cap > 0 ? (1000000000LL + cap - 1) / cap : 0);
+}
 } // namespace play

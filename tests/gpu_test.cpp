@@ -100,3 +100,20 @@ TEST(Gpu, Window) {
   SDL_DestroyWindow(window);
   SDL_Quit();
 }
+
+TEST(Gpu, ResizedViewport) {
+  skin::Gpu gpu(0, 16, 15);
+  skin::Target target{nullptr, 16, 15, 16, 16. / 1920, 15. / 1080, true, &gpu};
+  skin::Sheet red(0xffff0000);
+  Element q{};
+  q.w = 1920;
+  q.h = 1080;
+  q.sw = q.sh = 1;
+  gpu.viewport(0, 3, 16, 9);
+  gpu.begin();
+  target.draw(red, q, false, nullptr);
+  auto pixels = gpu.read();
+  for (int y = 0; y < 15; ++y)
+    for (int x = 0; x < 16; ++x)
+      EXPECT_EQ(pixels[y * 16 + x] & 0xffffff, y < 3 || y >= 12 ? 0 : 0xff0000);
+}

@@ -179,6 +179,9 @@ struct Stage {
   SkinTiming timing;
   std::atomic<bool> ready{}, failed{};
   // Main thread publishes display changes without touching the render context.
+  bool displayEvent(SDL_Window *, settings::Editor *, const SDL_Event &,
+                    bool accepted);
+  std::atomic<SDL_Point> output{};
   std::atomic<int> refreshMilliHz{};
   // The lane supplies BPM only after its first draw.
   std::atomic<bool> laneActive{};
