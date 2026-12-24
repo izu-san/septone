@@ -53,8 +53,8 @@ Use the installed table order and local chart identities at startup. Cache
 chart features for the generation. Rebuild on explicit selection refresh,
 keeping the last good snapshot on failure. Offer opt-in opponents, editable
 names, base, scratch and hold offsets and shared provisional percentage via
-a selection panel with persistent settings. Show each target, provisional
-status and EX comparison against the player's best when available.
+a dismissible editor with persistent settings. Show the selected comparison
+and expose provisional status and the gap to the best in the editor.
 Freeze the resolved chart, rules, generation inputs and selected target at
 confirmation. Keep them across retries. Exclude courses, replay, autoplay
 and assisted runs. No opponent preserves normal play.
@@ -91,8 +91,7 @@ play graph and results with local assets on isolated displays.
   lane retries. Non-match branching is unchanged. Compare the best for the
   exact pending rules only. Use configured TSV order, first containing level,
   resolving local features in a background startup scan. Edits take effect only
-  with explicit refresh. Provide a compact native target and result readout
-  even if the skin omits fields. Never set bot BP or lamp or submit to IR.
+  with explicit refresh. Keep the play and result readouts. Use the skin controls on selection. Never set bot BP or lamp or submit to IR.
 - Capture history, TSV order and settings once at startup/explicit refresh.
   Publish all resolved levels together after the scan. Never
   replace a resolved level on failure. Queue only failed match writes FIFO,
@@ -112,3 +111,45 @@ play graph and results with local assets on isolated displays.
 - Switch immediately. Validate edits, keep defaults on malformed startup
   settings and retain active values on failed refresh. Label best as shared
   across branches. Test first exit, conflicts, lock and restart.
+
+## Fixed selection (#133)
+
+Reference beatoraja e58f5f8 under src/bms/player/beatoraja, PlayerConfig,
+play/TargetProperty, skin/SkinProperty and skin/property/{EventFactory,
+StringPropertyFactory,BooleanPropertyFactory}. The local catalog excludes IR.
+
+- In Luxe_Flat default_optionpanel, option 21 and timer 21 reveal text 3
+  and its neighbors at 300 ms. Texts 200–209 and 210–219 wrap at offsets
+  −10 through −1 and +1 through +10. The layout uses nine on each side.
+  In window.cpp route calibrated travel pulses and scratch presses through
+  menu.hpp as signed 77 while holding START. Positive advances. Drop residual
+  travel on panel changes. Preserve the choice on release and re-entry.
+- Selection owns the pace, initially MAX. Cycle ranks A− through MAX
+  (ceil maximum EX times 17 through 27 over 27), NEXT RANK and, when
+  comparing, RIVAL followed by a space and the active name. This prefix
+  activates the skin's rival tint. NEXT RANK takes the first higher threshold
+  starting at 15/27, capped at MAX. Use pre-play competitive best or zero
+  if unavailable. Keep the rank and best through retries and scale to the
+  resolved maximum. Only the rival entry starts a fixed match.
+- In default_rivaldata the original click=2 image sends action 79 through
+  preview.lua and Selection::click. Left steps back and right advances.
+  Menu owns Off and the published slots in file order (one to three, default
+  three). Each slot can generate a provisional score. No selector before
+  publication. Off removes the rival pace and resets it to MAX if active.
+  Changing slots while targeting a rival changes that target immediately.
+  Options 50/51 remain offline/online. Allow the selector image, hover and
+  labels through the online gate locally. Text 1 and options 624/625
+  reflect comparison independently of the pace.
+- Clear old EX while reading. default_scoredata uses 271 on chart rows.
+  Leave BAD/POOR 283/284 unset (−2147483648), keeping the gated gap hidden.
+  Suppress the miss callback's zero substitute and omit lamp 371.
+  Folders and excluded rows preserve the choice without a competitive EX.
+  Confirm synchronously from the active generation even during lookup.
+- No F6 or parallel target list. Only F7 opens the editor for the selected
+  slot, then cycles fields. F8 edits. Escape or changing slots hides it.
+  Drafts stay with their slots. The skin has no fields for these edits,
+  provisional status, previous match, exact-rule gap or pending save recovery.
+  F9 retries the immutable queue first, even Off. When clear and selected,
+  save all drafts together and refresh. Keep edits during an outstanding scan.
+  Retry a failed startup scan without saving. Preserve malformed settings
+  until repaired externally. Show failed writes until recovery or exit.

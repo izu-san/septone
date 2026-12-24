@@ -31,6 +31,7 @@ class Menu {
   Config building;
   bool saving{};
   int choice = -1, field{};
+  bool editing = false, invalidFile = false;
   std::optional<ConfirmedChart> row;
   settings::LaneView view;
   std::string warning;
@@ -43,11 +44,16 @@ public:
   std::string heading;
   explicit Menu(std::filesystem::path, std::filesystem::path);
   ~Menu() { stop.request_stop(); }
+  void select(int direction);
+  bool overlay(std::string &, history::Lines &) const;
+  bool editorOpen() const { return editing; }
+  void dismiss() { editing = false; }
   void press(int key, bool reverse);
   void update(Selection &, const settings::LaneView &);
   bool enabled() const { return choice >= 0; }
   void resume();
-  std::optional<history::Match> confirm(const std::string &, const bms::Chart &,
+  std::optional<history::Match> confirm(ScoreTarget, const std::string &,
+                                        const bms::Chart &,
                                         const settings::LaneView &) const;
 };
 } // namespace rivals

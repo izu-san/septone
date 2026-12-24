@@ -1,6 +1,7 @@
 #pragma once
 #include "chart.hpp"
 #include "lane_view.hpp"
+#include "score_target.hpp"
 #include "scoring.hpp"
 #include <random>
 #include <stdexcept>
@@ -91,5 +92,5 @@ Destination run(SDL_Window *selection, const std::filesystem::path &,
                 std::string tableLabel = {}, audio::Sounds *sounds = nullptr,
                 int slot = -1, course::Run *run = nullptr,
                 const history::Match *match = nullptr,
-                history::Matches *writes = nullptr);
+                history::Matches *writes = nullptr, ScoreTarget target = {});
 } // namespace play

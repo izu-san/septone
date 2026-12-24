@@ -1,6 +1,7 @@
 #pragma once
 #include "history.hpp"
 #include "lane_view.hpp"
+#include "score_target.hpp"
 #include "sprite.hpp"
 #include "text.hpp"
 #include <array>
@@ -160,6 +161,9 @@ public:
   SkinTiming timing;
   std::filesystem::path tableFile;
   std::optional<history::Match> rival;
+  ScoreTarget target;
+  bool rivalsAvailable{};
+  std::string rivalName;
   int rivalBest = -1;
   SongRecord record;
   // Offline snapshots can publish newly loaded artwork between samples.

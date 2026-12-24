@@ -25,6 +25,8 @@ inline int navigation(int action, bool folder) {
 
 // Signed skin event IDs. Negative events step backwards.
 inline int panelEvent(unsigned panel, int action) {
+  if (panel == 1 && (action == Scratch || action == SecondScratch))
+    return action == Scratch ? 77 : -77;
   constexpr int events[][7] = {{},
                                {42, -42, 40, 0, 55, 0, 0},
                                {301, 302, 303, 304, 305, 306, 307},

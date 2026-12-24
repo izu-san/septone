@@ -544,6 +544,14 @@ void Selection::update(int step, const char *action, int panel, float x,
     integer("ready", f.ready);
     integer("play", f.play);
     flag("playing", f.playing());
+    integer("rankTarget", skin.target.rank);
+    if (f.notes > 0 && skin.target.rank != ScoreTarget::maximum)
+      integer("rankScore", skin.target.score(2LL * f.notes));
+    flag("rivalsAvailable", skin.rivalsAvailable);
+    if (!skin.rivalName.empty()) {
+      lua_pushstring(L, skin.rivalName.c_str());
+      lua_setfield(L, -2, "selectedRival");
+    }
     if (skin.rival) {
       lua_pushstring(L, skin.rival->name.c_str());
       lua_setfield(L, -2, "opponent");

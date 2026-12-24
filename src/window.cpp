@@ -126,6 +126,14 @@ int run_window(Selection *skin, const char *root,
   };
   auto option = [&](int id, int step = 1) {
     grade.clear();
+    if (std::abs(id) == 77 || std::abs(id) == 79) {
+      if (std::abs(id) == 77)
+        skin->target.turn(id > 0 ? 1 : -1, !skin->rivalName.empty());
+      else if (opponents)
+        opponents->select(id > 0 ? 1 : -1);
+      showPanel();
+      return;
+    }
     auto v = editor.active.view;
     bool visible = editor.active.visible;
     optionEvent(v, visible, id, step);
@@ -219,13 +227,7 @@ int run_window(Selection *skin, const char *root,
       heading = "Unable to play";
       lines = {problem};
     } else if (opponents) {
-      showRivals = true;
-      heading = opponents->heading;
-      lines = opponents->lines;
-      if (opponents->writes.pending()) {
-        heading = "Match not saved";
-        lines[0] = "F9 Retry   Pending matches expire on quit.";
-      }
+      showRivals = opponents->overlay(heading, lines);
     }
     return SDL_SetWindowTitle(window.get(),
                               ("Septone - " + skin->title()).c_str()) &&
@@ -370,6 +372,8 @@ int run_window(Selection *skin, const char *root,
         modifiers[joystick] &= ~bit;
     }
     if (panel() != oldPanel) {
+      if (!settling)
+        wheel = {};
       if (!oldPanel)
         sounds.play(audio::PanelOpen);
       else if (!panel())
@@ -409,6 +413,9 @@ int run_window(Selection *skin, const char *root,
         continue;
       int id = skin->click(skin->pointer->x, skin->pointer->y,
                            event.button.button == SDL_BUTTON_RIGHT);
+      if ((id == 79 || id == -79) &&
+          (panel() || !focus.accepts(event, returnedAt)))
+        continue;
       clickedSlot = replay::button(id < 0 && id >= -318 ? -id : id);
       if (clickedSlot >= 0 && (!focus.accepts(event, returnedAt) || panel() ||
                                !skin->highlighted()))
@@ -510,10 +517,13 @@ int run_window(Selection *skin, const char *root,
         if (!joystick && editor.open() &&
             (code == SDL_SCANCODE_UP || code == SDL_SCANCODE_DOWN) && !captured)
           movement = code;
-      } else if (opponents && code >= SDL_SCANCODE_F6 &&
+      } else if (opponents && opponents->editorOpen() &&
+                 code == SDL_SCANCODE_ESCAPE) {
+        opponents->dismiss();
+      } else if (opponents && code >= SDL_SCANCODE_F7 &&
                  code <= SDL_SCANCODE_F9 && action < 0) {
         problem.clear();
-        opponents->press(code - SDL_SCANCODE_F6 + 6,
+        opponents->press(code - SDL_SCANCODE_F7 + 7,
                          event.key.mod & SDL_KMOD_SHIFT);
         showPanel();
       } else if (code == keys[Up] || code == keys[Down]) {
@@ -606,10 +616,11 @@ int run_window(Selection *skin, const char *root,
                     replay::slots(history::database().parent_path(), id));
               }
               std::optional<history::Match> match;
-              if (opponents && opponents->enabled() && confirmation != Key5 &&
-                  slot < 0 && confirmation != Key7) {
-                problem = "Rivals unavailable. F9 refresh or F6 disable.";
-                match = opponents->confirm(id, source.decode(0, true), view);
+              if (opponents && skin->target.rank == ScoreTarget::rival &&
+                  confirmation != Key5 && slot < 0 && confirmation != Key7) {
+                problem = "Rivals unavailable. F9 refresh or choose MAX.";
+                match = opponents->confirm(skin->target, id,
+                                           source.decode(0, true), view);
               }
               problem.clear();
               sounds.play(audio::Silence);
@@ -618,8 +629,8 @@ int run_window(Selection *skin, const char *root,
                             joystick, skin->tableLabel(),
                             output ? &sounds : nullptr, slot, nullptr,
                             match ? &*match : nullptr,
-                            match ? &opponents->writes : nullptr) ==
-                  play::Destination::Quit)
+                            match ? &opponents->writes : nullptr,
+                            skin->target) == play::Destination::Quit)
                 return 0;
             }
           } catch (const audio::PcmError &ex) {

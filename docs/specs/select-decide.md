@@ -18,6 +18,8 @@ BEAT_7K only. F2 is exempt as the native configuration entry point per settings.
 | SELECT | custom judge, constant, judge area, legacy, mark, BPM guide, no mine | toggle 301–307 |
 | Both | BGA + (wrap 3), gauge auto-shift + (wrap 5), auto timing toggle, duration - (1–10000), timing - (-500–500), duration +, timing + | 72, 78, 75, 59, 74 |
 
+START plus scratch steps the [score target](rivals.md#fixed-selection-133) through event 77. Rival selector clicks use event 79. Both choices last for the session.
+
 Use resolved click sign for cycles and clamped steps. Retain direct cover/lift toggles. Only explicit click targets may persist changes.
 
 Follow [cursor restoration](chart-selection.md) on restart including duplicate occurrence and deepest surviving parent. Refresh on highlight change and return from the play session (including retries), not external database edits. Read once per stable row off the UI thread after digest verification, using SHA-256 history for the latest rules. No record means lamp 370 zero and absent numbers 71/76. Ignore obsolete completions.

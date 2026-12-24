@@ -655,7 +655,7 @@ Destination run(SDL_Window *selection, const fs::path &path,
                 uint64_t returnedAt, settings::Editor *editor, int confirmation,
                 bool pad, std::string tableLabel, audio::Sounds *sounds,
                 int slot, course::Run *run, const history::Match *match,
-                history::Matches *writes) {
+                history::Matches *writes, ScoreTarget target) {
   std::optional<replay::Data> saved, candidate;
   if (run && (slot >= 0 || confirmation == settings::Key5 ||
               confirmation == settings::Key7))
@@ -690,6 +690,23 @@ Destination run(SDL_Window *selection, const fs::path &path,
   selected.tableLabel = std::move(tableLabel);
   selected.loadStage(chart, path.parent_path());
   Snapshot next{Screen::Decide, options.view.mode, options};
+  if (!run && !saved && !autoplay && !match &&
+      target.rank != ScoreTarget::rival) {
+    if (target.rank == ScoreTarget::next) {
+      auto rules = chart.rules;
+      rules.count(chart.notes);
+      const auto &v = options.view;
+      try {
+        target.best = history::bestFor(history::database(), chartId,
+                                       history::competitiveKey(
+                                           rules, v.gauge, v.shift, v.bottom))
+                          .value_or(0);
+      } catch (const std::exception &e) {
+        std::fprintf(stderr, "Target history unavailable: %s\n", e.what());
+      }
+    }
+    next.target = target;
+  }
   Flow flow;
   flow.sounds = sounds;
   next.hidden = !options.visible;
