@@ -1,0 +1,334 @@
+local host = ...
+local cell, container, copy = host.cell, host.container, host.copy
+local cycleIndex, descend, digits = host.cycleIndex, host.descend, host.digits
+local dispatch, distribution, elapsed = host.dispatch, host.distribution, host.elapsed
+local events, flags, folder = host.events, host.flags, host.folder
+local grid, imagePath, images = host.grid, host.imagePath, host.images
+local index, invoke, label = host.index, host.invoke, host.label
+local layout, live, observe = host.layout, host.live, host.observe
+local paint, parents, position = host.paint, host.parents, host.position
+local refs, regular, report = host.refs, host.regular, host.report
+local selectionText, selectors, sets = host.selectionText, host.selectors, host.sets
+local settings, skin, sliders = host.settings, host.skin, host.sliders
+local snapshot, sources, texts = host.snapshot, host.sources, host.texts
+local tick, values, visible = host.tick, host.values, host.visible
+local widget = host.widget
+
+assert(skin.type == 5 and skin.w > 0 and skin.h > 0, "invalid selection canvas")
+local list = assert(skin.songlist, "missing song list")
+local center = assert(math.tointeger(list.center), "invalid song list center") + 1
+assert(list.liston[center] and list.listoff[center], "missing center row")
+
+local graphs={}
+for _,g in ipairs(skin.judgegraph or {}) do
+    if g.type==0 then graphs[g.id]=1 end
+end
+for _,g in ipairs(skin.bpmgraph or {}) do graphs[g.id]=2 end
+for id,slider in pairs(sliders) do
+    if slider.type==1 then images[id]=slider end
+end
+local elements = {}
+local has_title,has_list = false,false
+for _, d in ipairs(skin.destination) do
+    local ref = texts[d.id] and texts[d.id].ref
+    local title = ref == 10 or ref == 12
+    if list.id and d.id==list.id then
+        has_list=true
+        local ok,item=pcall(layout,d,d.id,true)
+        if ok then
+            item.rows=true
+            elements[#elements+1]=item
+        else report(tostring(item)) end
+    elseif d.dst and (graphs[d.id] or d.id==-100 or texts[d.id] or images[d.id] or selectors[d.id] or values[d.id] or d.draw or d.op) then
+        local ok, item = pcall(layout, d, d.id)
+        if ok then
+            item.title = title
+            item.ref = ref
+            item.hover = d.mouseRect
+            item.localSelector = (images[d.id] and images[d.id].act==79) or
+                item.id:match("^rival_name_panel_rect") or
+                item.id=="default_rivaldata_rivalname" or item.id=="default_rivaldata_rivalselect"
+            item.fit = d.stretch==1
+            item.graph = graphs[d.id]
+            has_title = has_title or title
+            elements[#elements+1] = item
+        else
+            io.stderr:write(tostring(item), "\n")
+        end
+    end
+end
+assert(has_title, "missing title destination")
+
+for _, item in ipairs(elements) do
+    if item.ref then item.label = label(item) end
+end
+
+local function rowLabel(index)
+    local entries = list.text or {}
+    for _, i in ipairs({index, 1}) do
+        local d = entries[i]
+        if d and texts[d.id] then
+            local ok, item = pcall(layout, d, d.id)
+            if ok then return label(item) end
+        end
+    end
+end
+local labels = {rowLabel(3),rowLabel(5),rowLabel(7),rowLabel(8),[5]=rowLabel(9),[6]=rowLabel(10)}
+
+local rows = {}
+for i, row in ipairs(list.listoff) do
+    local d = i == center and list.liston[i] or row
+    local ok, pair = pcall(function()
+        local set = sets[d.id] or {}
+        local pair={}
+        for _,kind in ipairs{1,2,3,4,5,6} do
+            local fallback=(kind==3 and set[2]) or set[1]
+            pair[kind]=layout(d,set[kind] or fallback or d.id or "row")
+        end
+        return pair
+    end)
+    if ok then rows[i] = pair
+    elseif i == center then error(pair)
+    else
+        io.stderr:write(tostring(pair), "\n")
+        rows[i] = false
+    end
+end
+assert(rows[center], "sparse song list")
+
+local levels={}
+for i,d in ipairs(list.level or {}) do
+    local ok,item=pcall(layout,d,d.id)
+    if ok and values[d.id] then levels[i]=item end
+end
+local bars,lamps={},{}
+for i,d in ipairs(list.lamp or {}) do
+    local ok,item=pcall(layout,d,d.id)
+    if ok then lamps[i]=item end
+end
+local direct={}
+for _,id in ipairs{14,19,316,317,318,40,42,55,59,72,74,75,77,78,79,301,302,303,304,305,306,307,330,331,341} do direct[id]=true end
+
+local graph=list.graph
+local source=graph and index(skin.graph)[graph.id]
+local lampGraph=source and source.type==-1 and layout(graph,graph.id)
+local function drawDistribution(item,stats)
+    if not stats or stats.count==0 or not lampGraph or not visible(lampGraph) then return end
+    local x,y=grid(source)
+    if not x or x*y%11~=0 then return end
+    local frame=cycleIndex(source,x*y//11)
+    local offset=0
+    for lamp=10,0,-1 do
+        local count=stats.lamps[lamp]
+        if count then
+            local part=copy(lampGraph)
+            part.x=item.x+part.x+part.w*offset/stats.count
+            part.y=item.y+part.y
+            part.w=part.w*count/stats.count
+            part.image=cell(source,x,y,frame*11+lamp)
+            part.path=imagePath(sources[source.src])
+            paint(part)
+            offset=offset+count
+        end
+    end
+end
+local hold=list.label and list.label[1]
+local badge=hold and layout(hold,hold.id)
+local freshLabel=rowLabel(4)
+local function paintRows(display,f)
+    local lights,numbers,badges={},{},{}
+    for i, row in ipairs(rows) do
+        local n = (host.current - 1 + i - center) % #host.songs + 1
+        local indexed=host.songs.ordinals and f.catalog[host.songs.ordinals[n]]
+        local kind=1
+        if folder(n) then kind=container(f,n) and 6 or snapshot=="" and 2 or 3
+        elseif live and host.songs.charts[n].course then
+            kind=host.songs.charts[n].missing and 5 or 4
+        elseif indexed and indexed.missing then kind=5
+        elseif live and (not host.songs.charts[n].path or (n==host.current and f.missing)) then kind=5 end
+        local neighbor=live and kind==1 and n~=host.current and host.songs.charts[n]
+        local summary=neighbor and f.bars[neighbor.path]
+        if summary and summary.digest~=neighbor.digest then summary=nil end
+        if summary and not summary.available then kind=5 end
+        local item = row and row[kind]
+        local style = indexed and indexed.fresh and freshLabel or labels[kind]
+        if item and visible(item) then
+            bars[i-1]=item
+            paint(item, n == host.current and display or host.songs[n], i == center, style)
+            if kind==3 then drawDistribution(item,distribution(f,n)) end
+            if neighbor and neighbor.digest then
+                local chart=neighbor
+                if not f.seen[chart.path] and #f.requests<128 then
+                    f.seen[chart.path]=true
+                    table.insert(f.requests,chart.path)
+                    table.insert(f.requests,chart.digest)
+                end
+            end
+            local lampIndex=kind==1 and (n==host.current and f.lamp or indexed and indexed.lamp or summary and summary.lamp) or 0
+            local lamp=lamps[lampIndex+1]
+            if lamp and visible(lamp) then
+                local part=copy(lamp)
+                part.x,part.y=item.x+lamp.x,item.y+lamp.y
+                lights[#lights+1]=part
+            end
+            local data=kind==1 and (n==host.current and f.chart or indexed or summary)
+            if data and data.holds and badge and visible(badge) then
+                local part=copy(badge)
+                part.x,part.y=item.x+badge.x,item.y+badge.y
+                badges[#badges+1]=part
+            end
+            local level=data and data.level>=0 and (levels[data.difficulty+1] or levels[1])
+            if level and visible(level) then
+                local part,value=copy(level),copy(values[level.key])
+                part.x,part.y=item.x+level.x,item.y+level.y
+                value.sample=data.level
+                numbers[#numbers+1]={part,value}
+            end
+        end
+    end
+    -- Lamp sprites overlap adjacent bars. Draw them above every background.
+    for _,light in ipairs(lights) do widget(light) end
+    for _,pair in ipairs(numbers) do digits(pair[1],pair[2]) end
+    for _,part in ipairs(badges) do widget(part) end
+end
+
+return function(f,step,action,x,y,direction)
+    if action=="resume" then
+        host.timers,host.panel={[11]=0},0
+        for _,event in pairs(events) do event.last=nil end
+    end
+    settings(f)
+    local pending
+    local now,activePanel=host.clock,f.panel
+    if action=="click" then
+        local handled=false
+        for i=#host.hits,1,-1 do
+            local item,target=host.hits[i].item,host.hits[i].target
+            if x>=item.x and x<=item.x+item.w and y>=item.y and y<=item.y+item.h then
+                handled=true
+                local click=target.click or 0
+                if click==1 then direction=-direction
+                elseif click==2 then direction=x>=item.x+item.w/2 and 1 or -1
+                elseif click==3 then direction=y>=item.y+item.h/2 and 1 or -1 end
+                -- Only a direct click binding can change stored client options.
+                if direct[target.act] then pending=target.act*direction
+                else invoke(dispatch,target.act,direction) end
+                break
+            end
+        end
+        if not handled and host.panel==0 then
+            for _,index in ipairs(list.clickable or {}) do
+                local item=bars[index]
+                if item and x>=item.x and x<=item.x+item.w and y>=item.y and y<=item.y+item.h then
+                    if direction>0 then
+                        step,pending=index+1-center,1
+                    else pending=2 end
+                    break
+                end
+            end
+        end
+    end
+    host.hits,bars={},{}
+    f.requests,f.seen={},{}
+    if host.panel ~= activePanel then
+        if host.panel>0 then host.timers[20+host.panel],host.timers[30+host.panel]=nil,now end
+        if activePanel>0 then host.timers[20+activePanel],host.timers[30+activePanel]=now,nil end
+        host.panel=activePanel
+    end
+    local previous, index = host.songs,host.current
+    local selected, prefix = nil, ""
+    if snapshot ~= "" and action == "open" and folder(host.current) then
+        descend()
+    elseif live and action == "open" then
+        local chart = host.songs.charts[host.current]
+        if chart.course then
+            selected = chart
+        elseif chart.path and regular(chart.path) then
+            selected = chart
+        elseif chart.path then
+            prefix = "[Missing] "
+        end
+    elseif action == "back" and #parents > 0 then
+        host.songs, host.current = table.unpack(table.remove(parents))
+    end
+    host.current = (host.current - 1 + step) % #host.songs + 1
+    local row = live and not folder(host.current) and host.songs.charts[host.current] or nil
+    local path = row and row.path
+    local available=path and regular(path) and path
+    f.missing=row and not available and (not row.course or row.missing)
+    local changed=previous~=host.songs or index~=host.current
+    if changed or (row and not available) then
+        if changed then host.timers[11]=now end
+        f.lamp,f.best,f.minimum,f.plays,f.clears=0,-1,-1,0,0
+        f.recordCombo,f.early,f.late=-1,-1,-1
+        f.chart=nil
+        settings(f)
+    end
+    if folder(host.current) then
+        local stats=distribution(f,host.current)
+        refs[300]=stats and stats.count or 0
+    end
+    tick()
+    if row and not row.path and f.missing then prefix="[Missing] " end
+    local display = host.songs[host.current]
+    -- Legacy definitions omit the list destination. Insert their rows
+    -- beneath the active panel without reordering any declared layers.
+    local function hovered(item)
+        local rect=item.hover
+        if not rect then return true end
+        if not f.mouseX or type(rect)~="table" then return false end
+        local x,y=f.mouseX-item.x-(rect.x or 0),f.mouseY-item.y-(rect.y or 0)
+        return x>=0 and x<(rect.w or 0) and y>=0 and y<(rect.h or 0)
+    end
+    if live and not folder(host.current) and not f.chart and host.songs.loaded then
+        host.songs.loaded[host.current]=nil
+    end
+    if not folder(host.current) and f.chart and elapsed(11,1000)>350 then
+        host.songs.loaded=host.songs.loaded or {}
+        host.songs.loaded[host.current]=true
+    end
+    local implicit=not has_list
+    for _, item in ipairs(elements) do
+        -- SkinNumber prepares the value before its own draw predicate.
+        -- Earlier destinations still see the preceding frame's callback state.
+        local v=values[item.key]
+        if v and type(v.value)=="function" then v.sample=invoke(v.value) end
+        item.observe=f.observe
+        if visible(item,true) and hovered(item) then
+            local slider=sliders[item.key]
+            if slider and slider.type==1 and slider.angle==2 then
+                item.range,item.position=slider.range,(host.current-1)/#host.songs
+            end
+            if implicit and host.panel>0 and item.timer==host.panel+20 then
+                paintRows(display,f)
+                implicit=false
+            end
+            if item.rows then
+                if item.observe then observe(item) end
+                if item.rect.a>0 then paintRows(display,f) end
+            elseif item.graph then
+                if item.observe then observe(item) end
+                if item.rect.a>0 and f.chart and host.songs.loaded and host.songs.loaded[host.current] then paint(item)
+                elseif item.rect.a>0 and item.graph==1 then
+                    local empty=copy(item)
+                    empty.graph=3
+                    paint(empty)
+                end
+            elseif item.key==-100 then
+                if flags[191] then widget(item) end
+            else
+                local value=item.title and display or selectionText(item.ref)
+                if item.localSelector and not item.ref and texts[item.key] and type(texts[item.key].constantText)=="string" then
+                    value=texts[item.key].constantText
+                end
+                local unavailable=f.retained and folder(host.current) and (item.title or item.ref==1000)
+                if not unavailable and (not item.ref or item.title or value~="") then widget(item,value)
+                elseif item.ref==30 and item.observe then observe(item,value) end
+            end
+        end
+    end
+    if implicit then paintRows(display,f) end
+    return skin.w, skin.h, prefix .. display, position(),
+           selected and selected.path, selected and selected.digest,
+           available, row and row.digest,nil,nil,nil,nil,nil,nil,nil,folder(host.current),pending,f.requests,host.songs.ordinals and host.songs.ordinals[host.current],#parents,selected and selected.course
+end

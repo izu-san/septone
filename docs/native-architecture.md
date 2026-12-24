@@ -6,7 +6,7 @@ Septone builds as C++23 with the [Linux Clang and Ninja preset](../CMakePresets.
 
 [Daily launch](specs/daily-launch.md) connects setup, saved settings and skin selection. SDL3 owns the window and event loop. The [library manager](specs/library.md) runs Python preparation in a child process for scans and table refreshes. Selection reads a local snapshot, restores the cursor and loads chart details as the player navigates.
 
-The [selection script](../src/preview.lua) supplies skin state and evaluates destinations. The client supports a subset of beatoraja's Lua and JSON skin APIs. Text uses Fontconfig, FreeType and HarfBuzz. See [skin evaluation](specs/skin-evaluation.md) for supported operations and known differences.
+The [preview bootstrap](../src/preview.lua) runs [embedded Lua modules](../src/preview/) in a private VM per skin. C++ selects the scene. Navigation and the sandbox initialize before configuration, layout and shared widgets. Selection and play use separate frame callbacks. Decide and both result scenes share the play callback. Skin imports only see the pass-local sandbox. The client supports a subset of beatoraja's Lua and JSON skin APIs. Text uses Fontconfig, FreeType and HarfBuzz. See [skin evaluation](specs/skin-evaluation.md) for supported operations and known differences.
 
 As a performance goal, prepare static layouts at load time and evaluate only dynamic functions per frame. Verify interaction and rendering beyond successful Lua loading. Skin execution must leave original files unchanged, exclude arbitrary Java calls and identify unsupported calls by file and function. See the [selection sandbox](specs/selection-preview.md).
 

@@ -4,7 +4,6 @@
 #include <filesystem>
 #include <map>
 #include <memory>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -15,7 +14,6 @@ struct ResultScores;
 
 namespace skins {
 inline constexpr std::array types{5, 6, 0, 7, 15};
-int previewScene(const std::filesystem::path &, std::optional<int>);
 using Values = std::map<std::string, std::string>;
 
 struct Field {

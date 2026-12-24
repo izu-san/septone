@@ -1,8 +1,12 @@
-#include "skins.hpp"
+#include "preview_host.hpp"
 #include "launch.hpp"
+#include "preview.hpp"
+#include "skins.hpp"
 #include <algorithm>
 #include <format>
+#include <lua.hpp>
 #include <stdexcept>
+#include <sys/stat.h>
 
 namespace skins {
 int previewScene(const std::filesystem::path &entry, std::optional<int> scene) {
@@ -22,5 +26,26 @@ int previewScene(const std::filesystem::path &entry, std::optional<int> scene) {
         }
     }
     return types.front();
+}
+
+void pushPreview(lua_State *L) {
+    luaL_checkstack(L, 22, "preview arguments");
+    luaL_openlibs(L);
+    if (luaL_loadbuffer(L, preview, sizeof(preview) - 1, "@preview.lua")) {
+        lua_error(L);
+    }
+
+    lua_newtable(L);
+    for (const auto &module : modules) {
+        lua_pushstring(L, module.source);
+        lua_setfield(L, -2, module.name);
+    }
+
+    lua_pushcfunction(L, [](lua_State *state) {
+        struct stat info;
+        const char *path = luaL_checkstring(state, 1);
+        lua_pushboolean(state, lstat(path, &info) == 0 && S_ISREG(info.st_mode));
+        return 1;
+    });
 }
 } // namespace skins
