@@ -31,7 +31,7 @@ target_link_libraries(chart PRIVATE PkgConfig::SndFile nlohmann_json::nlohmann_j
 target_include_directories(chart PUBLIC src)
 set_source_files_properties(src/scoring.cpp src/chart.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 
-add_library(window STATIC src/storage.cpp src/library.cpp src/skins.cpp src/launch.cpp src/presentation.cpp src/course.cpp src/gpu.cpp src/replay.cpp src/controller.cpp src/settings.cpp src/settings_screen.cpp src/history.cpp src/rivals.cpp src/rival_menu.cpp src/flow.cpp src/score_saves.cpp src/session.cpp src/stage.cpp src/result_graph.cpp src/video.cpp src/window.cpp src/selection.cpp src/song_details.cpp src/menu_records.cpp src/preview_renderer.cpp src/sprite.cpp src/bitmap_font.cpp src/text.cpp)
+add_library(window STATIC src/storage.cpp src/library.cpp src/skins.cpp src/launch.cpp src/presentation.cpp src/course.cpp src/gpu.cpp src/replay.cpp src/controller.cpp src/settings.cpp src/settings_screen.cpp src/history.cpp src/rivals.cpp src/rival_menu.cpp src/flow.cpp src/score_saves.cpp src/session.cpp src/stage.cpp src/stage_display.cpp src/stage_projection.cpp src/note_renderer.cpp src/result_graph.cpp src/video.cpp src/window.cpp src/selection.cpp src/song_details.cpp src/menu_records.cpp src/preview_renderer.cpp src/sprite.cpp src/bitmap_font.cpp src/text.cpp)
 configure_file(tools/tables.py tables.py COPYONLY)
 set_source_files_properties(src/library.cpp PROPERTIES COMPILE_DEFINITIONS "TABLE_SCRIPT=\"${CMAKE_CURRENT_BINARY_DIR}/tables.py\"")
 # Keep per-pixel sampling practical in Debug captures too.
@@ -61,7 +61,7 @@ if(BUILD_TESTING)
     target_link_libraries(gpu_test PRIVATE window GTest::gtest_main)
     add_test(NAME gpu COMMAND gpu_test)
     set_tests_properties(gpu PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1;DISPLAY=;WAYLAND_DISPLAY=" TIMEOUT 30)
-    add_executable(stage_test tests/storage_test.cpp tests/launch_test.cpp tests/rivals_test.cpp tests/rival_scan_test.cpp tests/frame_test.cpp tests/replay_test.cpp tests/reference_test.cpp tests/outcome_test.cpp tests/graphics_environment.cpp tests/prism_test.cpp tests/settings_test.cpp tests/score_saves_test.cpp tests/history_test.cpp tests/stage_test.cpp)
+    add_executable(stage_test tests/storage_test.cpp tests/launch_test.cpp tests/rivals_test.cpp tests/rival_scan_test.cpp tests/stage_render_test.cpp tests/frame_test.cpp tests/replay_test.cpp tests/reference_test.cpp tests/outcome_test.cpp tests/graphics_environment.cpp tests/prism_test.cpp tests/settings_test.cpp tests/score_saves_test.cpp tests/history_test.cpp tests/stage_test.cpp)
     target_compile_definitions(stage_test PRIVATE REFERENCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/reference")
     target_link_libraries(stage_test PRIVATE PkgConfig::SQLite window PkgConfig::Media Fontconfig::Fontconfig GTest::gtest_main)
     add_executable(window_test tests/window_test.cpp)
