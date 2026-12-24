@@ -88,7 +88,7 @@ TEST(Stage, LocalDecide) {
     std::stop_source stop;
     stage.state.skin = {.us = 2000000, .inputStart = 701000};
     int count = 0;
-    stage.draw(stop.get_token(), 0, root, dir, timeline, bms::layout(bms::Mode::Normal, 0), 0,
+    stage.draw(stop.get_token(), 0, root, dir, timeline, bms::layout(bms::Mode::Normal, 0),
                [&](auto, const Selection &skin) {
                    auto check = [&](std::string id, const std::string &expected) {
                        auto it = std::ranges::find(skin.items(), id, &Element::id);
@@ -393,7 +393,7 @@ TEST(Stage, LocalPlayback) {
         stage.state.miss = stage.state.now;
         std::stop_source stop;
         int count = 0;
-        stage.draw(stop.get_token(), 0, root, dir, t, mapping, song.warnings.size(),
+        stage.draw(stop.get_token(), 0, root, dir, t, mapping,
                    [&](auto pixels, const Selection &skin) {
                        EXPECT_EQ(pixels.size(), 2560 * 1440);
                        if (screen != Screen::Decide) {
@@ -601,7 +601,7 @@ TEST(Stage, StalledRendererPreservesMixAndJudgment) {
     std::binary_semaphore entered(0), resume(0);
     std::stop_source stop;
     std::jthread worker([&] {
-        stage.draw(stop.get_token(), 0, root, dir, t, mapping, 0,
+        stage.draw(stop.get_token(), 0, root, dir, t, mapping,
                    [&](auto, const Selection &) {
                        entered.release();
                        EXPECT_TRUE(resume.try_acquire_for(5s));
@@ -682,7 +682,7 @@ TEST(Stage, Composition) {
     std::stop_source stop;
     int frames = 0;
     bool main = false, poor = false;
-    stage.draw(stop.get_token(), 0, root, dir, t, bms::layout(bms::Mode::Normal, 0), 0,
+    stage.draw(stop.get_token(), 0, root, dir, t, bms::layout(bms::Mode::Normal, 0),
                [&](auto pixels, const Selection &) {
                    if (pixels.size() != 2560 * 1440) {
                        stop.request_stop();
@@ -713,7 +713,7 @@ TEST(Stage, Composition) {
     std::stop_source again;
     testing::internal::CaptureStderr();
     frames = 0;
-    stage.draw(again.get_token(), 0, root, dir, t, bms::layout(bms::Mode::Normal, 0), 0,
+    stage.draw(again.get_token(), 0, root, dir, t, bms::layout(bms::Mode::Normal, 0),
                [&](auto pixels, const Selection &) {
                    EXPECT_EQ(pixels[1160 * 2560 + 800] & 0xffffff, 0);
                    if (++frames == 2) {
@@ -1199,7 +1199,7 @@ clip_x=0,clip_y=0,clip_w=300,clip_h=300},{time=1,a=128},{time=2,a=255}}}}}
     stage.state.levels = std::make_shared<Snapshot::Graph>();
     std::stop_source stop;
     int i = 0;
-    stage.draw(stop.get_token(), 0, root, dir, t, bms::layout(bms::Mode::Normal, 0), 0,
+    stage.draw(stop.get_token(), 0, root, dir, t, bms::layout(bms::Mode::Normal, 0),
                [&](auto pixels, const Selection &) {
                    EXPECT_EQ(pixels[1200 * 2560 + 500] & 0xffffff, 0);
                    auto color = pixels[1200 * 2560 + 100] & 0xffffff;
@@ -1750,7 +1750,7 @@ TEST(Stage, LocalTiming) {
             stage.state = s;
             stage.state.skin.us = screen == Screen::Game ? s.skin.us + 50000 : 2000000;
             std::stop_source stop;
-            stage.draw(stop.get_token(), 0, root, dir, t, layout, 0,
+            stage.draw(stop.get_token(), 0, root, dir, t, layout,
                        [&](auto, const Selection &skin) {
                            stop.request_stop();
                            if (screen == Screen::Game) {
@@ -1898,7 +1898,7 @@ TEST(Stage, LocalCourseFrames) {
         int frames = 0;
         std::stop_source stop;
         stage.draw(stop.get_token(), 0, root, std::filesystem::path(path).parent_path(), timeline,
-                   bms::layout(bms::Mode::Normal, 0), 0,
+                   bms::layout(bms::Mode::Normal, 0),
                    [&](auto pixels, const Selection &skin) {
                        EXPECT_TRUE(
                            std::ranges::any_of(pixels, [](auto v) { return (v & 0xffffff) != 0; }));
@@ -1932,7 +1932,7 @@ TEST(Stage, RivalResultNotices) {
         stage.state.unsaved = stage.state.replayError = true;
         std::stop_source stop;
         int frame = 0;
-        stage.draw(stop.get_token(), 0, root, dir, t, bms::layout(bms::Mode::Normal, 0), 0,
+        stage.draw(stop.get_token(), 0, root, dir, t, bms::layout(bms::Mode::Normal, 0),
                    [&](auto pixels, const Selection &) {
                        auto pixel = [&](int x, int y) { return pixels[y * 960 + x] & 0xffffff; };
                        EXPECT_EQ(pixel(950, 40), 0);

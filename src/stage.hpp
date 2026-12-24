@@ -204,7 +204,7 @@ struct Stage {
     std::vector<Button> buttons;
     int replayButton(float x, float y);
     void draw(std::stop_token, uint32_t, const std::filesystem::path &,
-              const std::filesystem::path &, const Timeline &, bms::Mapping, size_t, Sink = {},
+              const std::filesystem::path &, const Timeline &, bms::Mapping, Sink = {},
               SDL_Point size = {960, 540}, int milliHz = 144000, bool gpuCapture = false);
 };
 } // namespace play

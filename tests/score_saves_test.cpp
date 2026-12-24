@@ -33,7 +33,7 @@ struct ScoreRetry : testing::Test {
         ASSERT_TRUE(s.unsaved);
         std::stop_source stop;
         int frame = 0;
-        stage.draw(stop.get_token(), 0, root, dir, t, bms::layout(bms::Mode::Normal, 0), 0,
+        stage.draw(stop.get_token(), 0, root, dir, t, bms::layout(bms::Mode::Normal, 0),
                    [&](auto pixels, const Selection &skin) {
                        if (root == dir) {
                            bool notice = false;

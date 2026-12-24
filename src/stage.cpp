@@ -214,8 +214,8 @@ int Stage::replayButton(float x, float y) {
 }
 
 void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root, const fs::path &dir,
-                 const Timeline &t, bms::Mapping mapping, size_t warnings, Sink sink,
-                 SDL_Point size, int milliHz, bool gpuCapture) {
+                 const Timeline &t, bms::Mapping mapping, Sink sink, SDL_Point size, int milliHz,
+                 bool gpuCapture) {
     try {
         if (size.x <= 0 || size.y <= 0 || size.x > 8192 || size.y > 8192) {
             throw std::invalid_argument("invalid capture size");
