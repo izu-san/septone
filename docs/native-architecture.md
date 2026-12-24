@@ -7,6 +7,7 @@ Septone builds as C++23 with the [Linux Clang and Ninja preset](../CMakePresets.
 [Daily launch](specs/daily-launch.md) connects setup, saved settings and skin selection. SDL3 owns the window and event loop. The [library manager](specs/library.md) runs Python preparation in a child process for scans and table refreshes. Selection reads a local snapshot, restores the cursor and loads chart details as the player navigates.
 
 The [selection script](../src/preview.lua) supplies skin state and evaluates destinations. The client supports a subset of beatoraja's Lua and JSON skin APIs. Text uses Fontconfig, FreeType and HarfBuzz. See [skin evaluation](specs/skin-evaluation.md) for supported operations and known differences.
+
 Skin execution must leave original files unchanged, exclude arbitrary Java calls and identify unsupported calls by file and function. See the [selection sandbox](specs/selection-preview.md).
 
 ## Play
@@ -16,7 +17,7 @@ Skin execution must leave original files unchanged, exclude arbitrary Java calls
 - Live play requires X11 or XWayland. For a game session [Stage](../src/stage.cpp) tries EGL and OpenGL ES. If initialization or sheet preload throws, it logs the failure and falls back to Cairo. Explicit GPU capture propagates the error. Standalone result rendering skips GPU initialization.
 - SQLite stores [single-song attempts](specs/history.md) and [course attempts](specs/course-run.md) separately. Save retries use the frozen attempt ID.
 
-Design constraints from the original proposal still apply. Keep live input unshifted and use the same judgment clock for [replay](specs/replay.md). Apply display offsets only to lane presentation. Flag input overflow and report lost input to the player. Rendering and Lua stalls must not block gameplay.
+Design constraints from the original proposal still apply. Keep live input unshifted and use the same judgment clock for [replay](specs/replay.md). Apply display offsets only to lane presentation. Flag input overflow and report lost input to the player. Bound BGA decode queues and skip stale frames. Prepare samples and initialize output before live play. Map playback position to monotonic time as specified in the [audio clock decision](decisions/0001-audio-clock.md). Rendering and Lua stalls must not block gameplay.
 
 ## Evidence and limits
 
@@ -32,4 +33,8 @@ For long-term use on this PC, the criteria are mandatory startup work, memory ma
 | Rust | Compile-time detection of many ownership and thread-sharing errors in chart parsing and history processing | Requires wrapper selection, FFI for uncovered native APIs and management of callback lifetimes |
 | Zig | Explicit allocators and straightforward access to C APIs | More manual design of ownership and cleanup on error for large amounts of skin and database state |
 
-The project chose C++23 for direct C API integration and RAII. An early link probe initialized Lua and FreeType. The original SDL_GPU Vulkan candidate was superseded by the EGL and OpenGL ES path above.
+The project chose C++23 for direct C API integration and RAII. An early link probe initialized Lua and FreeType. The current build requires Lua 5.4 or later.
+
+## Renderer change (2026-12-23)
+
+[Gameplay frame pacing work](https://github.com/izu-san/septone/pull/113) introduced the EGL and OpenGL ES renderer for X11. This superseded the SDL_GPU Vulkan candidate.

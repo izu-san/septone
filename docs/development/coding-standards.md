@@ -7,7 +7,6 @@ Follow the [native architecture](../native-architecture.md). Keep library depend
 - Before replacing a recognized file, exclusively create a unique sibling, check writes, flush and close, then rename atomically. Remove the temporary file on failure. Follow the [data ownership rules](workflow.md). Specify any power-loss durability requirement separately.
 - Keep scans, network waits, bulk decoding and unbounded database work off the interactive main loop. Continue pumping events during long jobs. Allow scheduled presentation waits.
 - In project Lua, declare helpers and state with `local`, export only the intended API and keep per-frame callbacks small. Follow surrounding indentation and naming.
-
 - Use RAII for owned resources, including C handles. Specify ownership and lifetime for borrowed data. Keep exceptions inside C++ boundaries and prevent Lua error paths from skipping required destruction.
 - Separate deterministic chart, judgment and scoring logic from device access and rendering. Pass time and random state explicitly. Name clock domains and units, and centralize conversions to song time.
 - Validate sizes, offsets and arithmetic before indexing or allocating from external data. Report actionable errors with source context. Preserve original charts and skins.
