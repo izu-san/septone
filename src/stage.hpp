@@ -111,6 +111,8 @@ struct Flow {
 class Attempt {
   const Timeline &timeline;
   bool settled{};
+  std::span<const history::Match> remaining;
+  void advanceRival(int ex);
   scoring::Live judge;
   const replay::Data *playback; // Borrowed through the Game attempt.
   size_t cursor{};
@@ -145,6 +147,8 @@ public:
           settings::LaneView = {}, const replay::Data * = nullptr,
           audio::LatencyTrace *trace = nullptr,
           std::optional<scoring::CourseGauge> gauge = {});
+  // The caller owns the frozen lineup through all attempts.
+  void startMatch(std::span<const history::Match>);
   void settleMatch(history::Matches &, const std::filesystem::path &,
                    const history::Record &, bool reachedResult);
   void key(SDL_Scancode, bool, int64_t captureUs, bool repeat = false);

@@ -197,7 +197,6 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
          .decorationSeed = sink && initial != Screen::Decide
                                ? std::optional<uint32_t>(42)
                                : std::nullopt});
-    skin.rival = start.rival;
     skin.target = start.target;
     timing = skin.timing;
     std::map<std::string, skin::Sheet> sheets;
@@ -344,6 +343,7 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
             frame.releases[i] = scene(frame.releases[i] - 1) + 1;
         }
       }
+      skin.rival = s.rival;
       skin.sample(frame, 0, view, !s.hidden);
       if (!ready)
         timing = skin.timing;
