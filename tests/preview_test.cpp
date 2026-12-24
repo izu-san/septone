@@ -1,0 +1,85 @@
+#include "selection.hpp"
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <gtest/gtest.h>
+#include <stdexcept>
+#include <string>
+
+namespace {
+namespace fs = std::filesystem;
+
+class Preview : public testing::Test {
+protected:
+    fs::path root;
+
+    void SetUp() override {
+        auto path = (fs::temp_directory_path() / "preview-XXXXXX").string();
+        ASSERT_NE(mkdtemp(path.data()), nullptr);
+        root = path;
+    }
+
+    void TearDown() override {
+        fs::remove_all(root);
+    }
+};
+
+TEST_F(Preview, PrivatePassesAndOrderedFrames) {
+    std::ofstream(root / "pass.lua") << "return {configured=skin_config~=nil}";
+    auto play = root / "play7ac.luaskin";
+    auto result = root / "courseResult.luaskin";
+    std::ofstream(play) << R"(
+assert(not host and not resolve and not emit and not package.loaded)
+assert(not pcall(require,"preview.widgets"))
+assert(not math.marker)
+math.marker=true
+local pass=require("pass")
+assert(pass==require("pass") and pass.configured==(skin_config~=nil))
+if not skin_config then return {} end
+local state=require("main_state")
+local last
+return {w=100,h=100,customTimers={{id=10000,timer=function()
+    last=state.time()
+    return last
+end}}, destination={{id="first",draw=function()
+    return last==state.time() and state.timer(10000)==last
+end,dst={{x=0,y=0,w=1,h=1}}},{id="second",dst={{x=0,y=0,w=1,h=1}}}}}
+)";
+    fs::copy_file(play, result);
+    Selection first(play), second(result);
+    for (auto *skin : {&first, &second, &first}) {
+        skin->sample({.us = skin == &second ? 9000 : 3000});
+        ASSERT_EQ(skin->items().size(), 2u);
+        EXPECT_EQ(skin->items()[0].id, "first");
+        EXPECT_EQ(skin->items()[1].id, "second");
+    }
+}
+
+TEST_F(Preview, SkinErrorLocations) {
+    auto entry = root / "result.luaskin";
+    std::ofstream(entry) << "local nested = require('nested')";
+    for (auto line : {"error('failed')", "local x = )", "print('unsupported')"}) {
+        std::ofstream(root / "nested.lua") << "\n" << line;
+        try {
+            Selection skin(entry);
+            FAIL();
+        } catch (const std::runtime_error &error) {
+            EXPECT_TRUE(std::string(error.what()).contains("nested.lua:2:")) << error.what();
+        }
+    }
+}
+
+TEST_F(Preview, ProfileChecksHeaderBeforeConfiguredPass) {
+    auto path = root / "play7ac.luaskin";
+    for (auto field : {"", "type=5", "type='7'", "type=7"}) {
+        std::ofstream(path) << "if skin_config then return {w=100,h=100,destination={}} end\n"
+                            << "return {" << field << "}";
+        auto load = [&] { return Selection(path, {}, {}, {.expectedType = 7}); };
+        if (std::string(field) == "type=7") {
+            EXPECT_NO_THROW(load());
+        } else {
+            EXPECT_THROW(load(), std::runtime_error);
+        }
+    }
+}
+} // namespace
