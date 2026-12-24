@@ -18,7 +18,7 @@ void check(bool ok) {
 void validate(const Data &d) {
   settings::Options options;
   options.view = d.view;
-  options.inputMs = d.inputMs;
+  check(d.inputMs >= -500 && d.inputMs <= 500);
   check(options.error().empty() && d.utc > 0 && d.utc <= 253402300799LL &&
         d.placement < 16777216 && d.events.size() <= limit &&
         d.choices.size() <= limit);

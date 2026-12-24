@@ -107,7 +107,7 @@ struct Prism {
     auto conflict = draft.error();
     auto status = editor.status();
     if (status.empty() && editor.resetting())
-      status = "F10 resets all settings. Esc keeps saved values.";
+      status = "F10 resets all settings including play options. Esc cancels.";
     else if (status.empty() && dirty && draft.pad.guid.empty() &&
              !editor.active.pad.guid.empty())
       status = "F10 removes the controller map. Esc keeps it.";
@@ -168,26 +168,8 @@ struct Prism {
         return std::to_string(c.stopMs);
       }
     }
-    if (id == InputTiming || id == DisplayTiming) {
-      int ms = id == InputTiming ? draft.inputMs : draft.view.offset;
-      if (id == item)
-        ms = editor.editingTiming().value_or(ms);
-      return std::format("{:+} ms", ms);
-    }
-    if (id == LaneCover || id == LaneLift) {
-      bool cover = id == LaneCover;
-      bool enabled = cover ? draft.view.sudden : draft.view.lifted;
-      return (enabled ? "On  " : "Off  ") +
-             std::to_string(cover ? draft.view.cover : draft.view.lift);
-    }
-    if (id == GaugeFloor) {
-      constexpr const char *names[]{"Assist Easy", "Easy", "Normal"};
-      return names[draft.view.bottom];
-    }
     if (id == Volume)
       return std::to_string(draft.volume) + "%";
-    if (id == ShowBga)
-      return draft.visible ? "On" : "Off";
     if (id == item && editor.capturing())
       return "...";
     if (editor.controller) {
@@ -221,8 +203,6 @@ struct Prism {
       double w = key != "—" && key.size() > 2 ? 68 : 40;
       if (id == Sink || id == Buffer)
         w = 150;
-      if (id >= LaneCover && id <= DisplayTiming)
-        w = 104;
       label(259, y + 6, 240 - w, 17, caption(id), current ? onFocus : text,
             current);
       box(509 - w, y - 13, w, 26, current ? onFocus : keycap, 4,
@@ -360,21 +340,12 @@ struct Prism {
     }
     if (item >= Key1 && item <= Scratch)
       controller();
-    else if (item >= Volume && item <= GaugeFloor) {
+    else if (item == Volume) {
       label(568, 111, 310, 12, "PLAYBACK DEFAULTS", secondary, true);
       label(746, 222, 290, 42, value(item), text, true, Center);
-      if (item == InputTiming || item == DisplayTiming) {
-        label(746, 266, 324, 16, "Range   -500 to +500 ms", secondary, false,
-              Center);
-      } else if (item == Volume) {
-        for (int i = 0; i < 10; ++i)
-          box(610 + i * 28, 252, 21, 14,
-              i < draft.volume / 10 ? focus : divider, 3);
-      } else if (item == ShowBga) {
-        box(712, 246, 68, 32, draft.visible ? focus : divider, 16);
-        disk(draft.visible ? 764 : 728, 262, 11, draft.visible ? onFocus : text,
-             draft.visible ? onFocus : text);
-      }
+      for (int i = 0; i < 10; ++i)
+        box(610 + i * 28, 252, 21, 14, i < draft.volume / 10 ? focus : divider,
+            3);
     } else {
       label(568, 111, 320, 12, "PHYSICAL KEYBOARD   /   US", secondary, true);
       box(671, 177, 150, 108, divider, 12);
@@ -387,16 +358,6 @@ struct Prism {
       help = "Press a key to bind it, or F2 to cancel.";
     if (item == Volume)
       help = "Enter lowers volume by 10%. Zero wraps to 100%.";
-    if (item == LaneCover || item == LaneLift)
-      help = "Enter toggles. Stored amount in thousandths.";
-    if (item == InputTiming)
-      help = "Positive judges later. Negative judges earlier.";
-    if (item == DisplayTiming)
-      help = "Positive advances notes. Editing turns off Auto.";
-    if (item == GaugeFloor)
-      help = "Enter cycles the Best and Under gauge floor.";
-    if (item == ShowBga)
-      help = "Enter toggles background animation on start.";
     label(568, 379, 358, 15, help, secondary);
     for (int i = 0; i < 7; ++i) {
       cairo_move_to(c, 569, 432 + i * 2);
@@ -423,14 +384,6 @@ struct Prism {
   void footer() {
     box(0, 480, 960, 60, panel);
     box(0, 480, 960, 1, divider);
-    if (editor.editingTiming()) {
-      hint(23, 68, "Arrows", "1 ms");
-      hint(175, 120, "Shift + arrows", "10 ms");
-      hint(420, 60, "Home", "Zero");
-      hint(606, 60, "Enter", "Accept");
-      hint(788, 46, "Esc", "Cancel");
-      return;
-    }
     if (editor.capturing()) {
       hint(23, 42, "F2", "Cancel");
       if (editor.controller)

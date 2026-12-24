@@ -1513,23 +1513,21 @@ TEST(Stage, TimingKeepsAudioClock) {
   audio::Song song;
   song.keys[6][0].push_back(impulse);
   song.bgm.emplace_back(144, bgm);
-  for (int ms : {-30, 0, 30})
-    for (int display : {-500, 0, 500}) {
-      Attempt a(t, song, bms::layout(bms::Mode::Normal, 0), {.offset = display},
-                nullptr, ms);
-      a.engine.mix({}, 0);
-      a.input(6, true, 1000);
-      std::array<float, 480> pcm{};
-      a.engine.mix(pcm, 0);
-      for (int frame = 0; frame < 240; frame++) {
-        EXPECT_EQ(pcm[frame * 2], frame == 48 ? .5f : 0.f);
-        EXPECT_EQ(pcm[frame * 2 + 1], frame == 144 ? .25f : 0.f);
-      }
-      a.tick(50000);
-      ASSERT_EQ(a.result().trace.size(), 1u);
-      EXPECT_EQ(a.result().trace.front().offset, -1000 - ms * 1000);
-      EXPECT_EQ(a.view.skin.presses[6], 1001);
+  for (int display : {-500, 0, 500}) {
+    Attempt a(t, song, bms::layout(bms::Mode::Normal, 0), {.offset = display});
+    a.engine.mix({}, 0);
+    a.input(6, true, 1000);
+    std::array<float, 480> pcm{};
+    a.engine.mix(pcm, 0);
+    for (int frame = 0; frame < 240; frame++) {
+      EXPECT_EQ(pcm[frame * 2], frame == 48 ? .5f : 0.f);
+      EXPECT_EQ(pcm[frame * 2 + 1], frame == 144 ? .25f : 0.f);
     }
+    a.tick(50000);
+    ASSERT_EQ(a.result().trace.size(), 1u);
+    EXPECT_EQ(a.result().trace.front().offset, -1000);
+    EXPECT_EQ(a.view.skin.presses[6], 1001);
+  }
 }
 
 TEST(Stage, LocalTiming) {
@@ -1548,14 +1546,14 @@ TEST(Stage, LocalTiming) {
   ASSERT_FALSE(n.end);
   ASSERT_GT(n.start, 100000);
   for (int ms : {-40, 0, 40}) {
-    Attempt a(t, song, layout, {.offset = -ms}, nullptr, ms);
+    Attempt a(t, song, layout, {.offset = -ms});
     a.engine.mix({}, 0);
     a.view.skin.play = 4702000;
     a.view.skin.ready = 3501000;
     a.view.skin.us = 5202000 + n.start;
     a.view.songOrigin = 5202000;
-    a.input(n.lane, true, n.start);
-    a.tick(n.start + 30000);
+    a.input(n.lane, true, n.start + ms * 1000);
+    a.tick(n.start + 80000);
     auto &s = a.view;
     ASSERT_TRUE(s.last);
     EXPECT_EQ(s.last->offset, -ms * 1000);
@@ -1589,42 +1587,39 @@ TEST(Stage, TimingAtAnchorAndRelease) {
   audio::Song song;
   auto layout = bms::layout(bms::Mode::Normal, 0);
   Timeline t(bms::parse("#BPM 120\n#00051:00010001\n#00119:01", 0, true));
-  for (int ms : {-500, 0, 500})
-    for (int release : {0, 1, 2}) {
-      Attempt a(t, song, layout, {}, nullptr, ms);
-      a.input(0, true, -1);
-      a.engine.mix({}, 0);
-      a.input(0, false, 0);
-      EXPECT_TRUE(a.recording.events.empty());
-      auto head = 500000 - ms * 1000;
-      auto tail = head + 1000000;
-      a.button(settings::Key1, true, head);
-      a.tick(head + 50000);
-      ASSERT_TRUE(a.view.heldNotes[0]);
-      if (release == 0)
-        a.button(settings::Key1, false, tail);
-      if (release == 1)
-        a.blur(tail);
-      if (release == 2)
-        a.disconnect(tail);
-      a.tick(tail + 50000);
-      EXPECT_EQ(a.view.held, 0u);
-      ASSERT_EQ(a.recording.events.size(), 2u);
-      EXPECT_EQ(a.recording.events.back().time, tail);
-      ASSERT_EQ(a.result().trace.size(), 1u);
-      EXPECT_EQ(a.result().trace[0].grade, scoring::Grade::PG);
-      EXPECT_EQ(a.result().trace[0].offset, 0);
-    }
+  for (int release : {0, 1, 2}) {
+    Attempt a(t, song, layout);
+    a.input(0, true, -1);
+    a.engine.mix({}, 0);
+    a.input(0, false, 0);
+    EXPECT_TRUE(a.recording.events.empty());
+    auto head = 500000;
+    auto tail = head + 1000000;
+    a.button(settings::Key1, true, head);
+    a.tick(head + 50000);
+    ASSERT_TRUE(a.view.heldNotes[0]);
+    if (release == 0)
+      a.button(settings::Key1, false, tail);
+    if (release == 1)
+      a.blur(tail);
+    if (release == 2)
+      a.disconnect(tail);
+    a.tick(tail + 50000);
+    EXPECT_EQ(a.view.held, 0u);
+    ASSERT_EQ(a.recording.events.size(), 2u);
+    EXPECT_EQ(a.recording.events.back().time, tail);
+    ASSERT_EQ(a.result().trace.size(), 1u);
+    EXPECT_EQ(a.result().trace[0].grade, scoring::Grade::PG);
+    EXPECT_EQ(a.result().trace[0].offset, 0);
+  }
 }
 TEST(Stage, TimingRetries) {
   Snapshot s{Screen::Game};
-  s.options.inputMs = -50;
   s.options.view.offset = 31;
   RetrySeeds seeds{42};
   std::mt19937 rng;
   for (auto command : {Command::Retry, Command::Reroll}) {
     restart(s, seeds, command, false, false, rng);
-    EXPECT_EQ(s.options.inputMs, -50);
     EXPECT_EQ(s.options.view.offset, 31);
   }
 }
@@ -1637,10 +1632,11 @@ TEST(Stage, TimingAtChartStart) {
     chart.times.front().first = start;
     Timeline t(chart);
     for (int ms : {-500, 500}) {
-      Attempt a(t, song, layout, {}, nullptr, ms);
+      replay::Data legacy;
+      legacy.inputMs = ms;
+      legacy.events.push_back({std::max(0, start - ms * 1000), 6, true, 1});
+      Attempt a(t, song, layout, {}, &legacy);
       a.engine.mix({}, 0);
-      int raw = std::max(0, start - ms * 1000);
-      a.input(6, true, raw);
       a.tick(t.finish + 30000);
       ASSERT_FALSE(a.result().trace.empty());
       EXPECT_EQ(a.result().trace.front().grade == scoring::Grade::PG,

@@ -26,6 +26,9 @@ TEST_F(Replay, Slots) {
   bad.events.push_back({299, 2, false, 1, false, false});
   EXPECT_THROW(replay::save(root, id, 1, bad), std::exception);
   bad = data;
+  bad.inputMs = 501;
+  EXPECT_THROW(replay::save(root, id, 1, bad), std::exception);
+  bad = data;
   bad.view.mode = 10;
   EXPECT_THROW(replay::save(root, id, 1, bad), std::exception);
   EXPECT_EQ(replay::load(root, id, 1).events, data.events);
@@ -247,25 +250,31 @@ TEST_F(Replay, SignedTiming) {
   auto layout = bms::layout(bms::Mode::Normal, 0);
   for (int ms : {-500, -30, 0, 30, 500}) {
     auto raw = [&](int time) { return time - ms * 1000; };
-    play::Attempt a(t, song, layout, {.offset = -ms}, nullptr, ms);
+    play::Attempt a(t, song, layout, {.offset = -ms});
     a.engine.mix({}, 0);
-    a.tick(raw(500000));
-    a.input(0, true, raw(500000));
-    a.input(0, false, raw(1500000));
-    a.button(settings::Scratch, true, raw(2500000));
-    a.button(settings::SecondScratch, true, raw(3500000));
+    a.tick(500000);
+    a.input(0, true, 500000);
+    a.input(0, false, 1500000);
+    a.button(settings::Scratch, true, 2500000);
+    a.button(settings::SecondScratch, true, 3500000);
     a.tick(t.finish + 30000);
     ASSERT_GE(a.result().trace.size(), 4u);
     for (int i = 0; i < 4; i++) {
       EXPECT_EQ(a.result().trace[i].offset, 0);
       EXPECT_EQ(a.result().trace[i].grade, scoring::Grade::PG);
     }
-    a.recording.utc = 1;
-    replay::save(root, id, 0, a.recording);
+    EXPECT_EQ(a.recording.inputMs, 0);
+    // Legacy recordings stored uncorrected event times and a signed offset.
+    auto legacy = a.recording;
+    legacy.utc = 1;
+    legacy.inputMs = ms;
+    for (auto &event : legacy.events)
+      event.time -= ms * 1000;
+    replay::save(root, id, 0, legacy);
     auto saved = replay::load(root, id, 0);
     ASSERT_EQ(saved.inputMs, ms);
     EXPECT_EQ(saved.events.front().time, raw(500000));
-    play::Attempt b(t, song, layout, saved.view, &saved, -ms);
+    play::Attempt b(t, song, layout, saved.view, &saved);
     b.engine.mix({}, 0);
     for (int us = 0; us < t.finish + 100000; us += 37000)
       b.tick(us);
@@ -276,20 +285,19 @@ TEST_F(Replay, TimingWatermark) {
   play::Timeline t(bms::parse("#BPM 120\n#00019:0001", 0, true));
   audio::Song song;
   auto layout = bms::layout(bms::Mode::Normal, 0);
-  for (int ms : {-500, 0, 500})
-    for (int delta : {-1, 0, 1}) {
-      int w = 1000000 - ms * 1000;
-      play::Attempt a(t, song, layout, {}, nullptr, ms);
-      a.engine.mix({}, 0);
-      a.tick(w + 20000);
-      a.input(6, true, w + delta);
-      a.tick(t.finish + 30000);
-      EXPECT_EQ(a.view.loss, delta <= 0);
-      ASSERT_EQ(a.result().trace.size(), 1u);
-      EXPECT_EQ(a.result().trace.front().offset, -1);
-      play::Attempt b(t, song, layout, {}, &a.recording);
-      b.engine.mix({}, 0);
-      b.tick(t.finish + 30000);
-      EXPECT_EQ(a.result().trace, b.result().trace);
-    }
+  for (int delta : {-1, 0, 1}) {
+    int w = 1000000;
+    play::Attempt a(t, song, layout);
+    a.engine.mix({}, 0);
+    a.tick(w + 20000);
+    a.input(6, true, w + delta);
+    a.tick(t.finish + 30000);
+    EXPECT_EQ(a.view.loss, delta <= 0);
+    ASSERT_EQ(a.result().trace.size(), 1u);
+    EXPECT_EQ(a.result().trace.front().offset, -1);
+    play::Attempt b(t, song, layout, {}, &a.recording);
+    b.engine.mix({}, 0);
+    b.tick(t.finish + 30000);
+    EXPECT_EQ(a.result().trace, b.result().trace);
+  }
 }

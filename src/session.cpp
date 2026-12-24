@@ -9,8 +9,7 @@ namespace play {
 namespace fs = std::filesystem;
 Attempt::Attempt(const Timeline &t, const audio::Song &song,
                  bms::Mapping mapping, settings::LaneView v,
-                 const replay::Data *data, int inputMs,
-                 audio::LatencyTrace *trace,
+                 const replay::Data *data, audio::LatencyTrace *trace,
                  std::optional<scoring::CourseGauge> gauge)
     : timeline(t),
       judge(t.notes,
@@ -18,13 +17,12 @@ Attempt::Attempt(const Timeline &t, const audio::Song &song,
              scoring::Shift(v.shift), scoring::Gauge(v.bottom),
              bool(v.assist & 1), t.assistLevel(v.mode, v.assist), gauge}),
       playback(data),
-      inputUs(t.autoplay ? 0 : 1000LL * (data ? data->inputMs : inputMs)),
+      replayOffsetUs(data && !t.autoplay ? 1000LL * data->inputMs : 0),
       destination(mapping), engine(song, t.autoplay || data, trace) {
   view.skin.autoplay = t.autoplay;
   view.skin.playback = bool(data);
   flow.configureSpeed(t, v);
   recording.view = v;
-  recording.inputMs = inputMs;
   view.options.view = v;
   for (int i = 0; i < 8; i++)
     source.at(mapping[i]) = i;
@@ -80,7 +78,7 @@ void Attempt::advanceJudge(int64_t time) {
       break;
     if (pressure & (1u << mine.lane)) {
       judge.mine(mine.time, mine.damage);
-      engine.extra(mine.lane, true, mine.time, mine.time - inputUs);
+      engine.extra(mine.lane, true, mine.time, mine.time - replayOffsetUs);
       if (judge.result().stopped)
         break;
     }
@@ -132,7 +130,7 @@ void Attempt::apply(replay::Event event) {
   // The replay timestamp already includes the live late-delivery clamp.
   // Replay transport, key animation and sound submission stay on the raw clock.
   auto [raw, lane, down, direction, focus, otherHeld] = event;
-  auto at = raw + inputUs;
+  auto at = raw + replayOffsetUs;
   unsigned bit = 1u << lane;
   int src = source[lane];
   advanceJudge(at - 1);
@@ -206,7 +204,7 @@ void Attempt::scratch(int attack, int64_t us, bool silent) {
   // A second direction cannot take ownership of an ordinary long note.
   if (judge.holdingScratch()) {
     if (auto time = engine.edge(7, false, us, 0, false))
-      advanceJudge(std::max(*time, watermark + 1) + inputUs - 1);
+      advanceJudge(std::max(*time, watermark + 1) + replayOffsetUs - 1);
   }
   if (auto index = judge.heldNote(7);
       index && timeline.notes[*index].type != bms::Hold::LN) {
@@ -415,7 +413,7 @@ void Attempt::tick(int64_t nowUs) {
     watermark = std::max(watermark, view.now - 20000);
     // The same offset applies to deadlines and edges. Flush through the end
     // of the chart without changing the audio or presentation clock.
-    auto through = watermark + inputUs;
+    auto through = watermark + replayOffsetUs;
     if (watermark >= timeline.finish)
       through = std::max(through, timeline.finish);
     advanceJudge(through);
@@ -435,7 +433,7 @@ void Attempt::tick(int64_t nowUs) {
           -500, 500);
     if (view.last->grade == scoring::Grade::Bad ||
         view.last->grade == scoring::Grade::Miss)
-      view.miss = view.last->time - inputUs;
+      view.miss = view.last->time - replayOffsetUs;
   }
   if (timeline.hasHolds)
     for (int lane = 0; lane < 8; ++lane) {
@@ -743,8 +741,7 @@ Destination run(SDL_Window *selection, const fs::path &path,
     audio::LatencyFile latency(!autoplay && !playback &&
                                next.screen != Screen::Result);
     Attempt attempt(timeline, song, mapping, next.options.view,
-                    playback ? &*saved : nullptr, next.options.inputMs,
-                    latency.get(),
+                    playback ? &*saved : nullptr, latency.get(),
                     run ? std::optional(run->gauge) : std::nullopt);
     if (run) {
       next.course = true;

@@ -93,7 +93,6 @@ struct Options {
   std::string sink;
   int bufferFrames = 256;
   int volume = 100;
-  int inputMs = 0;
   std::string error() const;
   std::string label(int) const;
   std::string lanes() const;
@@ -104,12 +103,6 @@ void save(const std::filesystem::path &, const Options &);
 // Display order is independent of the v1 binding slots.
 enum Media {
   Volume = SecondScratch + 1,
-  ShowBga,
-  LaneCover,
-  LaneLift,
-  InputTiming,
-  DisplayTiming,
-  GaugeFloor,
   Sink,
   Buffer,
   RetryAudio,
@@ -131,7 +124,6 @@ class Editor {
   std::optional<Options> draft;
   size_t section = 0, row = 0;
   bool capture = false;
-  std::optional<int> timing;
   std::string message;
   SDL_JoystickID chosen = 0, pending = 0;
   std::map<std::string, Pad> cache;
@@ -183,8 +175,7 @@ public:
   bool capturing() const { return capture; }
   void remember(LaneView, bool bga);
   void blur();
-  void press(SDL_Scancode, bool shift = false);
-  std::optional<int> editingTiming() const { return timing; }
+  void press(SDL_Scancode);
   size_t tab() const {
     return controller ? 5 + section : audioPage ? 4 : section;
   }

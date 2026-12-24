@@ -115,7 +115,7 @@ class Attempt {
   size_t cursor{};
   void apply(replay::Event);
   std::array<int, 8> source{};
-  const int64_t inputUs;
+  const int64_t replayOffsetUs;
   int64_t watermark = -1000000000000LL;
   unsigned keyboardHeld = 0, buttonHeld = 0;
   unsigned enterHeld = 0;
@@ -143,7 +143,7 @@ public:
   audio::Engine engine;
   Attempt(const Timeline &, const audio::Song &, bms::Mapping,
           settings::LaneView = {}, const replay::Data * = nullptr,
-          int inputMs = 0, audio::LatencyTrace *trace = nullptr,
+          audio::LatencyTrace *trace = nullptr,
           std::optional<scoring::CourseGauge> gauge = {});
   void settleMatch(history::Matches &, const std::filesystem::path &,
                    const history::Record &, bool reachedResult);

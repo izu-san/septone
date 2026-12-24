@@ -17,7 +17,7 @@ The [roadmap](../README.md#development-roadmap) sets the implementation order. M
 | Difficulty tables | Browse by table and level, show clear lamps, personal bests, mark missing charts, restore position | Automatic downloads, recommendations |
 | Randomization | Preserve upstream seven-key layouts, focusing on normal, MIRROR and RANDOM. At result fade completion, key 7 keeps the placement seed when score updates are enabled. Key 5 requests a new seed. Assisted plays with score updates disabled draw a new seed on either key | New layout modes |
 | Gauges | Preserve upstream types and auto-shift. Record selection, changes, mid-song failure and actual clear type | Additional gauge systems unlikely to see use |
-| Judgments | Regular keys, scratch, LN, FAST/SLOW, independent display position and input offsets | Simultaneous scoring under multiple rulesets |
+| Judgments | Regular keys, scratch, LN, FAST/SLOW, adjustable display timing with unshifted live input | Simultaneous scoring under multiple rulesets |
 | BGA | Synchronized video and still images, layers, miss effects, visibility toggle | Video output for streaming |
 | Grade courses | Courses from tables, song order, restrictions, gauge carryover, per-song results and overall pass/fail | Course editor, online grade certification |
 | Score history | Personal bests, previous result and history per song | Universal conversion tools for other clients |
@@ -33,7 +33,7 @@ The [roadmap](../README.md#development-roadmap) sets the implementation order. M
 - Draw on beatoraja's per-screen skins, difficulty tables, courses, keysounds, BGA and integration of song selection with scores.
 - LR2oraja illustrates how combining different judgment windows and gauges changes the meaning of a record. Compare personal records using the effective play conditions.
 - Follow beatoraja and the active skin for scene timing and retry behavior. Protect original files during database recovery.
-- Follow BMZ in keeping distinct records separate, reporting the number of charts that failed registration and separating display and input adjustments.
+- Follow BMZ in keeping distinct records separate and reporting the number of charts that failed registration.
 
 See the [client comparison](bms-client-comparison.md) for supporting evidence.
 
@@ -101,7 +101,7 @@ A bot tracks recent skill and may fall below the personal best. Beating a bot an
 | 1 | Launch on Linux and select songs with an original skin | Select a chart from a table using a temporary development skin such as Luxe_Flat without writing to the original |
 | 2 | Play a single 1P seven-key song with BGA | Save results with upstream judgments and gauges, access history after restart and choose between same-layout retry and reroll |
 | 3 | Configure settings and IIDX controllers | Validate settings, save atomically and restore bindings after restart. Keep a single settings format during development. Verify controller-only play and retry. |
-| 4 | Apply chart rules and practice options | Verify chart conditions, gauges, speed, lane adjustments and timing offsets across retries and restarts |
+| 4 | Apply chart rules and practice options | Verify chart conditions, gauges, speed, lane adjustments and display timing across retries and restarts |
 | 5 | Verify seven-key compatibility | Check skins, charts, judgments, placement, autoplay and replay against the reference in [#74](https://github.com/izu-san/septone/issues/74). The dedicated Practice mode is out of scope. |
 | 6 | Verify sustained play with ordinary songs and retries | Measure latency and stability during sustained play and verify saved options and scores after restart |
 | 7 | Verify grade courses and record consistency | Handle passes, mid-song failures, quits, missing songs and unsupported key counts correctly. Exclude course data from single-song estimates |

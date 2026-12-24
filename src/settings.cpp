@@ -35,12 +35,6 @@ constexpr Field fields[] = {{"Move up", select},
                             {"Scratch 2", game},
 
                             {"Master volume", 0},
-                            {"Show BGA", 0},
-                            {"SUDDEN+", 0},
-                            {"LIFT", 0},
-                            {"Input timing", 0},
-                            {"Display timing", 0},
-                            {"Gauge floor", 0},
                             {"Output", 0},
                             {"Request", 0},
                             {"Reconnect", 0},
@@ -61,8 +55,7 @@ static_assert(std::size(fields) == Stop + 1);
 constexpr int selectionItems[] = {Up, Down, Open, Parent};
 constexpr int playItems[] = {Key1, Key2, Key3, Key4, Key5, Key6, Key7, Scratch};
 constexpr int commands[] = {Start, Select, Leave};
-constexpr int media[] = {Volume,      ShowBga,       LaneCover, LaneLift,
-                         InputTiming, DisplayTiming, GaugeFloor};
+constexpr int media[] = {Volume};
 constexpr int audioItems[] = {Sink, Buffer, RetryAudio};
 constexpr Category groups[] = {{"Song selection", selectionItems},
                                {"Play keys", playItems},
@@ -215,7 +208,7 @@ Options read(const fs::path &file) {
     int offset;
     if (!(in >> offset) || offset < 0 || offset > 1000)
       throw std::runtime_error("Invalid input timing");
-    o.inputMs = offset - 500;
+    // Validate the legacy calibration field but never apply it.
   }
   if (version == 9) {
     std::string encoded;
@@ -281,8 +274,6 @@ std::string Options::error() const {
       view.speed > 2000 || view.duration < 1 || view.duration > 10000 ||
       view.cover < 0 || view.cover > 1000 || view.lift < 0 || view.lift > 1000)
     return "Invalid lane settings";
-  if (inputMs < -500 || inputMs > 500)
-    return "Invalid input timing";
   if ((bufferFrames != 64 && bufferFrames != 128 && bufferFrames != 256 &&
        bufferFrames != 512) ||
       sink.size() > 255 || std::ranges::any_of(sink, [](unsigned char c) {
@@ -354,7 +345,7 @@ void save(const fs::path &file, const Options &o) {
   for (int value :
        {v.mode, v.duration, v.cover, v.lift, int(v.sudden), int(v.lifted),
         v.gauge, v.shift, v.fix, v.speed, v.assist, v.offset + 500,
-        int(v.autoTiming), int(v.autoBga), v.bottom, o.inputMs + 500})
+        int(v.autoTiming), int(v.autoBga), v.bottom, 500})
     data += " " + std::to_string(value);
   if (!o.sink.empty() || o.bufferFrames != 256) {
     data[0] = '9';
@@ -470,7 +461,6 @@ void Editor::finishBinding() {
     startCapture();
 }
 void Editor::blur() {
-  timing.reset();
   guided = false;
   learning = {};
   preview = {};
@@ -478,7 +468,7 @@ void Editor::blur() {
   message.clear();
 }
 void Editor::selectTab(size_t index) {
-  if (!draft || capture || timing || index >= 8)
+  if (!draft || capture || index >= 8)
     return;
   bool enterController = !controller && index >= 5;
   controller = index >= 5;
@@ -497,7 +487,7 @@ void Editor::clickTab(float x, float y, int width, int height) {
   if (u >= 14 && u < 196 && v >= 113 && v < 465)
     selectTab(size_t((v - 113) / 44));
 }
-void Editor::press(SDL_Scancode code, bool shift) {
+void Editor::press(SDL_Scancode code) {
   code = normalize(code);
   message.clear();
   if (!draft) {
@@ -514,30 +504,6 @@ void Editor::press(SDL_Scancode code, bool shift) {
         device.axis.clear();
       }
       section = row = 0;
-    }
-    return;
-  }
-  if (timing) {
-    if (code == SDL_SCANCODE_ESCAPE)
-      timing.reset();
-    else if (code == SDL_SCANCODE_RETURN) {
-      if (selected() == InputTiming)
-        draft->inputMs = *timing;
-      else {
-        draft->view.offset = *timing;
-        draft->view.autoTiming = false;
-      }
-      timing.reset();
-      apply();
-    } else if (code == SDL_SCANCODE_HOME)
-      timing = 0;
-    else {
-      int step = shift ? 10 : 1;
-      if (code == SDL_SCANCODE_LEFT || code == SDL_SCANCODE_DOWN)
-        step = -step;
-      else if (code != SDL_SCANCODE_RIGHT && code != SDL_SCANCODE_UP)
-        return;
-      timing = std::clamp(*timing + step, -500, 500);
     }
     return;
   }
@@ -618,16 +584,6 @@ void Editor::press(SDL_Scancode code, bool shift) {
     else if (selected() >= Axis) {
       calibrate();
       apply();
-    } else if (selected() == LaneCover || selected() == LaneLift) {
-      auto &enabled =
-          selected() == LaneCover ? draft->view.sudden : draft->view.lifted;
-      enabled = !enabled;
-      apply();
-    } else if (selected() == InputTiming || selected() == DisplayTiming) {
-      timing = selected() == InputTiming ? draft->inputMs : draft->view.offset;
-    } else if (selected() == GaugeFloor) {
-      draft->view.bottom = (draft->view.bottom + 1) % 3;
-      apply();
     } else if (selected() == Sink) {
       auto it = sinks.find(draft->sink);
       if (draft->sink.empty())
@@ -644,10 +600,6 @@ void Editor::press(SDL_Scancode code, bool shift) {
       retryAudio = true;
     } else if (selected() == Volume) {
       draft->volume = draft->volume ? draft->volume - 10 : 100;
-      apply();
-    } else if (selected() == ShowBga) {
-      draft->visible = !draft->visible;
-      draft->view.autoBga = false;
       apply();
     } else
       startCapture();

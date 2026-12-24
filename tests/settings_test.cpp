@@ -1,3 +1,4 @@
+#include "menu.hpp"
 #include "preview_renderer.hpp"
 #include "settings.hpp"
 #include "stage.hpp"
@@ -376,12 +377,13 @@ TEST_F(Profile, RestoredPlay) {
     e.press(static_cast<SDL_Scancode>(SDL_SCANCODE_A + int(i)));
     e.press(SDL_SCANCODE_DOWN);
   }
-  for (int i = 0; i < 2; ++i) {
-    e.press(SDL_SCANCODE_RETURN);
-    e.press(SDL_SCANCODE_DOWN);
-  }
+  e.press(SDL_SCANCODE_RETURN);
   e.press(SDL_SCANCODE_F10);
   ASSERT_FALSE(e.open());
+  auto viewOptions = e.active.view;
+  bool visible = e.active.visible;
+  optionEvent(viewOptions, visible, panelEvent(3, Key1));
+  e.remember(viewOptions, visible);
   auto options = Editor(file).active;
   EXPECT_FALSE(options.visible);
   EXPECT_EQ(options.volume, 90);
@@ -483,13 +485,12 @@ TEST_F(Profile, CategoriesAndMedia) {
   Editor e(file);
   for (auto k : {SDL_SCANCODE_F2, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RETURN,
                  SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RIGHT,
-                 SDL_SCANCODE_RETURN, SDL_SCANCODE_DOWN, SDL_SCANCODE_RETURN,
-                 SDL_SCANCODE_F10})
+                 SDL_SCANCODE_RETURN, SDL_SCANCODE_F10})
     e.press(k);
   ASSERT_FALSE(e.open());
   auto saved = Editor(file).active;
   EXPECT_EQ(saved.keys[Key1], SDL_SCANCODE_LEFT);
-  EXPECT_FALSE(saved.visible);
+  EXPECT_TRUE(saved.visible);
   EXPECT_EQ(saved.volume, 90);
 }
 
@@ -631,9 +632,9 @@ TEST_F(Profile, AudioRequest) {
 TEST_F(Profile, GaugeFloor) {
   Editor e(file);
   for (int i : {1, 2, 0}) {
-    for (auto key : {SDL_SCANCODE_F2, SDL_SCANCODE_UP, SDL_SCANCODE_RETURN,
-                     SDL_SCANCODE_F10})
-      e.press(key);
+    auto v = e.active.view;
+    optionEvent(v, e.active.visible, 341);
+    e.remember(v, e.active.visible);
     EXPECT_EQ(Editor(file).active.view.bottom, i);
   }
   std::string line;
@@ -657,18 +658,6 @@ TEST_F(Profile, GaugeFloor) {
 TEST_F(Profile, PreviousCategory) {
   Editor e(file);
   e.press(SDL_SCANCODE_F2);
-  e.press(SDL_SCANCODE_UP);
-  EXPECT_EQ(e.selected(), GaugeFloor);
-  e.press(SDL_SCANCODE_UP);
-  EXPECT_EQ(e.selected(), DisplayTiming);
-  e.press(SDL_SCANCODE_UP);
-  EXPECT_EQ(e.selected(), InputTiming);
-  e.press(SDL_SCANCODE_UP);
-  EXPECT_EQ(e.selected(), LaneLift);
-  e.press(SDL_SCANCODE_UP);
-  EXPECT_EQ(e.selected(), LaneCover);
-  e.press(SDL_SCANCODE_UP);
-  EXPECT_EQ(e.selected(), ShowBga);
   e.press(SDL_SCANCODE_UP);
   EXPECT_EQ(e.selected(), Volume);
   e.press(SDL_SCANCODE_RIGHT);
@@ -1543,10 +1532,10 @@ TEST(Controller, AxisReversalSound) {
 TEST_F(Profile, CoverAndLiftSwitches) {
   for (bool lifted : {true, false}) {
     Editor e(file);
-    for (auto key : {SDL_SCANCODE_F2, SDL_SCANCODE_UP, SDL_SCANCODE_UP,
-                     SDL_SCANCODE_UP, SDL_SCANCODE_UP, SDL_SCANCODE_RETURN,
-                     SDL_SCANCODE_UP, SDL_SCANCODE_RETURN, SDL_SCANCODE_F10})
-      e.press(key);
+    auto options = e.active.view;
+    optionEvent(options, e.active.visible, 330);
+    optionEvent(options, e.active.visible, 331);
+    e.remember(options, e.active.visible);
     auto v = Editor(file).active.view;
     EXPECT_EQ(v.lifted, lifted);
     EXPECT_NE(v.sudden, lifted);
@@ -1595,14 +1584,16 @@ TEST_F(Profile, CoverScratchJudgments) {
   EXPECT_EQ(edited.result().trace, baseline.result().trace);
 }
 
-TEST_F(Profile, TimingEditor) {
+TEST_F(Profile, SelectionTiming) {
   Editor e(file);
-  e.active.view.autoTiming = true;
-  for (auto key : {SDL_SCANCODE_F2, SDL_SCANCODE_UP, SDL_SCANCODE_UP,
-                   SDL_SCANCODE_RETURN, SDL_SCANCODE_LEFT, SDL_SCANCODE_RETURN})
-    e.press(key);
+  auto view = e.active.view;
+  optionEvent(view, e.active.visible, panelEvent(3, Key3));
+  e.remember(view, e.active.visible);
+  EXPECT_TRUE(Editor(file).active.view.autoTiming);
+  optionEvent(view, e.active.visible, panelEvent(3, Key5));
+  e.remember(view, e.active.visible);
   EXPECT_EQ(Editor(file).active.view.offset, -1);
-  EXPECT_FALSE(e.active.view.autoTiming);
+  EXPECT_FALSE(Editor(file).active.view.autoTiming);
 }
 
 TEST_F(Profile, TimingPersistenceAndMigration) {
@@ -1618,28 +1609,67 @@ TEST_F(Profile, TimingPersistenceAndMigration) {
   std::ofstream(file) << line;
   Editor e(file);
   EXPECT_EQ(e.active, o);
-  for (auto key : {SDL_SCANCODE_F2, SDL_SCANCODE_UP, SDL_SCANCODE_UP,
-                   SDL_SCANCODE_UP, SDL_SCANCODE_RETURN})
+  for (auto key : {SDL_SCANCODE_F2, SDL_SCANCODE_UP, SDL_SCANCODE_F5,
+                   SDL_SCANCODE_RETURN, SDL_SCANCODE_ESCAPE})
     e.press(key);
-  for (int i = 0; i < 51; i++)
-    e.press(SDL_SCANCODE_RIGHT, true);
-  e.press(SDL_SCANCODE_RETURN);
-  o.inputMs = 500;
   EXPECT_EQ(Editor(file).active, o);
-  e.press(SDL_SCANCODE_RETURN);
-  e.press(SDL_SCANCODE_HOME);
-  e.press(SDL_SCANCODE_F5);
-  e.press(SDL_SCANCODE_ESCAPE);
-  EXPECT_EQ(e.values(), o);
-  e.press(SDL_SCANCODE_RETURN);
-  for (int i = 0; i < 101; i++)
-    e.press(SDL_SCANCODE_DOWN, true);
-  e.press(SDL_SCANCODE_RETURN);
-  o.inputMs = -500;
-  EXPECT_EQ(Editor(file).active, o);
-  e.press(SDL_SCANCODE_F5);
-  e.press(SDL_SCANCODE_F10);
+  for (auto key : {SDL_SCANCODE_F2, SDL_SCANCODE_F5, SDL_SCANCODE_F10})
+    e.press(key);
   EXPECT_EQ(Editor(file).active, Options{});
-  o.inputMs = 501;
-  EXPECT_THROW(save(file, o), std::exception);
+}
+
+TEST_F(Profile, RetiredInputOffset) {
+  for (int buffer : {256, 128}) {
+    Options o;
+    o.bufferFrames = buffer;
+    o.view.offset = -42;
+    o.view.autoTiming = true;
+    o.view.bottom = 2;
+    save(file, o);
+    auto read = [&] {
+      std::string line;
+      std::getline(std::ifstream(file), line);
+      return line;
+    };
+    auto neutral = read();
+    auto pos = neutral.rfind(" 500");
+    ASSERT_NE(pos, std::string::npos);
+    for (auto field : {" 0", " 530", " 1000"}) {
+      auto legacy = std::string(neutral).replace(pos, 4, field);
+      std::ofstream(file) << legacy;
+      Editor e(file);
+      EXPECT_TRUE(e.warning.empty());
+      EXPECT_EQ(e.active, o);
+      e.press(SDL_SCANCODE_F2);
+      EXPECT_FALSE(e.dirty());
+      e.press(SDL_SCANCODE_ESCAPE);
+      EXPECT_EQ(read(), legacy);
+      save(file, e.active);
+      EXPECT_EQ(read(), neutral);
+    }
+    for (auto field : {"", " -1", " 1001", " x"}) {
+      std::ofstream(file) << std::string(neutral).replace(pos, 4, field);
+      EXPECT_FALSE(Editor(file).warning.empty());
+    }
+    fs::remove(file);
+  }
+}
+
+TEST_F(Profile, PlaybackOnlyAdjustsVolume) {
+  auto items = categories()[3].items;
+  ASSERT_EQ(items.size(), 1u);
+  EXPECT_EQ(items.front(), Volume);
+  Editor e(file);
+  e.press(SDL_SCANCODE_F2);
+  e.clickTab(100, 260, 960, 540);
+  ASSERT_EQ(e.selected(), Volume);
+  e.press(SDL_SCANCODE_RETURN);
+  EXPECT_EQ(Editor(file).active.volume, 90);
+  EXPECT_TRUE(render(e, 1));
+  e.press(SDL_SCANCODE_DOWN);
+  EXPECT_EQ(e.selected(), Up);
+  e.press(SDL_SCANCODE_UP);
+  EXPECT_EQ(e.selected(), Volume);
+  e.press(SDL_SCANCODE_UP);
+  EXPECT_EQ(e.selected(), Leave);
 }

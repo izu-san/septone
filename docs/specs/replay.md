@@ -20,9 +20,8 @@ A clicked empty slot fails closed. Bind the hit list to one Result stage and rej
 
 Version 2 appends the gauge floor to the options row. Version 1 reads as Assist Easy.
 
-Version 3 appends signed Input timing in milliseconds after the gauge
-floor. Versions 1 and 2 use zero. Keep canonical post-clamp event times
-uncorrected. Full playback dispatches at those times and judges with
-the recording's Input value once. Autoplay ignores Input. Manual play,
-including a fresh run from a replay and both retries, uses the profile
-value frozen at selection.
+Version 3 appends a signed legacy judgment offset (−500 to +500 ms)
+after the gauge floor. Versions 1 and 2 use zero. New recordings always
+store zero. Keep canonical post-clamp event times uncorrected. Only full
+playback applies a historical recording's offset to judgments. Autoplay,
+manual variants and human retries ignore it.
