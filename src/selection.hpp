@@ -1,4 +1,5 @@
 #pragma once
+#include "element.hpp"
 #include "skins.hpp"
 #include "history.hpp"
 #include "lane_view.hpp"
@@ -61,30 +62,6 @@ struct SkinFrame {
 
     bool playing() const {
         return shiftedPlay || play >= 0;
-    }
-};
-
-struct Element {
-    std::string id;
-    float x, y, w, h;
-    std::string text, path;
-    float sx, sy, sw, sh;
-    bool selected;
-    TextStyle style;
-    int angle{}, center{}, blend{};
-    bool filter{};
-    SDL_FRect clip{};
-    SDL_Color tint{255, 255, 255, 255}; // Independent of the optional row label.
-    // Skin traces round the interpolated color. Vertex packing truncates it.
-    std::optional<SDL_Color> vertex;
-    int graph{};
-    bool fit{};
-    float range{}, position{};
-    int action{};
-
-    SDL_FPoint pivot() const {
-        int key = center >= 1 && center <= 9 ? center - 1 : 4;
-        return {(key % 3) * .5f, 1.f - (key / 3) * .5f};
     }
 };
 
