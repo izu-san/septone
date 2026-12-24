@@ -11,7 +11,8 @@ GOOD = "void f() {\n    f();\n    f();\n}\n\nvoid g() {}\n"
 
 
 def check(repo):
-    config = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    config = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    config.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
 
     def git(*args, error=None, env=config):
         result = subprocess.run(["git", *args], cwd=repo, capture_output=True, env=env)
@@ -65,6 +66,10 @@ def check(repo):
     git("merge", "--no-edit", imported, error=b"two words.cpp")
     assert git("rev-parse", "HEAD") == head
     git("merge", "--abort")
+    git("switch", "--detach", imported)
+    git("hook", "run", "pre-commit")
+    git("hook", "run", "pre-commit", "--", "--all", error=b"two words.cpp")
+    git("hook", "run", "pre-commit", "--", "--al", error=b"Usage")
     git("rm", source.name)
     git("commit", "-m", "delete")
 

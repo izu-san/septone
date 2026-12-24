@@ -63,6 +63,8 @@ def check(all_files):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] not in ([], ["--all"]):
+        sys.exit("Usage: pre-commit [--all]")
     try:
         sys.exit(check(all_files=sys.argv[1:] == ["--all"]))
     except (OSError, subprocess.CalledProcessError) as error:
