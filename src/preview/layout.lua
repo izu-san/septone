@@ -68,6 +68,7 @@ local function layout(destination, id, rows)
             center=destination.offsetcenter or 0,draw=destination.draw,timer=destination.timer}
 end
 
+local noOptions = {}
 local function visible(item, includeTransparent)
     local start = 0
     if type(item.timer)=="function" then start=invoke(item.timer)
@@ -86,7 +87,7 @@ local function visible(item, includeTransparent)
     if item.op and type(item.op)~="table" then return false end
     -- Only the local selector may bypass the online destination gate.
     if host.localRivals and item.key=="rivaldata_miss_count" then return false end
-    for _,id in ipairs(item.op or {}) do
+    for _,id in ipairs(item.op or noOptions) do
         if id==51 and host.localRivals and item.localSelector then id=0 end
         if type(id)~="number" or (id~=0 and option(math.abs(id))~=(id>0)) then return false end
     end
@@ -99,16 +100,25 @@ local function visible(item, includeTransparent)
         rate=(time-a.time)/(b.time-a.time)
         if item.acc==1 then rate=rate*rate elseif item.acc==2 then rate=rate*(2-rate) end
     end
-    for _,key in ipairs(channels) do
-        r[key]=rate==0 and a[key] or a[key]+(b[key]-a[key])*rate
+    if rate==0 then
+        r.x,r.y,r.w,r.h=a.x,a.y,a.w,a.h
+        r.r,r.g,r.b,r.a,r.angle=a.r,a.g,a.b,a.a,a.angle
+    else
+        for _,key in ipairs(channels) do
+            r[key]=a[key]+(b[key]-a[key])*rate
+        end
     end
     r.angle=math.modf(r.angle)
     local clipped=a.clip_x and a.clip_y and a.clip_w and a.clip_h
     -- Fields inherit in declaration order. The next chronological key
     -- may have no clip, in which case SkinObject holds the current one.
     local interpolate=rate~=0 and b.clip_x and b.clip_y and b.clip_w and b.clip_h
-    for _,key in ipairs(clips) do
-        r[key]=clipped and (interpolate and a[key]+(b[key]-a[key])*rate or a[key]) or 0
+    if clipped then
+        for _,key in ipairs(clips) do
+            r[key]=interpolate and a[key]+(b[key]-a[key])*rate or a[key]
+        end
+    else
+        r.clip_x,r.clip_y,r.clip_w,r.clip_h=0,0,0,0
     end
     for key in pairs(item.offsets) do
         local o,c=offset(key),item.center

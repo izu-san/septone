@@ -147,6 +147,10 @@ struct SelectionStart {
     bool inspect{};
 };
 
+namespace skins {
+struct PreviewFrame;
+}
+
 // One owner thread per VM. Items live until the next evaluation.
 class Selection {
 public:
@@ -247,6 +251,7 @@ public:
     }
 
 private:
+    void publish(const skins::PreviewFrame &);
     void update(int step, const char *action, int panel = 0, float x = 0, float y = 0,
                 bool right = false, bool sampled = false);
     SkinFrame frame;

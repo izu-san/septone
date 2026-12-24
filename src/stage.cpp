@@ -23,7 +23,7 @@ void amounts(Canvas &canvas, const Selection &skin, const settings::LaneView &v,
     // Top of the graph column in the seven-key layout.
     constexpr int x = 550, y = 120, w = 270, h = 120;
     for (const auto &e : skin.items()) {
-        if (!e.id.starts_with("@lane:lane") && !e.id.starts_with("gauge") && e.id != "bga") {
+        if (e.kind != ElementKind::Lane && !e.id.starts_with("gauge") && e.id != "bga") {
             continue;
         }
 
@@ -202,11 +202,11 @@ struct StageRenderer {
         cairo_surface_flush(canvas.buffer.get());
         notes.collect(skin);
         for (auto &e : skin.items()) {
-            if (e.id.starts_with("@lane:")) {
+            if (e.kind == ElementKind::Lane || e.kind == ElementKind::LaneCell) {
                 continue;
             }
 
-            if (e.id == "@notes" && initial == Screen::Game) {
+            if (e.kind == ElementKind::Notes && initial == Screen::Game) {
                 cairo_surface_mark_dirty(canvas.buffer.get());
                 notes.draw(output, s, projection);
                 if (!stage.laneActive) {
@@ -223,14 +223,14 @@ struct StageRenderer {
                 continue;
             }
 
-            if (e.id == "@timing" || e.id == "@distribution") {
+            if (e.kind == ElementKind::Timing || e.kind == ElementKind::Distribution) {
                 if (s.judgments) {
                     plots.draw(target, e, t, s);
                 }
                 continue;
             }
 
-            if (e.id == "@gaugegraph") {
+            if (e.kind == ElementKind::GaugeGraph) {
                 plots.gauge(target, e, s);
                 continue;
             }

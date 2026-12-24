@@ -140,25 +140,26 @@ skin::Sheet distribution(const Timeline &t, const Snapshot &s, int type, bool re
 
 void ResultGraphs::draw(const skin::Target &target, Element e, const Timeline &t,
                         const Snapshot &s) {
-    int type = e.id == "@timing" ? -1 : e.graph;
+    int type = e.kind == ElementKind::Timing ? -1 : e.distributionType;
     if (type < -1 || type > 2) {
         return;
     }
 
-    bool reverse = e.position != 0;
+    bool reverse = e.reverse;
     int key = type < 0 ? -1 : 2 * type + reverse;
-    if (type < 0 && e.text != timingColor) {
-        timingColor = e.text;
+    if (type < 0 && e.graphColors != timingColor) {
+        timingColor = e.graphColors;
         sheets.erase(key);
     }
 
     if (!sheets.contains(key)) {
-        sheets.emplace(key, type < 0 ? timing(t, s, e.text) : distribution(t, s, type, reverse));
+        sheets.emplace(key,
+                       type < 0 ? timing(t, s, e.graphColors) : distribution(t, s, type, reverse));
     }
 
     auto &image = sheets.at(key);
-    if (type >= 0 && e.range > 0) {
-        float fraction = std::clamp(s.skin.us / (1000.f * e.range), 0.f, 1.f);
+    if (type >= 0 && e.delayMs > 0) {
+        float fraction = std::clamp(s.skin.us / (1000.f * e.delayMs), 0.f, 1.f);
         e.w *= fraction;
         e.sw = int(image.width * fraction);
         if (!e.sw) {
@@ -176,10 +177,10 @@ void ResultGraphs::gauge(const skin::Target &target, Element e, const Snapshot &
     }
 
     int width = int(w), height = int(h);
-    if (active != gaugeType || e.text != gaugeColors || width != background.width ||
+    if (active != gaugeType || e.graphColors != gaugeColors || width != background.width ||
         height != background.height) {
         std::array<unsigned, 24> colors{};
-        std::string_view rest = e.text;
+        std::string_view rest = e.graphColors;
         for (auto &color : colors) {
             auto token = rest.substr(0, rest.find(','));
             if (token.size() != 6 ||
@@ -192,7 +193,7 @@ void ResultGraphs::gauge(const skin::Target &target, Element e, const Snapshot &
         }
 
         auto palette = colors.data() + 4 * active;
-        gaugeColors = e.text;
+        gaugeColors = e.graphColors;
         gaugeType = active;
         background = raster(width, height);
         line = raster(width, height);

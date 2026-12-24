@@ -66,11 +66,6 @@ local function imageCell(img,set)
     return cell(img,x,y,(n<groups and n or 0)*count+cycleIndex(img,count)),img.src
 end
 
-local function sprite(item,action)
-    local r=item.rect
-    return r.angle,item.pivot,item.blend,item.filter,r.clip_x,r.clip_y,r.clip_w,r.clip_h,r.r,r.g,r.b,r.a,item.graph,item.fit,item.range or 0,item.position or 0,action or 0
-end
-
 local sliders=index(skin.slider)
 local function firstCell(size, divisions)
     if not size or size < 0 then return -1 end
@@ -94,21 +89,60 @@ local function label(item)
             overflow = field(item, definition, "overflow", 0),
             rect = item.rect, filter = item.filter~=0}
 end
+
+-- Synchronous emission lets this VM reuse one record. Reset every shared
+-- field on each call, and read payload only for the tagged command.
+local out, empty = {}, {}
 local function paint(item, text, selected, relative)
     local target=selectors[item.key] or images[item.key] or item.image
     if not result and not playing and target and target.act then host.hits[#host.hits+1]={item=item,target=target} end
-    local style = relative or item.label or {}
-    local box = relative and style.rect or item.rect
-    local x = box.x + (relative and item.x or 0)
-    local y = box.y + (relative and item.y or 0)
-    local src = item.image or {}
+    local style = relative or item.label
+    local r = item.rect
+    local box = relative and style.rect or r
+    local src = item.image or empty
     if playing and item.id=="-110" then src={w=1,h=1} end
-    emit(item.id, item.x, item.y, item.w, item.h, text or "", item.path or "",
-         src.x or 0, src.y or 0, firstCell(src.w, src.divx), firstCell(src.h, src.divy),
-         selected or false, style.align or 0, style.font or "", style.size or 0,
-         style.overflow or 0, x, y, box.w, box.h, field(item, box, "r", 255),
-         field(item, box, "g", 255), field(item, box, "b", 255),
-         field(item, box, "a", 255), style.filter or false,sprite(item,target and target.act))
+
+    out.kind=item.kind or "drawable"
+    out.id,out.text,out.path=item.id,text or "",item.path or ""
+    out.x,out.y,out.w,out.h=item.x,item.y,item.w,item.h
+    out.sx,out.sy=src.x or 0,src.y or 0
+    out.sw,out.sh=firstCell(src.w,src.divx),firstCell(src.h,src.divy)
+    out.selected,out.fit=not not selected,not not item.fit
+    out.action=target and target.act and math.tointeger(target.act) or 0
+    out.transformed=r.angle~=0 or item.pivot~=0 or item.blend~=0 or item.filter~=0
+    if out.transformed then
+        out.angle,out.center,out.blend,out.filter=r.angle,item.pivot,item.blend,item.filter
+    end
+    out.clipped=r.clip_w~=0 or r.clip_h~=0 or r.clip_x~=0 or r.clip_y~=0
+    if out.clipped then
+        out.clipX,out.clipY,out.clipW,out.clipH=r.clip_x,r.clip_y,r.clip_w,r.clip_h
+    end
+    out.r,out.g,out.b,out.a=r.r,r.g,r.b,r.a
+
+    out.styled=not not style
+    if style then
+        out.align,out.font,out.size=style.align or 0,style.font or "",style.size or 0
+        out.overflow,out.textFilter=style.overflow or 0,style.filter or false
+    end
+    out.relative=not not relative
+    out.separateBox=out.relative or box.x~=item.x or box.y~=item.y or box.w~=item.w or box.h~=item.h
+    if out.separateBox then
+        out.textX,out.textY=box.x+(relative and item.x or 0),box.y+(relative and item.y or 0)
+        out.textW,out.textH=box.w,box.h
+    end
+    if relative then
+        out.textR,out.textG=field(item,box,"r",255),field(item,box,"g",255)
+        out.textB,out.textA=field(item,box,"b",255),field(item,box,"a",255)
+    end
+    if item.kind=="slider" then
+        out.sliderRange,out.sliderPosition=item.sliderRange or 0,item.sliderPosition or 0
+    elseif item.kind=="distribution" then
+        out.distributionType=math.tointeger(item.distributionType) or 0
+        out.delayMs,out.reverse=item.delayMs,item.reverse
+    elseif item.kind=="timing" or item.kind=="gaugeGraph" then
+        out.graphColors=item.graphColors
+    end
+    emit(out)
 end
 
 local function observe(item,text,cells)

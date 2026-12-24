@@ -49,7 +49,7 @@ def instrument(modules):
         trace("timer",item.timer,timer(item.timer)==off and "off" or "on")
     end""")
     before('        if type(id)~="number" or (id~=0', '        trace("op",id)')
-    before("    return r.angle,item.pivot", """
+    before("    emit(out)", """
     trace("emit",item.key,item.blend,item.filter,r.angle,r.clip_w,item.path~=nil)""")
     before("    if not active[id] then", '    trace("write",id,start==off and "off" or "on")')
     before("    local event = events[id]", '    trace("event",type(id)=="number" and id or "callback")')

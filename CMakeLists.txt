@@ -36,7 +36,7 @@ target_link_libraries(chart PRIVATE PkgConfig::SndFile nlohmann_json::nlohmann_j
 target_include_directories(chart PUBLIC src)
 set_source_files_properties(src/scoring.cpp src/chart.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 
-add_library(window STATIC src/storage.cpp src/library.cpp src/skins.cpp src/launch.cpp src/presentation.cpp src/course.cpp src/gpu.cpp src/replay.cpp src/controller.cpp src/settings.cpp src/settings_screen.cpp src/history.cpp src/rivals.cpp src/rival_menu.cpp src/flow.cpp src/score_saves.cpp src/session.cpp src/session_setup.cpp src/session_result.cpp src/session_loop.cpp src/stage.cpp src/stage_display.cpp src/stage_projection.cpp src/note_renderer.cpp src/result_graph.cpp src/video.cpp src/window.cpp src/window_audio.cpp src/window_input.cpp src/window_launch.cpp src/preview_host.cpp src/selection.cpp src/song_details.cpp src/menu_records.cpp src/preview_renderer.cpp src/sprite.cpp src/bitmap_font.cpp src/text.cpp)
+add_library(window STATIC src/storage.cpp src/library.cpp src/skins.cpp src/launch.cpp src/presentation.cpp src/course.cpp src/gpu.cpp src/replay.cpp src/controller.cpp src/settings.cpp src/settings_screen.cpp src/history.cpp src/rivals.cpp src/rival_menu.cpp src/flow.cpp src/score_saves.cpp src/session.cpp src/session_setup.cpp src/session_result.cpp src/session_loop.cpp src/stage.cpp src/stage_display.cpp src/stage_projection.cpp src/note_renderer.cpp src/result_graph.cpp src/video.cpp src/window.cpp src/window_audio.cpp src/window_input.cpp src/window_launch.cpp src/preview_host.cpp src/preview_frame.cpp src/preview_element.cpp src/selection.cpp src/song_details.cpp src/menu_records.cpp src/preview_renderer.cpp src/sprite.cpp src/bitmap_font.cpp src/text.cpp)
 configure_file(tools/tables.py tables.py COPYONLY)
 set_source_files_properties(src/library.cpp PROPERTIES COMPILE_DEFINITIONS "TABLE_SCRIPT=\"${CMAKE_CURRENT_BINARY_DIR}/tables.py\"")
 # Keep per-pixel sampling practical in Debug captures too.
@@ -88,6 +88,7 @@ if(BUILD_TESTING)
     add_test(NAME frames COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tests/reference/frames/test_frames.py $<TARGET_FILE:frame_capture>)
     set_tests_properties(frames PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=missing;DISPLAY=;WAYLAND_DISPLAY=" TIMEOUT 120)
     add_executable(selection_test tests/preview_test.cpp tests/judge_layout_test.cpp tests/course_test.cpp tests/graphics_environment.cpp tests/selection_test.cpp)
+    target_include_directories(selection_test PRIVATE ${LUA_INCLUDE_DIR})
     target_compile_definitions(selection_test PRIVATE REFERENCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/reference")
     target_link_libraries(selection_test PRIVATE window PkgConfig::Media Fontconfig::Fontconfig GTest::gtest_main)
     gtest_discover_tests(selection_test PROPERTIES ENVIRONMENT SDL_VIDEO_DRIVER=dummy TIMEOUT 10)

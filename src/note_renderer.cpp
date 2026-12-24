@@ -149,7 +149,7 @@ struct Lanes {
 void NoteRenderer::collect(const Selection &skin) {
     items.clear();
     for (const auto &e : skin.items()) {
-        if (e.id.starts_with("@lane:")) {
+        if (e.kind == ElementKind::Lane || e.kind == ElementKind::LaneCell) {
             items[e.id.substr(6)] = e;
         }
     }
