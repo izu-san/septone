@@ -26,10 +26,8 @@ TEST(Play, Pulses) {
 }
 
 TEST(Play, Live) {
-    std::vector<scoring::Note> notes{
-        {0, 0}, {1, 1000000}, {2, 2000000, 2500000}};
-    std::vector<scoring::Edge> edges{
-        {0, 280000}, {2, 2000000}, {2, 2500000, false}};
+    std::vector<scoring::Note> notes{{0, 0}, {1, 1000000}, {2, 2000000, 2500000}};
+    std::vector<scoring::Edge> edges{{0, 280000}, {2, 2000000}, {2, 2500000, false}};
     scoring::Live live(notes, {300});
     live.advance(270000);
     EXPECT_TRUE(live.result().trace.empty());
@@ -39,8 +37,7 @@ TEST(Play, Live) {
     live.input(edges[1]);
     live.input(edges[2]);
     live.advance(3000000);
-    EXPECT_EQ(live.result().trace,
-              scoring::evaluate(notes, edges, {300}).trace);
+    EXPECT_EQ(live.result().trace, scoring::evaluate(notes, edges, {300}).trace);
 }
 
 #include "audio.hpp"
@@ -52,25 +49,27 @@ TEST(Play, Controls) {
 }
 
 TEST(Play, InvalidVisualChannels) {
-    auto chart = bms::parse(
-        "#BPM 120\n#00004:0\n#00106:??\n#00007:01\n#00019:01\n", 0, true);
+    auto chart = bms::parse("#BPM 120\n#00004:0\n#00106:??\n#00007:01\n#00019:01\n", 0, true);
     EXPECT_EQ(chart.timed.size(), 1);
     EXPECT_EQ(chart.visuals.size(), 1);
 }
 
 TEST(Play, UnsortedVisuals) {
-    auto chart = bms::parseBmson(
-        R"({"version":"1.0.0","info":{"mode_hint":"beat-7k","init_bpm":120,"resolution":240},"sound_channels":[{"name":"n.wav","notes":[{"x":1,"y":0}]}],"bga":{"bga_header":[{"id":1,"name":"a.png"},{"id":2,"name":"b.png"}],"bga_events":[{"y":240,"id":2},{"y":0,"id":1}]}})");
+    auto chart =
+        bms::parseBmson(R"({"version":"1.0.0","info":{"mode_hint":"beat-7k","init_bpm":120,)"
+                        R"("resolution":240},"sound_channels":[{"name":"n.wav",)"
+                        R"("notes":[{"x":1,"y":0}]}],"bga":{"bga_header":[{"id":1,)"
+                        R"("name":"a.png"},{"id":2,"name":"b.png"}],)"
+                        R"("bga_events":[{"y":240,"id":2},{"y":0,"id":1}]}})");
     play::Timeline t(chart);
     EXPECT_EQ(t.at(0, {})[0]->id, 1);
     EXPECT_EQ(t.at(500000, {})[0]->id, 2);
 }
 
 TEST(Play, TempoAndStop) {
-    play::Timeline t(
-        bms::parse("#BPM 120\n#STOP01 "
-                   "96\n#00009:0001\n#00103:F0\n#00011:0101\n#00119:01010101",
-                   0, true));
+    play::Timeline t(bms::parse("#BPM 120\n#STOP01 "
+                                "96\n#00009:0001\n#00103:F0\n#00011:0101\n#00119:01010101",
+                                0, true));
     EXPECT_DOUBLE_EQ(t.distance(1000000), t.distance(2000000));
     EXPECT_DOUBLE_EQ(t.distance(3500000) - t.distance(3000000), 0.5);
     EXPECT_EQ(t.base[3], 240);
@@ -78,11 +77,9 @@ TEST(Play, TempoAndStop) {
 }
 
 TEST(Play, PlacementModes) {
-    auto chart = bms::parse(
-        "#BPM 120\n#00051:0101\n#00019:01010101\n#00016:01010101\n#00111:0101",
-        0, true);
-    EXPECT_EQ(play::arrange(chart, 2, 5489),
-              bms::layout(bms::Mode::Random, 5489));
+    auto chart =
+        bms::parse("#BPM 120\n#00051:0101\n#00019:01010101\n#00016:01010101\n#00111:0101", 0, true);
+    EXPECT_EQ(play::arrange(chart, 2, 5489), bms::layout(bms::Mode::Random, 5489));
     for (int mode = 0; mode < 10; ++mode) {
         auto a = chart, b = chart;
         auto m = play::arrange(a, mode, 10);
@@ -95,21 +92,22 @@ TEST(Play, PlacementModes) {
             EXPECT_LT(until.at(n.lane), n.start);
             until[n.lane] = n.end.value_or(n.start);
         }
-        if (mode < 7)
+        if (mode < 7) {
             EXPECT_EQ(m[7], 7);
+        }
     }
 }
 
 TEST(Play, AssistedPlacement) {
     play::Timeline plain(bms::parse("#BPM 120\n#00019:01", 0, true));
-    for (int mode = 0; mode < 10; ++mode)
+    for (int mode = 0; mode < 10; ++mode) {
         EXPECT_EQ(plain.assisted(mode, 0), mode >= 5);
+    }
     EXPECT_FALSE(plain.assisted(2, 2 | 8));
     EXPECT_TRUE(plain.assisted(2, 1));
     play::Timeline holds(bms::parse("#BPM 120\n#00059:0101", 0, true), 8);
     EXPECT_TRUE(holds.assisted(2, 8));
-    play::Timeline stop(
-        bms::parse("#BPM 120\n#STOP01 96\n#00009:0001\n#00019:01", 0, true), 2);
+    play::Timeline stop(bms::parse("#BPM 120\n#STOP01 96\n#00009:0001\n#00019:01", 0, true), 2);
     EXPECT_TRUE(stop.assisted(2, 2));
 }
 
@@ -119,26 +117,25 @@ TEST(Play, HeaderReplacedAtZero) {
 }
 
 TEST(Play, RetrySeeds) {
-    for (bool reroll : {false, true})
-        for (bool assisted : {false, true})
+    for (bool reroll : {false, true}) {
+        for (bool assisted : {false, true}) {
             for (bool branches : {false, true}) {
                 std::mt19937 rng(31), expected(31);
-                auto seeds =
-                    play::retrySeeds(7, reroll, assisted, branches, rng);
-                EXPECT_EQ(seeds.placement,
-                          reroll || assisted ? expected() % 16777216 : 7);
-                EXPECT_EQ(seeds.branch.has_value(),
-                          branches && (reroll || assisted));
-                if (branches && (reroll || assisted))
+                auto seeds = play::retrySeeds(7, reroll, assisted, branches, rng);
+                EXPECT_EQ(seeds.placement, reroll || assisted ? expected() % 16777216 : 7);
+                EXPECT_EQ(seeds.branch.has_value(), branches && (reroll || assisted));
+                if (branches && (reroll || assisted)) {
                     EXPECT_EQ(*seeds.branch, expected());
+                }
                 EXPECT_EQ(seeds.reload, reroll || assisted);
                 EXPECT_EQ(rng, expected);
             }
+        }
+    }
 }
 
 TEST(Play, EffectiveAssist) {
-    play::Timeline speed(
-        bms::parse("#BPM 120\n#00003:00F0\n#00019:01", 0, true), 34);
+    play::Timeline speed(bms::parse("#BPM 120\n#00003:00F0\n#00019:01", 0, true), 34);
     EXPECT_EQ(speed.assistLevel(0, 32), 1);
     EXPECT_EQ(speed.assistLevel(0, 4 | 16), 0);
     EXPECT_EQ(speed.assistLevel(5, 33), 2);
@@ -152,11 +149,10 @@ TEST(Play, EffectiveAssist) {
 
 TEST(Play, MainTempoCountsChargeTails) {
     for (int mode : {0, 1, 2, 3}) {
-        auto chart = bms::parse(
-            "#BPM 120\n" + (mode ? "#LNMODE " + std::to_string(mode) : "") +
-                "\n#00059:01\n#00051:01\n#00103:F0\n#00159:"
-                "01\n#00151:01\n#00112:01",
-            0, true);
+        auto chart = bms::parse("#BPM 120\n" + (mode ? "#LNMODE " + std::to_string(mode) : "") +
+                                    "\n#00059:01\n#00051:01\n#00103:F0\n#00159:"
+                                    "01\n#00151:01\n#00112:01",
+                                0, true);
         play::Timeline t(chart);
         EXPECT_EQ(t.base[3], mode <= 1 ? 120 : 240);
     }
@@ -165,8 +161,7 @@ TEST(Play, MainTempoCountsChargeTails) {
 TEST(Play, TempoExtremesIncludeHeader) {
     for (auto [header, other] : {std::pair{120, 240}, std::pair{240, 120}}) {
         auto chart = bms::parse("#BPM " + std::to_string(header) +
-                                    "\n#00003:" + (other == 120 ? "78" : "F0") +
-                                    "\n#00019:01",
+                                    "\n#00003:" + (other == 120 ? "78" : "F0") + "\n#00019:01",
                                 0, true);
         play::Timeline t(chart);
         EXPECT_EQ(t.base[1], header);
@@ -184,8 +179,9 @@ TEST(Play, EffectiveSpeedAndDuration) {
     settings::LaneView v{.fix = 1};
     EXPECT_FLOAT_EQ(t.hispeed(v), 3.2f);
     EXPECT_EQ(t.durationAt(-500000, t.hispeed(v), .2), 500);
-    for (int time : {999999, 1000000, 1499999, 1500000, 1999999})
+    for (int time : {999999, 1000000, 1499999, 1500000, 1999999}) {
         EXPECT_EQ(t.durationAt(time, t.hispeed(v), .2), 500);
+    }
     EXPECT_EQ(t.durationAt(2000000, t.hispeed(v), .2), 250);
     EXPECT_EQ(t.durationAt(2500000, t.hispeed(v), .2), 125);
     EXPECT_EQ(t.durationAt(3000000, t.hispeed(v), .2), 0);
@@ -211,15 +207,17 @@ TEST(Play, MainTempoTie) {
 
 TEST(Play, MainTempoBucketSplit) {
     auto chart = bms::parse("#BPM 120\n#00019:0101", 0, true);
-    for (int i = 0; i < 8; ++i)
+    for (int i = 0; i < 8; ++i) {
         chart.tempo.push_back({1000000 + i * 10000, 240. + i});
+    }
     EXPECT_EQ(play::Timeline(chart).base[3], 240);
 }
 
 TEST(Play, MainTempoTreeTie) {
     std::string text = "#BPM 240\n";
-    for (int i = 1; i <= 10; ++i)
+    for (int i = 1; i <= 10; ++i) {
         text += std::format("#BPM{:02} {}\n", i, 240 + i * .5);
+    }
     auto chart = bms::parse(text + "#00019:0001\n#00108:01020304050607080910\n#"
                                    "00119:01010101010101010101",
                             0, true);
@@ -230,14 +228,14 @@ TEST(Play, MainTempoTreeGrowth) {
     // First maximum in Java 21 for each prefix, including table expansion.
     play::detail::TempoOrder order;
     std::map<double, int> counts;
-    const std::map<int, double> expected{{11, 262.8125}, {25, 244.5},
-                                         {49, 244.5},    {97, 243.9375},
-                                         {193, 244.125}, {385, 246.5}};
+    const std::map<int, double> expected{{11, 262.8125}, {25, 244.5},    {49, 244.5},
+                                         {97, 243.9375}, {193, 244.125}, {385, 246.5}};
     for (int i = 0; i < 385; ++i) {
         double bpm = 240. + (i * 73 % 512) / 16.;
         counts[bpm] = i % 3;
         order.add(bpm);
-        if (expected.contains(i + 1))
+        if (expected.contains(i + 1)) {
             EXPECT_DOUBLE_EQ(order.first(counts, 2), expected.at(i + 1));
+        }
     }
 }

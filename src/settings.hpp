@@ -56,15 +56,15 @@ struct InputFocus {
     void observe(const SDL_Event &event) {
         if ((event.type == SDL_EVENT_WINDOW_FOCUS_LOST ||
              event.type == SDL_EVENT_WINDOW_FOCUS_GAINED) &&
-            event.window.windowID == window)
+            event.window.windowID == window) {
             active = event.type == SDL_EVENT_WINDOW_FOCUS_GAINED;
+        }
     }
 };
 
 struct Device {
     std::string guid, name;
-    std::unique_ptr<SDL_Joystick, decltype(&SDL_CloseJoystick)> handle{
-        nullptr, SDL_CloseJoystick};
+    std::unique_ptr<SDL_Joystick, decltype(&SDL_CloseJoystick)> handle{nullptr, SDL_CloseJoystick};
     void opened(Uint64 nowNs);
     Uint64 readyAt = 0; // SDL event time in nanoseconds.
     std::bitset<256> held, awaitingRelease;
@@ -91,11 +91,10 @@ struct Options {
     }
 
     std::array<SDL_Scancode, Count> keys{
-        SDL_SCANCODE_UP,        SDL_SCANCODE_DOWN, SDL_SCANCODE_RETURN,
-        SDL_SCANCODE_BACKSPACE, SDL_SCANCODE_Q,    SDL_SCANCODE_W,
-        SDL_SCANCODE_ESCAPE,    SDL_SCANCODE_Z,    SDL_SCANCODE_S,
-        SDL_SCANCODE_X,         SDL_SCANCODE_D,    SDL_SCANCODE_C,
-        SDL_SCANCODE_F,         SDL_SCANCODE_V,    SDL_SCANCODE_A};
+        SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, SDL_SCANCODE_RETURN, SDL_SCANCODE_BACKSPACE,
+        SDL_SCANCODE_Q,  SDL_SCANCODE_W,    SDL_SCANCODE_ESCAPE, SDL_SCANCODE_Z,
+        SDL_SCANCODE_S,  SDL_SCANCODE_X,    SDL_SCANCODE_D,      SDL_SCANCODE_C,
+        SDL_SCANCODE_F,  SDL_SCANCODE_V,    SDL_SCANCODE_A};
     bool operator==(const Options &) const = default;
     presentation::Preferences display;
     bool visible = true;
@@ -135,8 +134,7 @@ struct Category {
     std::span<const int> items;
 };
 
-std::span<const Category> categories(bool controller = false,
-                                     bool audioPage = false,
+std::span<const Category> categories(bool controller = false, bool audioPage = false,
                                      bool displayPage = false);
 const char *caption(int item);
 
@@ -182,7 +180,9 @@ public:
     bool controller = false;
     SDL_JoystickID current() const;
 
-    int lastDirection() const { return preview.lastDirection; }
+    int lastDirection() const {
+        return preview.lastDirection;
+    }
 
     bool acceptsAxis(const SDL_JoyAxisEvent &, bool focused) const;
     std::string monitor() const;
@@ -191,53 +191,59 @@ public:
     int joystick(const SDL_Event &, bool focused, bool selection = false);
     bool offerSetup() const;
 
-    bool guiding() const { return guided; }
+    bool guiding() const {
+        return guided;
+    }
 
-    bool resetting() const { return resetPending; }
+    bool resetting() const {
+        return resetPending;
+    }
 
     bool learningTurn() const {
-        return controller && capture &&
-               (selected() == Scratch || selected() == SecondScratch);
+        return controller && capture && (selected() == Scratch || selected() == SecondScratch);
     }
 
     std::string liveAction() const;
     std::string warning;
     explicit Editor(std::filesystem::path);
 
-    bool open() const { return draft.has_value(); }
+    bool open() const {
+        return draft.has_value();
+    }
 
     bool dirty() const {
         return draft && (*draft != active || pending != chosen);
     }
 
-    bool capturing() const { return capture; }
+    bool capturing() const {
+        return capture;
+    }
 
     void remember(LaneView, bool bga);
     void blur();
     void press(SDL_Scancode, Uint64 timestamp = UINT64_MAX);
 
     size_t tab() const {
-        return displayPage  ? 8
-               : controller ? 5 + section
-               : audioPage  ? 4
-                            : section;
+        return displayPage ? 8 : controller ? 5 + section : audioPage ? 4 : section;
     }
 
     void selectTab(size_t);
     void clickTab(float x, float y, int width, int height);
 
-    size_t category() const { return section; }
-
-    int selected() const {
-        return categories(controller, audioPage, displayPage)[section]
-            .items[row];
+    size_t category() const {
+        return section;
     }
 
-    const Options &values() const { return draft.value(); }
+    int selected() const {
+        return categories(controller, audioPage, displayPage)[section].items[row];
+    }
+
+    const Options &values() const {
+        return draft.value();
+    }
 
     const std::string &status() const {
-        return message.empty() ? (warning.empty() ? screen.notice : warning)
-                               : message;
+        return message.empty() ? (warning.empty() ? screen.notice : warning) : message;
     }
 
     std::string footer() const;

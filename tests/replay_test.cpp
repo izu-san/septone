@@ -6,11 +6,12 @@ namespace {
 namespace fs = std::filesystem;
 
 struct Replay : testing::Test {
-    fs::path root =
-        fs::temp_directory_path() / std::to_string(std::random_device{}());
+    fs::path root = fs::temp_directory_path() / std::to_string(std::random_device{}());
     std::string id = std::string(64, 'a');
 
-    void TearDown() override { fs::remove_all(root); }
+    void TearDown() override {
+        fs::remove_all(root);
+    }
 };
 
 TEST_F(Replay, Slots) {
@@ -69,8 +70,9 @@ TEST_F(Replay, Restart) {
     play::Attempt player(restored, song, layout, saved.view, &saved);
     player.engine.mix(pcm, 0);
     player.input(3, true, 200000);
-    for (int i = 0; i < restored.finish + 100000; i += 37000)
+    for (int i = 0; i < restored.finish + 100000; i += 37000) {
         player.tick(i);
+    }
     EXPECT_EQ(player.result().trace, manual.result().trace);
     EXPECT_EQ(player.view.skin.counts, saved.counts);
     EXPECT_EQ(player.result().lamp, manual.result().lamp);
@@ -124,8 +126,9 @@ TEST_F(Replay, DecideAndResult) {
     LaneView saved{.mode = 2, .duration = 345, .gauge = 3};
     Snapshot s;
     Flow f;
-    for (int key : {Key4, Key6})
+    for (int key : {Key4, Key6}) {
         f.edge(s, key, true, false, 0);
+    }
     EXPECT_EQ(f.replayOptions(s.options.view, saved), ReplayMode::Playback);
     EXPECT_EQ(s.options.view.gauge, 5);
     s.options.view = {};
@@ -133,8 +136,9 @@ TEST_F(Replay, DecideAndResult) {
     EXPECT_EQ(f.replayOptions(s.options.view, saved), ReplayMode::Fresh);
     EXPECT_EQ(s.options.view.mode, 2);
     EXPECT_NE(s.options.view.duration, 345);
-    for (int key : {Key2, Key5})
+    for (int key : {Key2, Key5}) {
         f.edge(s, key, true, false, 2);
+    }
     EXPECT_EQ(f.replayOptions(s.options.view, saved), ReplayMode::Pattern);
     EXPECT_EQ(s.options.view.duration, 345);
     EXPECT_EQ(s.options.view.gauge, 2);
@@ -164,8 +168,9 @@ TEST_F(Replay, LateChordAndSpeed) {
     std::array<float, 960> pcm{};
     a.engine.mix(pcm, 0);
     a.tick(520000);
-    for (auto &n : t.notes)
+    for (auto &n : t.notes) {
         a.input(n.lane, true, 490000);
+    }
     a.blur(505000);
     a.tick(t.finish + 30000);
     auto &d = a.recording;
@@ -183,12 +188,15 @@ TEST_F(Replay, LateChordAndSpeed) {
     play::Timeline rebuilt(fresh);
     play::Attempt b(rebuilt, song, layout, saved.view, &saved);
     for (int us = 0; us < 12000000 && !b.flow.closing; us += 10000) {
-        if (us == 100000)
+        if (us == 100000) {
             b.key(SDL_SCANCODE_1, true, us);
-        if (us == 300000)
+        }
+        if (us == 300000) {
             b.blur(us);
-        if (us == 400000)
+        }
+        if (us == 400000) {
             b.key(SDL_SCANCODE_4, true, us);
+        }
         b.engine.mix(pcm, us);
         b.tick(us);
     }
@@ -232,8 +240,7 @@ TEST(ReplayInput, PresentedButtons) {
 }
 
 TEST_F(Replay, DisplayTiming) {
-    auto chart =
-        bms::source(fs::path(REFERENCE_DIR) / "charge.bms").decode(0, true);
+    auto chart = bms::source(fs::path(REFERENCE_DIR) / "charge.bms").decode(0, true);
     play::Timeline t(chart);
     audio::Song song;
     auto layout = bms::layout(bms::Mode::Normal, 0);
@@ -257,8 +264,9 @@ TEST_F(Replay, DisplayTiming) {
         EXPECT_EQ(saved.events.front().time, 500000);
         play::Attempt b(t, song, layout, saved.view, &saved);
         b.engine.mix({}, 0);
-        for (int us = 0; us < t.finish + 100000; us += 37000)
+        for (int us = 0; us < t.finish + 100000; us += 37000) {
             b.tick(us);
+        }
         EXPECT_EQ(a.result().trace, b.result().trace);
     }
 }
@@ -285,16 +293,15 @@ TEST_F(Replay, TimingWatermark) {
 }
 
 TEST(ReplayInput, EventClocks) {
-    play::Timeline timeline(bms::parse(
-        "#BPM 120\n#00011:00010000\n#000D1:0001\n#00119:01", 0, true));
+    play::Timeline timeline(
+        bms::parse("#BPM 120\n#00011:00010000\n#000D1:0001\n#00119:01", 0, true));
     audio::Song song;
     std::array<float, 2> key{.5f, 0}, mine{0, .25f};
     song.keys[0][500000].push_back(key);
     song.mines[0][1000000].push_back(mine);
     replay::Data data;
     data.events.push_back({500001, 0, true, 1});
-    play::Attempt a(timeline, song, bms::layout(bms::Mode::Normal, 0), {},
-                    &data);
+    play::Attempt a(timeline, song, bms::layout(bms::Mode::Normal, 0), {}, &data);
     a.engine.mix({}, 0);
     a.tick(500000);
     EXPECT_EQ(a.view.held, 0u);

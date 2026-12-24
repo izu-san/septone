@@ -8,39 +8,54 @@
 
 namespace course {
 namespace {
-constexpr std::string_view layouts[]{
-    "Normal", "Mirror",   "Random",      "Rotate",    "S-Random",
-    "Spiral", "H-Random", "All Scratch", "Random EX", "S-Random EX"};
+constexpr std::string_view layouts[]{"Normal",    "Mirror",     "Random",   "Rotate",
+                                     "S-Random",  "Spiral",     "H-Random", "All Scratch",
+                                     "Random EX", "S-Random EX"};
 constexpr std::string_view gauges[]{"Class", "EX Class", "EX Hard Class"};
 
 int category(std::string_view name) {
-    if (name == "grade" || name == "grade_mirror" || name == "grade_random")
+    if (name == "grade" || name == "grade_mirror" || name == "grade_random") {
         return 0;
-    if (name == "no_speed")
+    }
+
+    if (name == "no_speed") {
         return 1;
-    if (name == "no_good" || name == "no_great")
+    }
+
+    if (name == "no_good" || name == "no_great") {
         return 2;
-    if (name == "gauge_lr2" || name == "gauge_5k" || name == "gauge_7k" ||
-        name == "gauge_9k" || name == "gauge_24k")
+    }
+
+    if (name == "gauge_lr2" || name == "gauge_5k" || name == "gauge_7k" || name == "gauge_9k" ||
+        name == "gauge_24k") {
         return 3;
-    if (name == "ln" || name == "cn" || name == "hcn")
+    }
+
+    if (name == "ln" || name == "cn" || name == "hcn") {
         return 4;
+    }
+
     return -1;
 }
 
 std::filesystem::path pathFromHex(const std::string &hex) {
     if (hex.size() > 8190 || hex.size() % 2 ||
-        hex.find_first_not_of("0123456789abcdef") != std::string::npos)
+        hex.find_first_not_of("0123456789abcdef") != std::string::npos) {
         return {};
+    }
+
     std::string path;
     for (size_t i = 0; i < hex.size(); i += 2) {
         unsigned char byte{};
         auto first = hex.data() + i;
         auto result = std::from_chars(first, first + 2, byte, 16);
-        if (result.ec != std::errc{} || result.ptr != first + 2 || !byte)
+        if (result.ec != std::errc{} || result.ptr != first + 2 || !byte) {
             return {};
+        }
+
         path.push_back(static_cast<char>(byte));
     }
+
     return path.starts_with('/') ? path : "";
 }
 } // namespace
@@ -55,53 +70,64 @@ settings::LaneView Plan::apply(settings::LaneView view) const {
         view.fix = view.cover = view.lift = 0;
         view.lifted = view.sudden = false;
     }
+
     return view;
 }
 
 history::Lines Plan::summary() const {
     std::string constraints;
-    for (const auto &rule : rules)
-        if (!rule.empty())
+    for (const auto &rule : rules) {
+        if (!rule.empty()) {
             constraints += rule + " ";
+        }
+    }
+
     return {std::format("{} songs   Layout: {}", songs.size(), layouts[mode]),
             std::format("Gauge: {}   Profile: {}", gauges[gauge - 6],
                         rules[3].empty() ? "7K" : rules[3]),
             constraints, "Confirm again to start the course."};
 }
 
-Result check(const std::string &payload, int mode, int gauge,
-             std::stop_token stop) {
+Result check(const std::string &payload, int mode, int gauge, std::stop_token stop) {
     using Json = nlohmann::json;
-    const auto invalid =
-        std::unexpected(std::string("Invalid course data. Refresh tables."));
-    if (payload.size() > 600000 || mode < 0 || mode > 9 || gauge < 0 ||
-        gauge > 5)
+    const auto invalid = std::unexpected(std::string("Invalid course data. Refresh tables."));
+    if (payload.size() > 600000 || mode < 0 || mode > 9 || gauge < 0 || gauge > 5) {
         return invalid;
+    }
+
     auto data = Json::parse(
         payload,
         [](int depth, Json::parse_event_t, Json &) {
-            if (depth > 4)
+            if (depth > 4) {
                 throw std::runtime_error("Invalid course nesting.");
+            }
+
             return true;
         },
         false);
-    if (!data.is_object() || data.size() != 2 ||
-        !data["constraint"].is_array() || data["constraint"].size() > 32 ||
-        !data["songs"].is_array() || data["songs"].empty() ||
-        data["songs"].size() > 64)
+    if (!data.is_object() || data.size() != 2 || !data["constraint"].is_array() ||
+        data["constraint"].size() > 32 || !data["songs"].is_array() || data["songs"].empty() ||
+        data["songs"].size() > 64) {
         return invalid;
+    }
+
     Plan plan;
     for (const auto &rule : data["constraint"]) {
-        if (!rule.is_string())
+        if (!rule.is_string()) {
             return invalid;
+        }
+
         const auto &name = rule.get_ref<const std::string &>();
         int index = category(name);
-        if (index < 0)
-            return std::unexpected(
-                std::string("Unsupported course constraint."));
-        if (plan.rules[index].empty())
+        if (index < 0) {
+            return std::unexpected(std::string("Unsupported course constraint."));
+        }
+
+        if (plan.rules[index].empty()) {
             plan.rules[index] = name;
+        }
     }
+
     const auto &layout = plan.rules[0];
     plan.mode = (layout == "grade" || (layout == "grade_mirror" && mode != 1) ||
                  (layout == "grade_random" && mode > 5))
@@ -110,21 +136,27 @@ Result check(const std::string &payload, int mode, int gauge,
     plan.gauge = gauge <= 2 ? 6 : gauge == 3 ? 7 : 8;
 
     for (const auto &slot : data["songs"]) {
-        if (stop.stop_requested())
+        if (stop.stop_requested()) {
             return std::unexpected(std::string("Course check cancelled."));
-        if (!slot.is_array() || slot.size() != 2 || !slot[0].is_string() ||
-            !slot[1].is_string())
+        }
+
+        if (!slot.is_array() || slot.size() != 2 || !slot[0].is_string() || !slot[1].is_string()) {
             return invalid;
+        }
+
         auto digest = slot[0].get<std::string>();
         if ((digest.size() != 32 && digest.size() != 64) ||
-            digest.find_first_not_of("0123456789abcdef") != std::string::npos)
+            digest.find_first_not_of("0123456789abcdef") != std::string::npos) {
             return invalid;
+        }
+
         auto prefix = std::format("Song {}: ", plan.songs.size() + 1);
         auto path = pathFromHex(slot[1].get_ref<const std::string &>());
         std::error_code ec;
-        if (!std::filesystem::is_regular_file(
-                std::filesystem::symlink_status(path, ec)))
+        if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(path, ec))) {
             return std::unexpected(prefix + "missing. Rescan tables.");
+        }
+
         try {
             auto source = bms::source(path);
             try {
@@ -132,17 +164,21 @@ Result check(const std::string &payload, int mode, int gauge,
             } catch (const std::runtime_error &) {
                 return std::unexpected(prefix + "changed. Rescan tables.");
             }
+
             play::Timeline timeline(source.decode(0, true, plan.fallback()));
         } catch (const std::exception &e) {
             std::string_view reason = e.what();
             if (reason.contains("seven-key") || reason.contains("mode_hint") ||
-                reason.contains("second player") ||
-                reason.contains("chart extension"))
+                reason.contains("second player") || reason.contains("chart extension")) {
                 return std::unexpected(prefix + "requires seven-key SP.");
+            }
+
             return std::unexpected(prefix + "unreadable or unsupported chart.");
         }
+
         plan.songs.push_back({path, digest});
     }
+
     return plan;
 }
 
@@ -155,8 +191,10 @@ void Entry::clear() {
 
 void Entry::start(const std::string &data, const settings::LaneView &view) {
     Request request{data, view.mode, view.gauge};
-    if (active == request && !cancel.stop_requested())
+    if (active == request && !cancel.stop_requested()) {
         return;
+    }
+
     cancel.request_stop();
     ready.reset();
     next = std::move(request);
@@ -166,29 +204,36 @@ void Entry::start(const std::string &data, const settings::LaneView &view) {
 
 void Entry::poll() {
     if (pending.valid()) {
-        if (pending.wait_for(std::chrono::seconds(0)) !=
-            std::future_status::ready)
+        if (pending.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
             return;
+        }
+
         auto request = std::exchange(active, std::nullopt);
         try {
             auto result = pending.get();
-            if (result && !cancel.stop_requested())
+            if (result && !cancel.stop_requested()) {
                 ready = std::move(request);
-            if (!cancel.stop_requested())
-                lines =
-                    result ? result->summary() : history::Lines{result.error()};
+            }
+
+            if (!cancel.stop_requested()) {
+                lines = result ? result->summary() : history::Lines{result.error()};
+            }
         } catch (const std::exception &) {
-            if (!cancel.stop_requested())
+            if (!cancel.stop_requested()) {
                 lines = {"Cannot check course."};
+            }
         }
     }
-    if (!next)
+
+    if (!next) {
         return;
+    }
+
     active = std::exchange(next, std::nullopt);
     cancel = std::stop_source{};
     try {
-        pending = std::async(std::launch::async, check, active->data,
-                             active->mode, active->gauge, cancel.get_token());
+        pending = std::async(std::launch::async, check, active->data, active->mode, active->gauge,
+                             cancel.get_token());
     } catch (const std::exception &) {
         active.reset();
         lines = {"Cannot start course check."};
@@ -209,27 +254,36 @@ Run::Run(Plan p, std::string key)
                     : profile == "gauge_9k"  ? G::Nine
                     : profile == "gauge_24k" ? G::Keyboard
                                              : G::Seven;
-    if (plan.rules[2] == "no_good")
+    if (plan.rules[2] == "no_good") {
         gauge.limit = scoring::Grade::Great;
-    if (plan.rules[2] == "no_great")
+    }
+
+    if (plan.rules[2] == "no_great") {
         gauge.limit = scoring::Grade::PG;
+    }
 }
 
 void Run::record(const history::Record &r, float life, bool complete) {
-    if (outcome != "running")
+    if (outcome != "running") {
         return;
-    if (stages.size() >= plan.songs.size())
+    }
+
+    if (stages.size() >= plan.songs.size()) {
         throw std::logic_error("Unexpected course stage");
-    for (size_t i = 0; i < counts.size(); ++i)
+    }
+
+    for (size_t i = 0; i < counts.size(); ++i) {
         counts[i] += r.counts[i];
+    }
     total.ex += r.ex;
     total.bp += r.bp;
-    if (life <= 0)
+    if (life <= 0) {
         outcome = "failed";
-    else if (!complete)
+    } else if (!complete) {
         outcome = "withdrawn";
-    else if (stages.size() + 1 == plan.songs.size())
+    } else if (stages.size() + 1 == plan.songs.size()) {
         outcome = "passed";
+    }
     stages.push_back(Json{
         {"chart", r.chart},
         {"placement", r.seed},
@@ -241,38 +295,45 @@ void Run::record(const history::Record &r, float life, bool complete) {
         {"counts", r.counts},
         {"complete", complete && life > 0},
         {"loss", r.loss}}.dump());
-    if (life > 0)
+    if (life > 0) {
         gauge.initial = life;
+    }
 }
 
 void Run::interrupt(std::string_view message) {
-    if (outcome != "running")
+    if (outcome != "running") {
         return;
+    }
+
     outcome = "error";
     // Keep paths and backend diagnostics out of the persisted record.
-    reason =
-        message.contains("PipeWire")  ? "Audio unavailable"
-        : message.contains("render")  ? "Rendering failed"
-        : message.contains("changed") ? "Chart changed"
-        : message.contains("Missing course") || message.contains("open chart")
-            ? "Chart missing"
-            : "Chart or stage preparation failed";
+    reason = message.contains("PipeWire")  ? "Audio unavailable"
+             : message.contains("render")  ? "Rendering failed"
+             : message.contains("changed") ? "Chart changed"
+             : message.contains("Missing course") || message.contains("open chart")
+                 ? "Chart missing"
+                 : "Chart or stage preparation failed";
 }
 
 bool Run::save(const std::filesystem::path &path) {
-    if (outcome == "running")
+    if (outcome == "running") {
         return false;
+    }
+
     try {
-        Json data = {{"utc", utc},          {"version", version},
-                     {"rules", plan.rules}, {"mode", plan.mode},
-                     {"gauge", plan.gauge}, {"outcome", outcome}};
-        for (auto &song : plan.songs)
+        Json data = {{"utc", utc},        {"version", version},  {"rules", plan.rules},
+                     {"mode", plan.mode}, {"gauge", plan.gauge}, {"outcome", outcome}};
+        for (auto &song : plan.songs) {
             data["slots"].push_back(song.digest);
+        }
         data["results"] = Json::array();
-        for (auto &stage : stages)
+        for (auto &stage : stages) {
             data["results"].push_back(Json::parse(stage));
-        if (outcome == "error")
+        }
+
+        if (outcome == "error") {
             data["error"] = {{"stage", activeStage}, {"reason", reason}};
+        }
         history::saveCourse(path, id, data.dump());
         return saved = true;
     } catch (const std::exception &) {

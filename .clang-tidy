@@ -1,0 +1,12 @@
+Checks: >
+  -*,
+  bugprone-suspicious-semicolon,
+  bugprone-unused-raii,
+  bugprone-use-after-move,
+  modernize-use-nullptr,
+  performance-for-range-copy,
+  performance-move-const-arg,
+  readability-braces-around-statements,
+  readability-misleading-indentation
+WarningsAsErrors: '*'
+HeaderFilterRegex: '.*'

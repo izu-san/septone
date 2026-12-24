@@ -9,54 +9,59 @@
 
 PreviewRenderer::PreviewRenderer(SDL_Window *window)
     : renderer(SDL_CreateRenderer(window, nullptr), SDL_DestroyRenderer) {
-    if (!renderer)
+    if (!renderer) {
         throw std::runtime_error(SDL_GetError());
+    }
 }
 
 PreviewRenderer::PreviewRenderer(SDL_Surface &target)
     : renderer(SDL_CreateSoftwareRenderer(&target), SDL_DestroyRenderer) {
-    if (!renderer)
+    if (!renderer) {
         throw std::runtime_error(SDL_GetError());
+    }
 }
 
-bool PreviewRenderer::present(const Selection &skin,
-                              const history::Lines &lines,
-                              const std::string &heading,
-                              const std::string &footer, bool rivals) {
+bool PreviewRenderer::present(const Selection &skin, const history::Lines &lines,
+                              const std::string &heading, const std::string &footer, bool rivals) {
     auto *r = renderer.get();
     int width, height;
-    if (!SDL_GetRenderOutputSize(r, &width, &height))
+    if (!SDL_GetRenderOutputSize(r, &width, &height)) {
         return false;
-    if (width <= 0 || height <= 0)
+    }
+
+    if (width <= 0 || height <= 0) {
         return true;
+    }
+
     auto view = presentation::fit(width, height, skin.width(), skin.height());
     if (!SDL_SetRenderDrawColor(r, 0, 0, 0, 255) || !SDL_RenderClear(r) ||
-        !SDL_SetRenderViewport(r, &view))
+        !SDL_SetRenderViewport(r, &view)) {
         return false;
+    }
+
     width = view.w;
     height = view.h;
     if (!frame || frame->w != width || frame->h != height) {
         frame.reset();
-        surface.reset(
-            SDL_CreateSurface(width, height, SDL_PIXELFORMAT_XRGB8888));
-        if (!surface)
+        surface.reset(SDL_CreateSurface(width, height, SDL_PIXELFORMAT_XRGB8888));
+        if (!surface) {
             return false;
-        frame.reset(SDL_CreateTexture(r, SDL_PIXELFORMAT_XRGB8888,
-                                      SDL_TEXTUREACCESS_STREAMING, width,
-                                      height));
-        if (!frame)
+        }
+
+        frame.reset(SDL_CreateTexture(r, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING,
+                                      width, height));
+        if (!frame) {
             return false;
+        }
     }
-    if (!SDL_FillSurfaceRect(surface.get(), nullptr, 0xff000000))
+
+    if (!SDL_FillSurfaceRect(surface.get(), nullptr, 0xff000000)) {
         return false;
-    double xs = double(width) / skin.width(),
-           ys = double(height) / skin.height();
-    skin::Target target{static_cast<uint32_t *>(surface->pixels),
-                        width,
-                        height,
-                        surface->pitch / 4,
-                        xs,
-                        ys};
+    }
+
+    double xs = double(width) / skin.width(), ys = double(height) / skin.height();
+    skin::Target target{
+        static_cast<uint32_t *>(surface->pixels), width, height, surface->pitch / 4, xs, ys};
     auto image = [&](const skin::Sheet &sheet, const Element &item) {
         if (item.range) {
             // Slider travel is quantized in viewport pixels before interpolation.
@@ -64,14 +69,17 @@ bool PreviewRenderer::present(const Selection &skin,
             cursor.y -= std::trunc(item.range * ys) * item.position / ys;
             return target.draw(sheet, cursor);
         }
-        if (!item.fit || !sheet.width || !sheet.height || item.w <= 0 ||
-            item.h <= 0)
+
+        if (!item.fit || !sheet.width || !sheet.height || item.w <= 0 || item.h <= 0) {
             return target.draw(sheet, item);
+        }
+
         auto fitted = item;
-        double w = item.sw < 0 ? sheet.width : item.sw,
-               h = item.sh < 0 ? sheet.height : item.sh;
-        if (w <= 0 || h <= 0)
+        double w = item.sw < 0 ? sheet.width : item.sw, h = item.sh < 0 ? sheet.height : item.sh;
+        if (w <= 0 || h <= 0) {
             return;
+        }
+
         auto scale = std::min(item.w * xs / w, item.h * ys / h);
         fitted.w = w * scale / xs;
         fitted.h = h * scale / ys;
@@ -81,37 +89,43 @@ bool PreviewRenderer::present(const Selection &skin,
     };
     for (const auto &item : skin.items()) {
         // Stage commands carry graph colors and sprite cells, not labels.
-        if (item.id == "@timing" || item.id == "@distribution" ||
-            item.id == "@gaugegraph" || item.id.starts_with("@lane:"))
+        if (item.id == "@timing" || item.id == "@distribution" || item.id == "@gaugegraph" ||
+            item.id.starts_with("@lane:")) {
             continue;
+        }
+
         if (item.id == "@notes") {
             for (auto &cell : skin.items()) {
-                if (!cell.id.starts_with("@lane:note") || cell.path.empty())
+                if (!cell.id.starts_with("@lane:note") || cell.path.empty()) {
                     continue;
-                auto lane = std::ranges::find(skin.items(),
-                                              "@lane:lane" + cell.id.substr(10),
+                }
+
+                auto lane = std::ranges::find(skin.items(), "@lane:lane" + cell.id.substr(10),
                                               &Element::id);
-                if (lane == skin.items().end())
+                if (lane == skin.items().end()) {
                     continue;
+                }
+
                 auto note = cell;
                 note.y += lane->h * (.12f + .09f * (cell.id.back() - '0'));
-                image(sheets.try_emplace(cell.path, cell.path).first->second,
-                      note);
+                image(sheets.try_emplace(cell.path, cell.path).first->second, note);
             }
             continue;
         }
+
         if (item.graph == 3) {
             static const skin::Sheet empty(0xff000000u);
             target.draw(empty, item);
         } else if (item.graph && skin.media()) {
             const auto &media = *skin.media();
-            if (item.graph == 1 && media.distribution)
+            if (item.graph == 1 && media.distribution) {
                 target.draw(*media.distribution, item);
+            }
+
             if (item.graph == 2 && media.tempo) {
                 int w = std::clamp(std::abs(item.w * xs), 1., 4096.);
                 int h = std::clamp(std::abs(item.h * ys), 2., 4096.);
-                if (tempo != media.tempo || graph.width != w ||
-                    graph.height != h) {
+                if (tempo != media.tempo || graph.width != w || graph.height != h) {
                     graph = media.tempo->raster(w, h);
                     tempo = media.tempo;
                 }
@@ -124,24 +138,26 @@ bool PreviewRenderer::present(const Selection &skin,
             target.draw(black, item);
         } else if (!item.path.empty()) {
             auto [it, added] = sheets.try_emplace(item.path, item.path);
-            if (added && it->second.pixels.empty())
-                std::fprintf(stderr, "Cannot load skin PNG: %s\n",
-                             item.path.c_str());
+            if (added && it->second.pixels.empty()) {
+                std::fprintf(stderr, "Cannot load skin PNG: %s\n", item.path.c_str());
+            }
             image(it->second, item);
         }
-        if (item.text.empty())
+
+        if (item.text.empty()) {
             continue;
+        }
+
         text.draw(item.text, item.style, target, item.clip);
     }
+
     if (rivals && !lines.front().empty()) {
         auto scale = std::min(width / 960., height / 540.);
         auto panel = target;
         panel.scaleX = panel.scaleY = scale;
         float top = height / scale;
-        panel.draw(
-            skin::Sheet(0xff000000 | prism::panel),
-            Element{
-                .x = 0, .y = top - 110, .w = 578, .h = 110, .sw = 1, .sh = 1});
+        panel.draw(skin::Sheet(0xff000000 | prism::panel),
+                   Element{.x = 0, .y = top - 110, .w = 578, .h = 110, .sw = 1, .sh = 1});
         auto label = [&](const std::string &value, float y, prism::Color c) {
             text.draw(value,
                       {.size = 32,
@@ -152,32 +168,42 @@ bool PreviewRenderer::present(const Selection &skin,
                       panel);
         };
         label(heading, 21, prism::focus);
-        for (size_t i = 0; i < lines.size(); i++)
+        for (size_t i = 0; i < lines.size(); i++) {
             label(lines[i], 41 + 20 * i, prism::text);
+        }
     }
-    if (!SDL_UpdateTexture(frame.get(), nullptr, surface->pixels,
-                           surface->pitch) ||
-        !SDL_RenderTexture(r, frame.get(), nullptr, nullptr))
+
+    if (!SDL_UpdateTexture(frame.get(), nullptr, surface->pixels, surface->pitch) ||
+        !SDL_RenderTexture(r, frame.get(), nullptr, nullptr)) {
         return false;
+    }
+
     if (!rivals && !lines.front().empty()) {
         SDL_FRect panel{0, 0, float(width), 92};
-        if (!SDL_SetRenderDrawColor(r, 10, 17, 34, 255) ||
-            !SDL_RenderFillRect(r, &panel) ||
-            !SDL_SetRenderDrawColor(r, 238, 244, 255, 255))
+        if (!SDL_SetRenderDrawColor(r, 10, 17, 34, 255) || !SDL_RenderFillRect(r, &panel) ||
+            !SDL_SetRenderDrawColor(r, 238, 244, 255, 255)) {
             return false;
-        if (!SDL_RenderDebugText(r, 16, 10, heading.c_str()))
+        }
+
+        if (!SDL_RenderDebugText(r, 16, 10, heading.c_str())) {
             return false;
-        for (size_t i = 0; i < lines.size(); i++)
-            if (!SDL_RenderDebugText(r, 16, 29 + i * 16, lines[i].c_str()))
+        }
+
+        for (size_t i = 0; i < lines.size(); i++) {
+            if (!SDL_RenderDebugText(r, 16, 29 + i * 16, lines[i].c_str())) {
                 return false;
+            }
+        }
     }
+
     if (!footer.empty()) {
         SDL_FRect bar{0, float(height - 22), float(width), 22};
-        if (!SDL_SetRenderDrawColor(r, 10, 17, 34, 255) ||
-            !SDL_RenderFillRect(r, &bar) ||
+        if (!SDL_SetRenderDrawColor(r, 10, 17, 34, 255) || !SDL_RenderFillRect(r, &bar) ||
             !SDL_SetRenderDrawColor(r, 238, 244, 255, 255) ||
-            !SDL_RenderDebugText(r, 16, height - 15, footer.c_str()))
+            !SDL_RenderDebugText(r, 16, height - 15, footer.c_str())) {
             return false;
+        }
     }
+
     return SDL_RenderPresent(r);
 }

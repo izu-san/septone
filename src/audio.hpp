@@ -9,18 +9,24 @@ namespace audio {
 constexpr unsigned pollDelayMs(bool active, bool autoplay, bool replay) {
     return active && !autoplay && !replay ? 1 : 2;
 }
+
 enum class Health { Starting, Live, Waiting, Stalled, Failed };
 
-inline Health health(bool failed, uint64_t stamp, uint64_t opened,
-                     uint64_t now) {
-    if (failed)
+inline Health health(bool failed, uint64_t stamp, uint64_t opened, uint64_t now) {
+    if (failed) {
         return Health::Failed;
+    }
+
     auto since = stamp ? stamp : opened;
     auto age = now > since ? now - since : 0;
-    if (age > 5000)
+    if (age > 5000) {
         return Health::Stalled;
-    if (!stamp)
+    }
+
+    if (!stamp) {
         return Health::Starting;
+    }
+
     return age > 500 ? Health::Waiting : Health::Live;
 }
 
@@ -56,8 +62,8 @@ struct Song {
 int64_t frame(int64_t us);
 Song prepare(const bms::Chart &, const std::filesystem::path &);
 std::array<int, 26> bindings(std::string_view);
-int64_t origin(int64_t nowUs, int64_t delay, unsigned num, unsigned den,
-               int64_t queued, int64_t submitted);
+int64_t origin(int64_t nowUs, int64_t delay, unsigned num, unsigned den, int64_t queued,
+               int64_t submitted);
 
 // One producer, one consumer. The producer never overwrites an unread slot.
 template <class T> class Ring {
@@ -67,8 +73,10 @@ template <class T> class Ring {
 public:
     bool push(T item) {
         auto i = tail.load(), next = (i + 1) % 257;
-        if (next == head)
+        if (next == head) {
             return false;
+        }
+
         data[i] = item;
         tail = next;
         return true;
@@ -79,14 +87,17 @@ public:
         return i == tail ? nullptr : &data[i];
     }
 
-    void pop() { head = (head + 1) % 257; }
+    void pop() {
+        head = (head + 1) % 257;
+    }
 
-    void discard() { head = tail.load(); }
+    void discard() {
+        head = tail.load();
+    }
 };
 
 static_assert(std::atomic<unsigned>::is_always_lock_free &&
-              std::atomic<int64_t>::is_always_lock_free &&
-              std::atomic<bool>::is_always_lock_free);
+              std::atomic<int64_t>::is_always_lock_free && std::atomic<bool>::is_always_lock_free);
 
 // The input thread owns events. The callback writes only mixed, indexed
 // by a published command. Read both arrays only after stopping playback.
@@ -136,20 +147,19 @@ struct LatencyTrace {
         ++blocks;
         if (formats) {
             auto &last = history[formats - 1];
-            if (last.numerator == num && last.denominator == den &&
-                last.streamRate == rate &&
-                std::max(last.maxFrames, frames) -
-                        std::min(last.frames, frames) <=
-                    1) {
+            if (last.numerator == num && last.denominator == den && last.streamRate == rate &&
+                std::max(last.maxFrames, frames) - std::min(last.frames, frames) <= 1) {
                 last.frames = std::min(last.frames, frames);
                 last.maxFrames = std::max(last.maxFrames, frames);
                 return;
             }
         }
+
         if (formats == history.size()) {
             formatOverflow = true;
             return;
         }
+
         history[formats++] = {blocks, num, den, frames, rate, frames};
     }
 
@@ -157,25 +167,27 @@ struct LatencyTrace {
     uint64_t lateAudition{}, lateEndpoint{}, lateBgm{};
     uint64_t deferredInput{}, deferredBgm{};
 
-    void finishInputBlock(unsigned consumed, int64_t lastFrame,
-                          std::optional<int64_t> nextFrame) {
-        if (consumed == 256 && nextFrame && *nextFrame <= lastFrame)
+    void finishInputBlock(unsigned consumed, int64_t lastFrame, std::optional<int64_t> nextFrame) {
+        if (consumed == 256 && nextFrame && *nextFrame <= lastFrame) {
             ++deferredInput;
+        }
     }
 
     int64_t measurementStart = 0;
     bool warming = true;
 
     void callback(int64_t now) {
-        if (!measurementStart)
+        if (!measurementStart) {
             measurementStart = now + 10000000;
+        }
         warming = now < measurementStart;
     }
 
     void skip() {
         ++skipped;
-        if (warming)
+        if (warming) {
             ++warmupSkips;
+        }
     }
 };
 
@@ -230,53 +242,59 @@ class Engine {
     void start(Clip, const Group *group = nullptr);
 
 public:
-    explicit Engine(const Song &s, bool autoplay = false,
-                    LatencyTrace *record = nullptr)
-        : song(s), trace(record), automatic(autoplay) {}
+    explicit Engine(const Song &s, bool autoplay = false, LatencyTrace *record = nullptr)
+        : song(s), trace(record), automatic(autoplay) {
+    }
 
     void inputStamp(LatencyTrace::Stamp value) {
-        if (trace)
+        if (trace) {
             stamp = value;
+        }
     }
 
     void beginCallback();
 
-    void blockFormat(unsigned num, unsigned den, unsigned frames,
-                     unsigned rate) {
-        if (trace)
+    void blockFormat(unsigned num, unsigned den, unsigned frames, unsigned rate) {
+        if (trace) {
             trace->format(num, den, frames, rate);
+        }
     }
 
     void skippedBuffer() {
-        if (trace)
+        if (trace) {
             trace->skip();
+        }
     }
 
     void beginAttack(int lane, int64_t capture);
 
-    void endAttack() { pending = 0; }
+    void endAttack() {
+        pending = 0;
+    }
 
-    void graphDelay(int64_t us) { graphDelayUs = us; }
+    void graphDelay(int64_t us) {
+        graphDelayUs = us;
+    }
 
     void speed(unsigned held) {
-        requestedStep = held & 1   ? 1
-                        : held & 2 ? 2
-                        : held & 4 ? 8
-                        : held & 8 ? 12
-                                   : 4;
+        requestedStep = held & 1 ? 1 : held & 2 ? 2 : held & 4 ? 8 : held & 8 ? 12 : 4;
     }
 
     std::atomic<bool> overloaded{};
     bool lost = false;
 
-    unsigned generation() const { return requested.load(); }
+    unsigned generation() const {
+        return requested.load();
+    }
 
-    bool active() const { return ready == requested.load(); }
+    bool active() const {
+        return ready == requested.load();
+    }
 
     int64_t songTime(int64_t now);
     void retry();
-    std::optional<int64_t> edge(int lane, bool up, int64_t captureUs,
-                                int offsetUs, bool audition = true);
+    std::optional<int64_t> edge(int lane, bool up, int64_t captureUs, int offsetUs,
+                                bool audition = true);
     void auditionKey(int lane, bool up, int64_t scheduled, int64_t time);
     void extra(int lane, bool mine, int64_t scheduled, int64_t time);
     void endpoint(int lane, bool up, int64_t scheduled, int64_t time,

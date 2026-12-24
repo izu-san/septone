@@ -11,7 +11,9 @@ struct LaneView {
         speed = 100; // HS in hundredths when unlocked.
     int bottom = 0;
 
-    int effectiveLift() const { return lifted ? std::min(lift, 900) : 0; }
+    int effectiveLift() const {
+        return lifted ? std::min(lift, 900) : 0;
+    }
 
     int coverLimit() const {
         // Reserve at least one tenth of the original lane above the line.

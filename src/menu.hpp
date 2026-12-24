@@ -25,22 +25,20 @@ inline int navigation(int action, bool folder) {
 
 // Signed skin event IDs. Negative events step backwards.
 inline int panelEvent(unsigned panel, int action) {
-    if (panel == 1 && (action == Scratch || action == SecondScratch))
+    if (panel == 1 && (action == Scratch || action == SecondScratch)) {
         return action == Scratch ? 77 : -77;
+    }
+
     constexpr int events[][7] = {{},
                                  {42, -42, 40, 0, 55, 0, 0},
                                  {301, 302, 303, 304, 305, 306, 307},
                                  {72, 78, 75, -59, -74, 59, 74}};
-    return panel <= 3 && action >= Key1 && action <= Key7
-               ? events[panel][action - Key1]
-               : 0;
+    return panel <= 3 && action >= Key1 && action <= Key7 ? events[panel][action - Key1] : 0;
 }
 
 inline void optionEvent(LaneView &v, bool &visible, int event, int step = 1) {
     int sign = event < 0 ? -1 : 1;
-    auto cycle = [sign](int n, int count) {
-        return (n + count + sign) % count;
-    };
+    auto cycle = [sign](int n, int count) { return (n + count + sign) % count; };
     switch (std::abs(event)) {
     case 40:
         v.gauge = cycle(v.gauge, 6);
@@ -60,6 +58,7 @@ inline void optionEvent(LaneView &v, bool &visible, int event, int step = 1) {
         visible = next == 0;
         break;
     }
+
     case 74:
         v.autoTiming = false;
         v.offset = std::clamp(v.offset + sign, -500, 500);
@@ -80,8 +79,9 @@ inline void optionEvent(LaneView &v, bool &visible, int event, int step = 1) {
         v.lifted = !v.lifted;
         break;
     default:
-        if (std::abs(event) >= 301 && std::abs(event) <= 307)
+        if (std::abs(event) >= 301 && std::abs(event) <= 307) {
             v.assist ^= 1 << (std::abs(event) - 301);
+        }
     }
 }
 
@@ -95,16 +95,21 @@ struct MenuRepeat {
     }
 
     void release(int source) {
-        if (owner == source)
+        if (owner == source) {
             *this = {};
+        }
     }
 
     int poll(uint64_t ms, bool duration) {
-        if (!delta || ms <= deadline)
+        if (!delta || ms <= deadline) {
             return 0;
+        }
+
         deadline = ms + 50;
-        if (duration && count < 51)
+        if (duration && count < 51) {
             ++count;
+        }
+
         return delta * (count > 50 ? 10 : 1);
     }
 };

@@ -13,7 +13,8 @@ struct Sheet {
     int width{}, height{};
     std::vector<uint32_t> pixels;
 
-    explicit Sheet(uint32_t color) : width(1), height(1), pixels{color} {}
+    explicit Sheet(uint32_t color) : width(1), height(1), pixels{color} {
+    }
 
     explicit Sheet(const std::string &path, size_t maxPixels = 8192u * 8192u);
 };

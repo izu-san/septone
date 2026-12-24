@@ -25,8 +25,8 @@ public:
     explicit PreviewRenderer(SDL_Surface &target);
     bool settingsScreen(const settings::Editor &);
     bool present(const Selection &skin, const history::Lines &lines = {},
-                 const std::string &heading = {},
-                 const std::string &footer = {}, bool rivals = false);
+                 const std::string &heading = {}, const std::string &footer = {},
+                 bool rivals = false);
 
 private:
     using Texture = std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)>;

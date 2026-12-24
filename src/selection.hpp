@@ -59,7 +59,9 @@ struct SkinFrame {
     // Fast playback can move the play origin before scene entry.
     bool shiftedPlay{};
 
-    bool playing() const { return shiftedPlay || play >= 0; }
+    bool playing() const {
+        return shiftedPlay || play >= 0;
+    }
 };
 
 struct Element {
@@ -72,8 +74,7 @@ struct Element {
     int angle{}, center{}, blend{};
     bool filter{};
     SDL_FRect clip{};
-    SDL_Color tint{255, 255, 255,
-                   255}; // Independent of the optional row label.
+    SDL_Color tint{255, 255, 255, 255}; // Independent of the optional row label.
     // Skin traces round the interpolated color. Vertex packing truncates it.
     std::optional<SDL_Color> vertex;
     int graph{};
@@ -171,8 +172,7 @@ struct SelectionStart {
 // One owner thread per VM. Items live until the next evaluation.
 class Selection {
 public:
-    explicit Selection(const std::filesystem::path &entry,
-                       const std::filesystem::path &tables = {},
+    explicit Selection(const std::filesystem::path &entry, const std::filesystem::path &tables = {},
                        ResultScores = {}, SelectionStart = {});
     ~Selection();
     SkinTiming timing;
@@ -197,7 +197,9 @@ public:
 
     std::optional<std::vector<Dispatch>> trace;
 
-    const auto &media() const { return displayed; }
+    const auto &media() const {
+        return displayed;
+    }
 
     std::vector<ConfirmedChart> neighbors;
     std::vector<BarSummary> summaries;
@@ -207,9 +209,8 @@ public:
     // A script failure is terminal. Discard the preview if move throws.
     void move(int step);
     enum class Navigation { None, Open, Back };
-    void sample(SkinFrame, int panel = 0, settings::LaneView = {},
-                bool visible = true, int step = 0,
-                Navigation navigation = Navigation::None);
+    void sample(SkinFrame, int panel = 0, settings::LaneView = {}, bool visible = true,
+                int step = 0, Navigation navigation = Navigation::None);
     static constexpr int OpenBar = 1, CloseBar = 2;
     int click(float x, float y, bool right = false);
     void panel(int number, const settings::LaneView &, bool bga);
@@ -219,33 +220,53 @@ public:
     void back();
     void save() const;
 
-    const auto &highlighted() const { return row; }
+    const auto &highlighted() const {
+        return row;
+    }
 
-    const auto &courseVersion() const { return courseId; }
+    const auto &courseVersion() const {
+        return courseId;
+    }
 
-    const auto &confirmedCourse() const { return selectedCourse; }
+    const auto &confirmedCourse() const {
+        return selectedCourse;
+    }
 
-    const auto &confirmed() const { return selectedChart; }
+    const auto &confirmed() const {
+        return selectedChart;
+    }
 
     bool visible(const std::string &id) const;
 
-    int folderDepth() const { return depth; }
+    int folderDepth() const {
+        return depth;
+    }
 
-    bool folder() const { return directory; }
+    bool folder() const {
+        return directory;
+    }
 
     const std::vector<std::string> &gameSheets() const;
 
-    const auto &items() const { return elements; }
+    const auto &items() const {
+        return elements;
+    }
 
-    const auto &title() const { return current; }
+    const auto &title() const {
+        return current;
+    }
 
-    float width() const { return w; }
+    float width() const {
+        return w;
+    }
 
-    float height() const { return h; }
+    float height() const {
+        return h;
+    }
 
 private:
-    void update(int step, const char *action, int panel = 0, float x = 0,
-                float y = 0, bool right = false, bool sampled = false);
+    void update(int step, const char *action, int panel = 0, float x = 0, float y = 0,
+                bool right = false, bool sampled = false);
     SkinFrame frame;
     std::optional<std::time_t> utcEpoch;
     std::vector<std::string> containerPaths;
@@ -263,6 +284,5 @@ private:
     int depth = 0;
     bool directory = false;
     float w, h;
-    std::chrono::steady_clock::time_point epoch =
-        std::chrono::steady_clock::now();
+    std::chrono::steady_clock::time_point epoch = std::chrono::steady_clock::now();
 };

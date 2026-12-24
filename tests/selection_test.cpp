@@ -28,9 +28,13 @@ protected:
         root = name;
     }
 
-    void TearDown() override { fs::remove_all(root); }
+    void TearDown() override {
+        fs::remove_all(root);
+    }
 
-    fs::path entry() const { return root / "preview.luaskin"; }
+    fs::path entry() const {
+        return root / "preview.luaskin";
+    }
 };
 
 TEST_F(SelectionTest, UnsortedClipFramesAndNumericAttributes) {
@@ -44,8 +48,8 @@ return {type=0,w=1920,h=1080,destination={
 )";
         testing::internal::CaptureStderr();
         Selection skin(file);
-        EXPECT_TRUE(testing::internal::GetCapturedStderr().contains(
-            "invalid filter for background"));
+        EXPECT_TRUE(
+            testing::internal::GetCapturedStderr().contains("invalid filter for background"));
         skin.sample({.us = 5000});
         ASSERT_TRUE(skin.visible("background"));
         const auto &item = skin.items().front();
@@ -82,12 +86,13 @@ text={{id="title",ref=12}},destination={{id="title",dst=box},
         EXPECT_EQ(cell->sw, 20);
         EXPECT_FALSE(skin.visible("absent"));
         std::vector<float> digits;
-        for (auto &item : skin.items())
+        for (auto &item : skin.items()) {
             if (item.id == "signed") {
                 EXPECT_EQ(item.sy, value < 0 ? 10 : 0);
                 EXPECT_EQ(item.x, 11 * (digits.size() + 1));
                 digits.push_back(item.sx);
             }
+        }
         EXPECT_EQ(digits, (std::vector<float>{110, 10, 20}));
     };
     check(15, 0, 0, 0, -12);
@@ -101,9 +106,11 @@ text={{id="title",ref=12}},destination={{id="title",dst=box},
     for (int panel : {1, 2, 3}) {
         skin.sample({.us = 100000}, panel);
         std::vector<float> cells;
-        for (auto &item : skin.items())
-            if (item.id == "signed")
+        for (auto &item : skin.items()) {
+            if (item.id == "signed") {
                 cells.push_back(item.sx);
+            }
+        }
         EXPECT_EQ(cells, (std::vector<float>{110, 0}));
     }
 }
@@ -128,10 +135,11 @@ return skin
             skin.sample({.us = ms * 1000});
             trace << loop << " " << ms << " ";
             auto it = std::ranges::find(skin.items(), id, &Element::id);
-            if (it == skin.items().end())
+            if (it == skin.items().end()) {
                 trace << "hidden";
-            else
+            } else {
                 trace << std::lround(it->x) << " " << int(it->style.color.a);
+            }
             trace << "\n";
         }
     }
@@ -147,26 +155,18 @@ text={{id="title",ref=12}},destination={
 {id="negative",dst=row.dst,draw=function() return value==-1 end},
 {id="button",dst=row.dst}}}
 )";
-        for (int side : {0, 1})
-            for (auto [x, y] : {std::pair{0, 0},
-                                {5, 10},
-                                {10, 20},
-                                {11, 22},
-                                {5, 0},
-                                {0, 15}}) {
+        for (int side : {0, 1}) {
+            for (auto [x, y] : {std::pair{0, 0}, {5, 10}, {10, 20}, {11, 22}, {5, 0}, {0, 15}}) {
                 Selection sample(entry());
                 sample.click(x, y, side);
-                trace << "click " << type << " " << side << " " << x << " " << y
-                      << " "
-                      << (int(sample.visible("title")) -
-                          int(sample.visible("negative")))
-                      << "\n";
+                trace << "click " << type << " " << side << " " << x << " " << y << " "
+                      << (int(sample.visible("title")) - int(sample.visible("negative"))) << "\n";
             }
+        }
     }
     std::ifstream expected(fs::path(REFERENCE_DIR) / "skin.txt");
     ASSERT_TRUE(expected);
-    EXPECT_EQ(trace.str(),
-              std::string(std::istreambuf_iterator<char>(expected), {}));
+    EXPECT_EQ(trace.str(), std::string(std::istreambuf_iterator<char>(expected), {}));
 }
 
 TEST_F(SelectionTest, SkinClock) {
@@ -337,8 +337,8 @@ TEST_F(SelectionTest, DecideComposition) {
 {"id":"name","timer":1,"dst":[{"x":10,"y":10,"w":30}]},
 {"id":"badge","op":[154],"dst":[{"x":2,"y":0,"w":10,"h":20}]}]})";
     Selection skin(file);
-    bms::Chart chart = bms::parse(
-        "#TITLE Long title\n#SUBTITLE Extra\n#BPM 120\n#00019:01\n", 0, true);
+    bms::Chart chart =
+        bms::parse("#TITLE Long title\n#SUBTITLE Extra\n#BPM 120\n#00019:01\n", 0, true);
     chart.difficulty = 4;
     skin.record.details.emplace(chart, false);
     skin.sample({.us = 700000});
@@ -377,15 +377,14 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
         auto chart = root / (std::string(title) + ".bms");
         std::ofstream(chart) << "#TITLE " << title << "\n#BPM 120\n#00019:01\n";
         std::string path;
-        for (unsigned char c : chart.string())
+        for (unsigned char c : chart.string()) {
             path += std::format("{:02x}", c);
+        }
         std::ofstream(file, std::ios::app)
-            << "Songs\t1\t" << title << "\t" << std::string(64, 'a') << "\t"
-            << path << "\n";
+            << "Songs\t1\t" << title << "\t" << std::string(64, 'a') << "\t" << path << "\n";
     }
     auto decide = root / "decide.json";
-    std::ofstream(decide)
-        << R"({"type":6,"w":1920,"h":1080,"input":700,"scene":3000,"fadeout":500,
+    std::ofstream(decide) << R"({"type":6,"w":1920,"h":1080,"input":700,"scene":3000,"fadeout":500,
 "text":[{"id":"title","ref":12,"size":40}],
 "destination":[{"id":"title","dst":[{"x":0,"y":70,"w":200}]}]})";
     Selection menu(entry(), file);
@@ -397,8 +396,7 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
         ASSERT_TRUE(menu.confirmed());
         auto row = *menu.confirmed();
         Selection scene(decide);
-        scene.record.details.emplace(bms::source(row.path).decode(0, true),
-                                     false);
+        scene.record.details.emplace(bms::source(row.path).decode(0, true), false);
         flow.begin(0);
         flow.timing = scene.timing;
         play::Snapshot s;
@@ -406,15 +404,15 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
 
         for (int ms : {0, 700, 701, 1201, 1202}) {
             s.skin.us = ms * 1000;
-            if (ms == 700)
-                flow.edge(s, cancel ? settings::Leave : settings::Start, true,
-                          false, 700000);
+            if (ms == 700) {
+                flow.edge(s, cancel ? settings::Leave : settings::Start, true, false, 700000);
+            }
             auto command = flow.advance(s, s.skin.us);
             if (ms == 1202) {
-                EXPECT_EQ(command,
-                          cancel ? play::Command::Leave : play::Command::Play);
+                EXPECT_EQ(command, cancel ? play::Command::Leave : play::Command::Play);
                 break;
             }
+
             EXPECT_EQ(command, play::Command::None);
             scene.sample(s.skin);
             ASSERT_EQ(scene.items().size(), 1u);
@@ -498,13 +496,8 @@ draw=function() return s.number(101)==4 and s.number(104)==2 and s.number(107)==
 )";
     Selection skin(file);
     EXPECT_FALSE(skin.visible("background"));
-    skin.sample({.us = 12000,
-                 .ready = 0,
-                 .play = 1000,
-                 .ex = 4,
-                 .combo = 2,
-                 .gauge = 80},
-                0, {.cover = 500, .lift = 200, .sudden = true, .lifted = true});
+    skin.sample({.us = 12000, .ready = 0, .play = 1000, .ex = 4, .combo = 2, .gauge = 80}, 0,
+                {.cover = 500, .lift = 200, .sudden = true, .lifted = true});
     ASSERT_TRUE(skin.visible("background"));
     EXPECT_EQ(skin.items()[0].y, -10);
     EXPECT_EQ(skin.items()[1].x, 20);
@@ -521,8 +514,9 @@ destination={{id="title",dst=row.dst,draw=function() return s.absent() end},
 )";
     testing::internal::CaptureStderr();
     Selection skin(entry());
-    for (int i = 0; i < 10; ++i)
+    for (int i = 0; i < 10; ++i) {
         skin.sample({.us = i * 1000});
+    }
     int action = skin.click(0, 0);
     auto log = testing::internal::GetCapturedStderr();
     EXPECT_EQ(action, 0);
@@ -573,8 +567,7 @@ end},{id="edge",loop=1,timer=10001,op={2},dst={{time=1,x=0,y=0,w=10,h=10}}},
     EXPECT_TRUE(skin.visible("edge"));
     testing::internal::CaptureStderr();
     skin.click(1, 1);
-    EXPECT_TRUE(
-        testing::internal::GetCapturedStderr().contains("recursion limit"));
+    EXPECT_TRUE(testing::internal::GetCapturedStderr().contains("recursion limit"));
     EXPECT_TRUE(skin.visible("title"));
 }
 
@@ -698,8 +691,7 @@ text={{id="title",ref=10}},destination={row}}
     }
     SDL_Event event{};
     event.type = SDL_EVENT_KEY_DOWN;
-    for (auto code :
-         {SDL_SCANCODE_F2, SDL_SCANCODE_DOWN, SDL_SCANCODE_ESCAPE}) {
+    for (auto code : {SDL_SCANCODE_F2, SDL_SCANCODE_DOWN, SDL_SCANCODE_ESCAPE}) {
         event.key.scancode = code;
         event.key.key = SDL_GetKeyFromScancode(code, SDL_KMOD_NONE, false);
         EXPECT_TRUE(SDL_PushEvent(&event));
@@ -723,8 +715,9 @@ text={{id="title",ref=10}},destination={row}}
 // Opt in locally with the original selection entry. Never ship the fixture.
 TEST(LocalSkin, PanelOptions) {
     const char *entry = std::getenv("SEPTONE_LUXE_FLAT");
-    if (!entry)
+    if (!entry) {
         GTEST_SKIP();
+    }
     Selection skin(entry);
     // Cover each enum and assist mask, plus numeric extremes. The panel
     // clock advances past the opening animation before examining cells.
@@ -750,8 +743,10 @@ TEST(LocalSkin, PanelOptions) {
             skin.sample({.us = time}, panel, v, i % 3 != 1);
             ASSERT_TRUE(skin.visible("chart_panel"));
             for (const auto &e : skin.items()) {
-                if (e.path.empty())
+                if (e.path.empty()) {
                     continue;
+                }
+
                 ASSERT_GE(e.sx, 0);
                 ASSERT_GE(e.sy, 0);
                 ASSERT_TRUE(e.sw == -1 || e.sw > 0);
@@ -766,8 +761,9 @@ TEST(LocalSkin, PanelOptions) {
 
 TEST_F(SelectionTest, LuxeFlatPlayOptions) {
     const char *entryPoint = std::getenv("SEPTONE_LUXE_FLAT");
-    if (!entryPoint)
+    if (!entryPoint) {
         GTEST_SKIP();
+    }
     Selection skin(entryPoint);
     auto file = root / "settings.conf";
     settings::Editor editor(file);
@@ -776,6 +772,7 @@ TEST_F(SelectionTest, LuxeFlatPlayOptions) {
         skin.sample({.us = time}, 3, editor.active.view, editor.active.visible);
         time += 600000;
     };
+
     auto apply = [&](int event) {
         auto view = editor.active.view;
         bool visible = editor.active.visible;
@@ -788,8 +785,7 @@ TEST_F(SelectionTest, LuxeFlatPlayOptions) {
     for (int action : {330, 331, 341}) {
         auto button = std::ranges::find(skin.items(), action, &Element::action);
         ASSERT_NE(button, skin.items().end());
-        int event =
-            skin.click(button->x + button->w / 2, button->y + button->h / 2);
+        int event = skin.click(button->x + button->w / 2, button->y + button->h / 2);
         ASSERT_EQ(event, action);
         apply(event);
     }
@@ -810,8 +806,9 @@ TEST_F(SelectionTest, LuxeFlatPlayOptions) {
 
 TEST(LocalSkin, LuxeFlat) {
     const char *entry = std::getenv("SEPTONE_LUXE_FLAT");
-    if (!entry)
+    if (!entry) {
         GTEST_SKIP();
+    }
     Selection skin(entry);
     EXPECT_TRUE(skin.visible("chart_panel"));
     auto original = skin.title();
@@ -823,12 +820,10 @@ TEST(LocalSkin, LuxeFlat) {
     EXPECT_TRUE(skin.visible("default_playerdata_state_clear"));
     EXPECT_TRUE(skin.visible("default_playerdata_miss_count"));
     EXPECT_TRUE(skin.visible("default_playerdata_score_count"));
-    auto random = std::ranges::find(
-        skin.items(), "default_stateplayoption_option_random", &Element::id);
+    auto random =
+        std::ranges::find(skin.items(), "default_stateplayoption_option_random", &Element::id);
     ASSERT_NE(random, skin.items().end());
-    EXPECT_EQ(std::abs(skin.click(random->x + random->w / 2,
-                                  random->y + random->h / 2)),
-              42);
+    EXPECT_EQ(std::abs(skin.click(random->x + random->w / 2, random->y + random->h / 2)), 42);
     skin.sample({.us = 0}, 1, {.mode = 2});
     skin.sample({.us = 1000000}, 1, {.mode = 2});
     EXPECT_TRUE(skin.visible("default_optionpanel_option_random"));
@@ -840,11 +835,9 @@ TEST(LocalSkin, LuxeFlat) {
     skin.sample({.us = 1300000}, 3, {.mode = 2});
     EXPECT_TRUE(skin.visible("default_liftcover_button"));
     EXPECT_TRUE(skin.visible("default_optionpanel_duration_green"));
-    auto button = std::ranges::find(skin.items(), "default_liftcover_button",
-                                    &Element::id);
+    auto button = std::ranges::find(skin.items(), "default_liftcover_button", &Element::id);
     ASSERT_NE(button, skin.items().end());
-    EXPECT_EQ(skin.click(button->x + button->w / 2, button->y + button->h / 2),
-              331);
+    EXPECT_EQ(skin.click(button->x + button->w / 2, button->y + button->h / 2), 331);
     skin.move(0);
     EXPECT_EQ(skin.title(), original);
     EXPECT_FALSE(skin.visible("default_liftcover_button"));
@@ -852,18 +845,21 @@ TEST(LocalSkin, LuxeFlat) {
         std::vector<uint32_t> pixels(960 * 540);
         TextRenderer text;
         std::string title;
-        for (int i = 0; i < 10; ++i)
+        for (int i = 0; i < 10; ++i) {
             title += "A1+\u65e5\u304b\u306a";
+        }
         int checked = 0;
         for (const auto &item : skin.items()) {
-            if (item.id != "default_info_title" && !item.selected)
+            if (item.id != "default_info_title" && !item.selected) {
                 continue;
+            }
+
             auto style = item.style;
             EXPECT_EQ(style.overflow, 1);
             auto draw = [&] {
-                return text.draw(title, style,
-                                 {pixels.data(), 960, 540, 960,
-                                  960 / skin.width(), 540 / skin.height()});
+                return text.draw(
+                    title, style,
+                    {pixels.data(), 960, 540, 960, 960 / skin.width(), 540 / skin.height()});
             };
             EXPECT_FLOAT_EQ(draw().width, style.box.w);
             style.overflow = 0;
@@ -876,12 +872,10 @@ TEST(LocalSkin, LuxeFlat) {
     EXPECT_FALSE(skin.visible("score_detail_window"));
     EXPECT_FALSE(skin.visible("chart_count_panel"));
     ASSERT_TRUE(SDL_Init(SDL_INIT_VIDEO));
-    for (auto title :
-         {"Afterglow \u5915", "Favorites \u661f", "First Light \u671d"}) {
+    for (auto title : {"Afterglow \u5915", "Favorites \u661f", "First Light \u671d"}) {
         SDL_Event event{};
         event.type = SDL_EVENT_KEY_DOWN;
-        for (auto key :
-             {SDL_SCANCODE_F2, SDL_SCANCODE_DOWN, SDL_SCANCODE_ESCAPE}) {
+        for (auto key : {SDL_SCANCODE_F2, SDL_SCANCODE_DOWN, SDL_SCANCODE_ESCAPE}) {
             event.key.scancode = key;
             EXPECT_TRUE(SDL_PushEvent(&event));
         }
@@ -898,10 +892,12 @@ TEST(LocalSkin, LuxeFlat) {
         EXPECT_EQ(skin.visible("chart_count_panel"), folder);
         bool renderedTitle = false, selectedRow = false;
         for (const auto &item : skin.items()) {
-            if (item.id == "default_info_title" && item.text == title)
+            if (item.id == "default_info_title" && item.text == title) {
                 renderedTitle = true;
-            if (item.selected && item.text == title && !item.path.empty())
+            }
+            if (item.selected && item.text == title && !item.path.empty()) {
                 selectedRow = true;
+            }
         }
         EXPECT_TRUE(renderedTitle);
         EXPECT_TRUE(selectedRow);
@@ -947,44 +943,37 @@ TEST(Text, SmallPunctuationAtHalfScale) {
     for (auto label : {"A", ".", "!"}) {
         pixels.fill(0);
         text.draw(label, style, target);
-        EXPECT_TRUE(std::ranges::any_of(pixels, [](auto p) { return p & 255; }))
-            << label;
+        EXPECT_TRUE(std::ranges::any_of(pixels, [](auto p) { return p & 255; })) << label;
     }
 }
 
 TEST(Text, LayoutAndPixels) {
     std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> surface(
-        SDL_CreateSurface(400, 100, SDL_PIXELFORMAT_XRGB8888),
-        SDL_DestroySurface);
+        SDL_CreateSurface(400, 100, SDL_PIXELFORMAT_XRGB8888), SDL_DestroySurface);
     ASSERT_TRUE(surface);
     TextRenderer text;
-    skin::Target target{static_cast<uint32_t *>(surface->pixels),
-                        400,
-                        100,
-                        surface->pitch / 4,
-                        1,
-                        1};
-    TextStyle style{"/missing.ttf",   32, 0, 0, {255, 0, 0, 255},
-                    {200, 30, 50, 40}};
+    skin::Target target{
+        static_cast<uint32_t *>(surface->pixels), 400, 100, surface->pitch / 4, 1, 1};
+    TextStyle style{"/missing.ttf", 32, 0, 0, {255, 0, 0, 255}, {200, 30, 50, 40}};
     auto draw = [&](std::string s = "A1+\u65e5\u304b\u306a") {
         return text.draw(s, style, target);
     };
     auto full = draw();
     if (full.boxes && !std::getenv("GITHUB_ACTIONS") &&
         !fs::exists("/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc") &&
-        !fs::exists("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"))
+        !fs::exists("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc")) {
         GTEST_SKIP() << "Install Noto Sans CJK JP for mixed-script checks";
+    }
     EXPECT_EQ(full.glyphs, 6);
     EXPECT_EQ(full.boxes, 0);
     EXPECT_GT(full.width, 50);
     EXPECT_EQ(full.left, 200);
     EXPECT_EQ(text.cachedGlyphs(), 6);
     int ink = 0;
-    for (int y = 0; y < 100; ++y)
+    for (int y = 0; y < 100; ++y) {
         for (int x = 0; x < 400; ++x) {
             Uint8 r, g, b, a;
-            ASSERT_TRUE(
-                SDL_ReadSurfacePixel(surface.get(), x, y, &r, &g, &b, &a));
+            ASSERT_TRUE(SDL_ReadSurfacePixel(surface.get(), x, y, &r, &g, &b, &a));
             if (r) {
                 EXPECT_EQ(g + b, 0);
                 EXPECT_GE(x, 200);
@@ -993,12 +982,12 @@ TEST(Text, LayoutAndPixels) {
                 ++ink;
             }
         }
+    }
     EXPECT_GT(ink, 100);
     style.align = 1;
     style.overflow = 1;
     EXPECT_FLOAT_EQ(draw().left, 175);
-    EXPECT_FLOAT_EQ(draw("A1+\u65e5\u304b\u306aA1+\u65e5\u304b\u306a").width,
-                    50);
+    EXPECT_FLOAT_EQ(draw("A1+\u65e5\u304b\u306aA1+\u65e5\u304b\u306a").width, 50);
     EXPECT_EQ(text.cachedGlyphs(), 6);
     style.align = 2;
     style.overflow = 2;
@@ -1019,8 +1008,10 @@ TEST(Text, LayoutAndPixels) {
     style.box.h = 40;
     for (auto path : {"/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
                       "/usr/share/fonts/TTF/DejaVuSans.ttf"}) {
-        if (!fs::exists(path))
+        if (!fs::exists(path)) {
             continue;
+        }
+
         style.font = path;
         auto count = text.cachedGlyphs();
         auto mixed = draw("A\u304b\U0010ffff");
@@ -1029,6 +1020,7 @@ TEST(Text, LayoutAndPixels) {
         EXPECT_EQ(text.cachedGlyphs(), count + 1);
         return;
     }
+
     ASSERT_FALSE(std::getenv("GITHUB_ACTIONS")) << "CI requires DejaVu Sans";
     GTEST_SKIP() << "Install DejaVu Sans for mixed-face checks";
 }
@@ -1041,13 +1033,13 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
 )";
     auto file = root / "tables";
     std::string path;
-    for (unsigned char c : entry().string())
+    for (unsigned char c : entry().string()) {
         path += std::format("{:02x}", c);
-    std::ofstream(file)
-        << "Old\t0\tOne\t0123456789abcdef0123456789abcdef\t" << path
-        << "\nNew\t0\tTwo\t0123456789abcdef0123456789abcdef\t" << path
-        << "\nNew\t0\t[Missing] Three\t0123456789abcdef0123456789abcdef\t"
-        << path << "\n";
+    }
+    std::ofstream(file) << "Old\t0\tOne\t0123456789abcdef0123456789abcdef\t" << path
+                        << "\nNew\t0\tTwo\t0123456789abcdef0123456789abcdef\t" << path
+                        << "\nNew\t0\t[Missing] Three\t0123456789abcdef0123456789abcdef\t" << path
+                        << "\n";
     Selection skin(entry(), file);
     EXPECT_EQ(skin.title(), "Old");
     skin.move(-1);
@@ -1063,8 +1055,7 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
     EXPECT_EQ(skin.title(), "New");
     const std::string suffix = "\t0123456789abcdef0123456789abcdef\t-";
     for (const auto &bad : std::vector<std::string>{
-             "invalid", "A\tB\tC\n", "A\tB\tC" + suffix + "\r\n",
-             "A\tB\t\xff" + suffix + "\n",
+             "invalid", "A\tB\tC\n", "A\tB\tC" + suffix + "\r\n", "A\tB\t\xff" + suffix + "\n",
              "A\tB\t" + std::string(503, 'c') + suffix + "\n",
              "A\tB\t" + std::string(513, 'c') + suffix + "\n"}) {
         std::ofstream(file) << bad;
@@ -1075,8 +1066,9 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
 TEST(LocalSkin, SpTables) {
     const char *entry = std::getenv("SEPTONE_LUXE_FLAT");
     const char *tables = std::getenv("SEPTONE_SP_TABLES");
-    if (!entry || !tables)
+    if (!entry || !tables) {
         GTEST_SKIP();
+    }
     Selection skin(entry, tables);
     // Resume may start at a chart or level. Navigate to the table list without
     // touching the player's cursor and verify a full cycle from that table.
@@ -1085,8 +1077,7 @@ TEST(LocalSkin, SpTables) {
     const auto firstTable = skin.title();
     auto center = std::ranges::find(skin.items(), true, &Element::selected);
     ASSERT_NE(center, skin.items().end());
-    ASSERT_EQ(skin.click(center->x + center->w / 2, center->y + center->h / 2),
-              1);
+    ASSERT_EQ(skin.click(center->x + center->w / 2, center->y + center->h / 2), 1);
     for (int i = 0; i < 16; ++i) {
         auto table = skin.title();
         EXPECT_FALSE(skin.visible("chart_panel"));
@@ -1106,7 +1097,8 @@ TEST(LocalSkin, SpTables) {
 TEST_F(SelectionTest, ConfirmAndRestore) {
     std::ofstream(entry()) << R"(
 local row={dst={{x=0,y=0,w=40,h=10}}}
-return {type=5,w=100,h=100,songlist={center=0,clickable={0,1},liston={row},listoff={row,{dst={{x=0,y=20,w=40,h=10}}}}},
+return {type=5,w=100,h=100,songlist={center=0,clickable={0,1},liston={row},
+    listoff={row,{dst={{x=0,y=20,w=40,h=10}}}}},
 text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
 )";
     const auto file = root / "tables.tsv";
@@ -1208,8 +1200,7 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
     const auto prefix = "Second\t2\tLong\t" + hash + "\t2f";
     std::ofstream(file) << prefix << std::string(8188, 'a') << '\n';
     EXPECT_NO_THROW(Selection(entry(), file));
-    for (auto bad :
-         {std::string(8190, 'a'), std::string("a"), std::string("00")}) {
+    for (const auto &bad : {std::string(8190, 'a'), std::string("a"), std::string("00")}) {
         std::ofstream(file) << prefix << bad << '\n';
         EXPECT_THROW(Selection(entry(), file), std::runtime_error);
     }
@@ -1229,8 +1220,7 @@ for _,ref in ipairs({101,170,176,177}) do
 end
 return skin
 )";
-    EXPECT_THROW(Selection(file, {}, {23, 0}, {.folderDepth = 1}),
-                 std::invalid_argument);
+    EXPECT_THROW(Selection(file, {}, {23, 0}, {.folderDepth = 1}), std::invalid_argument);
     Selection first(file, {}, {23, 0});
     ASSERT_EQ(first.items().size(), 12u);
     EXPECT_EQ(first.items()[7].sx, 5);
@@ -1304,12 +1294,11 @@ destination={{id="list",dst=row.dst},{id="title",dst=row.dst},
 )";
     auto file = root / "table";
     std::string path;
-    for (unsigned char c : entry().string())
+    for (unsigned char c : entry().string()) {
         path += std::format("{:02x}", c);
-    std::ofstream(file)
-        << "Pack\tLevel\tOne\t0123456789abcdef0123456789abcdef\t" << path
-        << "\nPack\tLevel\tTwo\t0123456789abcdef0123456789abcdef\t" << path
-        << "\n";
+    }
+    std::ofstream(file) << "Pack\tLevel\tOne\t0123456789abcdef0123456789abcdef\t" << path
+                        << "\nPack\tLevel\tTwo\t0123456789abcdef0123456789abcdef\t" << path << "\n";
     Selection skin(entry(), file);
     EXPECT_TRUE(skin.visible("table"));
     skin.open();
@@ -1337,23 +1326,19 @@ image={{id="hover"}},destination={{id="list",dst=row.dst},{id="title",dst=row.ds
 )";
     auto file = root / "songs";
     auto chart = root / "example.bms";
-    std::ofstream(chart)
-        << "#STAGEFILE cover.png\n#PLAYLEVEL 7\n#DIFFICULTY 3\n"
-        << std::ifstream(fs::path(REFERENCE_DIR) / "taps.bms").rdbuf();
+    std::ofstream(chart) << "#STAGEFILE cover.png\n#PLAYLEVEL 7\n#DIFFICULTY 3\n"
+                         << std::ifstream(fs::path(REFERENCE_DIR) / "taps.bms").rdbuf();
     auto *cover = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 2, 2);
-    auto saved =
-        cairo_surface_write_to_png(cover, (root / "cover.png").c_str());
+    auto saved = cairo_surface_write_to_png(cover, (root / "cover.png").c_str());
     cairo_surface_destroy(cover);
     ASSERT_EQ(saved, CAIRO_STATUS_SUCCESS);
     std::string encoded;
-    for (unsigned char c : chart.string())
+    for (unsigned char c : chart.string()) {
         encoded += std::format("{:02x}", c);
-    std::string digest =
-        "02b7f1f2e07f4d9d8aec40c2b80bde7b184743b75a824b621b57425e7d163358";
-    std::ofstream(file) << "Pack\tLevel\tTrack\t" << digest << "\t" << encoded
-                        << "\n"
-                        << "Pack\tLevel\tAbsent\t" << std::string(64, 'b')
-                        << "\t-\n";
+    }
+    std::string digest = "02b7f1f2e07f4d9d8aec40c2b80bde7b184743b75a824b621b57425e7d163358";
+    std::ofstream(file) << "Pack\tLevel\tTrack\t" << digest << "\t" << encoded << "\n"
+                        << "Pack\tLevel\tAbsent\t" << std::string(64, 'b') << "\t-\n";
     Selection skin(entry(), file, {}, {.folderDepth = 2});
     MenuRecords records;
     auto poll = [&] {
@@ -1366,8 +1351,7 @@ image={{id="hover"}},destination={{id="list",dst=row.dst},{id="title",dst=row.ds
     poll();
     EXPECT_FALSE(skin.highlighted());
     ASSERT_EQ(skin.neighbors.size(), 1);
-    for (auto until =
-             std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    for (auto until = std::chrono::steady_clock::now() + std::chrono::seconds(3);
          skin.summaries.empty() && std::chrono::steady_clock::now() < until;) {
         poll();
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -1377,8 +1361,7 @@ image={{id="hover"}},destination={{id="list",dst=row.dst},{id="title",dst=row.ds
     EXPECT_FALSE(skin.record.details);
     EXPECT_FALSE(skin.visible("-100"));
     skin.move(-1);
-    for (auto until =
-             std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    for (auto until = std::chrono::steady_clock::now() + std::chrono::seconds(3);
          !skin.record.details && std::chrono::steady_clock::now() < until;) {
         poll();
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -1412,8 +1395,7 @@ image={{id="hover"}},destination={{id="list",dst=row.dst},{id="title",dst=row.ds
     ASSERT_TRUE(SDL_SaveBMP(bitmap, (root / "cover.bmp").c_str()));
     SDL_DestroySurface(bitmap);
     skin.move(-1);
-    for (auto until =
-             std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    for (auto until = std::chrono::steady_clock::now() + std::chrono::seconds(3);
          !skin.record.details && std::chrono::steady_clock::now() < until;) {
         poll();
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -1426,8 +1408,9 @@ TEST(LocalSkin, SelectedChartDetails) {
     auto entry = std::getenv("SEPTONE_LUXE_FLAT");
     auto path = std::getenv("SEPTONE_PLAY_CHART");
     auto digest = std::getenv("SEPTONE_PLAY_DIGEST");
-    if (!entry || !path || !digest)
+    if (!entry || !path || !digest) {
         GTEST_SKIP();
+    }
     MenuRecords records;
     for (int i = 0; i < 3000 && !records.current.details; i++) {
         records.poll(ConfirmedChart{path, digest}, ":memory:");
@@ -1442,9 +1425,8 @@ TEST(LocalSkin, SelectedChartDetails) {
     EXPECT_TRUE(skin.visible("totalnote_count"));
     EXPECT_TRUE(skin.visible("default_info_notes_graph"));
     EXPECT_EQ(skin.visible("-100"), bool(skin.record.details->stage));
-    settings::Frame frame(
-        SDL_CreateSurface(2560, 1440, SDL_PIXELFORMAT_XRGB8888),
-        SDL_DestroySurface);
+    settings::Frame frame(SDL_CreateSurface(2560, 1440, SDL_PIXELFORMAT_XRGB8888),
+                          SDL_DestroySurface);
     ASSERT_TRUE(frame);
     PreviewRenderer renderer(*frame);
     EXPECT_TRUE(renderer.present(skin));
@@ -1461,21 +1443,22 @@ imageset={{id="bars",images={"song","folder","table","grade","missing","command"
 text={{id="title",ref=10},{id="artist",ref=16},{id="old"},{id="fresh"}},
 destination={{id="list",dst=row.dst},{id="title",dst=row.dst},{id="artist",dst=row.dst}}}
 )";
-    std::ofstream(root / "songs")
-        << "Group\tLevel\tOne\t0123456789abcdef0123456789abcdef\t-\nGroup\tLevel\tTwo\t0123456789abcdef0123456789abcdef\t-\nTable\tSolo\tSingle\t0123456789abcdef0123456789abcdef\t-\n";
+    std::ofstream(root / "songs") << "Group\tLevel\tOne\t0123456789abcdef0123456789abcdef\t-\n"
+                                     "Group\tLevel\tTwo\t0123456789abcdef0123456789abcdef\t-\n"
+                                     "Table\tSolo\tSingle\t0123456789abcdef0123456789abcdef\t-\n";
     auto details = [](std::string fields) {
-        return SongDetails(
-            bms::parse("#BPM 120\n#00019:01\n" + fields, 0, true));
+        return SongDetails(bms::parse("#BPM 120\n#00019:01\n" + fields, 0, true));
     };
-    for (int rank = 0; rank < 5; ++rank)
+    for (int rank = 0; rank < 5; ++rank) {
         EXPECT_EQ(details("#RANK " + std::to_string(rank) + "\n").rank, rank);
+    }
     EXPECT_EQ(details("#DEFEXRANK 100\n").rank, 2);
     auto first = details("#PLAYLEVEL 3\n#ARTIST One\n");
     auto second = details("#PLAYLEVEL 9\n#ARTIST Two\n#SUBTITLE [ANOTHER]\n");
     EXPECT_EQ(second.difficulty, 4);
-    Selection skin(entry(), root / "songs", {},
-                   {.catalog = {{first, true}, {second, false}, {first, false}},
-                    .containerPaths = {"Group"}});
+    Selection skin(
+        entry(), root / "songs", {},
+        {.catalog = {{first, true}, {second, false}, {first, false}}, .containerPaths = {"Group"}});
     EXPECT_TRUE(skin.visible("command"));
     EXPECT_TRUE(skin.visible("table"));
     skin.open();
@@ -1508,18 +1491,17 @@ text={{id="title",ref=12}},destination={{id="list",dst=row.dst},{id="title",dst=
     auto chart = root / "changed.bms";
     std::ofstream(chart) << "changed";
     std::string encoded;
-    for (unsigned char c : chart.string())
+    for (unsigned char c : chart.string()) {
         encoded += std::format("{:02x}", c);
+    }
     auto file = root / "table";
-    std::ofstream(file) << "Set\tLevel\tAbsent\t" << std::string(64, 'a')
-                        << "\t-\n"
-                        << "Set\tLevel\tPresent\t" << std::string(64, 'b')
-                        << "\t" << encoded << "\n";
+    std::ofstream(file) << "Set\tLevel\tAbsent\t" << std::string(64, 'a') << "\t-\n"
+                        << "Set\tLevel\tPresent\t" << std::string(64, 'b') << "\t" << encoded
+                        << "\n";
     Selection skin(entry(), file, {}, {.folderDepth = 2});
     MenuRecords records;
     auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
-    while (skin.summaries.empty() &&
-           std::chrono::steady_clock::now() < deadline) {
+    while (skin.summaries.empty() && std::chrono::steady_clock::now() < deadline) {
         records.updateBars(skin, root / "db");
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
@@ -1543,8 +1525,7 @@ TEST(Details, RejectInvalidTempoBeforeGraphGeneration) {
 }
 
 TEST(Details, HoldSpansSecondsAndTempoChangesAfterTheLeadIn) {
-    SongDetails song(
-        bms::load(fs::path(REFERENCE_DIR) / "frames/variation.bms", 42, true));
+    SongDetails song(bms::load(fs::path(REFERENCE_DIR) / "frames/variation.bms", 42, true));
     EXPECT_EQ(song.seconds, 5);
     EXPECT_EQ(song.peak, 3);
     EXPECT_EQ(song.ending, 2);
@@ -1565,9 +1546,8 @@ destination={{id="list",dst=row.dst},{id="title",dst=row.dst}}}
 )";
     auto file = root / "songs";
     auto digest = std::string(64, 'a');
-    std::ofstream(file) << "Pack\tLevel\tFirst\t" << digest
-                        << "\t2f61\nPack\tLevel\tSecond\t" << digest
-                        << "\t2f62\n";
+    std::ofstream(file) << "Pack\tLevel\tFirst\t" << digest << "\t2f61\nPack\tLevel\tSecond\t"
+                        << digest << "\t2f62\n";
     Selection skin(entry(), file, {}, {.folderDepth = 1});
     EXPECT_FALSE(skin.visible("status"));
     skin.summaries = {{{"/a", digest}, 5, 0, 0, true}};
@@ -1602,8 +1582,7 @@ return skin
 )";
     Selection skin(entry());
     skin.trace.emplace();
-    skin.record.details.emplace(
-        bms::load(fs::path(REFERENCE_DIR) / "taps.bms", 42, true));
+    skin.record.details.emplace(bms::load(fs::path(REFERENCE_DIR) / "taps.bms", 42, true));
     auto check = [&](int score, int notes, int whole, int fraction, int rank) {
         skin.record.ex = score;
         skin.record.details->notes = notes;
@@ -1611,8 +1590,9 @@ return skin
         ASSERT_EQ(skin.trace->size(), 3);
         EXPECT_EQ(skin.trace->at(1).value, std::to_string(whole));
         EXPECT_EQ(skin.trace->at(2).value, std::to_string(fraction));
-        for (int i = 200; i <= 207; ++i)
+        for (int i = 200; i <= 207; ++i) {
             EXPECT_EQ(skin.visible("rank" + std::to_string(i)), i == rank);
+        }
     };
     check(29, 50, 29, 0, 206);
     check(14, 9, 77, 77, 201);
@@ -1622,20 +1602,20 @@ return skin
     auto blank = [](Selection &scene) {
         EXPECT_FALSE(scene.visible("102"));
         EXPECT_FALSE(scene.visible("103"));
-        for (int i = 200; i <= 207; ++i)
+        for (int i = 200; i <= 207; ++i) {
             EXPECT_FALSE(scene.visible("rank" + std::to_string(i)));
+        }
     };
     auto details = *skin.record.details;
     skin.record.details->notes = 0;
     skin.move(0);
     blank(skin);
     auto file = root / "catalog";
-    std::ofstream(file)
-        << "Pack\tLevel\tRated\t0123456789abcdef0123456789abcdef\t-\nPack\tLevel\tUnplayed\t0123456789abcdef0123456789abcdef\t-\nPack\tLevel\tAbsent\t0123456789abcdef0123456789abcdef\t-\n";
-    Selection indexed(
-        entry(), file, {},
-        {.folderDepth = 2,
-         .catalog = {{details, false, {.ex = 16}}, {details}, {}}});
+    std::ofstream(file) << "Pack\tLevel\tRated\t0123456789abcdef0123456789abcdef\t-\n"
+                           "Pack\tLevel\tUnplayed\t0123456789abcdef0123456789abcdef\t-\n"
+                           "Pack\tLevel\tAbsent\t0123456789abcdef0123456789abcdef\t-\n";
+    Selection indexed(entry(), file, {},
+                      {.folderDepth = 2, .catalog = {{details, false, {.ex = 16}}, {details}, {}}});
     EXPECT_TRUE(indexed.visible("rank200"));
     EXPECT_TRUE(indexed.visible("102"));
     indexed.move(1);
@@ -1649,8 +1629,9 @@ TEST(Sprites, ClippedDiagonal) {
     skin::Sheet atlas(0u);
     atlas.width = 1920;
     atlas.pixels.clear();
-    for (int i = 0; i < atlas.width; i++)
+    for (int i = 0; i < atlas.width; i++) {
         atlas.pixels.push_back(0xff000000u | i);
+    }
     std::vector<uint32_t> pixels(2560 * 1440);
     skin::Target target{pixels.data(), 2560, 1440, 2560, 4. / 3, 4. / 3};
     Element image{};
@@ -1679,8 +1660,7 @@ return {w=1920,h=1080,destination={
 )";
         Selection skin(file);
         skin.sample({.us = 19000, .fade = 18000});
-        ASSERT_EQ(skin.items().size(),
-                  file.filename() == "result.luaskin" ? 4u : 3u);
+        ASSERT_EQ(skin.items().size(), file.filename() == "result.luaskin" ? 4u : 3u);
         EXPECT_EQ(skin.items()[1].id, "front");
         skin.sample({.us = 20000});
         EXPECT_FALSE(skin.visible("front"));
@@ -1726,8 +1706,7 @@ return {w=1920,h=1080,source={{id=1,path="sheet.png"}},
  destination={{id="notes"},{id="shade",dst={{x=70,y=840,w=60,h=800}}}}}
 )";
     Selection scene(file);
-    scene.sample({}, 0,
-                 {.cover = 500, .lift = 250, .sudden = true, .lifted = true});
+    scene.sample({}, 0, {.cover = 500, .lift = 250, .sudden = true, .lifted = true});
     auto &items = scene.items();
     ASSERT_EQ(items.size(), 7u);
     EXPECT_EQ(items.front().id, "@notes");
@@ -1747,7 +1726,8 @@ local r={{x=0,y=0,w=1,h=1}}
 return {w=1920,h=1080,destination={
 {id="combo",op={331},dst=r},{id="rank",op={335},dst=r},
 {id="prior",op={324},dst=r},
-{id="delta",draw=function() return state.number(173)==5 and state.number(174)==6 and state.number(175)==1 end,dst=r}}}
+{id="delta",draw=function() return state.number(173)==5
+    and state.number(174)==6 and state.number(175)==1 end,dst=r}}}
 )";
     Selection improved(file, {}, {.ex = 12, .bestEx = 8, .bestCombo = 5});
     improved.sample({.notes = 8, .maxCombo = 6});
@@ -1766,7 +1746,8 @@ TEST_F(SelectionTest, ReplayButton) {
 local row={id="row",dst={{x=0,y=0,w=10,h=10}}}
 return {type=5,w=100,h=100,songlist={center=0,liston={row},listoff={row}},
 image={{id="row"},{id="button",act=317}},
-text={{id="title",ref=12}},destination={{id="title",dst=row.dst},{id="button",dst={{x=40,y=40,w=10,h=10}}}}}
+text={{id="title",ref=12}},destination={{id="title",dst=row.dst},{id="button",
+    dst={{x=40,y=40,w=10,h=10}}}}}
 )";
     Selection skin(entry());
     EXPECT_EQ(skin.click(45, 45), 317);
@@ -1815,8 +1796,10 @@ TEST_F(SelectionTest, CoverNumbers) {
 local s=require("main_state")
 local r={{x=0,y=0,w=1,h=1}}
 return {w=1920,h=1080,destination={
-{id="both",draw=function() return s.number(14)==800 and s.number(314)==500 and s.number(316)==400 end,dst=r},
-{id="off",draw=function() return s.number(14)==999 and s.number(314)==0 and s.number(316)==0 end,dst=r}}}
+{id="both",draw=function() return s.number(14)==800 and s.number(314)==500
+    and s.number(316)==400 end,dst=r},
+{id="off",draw=function() return s.number(14)==999 and s.number(314)==0
+    and s.number(316)==0 end,dst=r}}}
 )";
     Selection skin(file);
     settings::LaneView v{.cover = 999, .lift = 500, .lifted = true};
@@ -1870,15 +1853,13 @@ return s
     skin.sample({.us = 1000}, 1);
     EXPECT_FALSE(skin.visible("label0"));
     EXPECT_TRUE(skin.visible("name"));
-    std::vector<std::string> labels{
-        "RANK A-",  "RANK A",    "RANK A+",    "RANK AA-",  "RANK AA",
-        "RANK AA+", "RANK AAA-", "RANK AAA",   "RANK AAA+", "RANK MAX-",
-        "MAX",      "NEXT RANK", "RIVAL Pulse"};
+    std::vector<std::string> labels{"RANK A-",  "RANK A",    "RANK A+",    "RANK AA-",  "RANK AA",
+                                    "RANK AA+", "RANK AAA-", "RANK AAA",   "RANK AAA+", "RANK MAX-",
+                                    "MAX",      "NEXT RANK", "RIVAL Pulse"};
     for (int i = 0; i < 13; i++) {
         skin.sample({.us = 301000 + i}, 1);
         for (int j = -10; j <= 10; j++) {
-            auto it = std::ranges::find(
-                skin.items(), "label" + std::to_string(j), &Element::id);
+            auto it = std::ranges::find(skin.items(), "label" + std::to_string(j), &Element::id);
             ASSERT_NE(it, skin.items().end()) << i << " " << j;
             EXPECT_EQ(it->text, labels[(10 + i + j) % 13]);
         }

@@ -10,7 +10,7 @@ Follow the [development workflow](docs/development/workflow.md) to specify behav
 
 ## Make a change
 
-[Enable local formatting checks](docs/development/coding-standards.md#local-c-formatting) before editing C++ files.
+[Enable local formatting and lint checks](docs/development/coding-standards.md#local-c-formatting) before editing C++ files.
 
 1. Branch from an up-to-date `main`. Use a short lowercase kebab-case name such as `feat/2-skin-loader`. Include the issue number when available.
 2. Use one of `feat`, `fix`, `refactor`, `perf`, `docs`, `test`, `chore` or `ci` as the branch prefix and Conventional Commit type. For example, use `feat: load the song selection skin` for the pull request title.

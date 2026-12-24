@@ -12,8 +12,7 @@
 namespace {
 using namespace rivals;
 const bms::ChartRules normal{.rank = 100, .total = 300};
-const std::vector<Bot> bots{
-    {"Ahead", 1}, {"Scratch", 1, 3, -2}, {"LN", 1, -2, 3}};
+const std::vector<Bot> bots{{"Ahead", 1}, {"Scratch", 1, 3, -2}, {"LN", 1, -2, 3}};
 
 struct Rivals : testing::Test {
     char temp[64] = "/tmp/rivals-XXXXXX";
@@ -28,12 +27,11 @@ struct Rivals : testing::Test {
         std::filesystem::remove_all(path.parent_path());
     }
 
-    void play(std::string id, int ex, int maximum = 1000,
-              bms::ChartRules rules = normal, int gauge = 2, int shift = 0,
-              bool assist = false, scoring::Lamp lamp = scoring::Lamp::Normal) {
-        auto r =
-            history::finish(id, 0, 0, bms::layout(bms::Mode::Normal, 0), false,
-                            {.lamp = lamp}, rules, gauge, shift, assist);
+    void play(std::string id, int ex, int maximum = 1000, bms::ChartRules rules = normal,
+              int gauge = 2, int shift = 0, bool assist = false,
+              scoring::Lamp lamp = scoring::Lamp::Normal) {
+        auto r = history::finish(id, 0, 0, bms::layout(bms::Mode::Normal, 0), false, {.lamp = lamp},
+                                 rules, gauge, shift, assist);
         r.ex = ex;
         r.counts = {ex / 2, ex % 2, maximum / 2 - ex / 2 - ex % 2, 0, 0, 7};
         r.bp = 7;
@@ -47,16 +45,15 @@ struct Rivals : testing::Test {
         chart.notes.clear();
         for (int i = 0; i < count; i++) {
             bms::Note n{.lane = i < scratches ? 7 : 0};
-            if (i < holds)
+            if (i < holds) {
                 n.end.emplace();
+            }
             chart.notes.push_back(n);
         }
     }
 
-    Estimate estimate(std::vector<Level> levels = {}, int gauge = 2,
-                      int shift = 0) {
-        return Generation(path, levels, 70, bots)
-            .targets("a", chart, gauge, shift);
+    Estimate estimate(std::vector<Level> levels = {}, int gauge = 2, int shift = 0) {
+        return Generation(path, levels, 70, bots).targets("a", chart, gauge, shift);
     }
 };
 
@@ -67,19 +64,14 @@ TEST_F(Rivals, ProvisionalAndSpecialties) {
     auto t = gen.targets("a", chart);
     EXPECT_EQ(t.label(), "Provisional target");
     EXPECT_FALSE(std::filesystem::exists(path));
-    EXPECT_EQ(t.targets,
-              (std::vector<Target>{
-                  {"Ahead", 1620}, {"Scratch", 1680}, {"LN", 1580}}));
+    EXPECT_EQ(t.targets, (std::vector<Target>{{"Ahead", 1620}, {"Scratch", 1680}, {"LN", 1580}}));
     heads(1000, 0, 100);
     level["b"] = {0.1, 0};
     EXPECT_EQ(Generation(path, {level}, 80, bots).targets("a", chart).targets,
-              (std::vector<Target>{
-                  {"Ahead", 1620}, {"Scratch", 1580}, {"LN", 1680}}));
+              (std::vector<Target>{{"Ahead", 1620}, {"Scratch", 1580}, {"LN", 1680}}));
     heads(1000, 50, 100);
     level["c"] = {0, 0};
-    EXPECT_EQ(
-        Generation(path, {level}, 80, bots).targets("a", chart).targets[1].ex,
-        1610);
+    EXPECT_EQ(Generation(path, {level}, 80, bots).targets("a", chart).targets[1].ex, 1610);
     EXPECT_EQ(estimate().targets[1].ex, 1420);
 }
 
@@ -92,14 +84,16 @@ TEST_F(Rivals, NormalizationAndPriority) {
     EXPECT_EQ(estimate({level}).baseline, 80);
     play("d", 0);
     EXPECT_EQ(estimate({other, level}).baseline, 0);
-    for (int i = 0; i < 6; ++i)
+    for (int i = 0; i < 6; ++i) {
         play("b", 600);
+    }
     EXPECT_EQ(estimate({level, other}).baseline, 70);
     play("a", 1000);
     Generation frozen(path, {level}, 0, bots);
     EXPECT_EQ(frozen.targets("a", chart).baseline, 76);
-    for (int ex : {100, 200, 300, 400, 500})
+    for (int ex : {100, 200, 300, 400, 500}) {
         play("a", ex);
+    }
     EXPECT_EQ(frozen.targets("a", chart).baseline, 76);
     EXPECT_EQ(estimate({level}).baseline, 30);
     EXPECT_EQ(estimate().baseline, 30);
@@ -125,8 +119,9 @@ TEST_F(Rivals, Eligibility) {
     play("a", 800, 1000, normal, 2, 0, true, scoring::Lamp::Failed);
     play("a", 900, 1000, {.rank = 75, .total = 300});
     play("b", 900, 1000, {.rank = 100, .total = 300, .cn = true});
-    for (int g : {3, 4, 5})
+    for (int g : {3, 4, 5}) {
         play("b", 300, 1000, normal, g, 0, false, scoring::Lamp::Failed);
+    }
     EXPECT_TRUE(estimate({level}).provisional);
     play("b", 200, 1000, normal, 3, 1, false, scoring::Lamp::Failed);
     EXPECT_EQ(estimate({level}).baseline, 20);
@@ -140,29 +135,21 @@ TEST_F(Rivals, Eligibility) {
 
 TEST_F(Rivals, Bounds) {
     heads(50);
-    auto scores = Generation(path, {}, 57.5,
-                             {{"Half", 0},
-                              {"Below", -0.001},
-                              {"Above", 0.001},
-                              {"Low", -100},
-                              {"High", 100}})
-                      .targets("a", chart);
-    EXPECT_EQ(scores.targets, (std::vector<Target>{{"Half", 58},
-                                                   {"Below", 57},
-                                                   {"Above", 58},
-                                                   {"Low", 0},
-                                                   {"High", 100}}));
+    auto scores =
+        Generation(path, {}, 57.5,
+                   {{"Half", 0}, {"Below", -0.001}, {"Above", 0.001}, {"Low", -100}, {"High", 100}})
+            .targets("a", chart);
+    EXPECT_EQ(scores.targets,
+              (std::vector<Target>{
+                  {"Half", 58}, {"Below", 57}, {"Above", 58}, {"Low", 0}, {"High", 100}}));
     EXPECT_THROW(Generation(path, {}, NAN, bots), std::invalid_argument);
-    EXPECT_THROW(Generation(path, {}, 0, {{"Bad", INFINITY}}),
-                 std::invalid_argument);
+    EXPECT_THROW(Generation(path, {}, 0, {{"Bad", INFINITY}}), std::invalid_argument);
     heads(0);
     EXPECT_THROW(estimate(), std::invalid_argument);
     heads(1, 1, 1);
     chart.notes.front().type = bms::Hold::CN;
     chart.rules.cn = true;
-    EXPECT_EQ(
-        Generation(path, {}, 100, bots).targets("a", chart).targets.front().ex,
-        4);
+    EXPECT_EQ(Generation(path, {}, 100, bots).targets("a", chart).targets.front().ex, 4);
 }
 
 TEST_F(Rivals, RefreshFailureAndIncompleteRows) {
@@ -171,17 +158,14 @@ TEST_F(Rivals, RefreshFailureAndIncompleteRows) {
     Generation frozen(path, {}, 70, bots);
     sqlite3 *db = nullptr;
     ASSERT_EQ(sqlite3_open(path.c_str(), &db), SQLITE_OK);
-    std::unique_ptr<sqlite3, decltype(&sqlite3_close)> connection(
-        db, sqlite3_close);
-    ASSERT_EQ(sqlite3_exec(db, "BEGIN EXCLUSIVE", nullptr, nullptr, nullptr),
-              SQLITE_OK);
+    std::unique_ptr<sqlite3, decltype(&sqlite3_close)> connection(db, sqlite3_close);
+    ASSERT_EQ(sqlite3_exec(db, "BEGIN EXCLUSIVE", nullptr, nullptr, nullptr), SQLITE_OK);
     EXPECT_THROW(frozen = Generation(path, {}, 70, bots), std::runtime_error);
-    ASSERT_EQ(sqlite3_exec(db, "ROLLBACK; UPDATE attempts SET completed=0",
-                           nullptr, nullptr, nullptr),
-              SQLITE_OK);
+    ASSERT_EQ(
+        sqlite3_exec(db, "ROLLBACK; UPDATE attempts SET completed=0", nullptr, nullptr, nullptr),
+        SQLITE_OK);
     EXPECT_TRUE(estimate().provisional);
-    ASSERT_EQ(sqlite3_exec(db, "UPDATE attempts SET completed=1,ex=-1", nullptr,
-                           nullptr, nullptr),
+    ASSERT_EQ(sqlite3_exec(db, "UPDATE attempts SET completed=1,ex=-1", nullptr, nullptr, nullptr),
               SQLITE_OK);
     EXPECT_THROW(frozen = Generation(path, {}, 70, bots), std::runtime_error);
     EXPECT_EQ(frozen.targets("a", chart).baseline, 80);
@@ -204,8 +188,9 @@ TEST_F(Rivals, PeerMedianAndHoldFamily) {
 TEST_F(Rivals, LocalChart) {
     auto file = std::getenv("SEPTONE_PLAY_CHART");
     auto digest = std::getenv("SEPTONE_PLAY_DIGEST");
-    if (!file || !digest)
+    if (!file || !digest) {
         GTEST_SKIP();
+    }
     auto source = bms::source(file);
     auto id = history::identity(source.bytes, digest);
     auto local = source.decode(0, true);
@@ -233,8 +218,7 @@ TEST_F(Rivals, FrozenMatch) {
     match.early = true;
     EXPECT_EQ(match.report(711), "Ahead 710 EX   Early exit +1");
     match.early = false;
-    auto r = history::finish("a", 0, 0, bms::layout(bms::Mode::Normal, 0),
-                             false, {}, normal);
+    auto r = history::finish("a", 0, 0, bms::layout(bms::Mode::Normal, 0), false, {}, normal);
     r.counts[2] = 500;
     history::save(path, r);
     history::saveMatch(path, r, match);
@@ -254,13 +238,11 @@ TEST_F(Rivals, LockedExits) {
     EXPECT_TRUE(history::lastMatch(path, "a").empty());
     sqlite3 *db{};
     ASSERT_EQ(sqlite3_open(path.c_str(), &db), SQLITE_OK);
-    ASSERT_EQ(sqlite3_exec(db, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr),
-              SQLITE_OK);
+    ASSERT_EQ(sqlite3_exec(db, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr), SQLITE_OK);
     Menu menu(path, {});
     auto &queue = menu.writes;
     for (int i = 0; i < 4; i++) {
-        auto r = history::finish("a", 0, 0, bms::layout(bms::Mode::Normal, 0),
-                                 false, {}, normal);
+        auto r = history::finish("a", 0, 0, bms::layout(bms::Mode::Normal, 0), false, {}, normal);
         r.ex = i;
         queue.submit(path, r, {"Bot", 2, "params", i < 3});
     }
@@ -278,9 +260,7 @@ TEST_F(Rivals, LockedExits) {
     EXPECT_EQ(history::read(path, "a").plays, 1);
     ASSERT_EQ(sqlite3_open(path.c_str(), &db), SQLITE_OK);
     sqlite3_stmt *s{};
-    ASSERT_EQ(
-        sqlite3_prepare_v2(db, "SELECT count(*) FROM matches", -1, &s, nullptr),
-        SQLITE_OK);
+    ASSERT_EQ(sqlite3_prepare_v2(db, "SELECT count(*) FROM matches", -1, &s, nullptr), SQLITE_OK);
     ASSERT_EQ(sqlite3_step(s), SQLITE_ROW);
     EXPECT_EQ(sqlite3_column_int(s, 0), 4);
     sqlite3_finalize(s);
@@ -290,8 +270,7 @@ TEST_F(Rivals, LockedExits) {
 TEST_F(Rivals, FirstExitAndConflict) {
     history::Matches queue;
     history::Match match{"Bot", 2, "params", true};
-    auto r = history::finish("a", 0, 0, bms::layout(bms::Mode::Normal, 0),
-                             false, {}, normal);
+    auto r = history::finish("a", 0, 0, bms::layout(bms::Mode::Normal, 0), false, {}, normal);
     queue.submit(path, r, match);
     EXPECT_EQ(history::lastMatch(path, "a"), "Bot 2 EX   Early exit -2");
     EXPECT_EQ(history::read(path, "a").plays, 0);
@@ -318,13 +297,15 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
     auto add = [&](std::string title) {
         auto p = root / (title + ".bms");
         std::string data = "#TITLE " + title + "\n#BPM 120\n#00119:";
-        for (int i = 0; i < 100; i++)
+        for (int i = 0; i < 100; i++) {
             data += "01";
+        }
         data += "\n";
         std::ofstream(p) << data;
         std::string encoded;
-        for (unsigned char c : p.string())
+        for (unsigned char c : p.string()) {
             encoded += std::format("{:02x}", c);
+        }
         auto id = history::sha256(data);
         std::ofstream(table, std::ios::app)
             << "Table\t1\t" << title << "\t" << id << "\t" << encoded << "\n";
@@ -339,8 +320,10 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
     auto wait = [&](Menu &menu) {
         for (int i = 0; i < 500; i++) {
             menu.update(skin, {});
-            if (skin.rival && !menu.lines[3].starts_with("Loading"))
+            if (skin.rival && !menu.lines[3].starts_with("Loading")) {
                 break;
+            }
+
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
         }
         EXPECT_TRUE(skin.rival) << menu.lines[2] << menu.lines[3];
@@ -351,8 +334,10 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
     auto choose = [&](Menu &m) {
         for (int i = 0; i < 500; i++) {
             m.update(skin, {});
-            if (skin.rivalsAvailable)
+            if (skin.rivalsAvailable) {
                 break;
+            }
+
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
         }
         EXPECT_TRUE(skin.rivalsAvailable);
@@ -406,8 +391,7 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
     EXPECT_EQ(confirmed.front().target, 142);
     EXPECT_EQ(confirmed.front().name, "Pulse");
     EXPECT_EQ(rotation.front().target, 142);
-    auto r = history::finish(id, 0, 0, bms::layout(bms::Mode::Normal, 0), false,
-                             {}, normal);
+    auto r = history::finish(id, 0, 0, bms::layout(bms::Mode::Normal, 0), false, {}, normal);
     history::saveMatch(path, r, frozen);
     Menu restart(path, table);
     choose(restart);
@@ -448,8 +432,10 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
     history::Lines lines;
     for (int i = 0; i < 500; i++) {
         broken.update(skin, {});
-        if (broken.overlay(heading, lines) && lines[0].contains("failed"))
+        if (broken.overlay(heading, lines) && lines[0].contains("failed")) {
             break;
+        }
+
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
     EXPECT_FALSE(skin.rival);
@@ -470,8 +456,10 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
     restart.press(9, false);
     for (int i = 0; i < 500; i++) {
         restart.update(skin, {});
-        if (!restart.overlay(heading, lines))
+        if (!restart.overlay(heading, lines)) {
             break;
+        }
+
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
     EXPECT_FALSE(restart.overlay(heading, lines));
@@ -486,8 +474,7 @@ TEST_F(Rivals, StableRotation) {
     auto one = Generation(path, {}, 50, {{"Only"}}).rotation("a", chart);
     ASSERT_EQ(one.size(), 1);
     EXPECT_EQ(one.front().target, 5);
-    Generation generation(path, {}, 50,
-                          {{"High", 20}, {"First", 1}, {"Second", -1}});
+    Generation generation(path, {}, 50, {{"High", 20}, {"First", 1}, {"Second", -1}});
     auto frozen = generation.rotation("a", chart);
     ASSERT_EQ(frozen.size(), 3);
     EXPECT_EQ(frozen[0].name, "First");

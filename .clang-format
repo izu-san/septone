@@ -7,3 +7,13 @@ SortUsingDeclarations: Never
 FixNamespaceComments: false
 ReflowComments: Never
 BreakStringLiterals: false
+UseTab: Never
+ColumnLimit: 100
+BreakBeforeBraces: Attach
+InsertBraces: true
+ContinuationIndentWidth: 4
+NamespaceIndentation: None
+MaxEmptyLinesToKeep: 1
+AllowShortFunctionsOnASingleLine: None
+PointerAlignment: Right
+ReferenceAlignment: Pointer

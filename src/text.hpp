@@ -22,8 +22,8 @@ class TextRenderer {
 public:
     TextRenderer();
     ~TextRenderer();
-    TextMetrics draw(const std::string &text, const TextStyle &style,
-                     skin::Target target, SDL_FRect clip = {});
+    TextMetrics draw(const std::string &text, const TextStyle &style, skin::Target target,
+                     SDL_FRect clip = {});
     size_t cachedGlyphs() const;
 
 private:

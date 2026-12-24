@@ -30,11 +30,10 @@ TEST(Gpu, SkinCompositing) {
     skin::Target cpu{expected.data(), 8, 8, 8, 8. / 1920, 8. / 1080, true};
     auto target = cpu;
     target.gpu = &gpu;
-    for (int blend : {0, 2, 3, 4, 9})
-        for (bool filter : {false, true})
+    for (int blend : {0, 2, 3, 4, 9}) {
+        for (bool filter : {false, true}) {
             for (unsigned alpha : {0, 1, 127, 128, 254, 255}) {
-                src.pixels = {alpha << 24 | 0xff7711, 0x00abcdef, 0x89aa2255,
-                              0xff555555};
+                src.pixels = {alpha << 24 | 0xff7711, 0x00abcdef, 0x89aa2255, 0xff555555};
                 gpu.begin();
                 expected.fill(0);
                 for (auto t : {cpu, target}) {
@@ -50,13 +49,15 @@ TEST(Gpu, SkinCompositing) {
                     t.draw(src, e);
                 }
                 auto actual = gpu.read();
-                for (size_t i = 0; i < 64; i++)
-                    for (int bit : {0, 8, 16})
-                        ASSERT_NEAR((actual[i] >> bit) & 255,
-                                    (expected[i] >> bit) & 255, 1)
-                            << blend << " " << filter << " " << alpha << " "
-                            << i;
+                for (size_t i = 0; i < 64; i++) {
+                    for (int bit : {0, 8, 16}) {
+                        ASSERT_NEAR((actual[i] >> bit) & 255, (expected[i] >> bit) & 255, 1)
+                            << blend << " " << filter << " " << alpha << " " << i;
+                    }
+                }
             }
+        }
+    }
 }
 
 TEST(Gpu, PremultipliedVideo) {
@@ -72,8 +73,9 @@ TEST(Gpu, PremultipliedVideo) {
 
 // Run only under a private X server. Default CI exercises pbuffers.
 TEST(Gpu, Window) {
-    if (!std::getenv("SEPTONE_TEST_X11"))
+    if (!std::getenv("SEPTONE_TEST_X11")) {
         GTEST_SKIP();
+    }
     ASSERT_TRUE(SDL_Init(SDL_INIT_VIDEO)) << SDL_GetError();
     auto window = SDL_CreateWindow("GPU lifecycle", 960, 540, 0);
     ASSERT_NE(window, nullptr);
@@ -105,8 +107,7 @@ TEST(Gpu, Window) {
 
 TEST(Gpu, ResizedViewport) {
     skin::Gpu gpu(0, 16, 15);
-    skin::Target target{nullptr,    16,         15,   16,
-                        16. / 1920, 15. / 1080, true, &gpu};
+    skin::Target target{nullptr, 16, 15, 16, 16. / 1920, 15. / 1080, true, &gpu};
     skin::Sheet red(0xffff0000);
     Element q{};
     q.w = 1920;
@@ -116,8 +117,9 @@ TEST(Gpu, ResizedViewport) {
     gpu.begin();
     target.draw(red, q, false, nullptr);
     auto pixels = gpu.read();
-    for (int y = 0; y < 15; ++y)
-        for (int x = 0; x < 16; ++x)
-            EXPECT_EQ(pixels[y * 16 + x] & 0xffffff,
-                      y < 3 || y >= 12 ? 0 : 0xff0000);
+    for (int y = 0; y < 15; ++y) {
+        for (int x = 0; x < 16; ++x) {
+            EXPECT_EQ(pixels[y * 16 + x] & 0xffffff, y < 3 || y >= 12 ? 0 : 0xff0000);
+        }
+    }
 }

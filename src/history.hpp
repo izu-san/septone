@@ -5,8 +5,7 @@
 #include <functional>
 
 namespace history {
-void saveCourse(const std::filesystem::path &, const std::string &,
-                const std::string &);
+void saveCourse(const std::filesystem::path &, const std::string &, const std::string &);
 
 struct Timing {
     int64_t combo{}, early{}, late{}, seconds{};
@@ -29,8 +28,7 @@ struct Record {
     bool operator==(const Record &) const = default;
 };
 
-std::string competitiveKey(const bms::ChartRules &, int gauge, int shift,
-                           int bottom);
+std::string competitiveKey(const bms::ChartRules &, int gauge, int shift, int bottom);
 // Completed regular plays, newest first. The record is borrowed during the
 // call.
 void visitCompetitive(const std::filesystem::path &,
@@ -56,13 +54,11 @@ std::string conditions(const bms::ChartRules &);
 std::string sha256(std::string_view);
 std::string identity(std::string_view bytes, const std::string &expected);
 std::filesystem::path database();
-Record finish(std::string chart, uint32_t seed, int mode, bms::Mapping mapping,
-              bool loss, const scoring::Result &, const bms::ChartRules &,
-              int gauge = 2, int shift = 0, bool assisted = false,
-              size_t heads = 0, int bottom = 0);
+Record finish(std::string chart, uint32_t seed, int mode, bms::Mapping mapping, bool loss,
+              const scoring::Result &, const bms::ChartRules &, int gauge = 2, int shift = 0,
+              bool assisted = false, size_t heads = 0, int bottom = 0);
 Summary save(const std::filesystem::path &, const Record &);
-Summary read(const std::filesystem::path &, const std::string &chart,
-             bool competitive = false);
+Summary read(const std::filesystem::path &, const std::string &chart, bool competitive = false);
 
 struct Match {
     std::string name;
@@ -74,15 +70,16 @@ struct Match {
 
 void saveMatch(const std::filesystem::path &, const Record &, const Match &);
 std::string lastMatch(const std::filesystem::path &, const std::string &);
-std::optional<int> bestFor(const std::filesystem::path &, const std::string &,
-                           const std::string &);
+std::optional<int> bestFor(const std::filesystem::path &, const std::string &, const std::string &);
 
 class Matches {
     using Entry = std::pair<Record, Match>;
     std::deque<Entry> queue, conflicts;
 
 public:
-    bool pending() const { return !queue.empty() || !conflicts.empty(); }
+    bool pending() const {
+        return !queue.empty() || !conflicts.empty();
+    }
 
     void submit(const std::filesystem::path &, const Record &, const Match &);
     void retry(const std::filesystem::path &);

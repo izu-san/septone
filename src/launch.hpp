@@ -43,8 +43,7 @@ struct Setup {
     int row = 0;
     std::string protection;
     std::string error;
-    std::unique_ptr<Selection> prepare(const std::filesystem::path &,
-                                       const Profile &, bool commit);
+    std::unique_ptr<Selection> prepare(const std::filesystem::path &, const Profile &, bool commit);
     void render(SDL_Surface *, TextRenderer &) const;
     Action handle(const SDL_Event &);
 

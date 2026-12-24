@@ -7,7 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
-GOOD = "void f() {\n    f();\n    f();\n}\n\nvoid g() {}\n"
+GOOD = "void f() {\n    f();\n    f();\n}\n\nvoid g() {\n}\n"
 
 
 def check(repo):
@@ -28,11 +28,20 @@ def check(repo):
     git("config", "core.hooksPath", str(ROOT / ".githooks"))
     style = repo / ".clang-format"
     style.write_bytes((ROOT / style.name).read_bytes())
+    lint = repo / ".clang-tidy"
+    lint.write_bytes((ROOT / lint.name).read_bytes())
     source = repo / "two words.cpp"
     ignore = repo / ".clang-format-ignore"
-    for bad in (GOOD.replace("    ", "  "), GOOD.replace("\n\n", "\n")):
+    for bad in (
+        GOOD.replace("    ", "  "),
+        GOOD.replace("\n\n", "\n"),
+        "void f(bool b) {\n    if (b)\n        return;\n}\n",
+        "void g() {}\n",
+        "// " + "x" * 98 + "\n",
+        "//\tinvalid\n",
+    ):
         source.write_text(bad)
-        git("add", ".clang-format", source.name)
+        git("add", ".clang-format", ".clang-tidy", source.name)
         ignore.write_text("*\n")
         source.write_text(GOOD)
         git("commit", "-m", "bad", error=b"two words.cpp")
@@ -46,7 +55,16 @@ def check(repo):
     for tool in ("git", "python3"):
         (tools / tool).symlink_to(shutil.which(tool))
     git("commit", "-m", "missing", error=b"clang-format", env={**config, "PATH": str(tools)})
+    (tools / "clang-format").symlink_to(shutil.which("clang-format"))
+    git("commit", "-m", "missing", error=b"clang-tidy", env={**config, "PATH": str(tools)})
     shutil.rmtree(tools)
+
+    source.write_text("int *p = 0;\n")
+    git("add", source.name)
+    source.write_text(GOOD)
+    lint.write_text("Checks: '-*,bugprone-unused-raii'\n")
+    git("commit", "-m", "lint", error=b"modernize-use-nullptr")
+    git("add", source.name)
 
     style.write_text("invalid: true")
     source.write_text("unstaged")
@@ -54,6 +72,26 @@ def check(repo):
     assert source.read_text() == "unstaged"
     git("add", ".clang-format")
     git("hook", "run", "pre-merge-commit", error=b"invalid")
+    git("restore", "--source=HEAD", "--staged", "--worktree", ".")
+    orphan = repo / "orphan.hpp"
+    orphan.write_text("#pragma once\nint *p = 0;\n")
+    git("add", orphan.name)
+    orphan.write_text("#pragma once\nint *p = nullptr;\n")
+    git("commit", "-m", "header", error=b"modernize-use-nullptr")
+    git("add", orphan.name)
+    orphan.write_text("broken")
+    source.write_text('#include "orphan.hpp"\n\n' + GOOD)
+    git("commit", "-m", "staged header")
+    git("restore", orphan.name)
+    git("commit", "-m", "include", "--", source.name)
+    git("rm", orphan.name)
+    git("commit", "-m", "deleted header", error=b"file not found")
+    git("restore", "--source=HEAD", "--staged", "--worktree", ".")
+    lint.write_text("Checks: '-*,unknown-check-name'\n")
+    git("commit", "-am", "unknown", error=b"unknown-check-name")
+    git("restore", "--source=HEAD", "--staged", "--worktree", ".")
+    lint.write_text("Checks: '-*,bugprone-unused-raii'\n")
+    git("commit", "-am", "incomplete", error=b"required checks")
     git("restore", "--source=HEAD", "--staged", "--worktree", ".")
     # Model a commit imported from a branch without the hooks.
     source.write_text(GOOD.replace("\n\n", "\n"))

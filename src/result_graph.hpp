@@ -11,7 +11,6 @@ class ResultGraphs {
 
 public:
     void gauge(const skin::Target &, Element, const Snapshot &);
-    void draw(const skin::Target &, Element, const Timeline &,
-              const Snapshot &);
+    void draw(const skin::Target &, Element, const Timeline &, const Snapshot &);
 };
 } // namespace play
