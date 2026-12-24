@@ -9,6 +9,7 @@
 #include <gtest/gtest.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#include <system_error>
 #include <thread>
 #include <unistd.h>
 
@@ -96,12 +97,24 @@ TEST_F(Storage, SettingsEditorPreservesExternalEdit) {
     const auto file = root / "settings.conf";
     settings::save(file, {});
     settings::Editor editor(file);
+    const auto saved = contents(file);
     auto changed = editor.active;
     changed.volume = 40;
     settings::save(file, changed);
     editor.remember({}, !editor.active.visible);
     EXPECT_EQ(settings::Editor(file).active, changed);
-    EXPECT_TRUE(editor.footer().contains("Could not save"));
+    EXPECT_TRUE(editor.footer().contains("restart"));
+
+    editor.press(SDL_SCANCODE_F2);
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        editor.press(SDL_SCANCODE_F10);
+        EXPECT_TRUE(editor.status().contains("restart"));
+        EXPECT_EQ(settings::Editor(file).active, changed);
+    }
+
+    std::ofstream(file) << saved;
+    editor.press(SDL_SCANCODE_F10);
+    EXPECT_EQ(settings::Editor(file).active, editor.active);
 }
 
 TEST_F(Storage, SettingsEditorDetectsMissingFinalNewline) {
@@ -160,8 +173,8 @@ TEST_F(Storage, PartialWriteThenFailure) {
             }
             try {
                 storage::replace(file, "longer");
-            } catch (const std::runtime_error &) {
-                _exit(0);
+            } catch (const std::system_error &error) {
+                _exit(error.code() == std::errc::file_too_large ? 0 : 3);
             }
             _exit(2);
         },

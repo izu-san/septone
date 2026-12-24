@@ -59,7 +59,10 @@ public:
             if (n < 0 && errno == EINTR) {
                 continue;
             }
-            if (n <= 0) {
+            if (n < 0) {
+                fail("Cannot write temporary file");
+            }
+            if (n == 0) {
                 throw std::runtime_error("Incomplete temporary file write");
             }
 

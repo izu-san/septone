@@ -508,7 +508,7 @@ bool Editor::apply(Edit edit) {
         return true;
     } catch (const std::exception &) {
         revert();
-        message = "Save failed. F10 retries. Esc drops unsaved edits.";
+        message = "Save failed. F10 retries. If settings.conf changed, restart.";
         return false;
     }
 }
@@ -774,7 +774,7 @@ void Editor::remember(LaneView view, bool bga) {
         message.clear();
         firstRun = false;
     } catch (const std::exception &) {
-        message = "Could not save play options.";
+        message = "Could not save play options. If settings.conf changed, restart.";
     }
 }
 
