@@ -37,6 +37,10 @@ Use X11 or XWayland with PipeWire. On first launch, check the selection entry, [
 
 Use Up and Down to choose a path. Type to append, Backspace to erase or Delete to clear the field. Enter saves and opens selection. F10 uses the paths once and Escape quits. On later launches Septone opens selection with the saved paths and your existing settings. Missing files bring you back to setup.
 
+Press **F6** in setup or daily selection to [manage the library](docs/specs/library.md). Use an absolute `tables.tsv` path in a private directory. Keep Python 3.11+ on PATH and the build directory in place. F1 adds an absolute song folder and F2 adds a custom HTTPS header JSON URL. Type or paste with Ctrl+V and press Enter. Select with Up or Down, move a custom table with Left or Right and unregister with Delete. The 16 built-in sources stay first. Files remain on disk.
+
+Use F5 to apply and rescan offline or F10 to apply and refresh online. Failed feeds use cached data when available. Escape returns to setup and discards unapplied edits. Launch again with Enter or F10. Open **Local songs** to browse all indexed charts by folder and filename. If interrupted, apply again to rebuild from the saved registrations.
+
 To choose different paths, move `launch.conf` aside next to `settings.conf` in `$XDG_CONFIG_HOME/septone` (default `~/.config/septone`) and restart. If the launch file cannot be read, Enter launches once and leaves it intact. Explicit command lines bypass [daily launch](docs/specs/daily-launch.md) and leave those paths unchanged.
 
 ### Preview a selection skin

@@ -42,7 +42,7 @@ local function restore()
     local n = tonumber(occurrence)
     if digest == "" then
         if n ~= 0 then return end
-    elseif level == "" or not validDigest(digest) or n < 1 or n > 50000 then
+    elseif level == "" or not validDigest(digest) or n < 1 or n > 200000 then
         return
     end
     for i, value in ipairs(songs) do
@@ -77,7 +77,7 @@ end
 
 if snapshot ~= "" then
     local file <close> = assert(io.open(snapshot, "rb"))
-    local limit = 16 * 1024 * 1024
+    local limit = 64 * 1024 * 1024
     local data = assert(file:read(limit + 1), "empty table snapshot")
     assert(#data <= limit and data:sub(-1) == "\n" and utf8.len(data), "invalid table snapshot")
     songs = {}
@@ -90,7 +90,7 @@ if snapshot ~= "" then
             name, level, title = line:match("^([^%c]+)\t([^%c]+)\t([^%c]+)$")
         end
         if count == 1 then modern = digest ~= nil end
-        assert(count <= 50000 and name and #name <= 512 and #level <= 512 and #title <= 512
+        assert(count <= 200000 and name and #name <= 512 and #level <= 512 and #title <= 512
                and modern == (digest ~= nil), "invalid table row " .. count)
         local tracks = append(append(songs, name), level)
         if modern then

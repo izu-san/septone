@@ -1,5 +1,6 @@
 # Local chart selection
 
+See [library management](library.md) for client-managed roots, custom source order, publication and expanded snapshot limits. The CLI --songs option replaces all roots.
 Complete #3. This extends [SP browsing](sp-tables.md) without gameplay. Use a trusted private output directory per library.
 
 - The preparation command persists one absolute song folder and additional HTTPS header URLs via --songs DIR and repeatable --table ID URL. Require unique immutable case-sensitive IDs matching [A-Za-z0-9_-]{1,64} distinct from built-ins. Use a fresh directory to reset. Reuse registrations on later runs. Invalid registration or scan errors leave the prior registration and snapshot intact. --offline uses cached metadata only, reporting absent sources. Existing refresh isolation applies. Keep the 16 defaults. HTTP permission is never persisted.

@@ -20,7 +20,7 @@ std::vector<Level> scan(const fs::path &tables, std::stop_token stop) {
     if (tables.empty())
         return {};
     std::ifstream in(tables);
-    if (!in || fs::file_size(tables) > 16 * 1024 * 1024)
+    if (!in || fs::file_size(tables) > 64 * 1024 * 1024)
         throw std::runtime_error("Cannot read rival tables");
     std::map<std::string, size_t> indices;
     std::vector<Level> levels;
