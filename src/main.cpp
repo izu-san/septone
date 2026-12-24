@@ -51,10 +51,10 @@ int prepare(int argc, char **argv) {
             std::fprintf(stderr, "Warning: PLAYER disagrees with single-player channels\n");
         }
 
-        if (chart.pulses) {
-            const auto &p = *chart.pulses;
+        if (chart.bmson) {
+            const auto &p = *chart.bmson;
             std::printf("bmson: %u pulses per quarter, %zu sound events, %zu BGA events\n",
-                        p.resolution, p.sounds.size(), p.visuals.size());
+                        p.resolution, chart.timed.size(), chart.visuals.size());
         }
         size_t holds = 0, undefined = 0;
         for (const auto &note : chart.notes) {

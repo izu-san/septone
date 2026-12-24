@@ -82,53 +82,16 @@ Timeline::Timeline(const bms::Chart &chart, Assist assist, bool automatic)
         add(e.time, e.bpm);
     }
 
-    if (chart.pulses) {
-        auto &p = *chart.pulses;
-        double bpm = p.initialBpm;
-        add(0, bpm);
-        for (auto &[pulse, point] : p.points) {
-            if (point.bpm) {
-                add(point.timeUs, bpm = *point.bpm);
-            }
+    if (!chart.bmson && images.contains(0)) {
+        tracks[2].push_back({0, 0});
+    }
+    for (auto [us, track, id] : chart.visuals) {
+        tracks[track].push_back({us, id});
+    }
 
-            if (point.stop) {
-                add(point.timeUs, 0);
-                auto resume =
-                    point.timeUs + std::llround(60000000.L * *point.stop / (bpm * p.resolution));
-                auto next = p.points.upper_bound(pulse);
-                if (next != p.points.end()) {
-                    resume = std::min<long long>(resume, next->second.timeUs);
-                }
-                add(resume, bpm);
-            }
-        }
-        images = p.images;
-        for (auto v : p.visuals) {
-            tracks[int(v.kind)].push_back({p.points.at(v.pulse).timeUs, v.id});
-        }
-
-        auto time = [&](bms::Position pos) {
-            uint64_t width = 4ULL * p.resolution;
-            return p.points.at(pos.measure * width + pos.numerator * width / pos.denominator)
-                .timeUs;
-        };
-        for (auto &n : chart.notes) {
-            notes.push_back({n.lane, time(n.start),
-                             n.end ? std::optional(time(*n.end)) : std::nullopt, n.type});
-        }
-    } else {
-        if (images.contains(0)) {
-            tracks[2].push_back({0, 0});
-        }
-
-        for (auto [us, track, id] : chart.visuals) {
-            tracks[track].push_back({us, id});
-        }
-
-        for (size_t i = 0; i < chart.notes.size(); ++i) {
-            notes.push_back({chart.notes[i].lane, chart.times.at(i).first, chart.times.at(i).second,
-                             chart.notes[i].type});
-        }
+    for (size_t i = 0; i < chart.notes.size(); ++i) {
+        notes.push_back({chart.notes[i].lane, chart.times.at(i).first, chart.times.at(i).second,
+                         chart.notes[i].type});
     }
     hasHolds = std::ranges::any_of(notes, [](auto &n) { return n.end.has_value(); });
     if (scroll.empty()) {
@@ -247,7 +210,7 @@ Timeline::Timeline(const bms::Chart &chart, Assist assist, bool automatic)
             }
         }
 
-        for (auto &e : chart.pulses ? chart.pulses->sounds : chart.timed) {
+        for (auto &e : chart.timed) {
             if (!e.note) {
                 finish = std::max(finish, e.timeUs);
             }

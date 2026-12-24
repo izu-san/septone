@@ -95,7 +95,7 @@ std::vector<float> decode(const fs::path &path, PcmBudget &budget) {
 Song prepare(const bms::Chart &chart, const fs::path &dir) {
     assets::Resolver resolver{fs::canonical(dir.empty() ? "." : dir), {}};
     Song s;
-    PcmBudget budget(chart.pulses && sizeof(size_t) >= 8 ? 2560 : 1024);
+    PcmBudget budget(chart.bmson && sizeof(size_t) >= 8 ? 2560 : 1024);
     std::map<int, Clip> loaded;
     auto load = [&](const bms::SoundEvent &e, Group *group) {
         auto it = chart.wav.find(e.channel);
@@ -142,7 +142,7 @@ Song prepare(const bms::Chart &chart, const fs::path &dir) {
 
             auto offset = frame(e.offsetUs);
             // A bmson continuation can start at EOF. Keep its silent key position.
-            if (chart.pulses && offset > 0 && size_t(offset) >= clip.size() / 2) {
+            if (chart.bmson && offset > 0 && size_t(offset) >= clip.size() / 2) {
                 return;
             }
 
@@ -172,7 +172,7 @@ Song prepare(const bms::Chart &chart, const fs::path &dir) {
             throw std::runtime_error(label + ": " + ex.what());
         }
     };
-    for (auto &e : chart.pulses ? chart.pulses->sounds : chart.timed) {
+    for (auto &e : chart.timed) {
         load(e, nullptr);
     }
 
@@ -182,7 +182,7 @@ Song prepare(const bms::Chart &chart, const fs::path &dir) {
         }
 
         auto &groups = e.damage ? s.mines : s.hidden;
-        load({0, e.sound, {}, false, e.time, 0, {}}, &groups.at(e.lane)[e.time]);
+        load({e.sound, {}, false, e.time, 0, {}}, &groups.at(e.lane)[e.time]);
     }
 
     return s;

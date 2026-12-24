@@ -5,17 +5,14 @@ using namespace bms;
 
 TEST(Bmson, ReferenceTrace) {
     const auto chart = load(BMSON_FIXTURE, 1);
-    ASSERT_TRUE(chart.pulses);
-    const auto &p = *chart.pulses;
+    ASSERT_TRUE(chart.bmson);
+    const auto &p = *chart.bmson;
     EXPECT_EQ(p.resolution, 240u);
-    EXPECT_EQ(p.initialBpm, 120);
-    EXPECT_EQ(p.lines, (std::vector<uint32_t>{0, 720}));
-    EXPECT_EQ(p.points.at(240).bpm, 60);
-    EXPECT_EQ(p.points.at(240).stop, 120u);
-    EXPECT_EQ(p.images.at(1), "frame.png");
-    EXPECT_EQ(p.visuals, (std::vector<Visual>{{0, 1, VisualKind::Poor},
-                                              {240, 1, VisualKind::Main},
-                                              {480, 1, VisualKind::Layer}}));
+    EXPECT_EQ(p.linesUs, (std::vector<int64_t>{0, 3000000}));
+    EXPECT_EQ(chart.tempo,
+              (std::vector<Tempo>{{0, 120}, {500000, 60}, {500000, 0}, {1000000, 60}}));
+    EXPECT_EQ(chart.images.at(1), "frame.png");
+    EXPECT_EQ(chart.visuals, (std::vector<Picture>{{0, 2, 1}, {500000, 0, 1}, {2000000, 1, 1}}));
     EXPECT_EQ(chart.wav.at(1), "stem.ogg");
     EXPECT_EQ(chart.wav.at(2), "layer.wav");
     EXPECT_EQ(chart.wav.at(3), "release.wav");
@@ -24,14 +21,12 @@ TEST(Bmson, ReferenceTrace) {
                                      {{0, 1, 2}, 7, 1, {}},
                                      {{0, 3, 4}, 6, 1, {}}};
     ASSERT_EQ(chart.notes, expected);
-    const std::vector<SoundEvent> trace{{0, 1, {}, false, 0, 0, 500000},
-                                        {0, 2, 0, false, 0, 0, {}},
-                                        {240, 1, 1, false, 500000, 500000, 1500000},
-                                        {480, 1, 2, false, 2000000, 2000000, {}},
-                                        {480, 2, 2, false, 2000000, 0, {}},
-                                        {480, 3, 1, true, 2000000, 0, {}},
-                                        {720, 1, 3, false, 3000000, 0, {}}};
-    ASSERT_EQ(p.sounds, trace);
+    const std::vector<SoundEvent> trace{
+        {1, {}, false, 0, 0, 500000},           {2, 0, false, 0, 0, {}},
+        {1, 1, false, 500000, 500000, 1500000}, {1, 2, false, 2000000, 2000000, {}},
+        {2, 2, false, 2000000, 0, {}},          {3, 1, true, 2000000, 0, {}},
+        {1, 3, false, 3000000, 0, {}}};
+    ASSERT_EQ(chart.timed, trace);
     for (auto mode : {Mode::Normal, Mode::Mirror, Mode::Random}) {
         for (unsigned seed : {1u, 2u, 5489u}) {
             auto mapping = layout(mode, seed);
@@ -45,7 +40,7 @@ TEST(Bmson, ReferenceTrace) {
                     EXPECT_EQ(notes.at(i), n);
                 }
             }
-            EXPECT_EQ(p.sounds, trace);
+            EXPECT_EQ(chart.timed, trace);
         }
     }
 }
@@ -78,20 +73,20 @@ TEST(Bmson, Validate) {
 TEST(Bmson, SortAndGroup) {
     auto c = parseBmson(fixture(R"({"x":3,"y":240,"c":true},{"x":1,"y":0},{"x":2,"y":0})",
                                 R"(,"bpm_events":[{"y":0,"bpm":60}],"lines":[],"extra":true)"));
-    ASSERT_TRUE(c.pulses);
-    EXPECT_FALSE(c.pulses->implicitLines);
-    ASSERT_EQ(c.pulses->sounds.size(), 3u);
-    EXPECT_EQ(c.pulses->sounds.at(2).offsetUs, 1000000);
-    EXPECT_EQ(c.pulses->sounds.at(0).durationUs, 1000000);
+    ASSERT_TRUE(c.bmson);
+    EXPECT_FALSE(c.bmson->implicitLines);
+    ASSERT_EQ(c.timed.size(), 3u);
+    EXPECT_EQ(c.timed.at(2).offsetUs, 1000000);
+    EXPECT_EQ(c.timed.at(0).durationUs, 1000000);
 }
 
 TEST(Bmson, DefaultsAndAssets) {
     auto source = fixture(R"({"x":null,"y":0},{"x":7,"y":10})");
     auto chart = parseBmson(source);
-    ASSERT_TRUE(chart.pulses);
-    EXPECT_TRUE(chart.pulses->implicitLines);
-    EXPECT_EQ(chart.pulses->resolution, 240u);
-    EXPECT_EQ(chart.pulses->sounds.at(1).timeUs, 20833);
+    ASSERT_TRUE(chart.bmson);
+    EXPECT_TRUE(chart.bmson->implicitLines);
+    EXPECT_EQ(chart.bmson->resolution, 240u);
+    EXPECT_EQ(chart.timed.at(1).timeUs, 20833);
     auto info = source.find("120");
     for (auto field : {R"(120,"mode_hint":"beat-14k")", R"(120,"resolution":-1)",
                        R"(120,"resolution":1000001)", "0"}) {
@@ -196,8 +191,8 @@ TEST(Bmson, DistinguishPulsesWithinOneMicrosecond) {
         "sound_channels":[{"name":"a","notes":[{"x":1,"y":0},{"x":2,"y":1,"c":true}]}],
         "scroll_events":[{"y":1,"rate":2},{"y":0,"rate":1}]})");
     EXPECT_EQ(chart.rates, (decltype(chart.rates){{0, 1}, {0, 2}}));
-    ASSERT_EQ(chart.pulses->sounds.size(), 2u);
-    EXPECT_EQ(chart.pulses->sounds.front().durationUs, 0);
+    ASSERT_EQ(chart.timed.size(), 2u);
+    EXPECT_EQ(chart.timed.front().durationUs, 0);
 }
 
 TEST(Bmson, DurationBoundary) {

@@ -2,6 +2,8 @@
 #include "failure.hpp"
 #include <algorithm>
 #include <cmath>
+#include <iterator>
+#include <utility>
 #include <nlohmann/json.hpp>
 #include <numeric>
 #include <set>
@@ -118,6 +120,43 @@ std::string asset(const Json &obj) {
     return s;
 }
 
+struct PulsePoint {
+    std::optional<double> bpm;
+    std::optional<uint32_t> stop;
+    int64_t timeUs = 0;
+};
+
+enum class VisualKind { Main, Layer, Poor };
+
+struct Visual {
+    uint32_t pulse, id;
+    VisualKind kind;
+};
+
+struct PulseTimeline {
+    uint32_t resolution;
+    double initialBpm;
+    bool implicitLines;
+    std::vector<uint32_t> lines;
+    std::map<uint32_t, PulsePoint> points;
+
+    struct Rate {
+        uint32_t pulse;
+        double multiplier;
+    };
+
+    struct Event {
+        uint32_t pulse;
+        int lane, sound;
+        double damage;
+    };
+
+    std::vector<Rate> rates;
+    std::vector<Event> events;
+    std::map<uint32_t, std::string> images;
+    std::vector<Visual> visuals;
+};
+
 void timing(const Json &root, PulseTimeline &p) {
     const auto &info = root.at("info");
     p.initialBpm = tempo(info, "init_bpm");
@@ -190,6 +229,83 @@ void visuals(const Json &root, PulseTimeline &p) {
     std::ranges::stable_sort(p.visuals, {}, &Visual::pulse);
 }
 
+void extras(const Json &root, PulseTimeline &p, Chart &chart) {
+    if (!array(root, "speed_events").empty()) {
+        invalid("unsupported speed_events");
+    }
+
+    for (auto &event : array(root, "scroll_events")) {
+        auto y = integer(event, "y");
+        auto &rate = event.at("rate");
+        if (!rate.is_number() || rate < 0 || rate > 100) {
+            invalid("unsupported scroll rate");
+        }
+        p.points[y];
+        p.rates.emplace_back(y, rate.get<double>());
+    }
+
+    std::ranges::stable_sort(p.rates, {}, &PulseTimeline::Rate::pulse);
+    for (bool mine : {false, true}) {
+        for (auto &sc : array(root, mine ? "mine_channels" : "key_channels")) {
+            int channel = int(chart.wav.size()) + 1;
+            chart.wav.emplace(channel, asset(sc));
+            for (auto &note : array(sc, "notes", true)) {
+                auto x = integer(note, "x"), y = integer(note, "y");
+                if (!x || x > 8) {
+                    invalid("unsupported event lane");
+                }
+                double damage = 0;
+                if (mine) {
+                    auto &d = note.at("damage");
+                    if (!d.is_number() || d <= 0 || d > 1295) {
+                        invalid("invalid mine damage");
+                    }
+                    damage = d.get<double>();
+                }
+                p.points[y];
+                p.events.push_back({y, int(x) - 1, channel, damage});
+            }
+        }
+    }
+}
+
+void publish(PulseTimeline &p, Chart &chart) {
+    auto &info = chart.bmson.emplace(p.resolution, p.implicitLines, std::vector<int64_t>{});
+    for (auto pulse : p.lines) {
+        info.linesUs.push_back(p.points.at(pulse).timeUs);
+    }
+    chart.images = std::move(p.images);
+    for (auto v : p.visuals) {
+        chart.visuals.push_back({p.points.at(v.pulse).timeUs, int(v.kind), v.id});
+    }
+    for (auto e : p.events) {
+        chart.events.push_back({p.points.at(e.pulse).timeUs, e.lane, e.sound, e.damage});
+    }
+    for (auto r : p.rates) {
+        chart.rates.emplace_back(p.points.at(r.pulse).timeUs, r.multiplier);
+    }
+
+    double bpm = p.initialBpm;
+    chart.tempo.push_back({0, bpm});
+    for (auto it = p.points.begin(); it != p.points.end(); ++it) {
+        const auto &point = it->second;
+        if (point.bpm) {
+            bpm = *point.bpm;
+            chart.tempo.push_back({point.timeUs, bpm});
+        }
+
+        if (point.stop) {
+            chart.tempo.push_back({point.timeUs, 0});
+            int64_t resumeUs =
+                point.timeUs + std::llround(60000000.L * *point.stop / (bpm * p.resolution));
+            if (auto next = std::next(it); next != p.points.end()) {
+                resumeUs = std::min(resumeUs, next->second.timeUs);
+            }
+            chart.tempo.push_back({resumeUs, bpm});
+        }
+    }
+}
+
 void stamp(PulseTimeline &p) {
     double bpm = p.initialBpm;
     long double elapsed = 0;
@@ -220,9 +336,8 @@ struct Trigger {
     Hold hold;
 };
 
-std::vector<Trigger> triggers(const Json &root, Chart &chart, Hold fallback) {
+std::vector<Trigger> triggers(const Json &root, PulseTimeline &p, Chart &chart, Hold fallback) {
     std::vector<Trigger> result;
-    auto &p = *chart.pulses;
     const auto &info = root.at("info");
     int channel = 0;
     for (auto &sc : array(root, "sound_channels", true)) {
@@ -262,8 +377,7 @@ Position grid(uint32_t y, uint32_t resolution) {
     return {y / width, (y % width) / g, width / g};
 }
 
-void assemble(const std::vector<Trigger> &input, Chart &chart) {
-    auto &p = *chart.pulses;
+void assemble(const std::vector<Trigger> &input, const PulseTimeline &p, Chart &chart) {
 
     struct Lane {
         uint32_t start, end;
@@ -279,7 +393,7 @@ void assemble(const std::vector<Trigger> &input, Chart &chart) {
 
     std::vector<std::optional<Channel>> channels(chart.wav.size() + 1);
     for (const auto &t : input) {
-        SoundEvent e{t.y, t.channel, {}, t.release, p.points.at(t.y).timeUs, 0, {}};
+        SoundEvent e{t.channel, {}, t.release, p.points.at(t.y).timeUs, 0, {}};
         if (t.lane >= 0) {
             auto &lane = lanes[t.lane];
             if (t.release) {
@@ -313,26 +427,26 @@ void assemble(const std::vector<Trigger> &input, Chart &chart) {
             invalid("continuation without predecessor");
         }
 
-        if (last && p.sounds[last->first].pulse == t.y) {
+        if (last && input[last->first].y == t.y) {
             if (last->continuation != t.continuation) {
                 invalid("conflicting continuations");
             }
-            e.offsetUs = p.sounds[last->first].offsetUs;
+            e.offsetUs = chart.timed[last->first].offsetUs;
         } else {
             if (t.continuation) {
-                const auto &prev = p.sounds[last->first];
+                const auto &prev = chart.timed[last->first];
                 auto span = e.timeUs - prev.timeUs;
                 e.offsetUs = prev.offsetUs + span;
                 for (size_t i = last->first;
-                     i < p.sounds.size() && p.sounds[i].pulse == prev.pulse &&
-                     p.sounds[i].channel == t.channel;
+                     i < chart.timed.size() && input[i].y == input[last->first].y &&
+                     chart.timed[i].channel == t.channel;
                      ++i) {
-                    p.sounds[i].durationUs = span;
+                    chart.timed[i].durationUs = span;
                 }
             }
-            last = Channel{p.sounds.size(), t.continuation};
+            last = Channel{chart.timed.size(), t.continuation};
         }
-        p.sounds.push_back(e);
+        chart.timed.push_back(e);
     }
 
     if (chart.notes.empty()) {
@@ -354,56 +468,14 @@ Chart parseBmson(std::string_view text, Hold fallback) {
                                  "bmson: unsupported mode_hint (expected beat-7k)");
         }
         Chart chart;
-        auto &p = chart.pulses.emplace();
+        PulseTimeline p;
         timing(root, p);
         visuals(root, p);
-        auto input = triggers(root, chart, fallback);
-        if (!array(root, "speed_events").empty()) {
-            invalid("unsupported speed_events");
-        }
-
-        for (auto &event : array(root, "scroll_events")) {
-            auto y = integer(event, "y");
-            auto &rate = event.at("rate");
-            if (!rate.is_number() || rate < 0 || rate > 100) {
-                invalid("unsupported scroll rate");
-            }
-            p.points[y];
-            chart.rates.emplace_back(y, rate.get<double>());
-        }
-
-        std::ranges::stable_sort(chart.rates, {}, [](auto &r) { return r.first; });
-        for (bool mine : {false, true}) {
-            for (auto &sc : array(root, mine ? "mine_channels" : "key_channels")) {
-                int channel = int(chart.wav.size()) + 1;
-                chart.wav.emplace(channel, asset(sc));
-                for (auto &note : array(sc, "notes", true)) {
-                    auto x = integer(note, "x"), y = integer(note, "y");
-                    if (!x || x > 8) {
-                        invalid("unsupported event lane");
-                    }
-                    double damage = 0;
-                    if (mine) {
-                        auto &d = note.at("damage");
-                        if (!d.is_number() || d <= 0 || d > 1295) {
-                            invalid("invalid mine damage");
-                        }
-                        damage = d.get<double>();
-                    }
-                    p.points[y];
-                    chart.events.push_back({y, int(x) - 1, channel, damage});
-                }
-            }
-        }
+        auto input = triggers(root, p, chart, fallback);
+        extras(root, p, chart);
         stamp(p);
-        for (auto &e : chart.events) {
-            e.time = p.points.at(e.time).timeUs;
-        }
-
-        for (auto &r : chart.rates) {
-            r.first = p.points.at(r.first).timeUs;
-        }
-        assemble(input, chart);
+        publish(p, chart);
+        assemble(input, p, chart);
         chart.validateEvents();
         auto text = [&](const char *key, std::string &field) {
             auto it = info.find(key);

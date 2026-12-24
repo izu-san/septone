@@ -103,9 +103,9 @@ TEST(Audio, OverloadAndConcurrentRetry) {
 
 TEST(Audio, ValidateSlices) {
     auto chart = bms::load(BMSON_FIXTURE, 0, true);
-    chart.pulses->sounds.resize(1);
+    chart.timed.resize(1);
     chart.wav[1] = "seven.bmson";
-    auto &event = chart.pulses->sounds.front();
+    auto &event = chart.timed.front();
     event.durationUs = -1;
     try {
         auto song = prepare(chart, std::filesystem::path(BMSON_FIXTURE).parent_path());
@@ -163,7 +163,7 @@ TEST(Audio, ResampleAndSlice) {
     EXPECT_EQ(tail.keys[6].at(1000000).size(), 1);
     EXPECT_TRUE(tail.bgm.empty());
     EXPECT_TRUE(tail.keys[6].at(2000000).empty());
-    auto &slice = continued.pulses->sounds.at(1);
+    auto &slice = continued.timed.at(1);
     slice.offsetUs = 21;
     EXPECT_EQ(prepare(continued, temp.dir).keys[6].at(500000).at(0).size(), 2);
     slice.offsetUs = 42;

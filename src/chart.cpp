@@ -510,7 +510,7 @@ struct Timing {
 
                 if (e.value) {
                     chart.timed.push_back(
-                        {0, e.value, e.note, e.kind == 'R', std::llround(us), 0, {}});
+                        {e.value, e.note, e.kind == 'R', std::llround(us), 0, {}});
                 }
             }
         }
