@@ -6,7 +6,7 @@ on:
     branches: [main]
     paths: [.github/ci/Dockerfile, .github/workflows/linux.yml]
   schedule:
-    - cron: '17 22 * * 0'
+    - cron: '17 22 * * *'
   workflow_dispatch:
 
 permissions:

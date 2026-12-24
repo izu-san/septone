@@ -17,10 +17,11 @@ client from scratch inside a fresh container without network access.
 
 Actions caches the saved image by runner architecture, UTC ISO week and
 Dockerfile hash. A main push changing the Dockerfile or Linux workflow and
-manual runs on main populate the default-branch cache. The Sunday
-22:17 UTC schedule looks three hours ahead to seed the next week.
+manual runs on main populate the default-branch cache. The daily
+22:17 UTC check repairs missing entries and looks three hours ahead
+to seed the next week on Sunday.
 A hit on main only checks for the key. PRs can restore that cache without
-registry
+registry credentials. A cache written by a PR stays scoped to its merge ref.
 
 A missing, evicted or unreadable archive triggers a local rebuild. A PR
 can therefore run even if the scheduled job is delayed. No previous week
@@ -35,6 +36,6 @@ Cache entries are immutable. A local fallback cannot replace a bad hit.
 
 To measure a clean build, use a new Dockerfile hash and check the cache
 miss, package installation and upload before compilation.
-Rerun the same PR job and
-confirm a hit, image load and absence of package installation. Compare
-the complete job including restore and upload, configure, build and CTest.
+Rerun the same PR job and confirm a hit, image load and absence of package
+installation. Compare the complete job including restore and upload,
+configure, build and CTest.
