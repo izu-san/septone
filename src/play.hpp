@@ -1,34 +1,9 @@
 #pragma once
 #include "chart.hpp"
 #include "lane_view.hpp"
-#include "score_target.hpp"
 #include "scoring.hpp"
 #include <random>
-#include <span>
 #include <stdexcept>
-
-namespace skins {
-struct Set;
-}
-
-namespace history {
-struct Match;
-class Matches;
-} // namespace history
-
-namespace course {
-struct Run;
-}
-
-namespace audio {
-struct Sounds;
-}
-
-namespace settings {
-struct Options;
-class Editor;
-} // namespace settings
-struct SDL_Window;
 
 namespace play {
 struct Cue {
@@ -103,13 +78,4 @@ struct RetrySeeds {
 
 RetrySeeds retrySeeds(uint32_t, bool reroll, bool assisted, bool branches, std::mt19937 &);
 bms::Mapping arrange(bms::Chart &, int mode, uint32_t seed, int flags = 0);
-class ScoreSaves;
-enum class Destination { Selection, Quit, HistoryFull };
-Destination run(ScoreSaves &, SDL_Window *selection, const std::filesystem::path &,
-                const std::filesystem::path &, const bms::Source &, const std::string &,
-                const settings::Options &, uint64_t returnedAt, settings::Editor * = nullptr,
-                int confirmation = -1, bool pad = false, std::string tableLabel = {},
-                audio::Sounds *sounds = nullptr, int slot = -1, course::Run *run = nullptr,
-                std::span<const history::Match> lineup = {}, history::Matches *writes = nullptr,
-                ScoreTarget target = {}, const skins::Set *configured = nullptr);
 } // namespace play

@@ -1,3 +1,4 @@
+#include "window_play.hpp"
 #include "window.hpp"
 #include "failure.hpp"
 #include "score_saves.hpp"
@@ -740,6 +741,17 @@ int run_window(play::ScoreSaves &scores, Selection *skin, const char *root,
                             opponents->pause();
                         }
 
+                        WindowPlay playWindow{.scores = scores,
+                                              .window = window.get(),
+                                              .root = root,
+                                              .editor = editor,
+                                              .skin = *skin,
+                                              .returnedAt = returnedAt,
+                                              .confirmation = confirmation,
+                                              .joystick = joystick,
+                                              .sounds = output ? &sounds : nullptr,
+                                              .configured = configured};
+
                         if (launch) {
                             grade.clear();
                             auto plan = course::check(data, view.mode, view.gauge);
@@ -754,28 +766,7 @@ int run_window(play::ScoreSaves &scores, Selection *skin, const char *root,
                                 sounds.play(audio::Silence);
                                 bool quit = false;
                                 try {
-                                    for (auto &song : run.plan.songs) {
-                                        run.beginStage();
-                                        if (!std::filesystem::is_regular_file(
-                                                std::filesystem::symlink_status(song.path))) {
-                                            throw failure::Error(failure::Kind::Missing,
-                                                                 "Missing course stage");
-                                        }
-
-                                        auto source = bms::source(song.path);
-                                        auto id = history::identity(source.bytes, song.digest);
-                                        quit = play::run(scores, window.get(), song.path, root,
-                                                         source, id, options, returnedAt, &editor,
-                                                         run.confirmation(confirmation), joystick,
-                                                         skin->tableLabel(),
-                                                         output ? &sounds : nullptr, -1, &run, {},
-                                                         nullptr, {},
-                                                         configured) == play::Destination::Quit;
-                                        returnedAt = SDL_GetTicksNS();
-                                        if (quit || run.outcome != "running") {
-                                            break;
-                                        }
-                                    }
+                                    quit = playWindow.courseStages(run, options);
                                 } catch (const std::exception &ex) {
                                     run.interrupt(ex);
                                     std::fprintf(stderr, "Course: %s\n", ex.what());
@@ -815,12 +806,9 @@ int run_window(play::ScoreSaves &scores, Selection *skin, const char *root,
                             }
                             problem.clear();
                             sounds.play(audio::Silence);
-                            auto destination = play::run(
-                                scores, window.get(), row.path, root, source, id, editor.active,
-                                returnedAt, &editor, confirmation, joystick, skin->tableLabel(),
-                                output ? &sounds : nullptr, slot, nullptr, lineup,
-                                lineup.empty() ? nullptr : &opponents->writes, skin->target,
-                                configured);
+                            auto destination =
+                                playWindow.song(row.path, source, id, slot, lineup,
+                                                lineup.empty() ? nullptr : &opponents->writes);
                             if (destination == play::Destination::HistoryFull) {
                                 problem = "8 unsaved scores. Unlock or repair history and retry. "
                                           "Exiting loses unsaved scores.";
