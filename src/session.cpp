@@ -2,6 +2,7 @@
 #include "device.hpp"
 #include "frame.hpp"
 #include "latency.hpp"
+#include "score_saves.hpp"
 #include "stage.hpp"
 #include <algorithm>
 #include <utility>
@@ -555,31 +556,6 @@ void Attempt::settleMatch(history::Matches &writes, const fs::path &path,
     settled = true;
 }
 
-void persist(Snapshot &view, std::optional<history::Record> &pending,
-             const fs::path &path) {
-    if (view.skin.autoplay || view.skin.playback || !pending)
-        return;
-    view.scores = {pending->ex, pending->bp};
-    try {
-        auto prior =
-            history::save(path.empty() ? history::database() : path, *pending);
-        view.records = prior.lines();
-        view.scores.bestCombo = prior.combo.value_or(-1);
-        if (prior.ex)
-            view.scores.bestEx = prior.ex->ex;
-        if (prior.lamp)
-            view.scores.bestLamp = skinLamp(prior.lamp->lamp);
-        if (prior.bp)
-            view.scores.bestBp = prior.bp->bp;
-        view.unsaved = false;
-        pending.reset();
-    } catch (const std::exception &e) {
-        std::fprintf(stderr, "Score save failed: %s\n", e.what());
-        view.unsaved = true;
-        view.records = {"History unavailable"};
-    }
-}
-
 Command dispatch(Attempt &attempt, const SDL_Event &e, SDL_WindowID window,
                  int64_t captureUs, bool carried) {
     auto &s = attempt.view;
@@ -715,7 +691,7 @@ void restart(Snapshot &s, RetrySeeds &seeds, Command command, bool assisted,
     s.hidden = !s.options.visible && !(autoplay && s.options.view.autoBga);
 }
 
-Destination run(SDL_Window *selection, const fs::path &path,
+Destination run(ScoreSaves &scores, SDL_Window *selection, const fs::path &path,
                 const fs::path &root, const bms::Source &source,
                 const std::string &chartId, const settings::Options &options,
                 uint64_t returnedAt, settings::Editor *editor, int confirmation,
@@ -779,7 +755,6 @@ Destination run(SDL_Window *selection, const fs::path &path,
     Flow flow;
     flow.sounds = sounds;
     next.hidden = !options.visible;
-    std::optional<history::Record> pending;
     auto mapping = bms::layout(bms::Mode::Normal, 0);
     settings::InputFocus focus{SDL_GetWindowID(selection),
                                SDL_GetKeyboardFocus() == selection};
@@ -788,6 +763,10 @@ Destination run(SDL_Window *selection, const fs::path &path,
     for (;;) {
         // Each generation owns all mutable state. Renderer joins first, then
         // PipeWire stops before the engine or borrowed PCM can be released.
+        ScoreStage scoreStage(scores, next.screen, run != nullptr, autoplay,
+                              playback);
+        if (!scoreStage.allowed())
+            return Destination::HistoryFull;
         if (next.screen == Screen::Game && seeds.reload) {
             // PlayerResource reloads chart branches independently of lane seeds.
             if (seeds.branch) {
@@ -951,6 +930,7 @@ Destination run(SDL_Window *selection, const fs::path &path,
             SDL_Event e;
             latency.poll();
             auto pump = SDL_GetTicksNS();
+            scoreStage.poll(s, pump / SDL_NS_PER_MS);
             if (retryRefresh && pump >= retryRefresh)
                 updateRefresh();
             if (!visible && stage.ready) {
@@ -1090,7 +1070,6 @@ Destination run(SDL_Window *selection, const fs::path &path,
                 exitMatch();
                 restart(s, seeds, command, assisted,
                         !match && !chart.choices.empty(), rng);
-                pending.reset();
                 break;
             }
             if (!device && command == Command::Audio) {
@@ -1168,15 +1147,15 @@ Destination run(SDL_Window *selection, const fs::path &path,
                 next = s;
                 continue;
             }
-            pending = history::finish(
+            auto record = history::finish(
                 chartId, seeds.placement, s.mode, mapping, s.loss,
                 attempt.result(), timeline.rules, s.options.view.gauge,
                 s.options.view.shift, assisted, timeline.judgments,
                 s.options.view.bottom);
-            s.bp = pending->bp;
+            s.bp = record.bp;
             if (!playback && !assisted && !attempt.overflow) {
                 candidate = std::move(attempt.recording);
-                candidate->utc = pending->utc;
+                candidate->utc = record.utc;
                 candidate->placement = seeds.placement;
                 candidate->branch = seed;
                 candidate->choices = chart.choices;
@@ -1189,13 +1168,11 @@ Destination run(SDL_Window *selection, const fs::path &path,
                 std::fprintf(stderr, "Replay slots: %s\n", ex.what());
             }
             if (playback) {
-                s.scores = {pending->ex, pending->bp};
-                pending.reset();
+                s.scores = {record.ex, record.bp};
             } else {
-                auto record = match ? pending : std::nullopt;
-                persist(s, pending);
+                scores.submit(s, record, SDL_GetTicks());
                 if (match)
-                    attempt.settleMatch(*writes, history::database(), *record,
+                    attempt.settleMatch(*writes, history::database(), record,
                                         true);
             }
         }

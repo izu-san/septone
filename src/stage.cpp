@@ -11,6 +11,7 @@
 #include <cairo-xcb.h>
 #include <limits>
 #include <numbers>
+#include <random>
 #include <set>
 
 namespace play {
@@ -213,7 +214,6 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
             size = {view.w, view.h};
         }
         std::map<std::string, Element> items;
-        start.scores.breaks = start.skin.counts[3] + start.skin.counts[4];
         int scene = initial == Screen::Game     ? 2
                     : initial == Screen::Decide ? 1
                     : start.course              ? 4
@@ -223,14 +223,23 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
                                    sink && initial != Screen::Decide
                                        ? std::optional<uint32_t>(42)
                                        : std::nullopt};
-        auto loaded = configured
-                          ? configured->load(scene, {}, start.scores, options)
-                          : std::make_unique<Selection>(
-                                root / launch::stages[scene - 1], fs::path{},
-                                start.scores, options);
-        auto &skin = *loaded;
-        skin.target = start.target;
-        timing = skin.timing;
+        if (!sink && initial == Screen::Result && start.unsaved)
+            options.decorationSeed = std::random_device{}();
+        auto load = [&](ResultScores scores) {
+            scores.breaks = start.skin.counts[3] + start.skin.counts[4];
+            auto skin = configured
+                            ? configured->load(scene, {}, scores, options)
+                            : std::make_unique<Selection>(
+                                  root / launch::stages[scene - 1], fs::path{},
+                                  scores, options);
+            skin->target = start.target;
+            skin->record.details = decided;
+            if (sink)
+                skin->trace.emplace();
+            return skin;
+        };
+        auto loaded = load(start.scores);
+        timing = loaded->timing;
         std::map<std::string, skin::Sheet> sheets;
         std::unique_ptr<skin::Gpu> gpu;
         auto loadSheet = [&](const std::string &path) -> skin::Sheet & {
@@ -244,7 +253,7 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
                 gpu = std::make_unique<skin::Gpu>(sink ? 0 : id, size.x, size.y,
                                                   presentationOptions.sync);
                 // Preload declared sources before the session starts its song clock.
-                for (const auto &path : skin.gameSheets()) {
+                for (const auto &path : loaded->gameSheets()) {
                     if (stop.stop_requested())
                         return;
                     loadSheet(path);
@@ -288,9 +297,6 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
             gpu.get()};
         ResultGraphs plots;
         TextRenderer text;
-        skin.record.details = decided;
-        if (sink)
-            skin.trace.emplace();
         std::vector<Button> targets;
         Video tracks[3];
         std::weak_ptr<Pixels> uploaded[3];
@@ -298,6 +304,7 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
         auto passed = t.notes.begin();
         std::array<const scoring::Note *, 8> holds{};
         using Clock = std::chrono::steady_clock;
+        bool comparisonUnavailable = false;
         SwapGuard swaps;
         const auto epoch = Clock::now();
         while (!stop.stop_requested()) {
@@ -307,6 +314,19 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
                 std::lock_guard lock(mutex);
                 s = state;
             }
+            // Some Result skins choose destinations from prior scores at load.
+            if (initial == Screen::Result && start.unsaved && !s.unsaved) {
+                try {
+                    loaded = load(s.scores);
+                } catch (const std::exception &error) {
+                    comparisonUnavailable = true;
+                    std::fprintf(stderr,
+                                 "Cannot refresh Result comparisons: %s\n",
+                                 error.what());
+                }
+                start.unsaved = false;
+            }
+            auto &skin = *loaded;
             auto pixels = output.load();
             if (pixels.x <= 0 || pixels.y <= 0)
                 pixels = original;
@@ -347,7 +367,7 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
             if (s.mode < 4)
                 for (int i = 0; i < 7; ++i)
                     frame.layout[mapping[i]] = i + 1;
-            frame.unsaved = s.unsaved;
+            frame.unsaved = s.unsaved || comparisonUnavailable;
             frame.adjusting = s.adjusting;
             // Skin properties are sampled before the lane renderer advances.
             frame.bpm = laneBpm;

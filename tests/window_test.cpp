@@ -1,3 +1,4 @@
+#include "score_saves.hpp"
 #include "play.hpp"
 #include "selection.hpp"
 #include "settings.hpp"
@@ -47,14 +48,15 @@ TEST_F(Window, Close) { expect_success(SDL_EVENT_WINDOW_CLOSE_REQUESTED); }
 
 TEST_F(Window, UnsupportedRulesKeepSelectionVisible) {
     ASSERT_STREQ(SDL_GetCurrentVideoDriver(), "dummy");
+    play::ScoreSaves scores;
     auto selection = SDL_CreateWindow("Selection", 960, 540, 0);
     ASSERT_NE(selection, nullptr);
     for (auto header : {"#DEFEXRANK 200", "#TOTAL 1000001"}) {
         bms::Source source{std::string(header) + "\n#BPM 120\n#00119:01",
                            false};
-        EXPECT_THROW(
-            play::run(selection, "example.bms", ".", source, "unused", {}, 0),
-            play::UnsupportedRules);
+        EXPECT_THROW(play::run(scores, selection, "example.bms", ".", source,
+                               "unused", {}, 0),
+                     play::UnsupportedRules);
         EXPECT_EQ(SDL_GetWindowFlags(selection) & SDL_WINDOW_HIDDEN, 0u);
     }
     SDL_DestroyWindow(selection);
@@ -274,5 +276,32 @@ TEST_F(Window, DisplayTrial) {
     EXPECT_TRUE(e.open());
     EXPECT_TRUE(e.status().contains("Save failed"));
     EXPECT_EQ(m.live.mode, Windowed);
+    std::filesystem::remove_all(dir);
+}
+
+TEST_F(Window, ScoreBacklogOutlivesSelectionWindows) {
+    char dir[] = "/tmp/history-XXXXXX";
+    ASSERT_TRUE(mkdtemp(dir));
+    auto db = std::filesystem::path(dir) / "scores";
+    std::filesystem::create_directory(db);
+    auto record =
+        history::finish("song", 0, 0, bms::layout(bms::Mode::Normal, 0), false,
+                        {}, bms::ChartRules{.rank = 100, .total = 300});
+    {
+        play::ScoreSaves saves(db);
+        play::Snapshot view{play::Screen::Result};
+        saves.submit(view, record, 0);
+        ASSERT_TRUE(view.unsaved);
+        for (int i = 0; i < 2; ++i) {
+            SDL_Event event{};
+            event.type = SDL_EVENT_QUIT;
+            ASSERT_TRUE(SDL_PushEvent(&event));
+            Manage manage = Manage::None;
+            EXPECT_EQ(run_window(saves, nullptr, nullptr, {}, &manage, nullptr),
+                      0);
+        }
+        std::filesystem::remove(db);
+    }
+    EXPECT_EQ(history::read(db, "song").previous, record);
     std::filesystem::remove_all(dir);
 }
