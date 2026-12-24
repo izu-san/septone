@@ -42,8 +42,8 @@ struct Display {
                 }
 
                 if (trace) {
-                    if (trace->stallCount < trace->stalls.size()) {
-                        trace->stalls[trace->stallCount++] = {since, capture(SDL_GetTicksNS())};
+                    if (trace->stallCount < trace->stallsUs.size()) {
+                        trace->stallsUs[trace->stallCount++] = {since, capture(SDL_GetTicksNS())};
                     } else {
                         trace->stallOverflow = true;
                     }

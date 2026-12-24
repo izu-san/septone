@@ -25,16 +25,9 @@ struct Note {
     bool operator==(const Note &) const = default;
 };
 
-struct PulsePoint {
-    std::optional<double> bpm;
-    std::optional<uint32_t> stop;
-    int64_t timeUs = 0;
-    bool operator==(const PulsePoint &) const = default;
-};
-
 // The note index survives placement. No index means background audio.
+// Chart timestamps are relative to song start.
 struct SoundEvent {
-    uint32_t pulse;
     int channel;
     std::optional<std::size_t> note;
     bool release;
@@ -43,59 +36,58 @@ struct SoundEvent {
     bool operator==(const SoundEvent &) const = default;
 };
 
-enum class VisualKind { Main, Layer, Poor };
-
-struct Visual {
-    uint32_t pulse, id;
-    VisualKind kind;
-    bool operator==(const Visual &) const = default;
-};
-
-struct PulseTimeline {
+struct BmsonInfo {
     uint32_t resolution;
-    double initialBpm;
     bool implicitLines;
-    std::vector<uint32_t> lines;
-    std::map<uint32_t, PulsePoint> points;
-    std::vector<SoundEvent> sounds;
-    std::map<uint32_t, std::string> images;
-    std::vector<Visual> visuals;
-    bool operator==(const PulseTimeline &) const = default;
+    std::vector<int64_t> linesUs;
+    bool operator==(const BmsonInfo &) const = default;
 };
 
 struct Picture {
-    int64_t time;
+    int64_t timeUs;
     int track;
     uint32_t id;
     bool operator==(const Picture &) const = default;
 };
 
 struct Tempo {
-    int64_t time;
+    int64_t timeUs;
     double bpm; // Zero during a STOP.
     bool operator==(const Tempo &) const = default;
 };
 
 struct LaneEvent {
-    int64_t time;
+    int64_t timeUs;
     int lane, sound;
     double damage; // Zero denotes a hidden assignment.
     bool operator==(const LaneEvent &) const = default;
 };
 
+struct ScrollRate {
+    int64_t timeUs;
+    double multiplier;
+    bool operator==(const ScrollRate &) const = default;
+};
+
+struct NoteTime {
+    int64_t startUs;
+    std::optional<int64_t> endUs;
+    bool operator==(const NoteTime &) const = default;
+};
+
 struct Chart {
-    // Sparse differences from rounded playback time at shuffle boundaries.
+    // Song time (us) to shuffle time (ms) where rounded playback differs.
     std::map<int64_t, int64_t> shuffleMillis;
     std::vector<LaneEvent> events;
-    std::vector<std::pair<int64_t, double>> rates;
+    std::vector<ScrollRate> rates;
     void validateEvents();
     std::vector<Tempo> tempo;
     ChartRules rules;
-    std::vector<std::pair<int64_t, std::optional<int64_t>>> times;
+    std::vector<NoteTime> times;
     std::map<uint32_t, std::string> images;
     std::vector<Picture> visuals;
-    std::optional<PulseTimeline> pulses;
-    std::vector<SoundEvent> timed; // Text playback only, pulse unused.
+    std::optional<BmsonInfo> bmson;
+    std::vector<SoundEvent> timed;
     std::string stageFile, title, subtitle, artist, subartist, genre;
     int level{}, difficulty{};
     bool playerWarning = false;

@@ -263,7 +263,7 @@ Image Video::sample(std::optional<Cue> cue, int64_t now, const Timeline &timelin
             }
             active->dir = dir;
             active->layer = layer;
-            active->target = now - cue->time;
+            active->target = now - cue->timeUs;
             if (!worker.joinable()) {
                 worker = std::jthread([this](std::stop_token stop) { decode(stop); });
             }
@@ -279,7 +279,7 @@ Image Video::sample(std::optional<Cue> cue, int64_t now, const Timeline &timelin
         return {};
     }
 
-    active->target = now - cue->time;
+    active->target = now - cue->timeUs;
     return active->latest.load();
 }
 } // namespace play

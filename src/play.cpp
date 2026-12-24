@@ -8,20 +8,20 @@
 
 namespace play {
 const Timeline::Segment &Timeline::segment(int64_t time) const {
-    auto it = std::ranges::upper_bound(scroll, time, {}, &Segment::time);
+    auto it = std::ranges::upper_bound(scroll, time, {}, &Segment::timeUs);
     return it == scroll.begin() ? scroll.front() : *std::prev(it);
 }
 
 double Timeline::musicalDistance(int64_t time) const {
     auto &s = segment(time);
-    return s.bars + (time - s.time) * s.bpm / 240000000.;
+    return s.bars + (time - s.timeUs) * s.bpm / 240000000.;
 }
 
 double Timeline::distance(int64_t time) const {
-    auto it = std::ranges::upper_bound(rates, time, {}, &Rate::time);
+    auto it = std::ranges::upper_bound(rates, time, {}, &Rate::timeUs);
     double bars = musicalDistance(time);
     if (it == rates.begin()) {
-        return !rates.empty() && rates.front().time == 0 ? bars * rates.front().multiplier : bars;
+        return !rates.empty() && rates.front().timeUs == 0 ? bars * rates.front().multiplier : bars;
     }
 
     auto &r = *std::prev(it);
@@ -44,7 +44,7 @@ float Timeline::fixedSpeed(const settings::LaneView &v, double bpm) {
 }
 
 int Timeline::durationAt(int64_t visualUs, float speed, double cover) const {
-    auto it = std::ranges::upper_bound(rates, visualUs, {}, &Rate::time);
+    auto it = std::ranges::upper_bound(rates, visualUs, {}, &Rate::timeUs);
     double scrollRate = it == rates.begin() ? 1. : std::prev(it)->multiplier;
     if (scrollRate <= 0 || speed <= 0 || cover >= 1) {
         return 0;
@@ -63,7 +63,7 @@ Timeline::Timeline(const bms::Chart &chart, Assist assist, bool automatic)
 
     auto add = [&](int64_t us, double bpm) {
         if (!std::isfinite(bpm) || bpm < 0 || (scroll.empty() && bpm == 0) ||
-            (!scroll.empty() && us < scroll.back().time)) {
+            (!scroll.empty() && us < scroll.back().timeUs)) {
             throw UnsupportedRules("Invalid scroll timing");
         }
 
@@ -79,65 +79,28 @@ Timeline::Timeline(const bms::Chart &chart, Assist assist, bool automatic)
         scroll.push_back({us, bpm, bars, bpm > 0 ? bpm : scroll.back().running});
     };
     for (auto e : chart.tempo) {
-        add(e.time, e.bpm);
+        add(e.timeUs, e.bpm);
     }
 
-    if (chart.pulses) {
-        auto &p = *chart.pulses;
-        double bpm = p.initialBpm;
-        add(0, bpm);
-        for (auto &[pulse, point] : p.points) {
-            if (point.bpm) {
-                add(point.timeUs, bpm = *point.bpm);
-            }
-
-            if (point.stop) {
-                add(point.timeUs, 0);
-                auto resume =
-                    point.timeUs + std::llround(60000000.L * *point.stop / (bpm * p.resolution));
-                auto next = p.points.upper_bound(pulse);
-                if (next != p.points.end()) {
-                    resume = std::min<long long>(resume, next->second.timeUs);
-                }
-                add(resume, bpm);
-            }
-        }
-        images = p.images;
-        for (auto v : p.visuals) {
-            tracks[int(v.kind)].push_back({p.points.at(v.pulse).timeUs, v.id});
-        }
-
-        auto time = [&](bms::Position pos) {
-            uint64_t width = 4ULL * p.resolution;
-            return p.points.at(pos.measure * width + pos.numerator * width / pos.denominator)
-                .timeUs;
-        };
-        for (auto &n : chart.notes) {
-            notes.push_back({n.lane, time(n.start),
-                             n.end ? std::optional(time(*n.end)) : std::nullopt, n.type});
-        }
-    } else {
-        if (images.contains(0)) {
-            tracks[2].push_back({0, 0});
-        }
-
-        for (auto [us, track, id] : chart.visuals) {
-            tracks[track].push_back({us, id});
-        }
-
-        for (size_t i = 0; i < chart.notes.size(); ++i) {
-            notes.push_back({chart.notes[i].lane, chart.times.at(i).first, chart.times.at(i).second,
-                             chart.notes[i].type});
-        }
+    if (!chart.bmson && images.contains(0)) {
+        tracks[2].push_back({0, 0});
     }
-    hasHolds = std::ranges::any_of(notes, [](auto &n) { return n.end.has_value(); });
+    for (auto [us, track, id] : chart.visuals) {
+        tracks[track].push_back({us, id});
+    }
+
+    for (size_t i = 0; i < chart.notes.size(); ++i) {
+        notes.push_back({chart.notes[i].lane, chart.times.at(i).startUs, chart.times.at(i).endUs,
+                         chart.notes[i].type});
+    }
+    hasHolds = std::ranges::any_of(notes, [](auto &n) { return n.endUs.has_value(); });
     if (scroll.empty()) {
         throw UnsupportedRules("Missing chart tempo");
     }
 
     double initial = segment(0).running;
     for (size_t i = 0; i < scroll.size(); ++i) {
-        if (i + 1 < scroll.size() && scroll[i].time == scroll[i + 1].time) {
+        if (i + 1 < scroll.size() && scroll[i].timeUs == scroll[i + 1].timeUs) {
             continue;
         }
 
@@ -151,13 +114,13 @@ Timeline::Timeline(const bms::Chart &chart, Assist assist, bool automatic)
     }
 
     for (auto [time, rate] : chart.rates) {
-        if (!rates.empty() && rates.back().time == time) {
+        if (!rates.empty() && rates.back().timeUs == time) {
             rates.back().multiplier = rate;
         } else {
             rates.push_back({time, rate, musicalDistance(time), distance(time)});
         }
     }
-    double startRate = !rates.empty() && rates.front().time == 0 ? rates.front().multiplier : 1.;
+    double startRate = !rates.empty() && rates.front().timeUs == 0 ? rates.front().multiplier : 1.;
     for (auto &r : rates) {
         if (r.multiplier != startRate) {
             variableSpeed = true;
@@ -172,18 +135,18 @@ Timeline::Timeline(const bms::Chart &chart, Assist assist, bool automatic)
             }
 
             mines.push_back(e);
-            finish = std::max(finish, e.time);
+            finishUs = std::max(finishUs, e.timeUs);
         }
-        assignments.at(e.lane)[e.time] = e.damage ? Sound::Mine : Sound::Hidden;
+        assignments.at(e.lane)[e.timeUs] = e.damage ? Sound::Mine : Sound::Hidden;
     }
 
     for (auto &n : notes) {
-        assignments.at(n.lane)[n.start] = Sound::Head;
+        assignments.at(n.lane)[n.startUs] = Sound::Head;
     }
 
     if (enabled(assist, Assist::Legacy)) {
         for (auto &n : notes) {
-            n.end.reset();
+            n.endUs.reset();
             n.type = bms::Hold::LN;
         }
     }
@@ -200,14 +163,14 @@ Timeline::Timeline(const bms::Chart &chart, Assist assist, bool automatic)
     }
 
     for (auto &n : notes) {
-        finish = std::max({finish, n.start, n.end.value_or(0)});
+        finishUs = std::max({finishUs, n.startUs, n.endUs.value_or(0)});
     }
     // LaneRenderer counts timeline judgments, including charge releases.
     std::map<double, int> counts;
     for (const auto &n : notes) {
-        ++counts[segment(n.start).running];
-        if (n.end && n.type != bms::Hold::LN) {
-            ++counts[segment(*n.end).running];
+        ++counts[segment(n.startUs).running];
+        if (n.endUs && n.type != bms::Hold::LN) {
+            ++counts[segment(*n.endUs).running];
         }
     }
 
@@ -219,7 +182,7 @@ Timeline::Timeline(const bms::Chart &chart, Assist assist, bool automatic)
             detail::TempoOrder order;
             std::set<double> seen;
             for (const auto &s : scroll) {
-                if (!s.bpm || segment(s.time).running != s.bpm || !seen.insert(s.bpm).second) {
+                if (!s.bpm || segment(s.timeUs).running != s.bpm || !seen.insert(s.bpm).second) {
                     continue;
                 }
 
@@ -232,35 +195,35 @@ Timeline::Timeline(const bms::Chart &chart, Assist assist, bool automatic)
 
     if (autoplay) {
         for (size_t i = 0; i < notes.size(); ++i) {
-            actions.push_back({notes[i].start, i, false});
-            if (notes[i].end) {
-                actions.push_back({*notes[i].end, i, true});
+            actions.push_back({notes[i].startUs, i, false});
+            if (notes[i].endUs) {
+                actions.push_back({*notes[i].endUs, i, true});
             }
         }
 
         std::stable_sort(actions.begin(), actions.end(), [](auto a, auto b) {
-            return a.time != b.time ? a.time < b.time : a.tail > b.tail;
+            return a.timeUs != b.timeUs ? a.timeUs < b.timeUs : a.tail > b.tail;
         });
         for (auto &e : chart.events) {
             if (!e.damage) {
-                finish = std::max(finish, e.time);
+                finishUs = std::max(finishUs, e.timeUs);
             }
         }
 
-        for (auto &e : chart.pulses ? chart.pulses->sounds : chart.timed) {
+        for (auto &e : chart.timed) {
             if (!e.note) {
-                finish = std::max(finish, e.timeUs);
+                finishUs = std::max(finishUs, e.timeUs);
             }
         }
 
         for (int i : {0, 1}) {
             for (auto cue : tracks[i]) {
-                finish = std::max(finish, cue.time);
+                finishUs = std::max(finishUs, cue.timeUs);
             }
         }
-        finish -= finish % 1000;
+        finishUs -= finishUs % 1000;
     }
-    finish += 5000000;
+    finishUs += 5000000;
 }
 
 int Timeline::assistLevel(bms::Mode mode, Assist flags) const {
@@ -277,7 +240,7 @@ Frame Timeline::at(int64_t now, std::optional<int64_t> miss) const {
     Frame result{};
     for (int i = 0; i < 3; ++i) {
         auto &track = tracks[i];
-        auto end = std::ranges::upper_bound(track, now, {}, &Cue::time);
+        auto end = std::ranges::upper_bound(track, now, {}, &Cue::timeUs);
         if (end == track.begin()) {
             continue;
         }
@@ -288,7 +251,7 @@ Frame Timeline::at(int64_t now, std::optional<int64_t> miss) const {
                 continue;
             }
 
-            cue.time = std::max(cue.time, *miss);
+            cue.timeUs = std::max(cue.timeUs, *miss);
         }
         result[i] = cue;
     }
@@ -345,16 +308,16 @@ bms::Mapping arrange(bms::Chart &chart, bms::Mode mode, uint32_t seed, Assist fl
     std::map<int64_t, Row> rows;
     for (size_t i = 0; i < t.notes.size(); ++i) {
         auto &n = t.notes[i];
-        rows[n.start].heads.push_back(i);
-        if (n.end) {
-            rows[*n.end].tails.push_back(n.lane);
+        rows[n.startUs].heads.push_back(i);
+        if (n.endUs) {
+            rows[*n.endUs].tails.push_back(n.lane);
         }
     }
 
     for (size_t i = 0; i < chart.events.size(); ++i) {
         auto &e = chart.events[i];
         if (!e.damage || !enabled(flags, Assist::RemoveMines)) {
-            rows[e.time].events.push_back(i);
+            rows[e.timeUs].events.push_back(i);
         }
     }
     const int count = mode >= bms::Mode::AllScratch ? 8 : 7;
@@ -432,7 +395,7 @@ bms::Mapping arrange(bms::Chart &chart, bms::Mode mode, uint32_t seed, Assist fl
         for (auto i : row.heads) {
             auto &n = t.notes[i];
             chart.notes[i].lane = dest[n.lane];
-            if (n.end && n.lane < count) {
+            if (n.endUs && n.lane < count) {
                 std::erase(sources, n.lane);
                 std::erase(free, dest[n.lane]);
             }

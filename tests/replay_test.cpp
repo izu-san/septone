@@ -17,7 +17,7 @@ struct Replay : testing::Test {
 
 TEST_F(Replay, Slots) {
     replay::Data data;
-    data.utc = 1700000000;
+    data.utcSeconds = 1700000000;
     data.view.mode = bms::Mode::RandomEx;
     data.view.assist = play::Assist::Legacy | play::Assist::RemoveMines;
     data.events.push_back({300, 2, true, 1, false, false});
@@ -53,7 +53,7 @@ TEST_F(Replay, Slots) {
 TEST_F(Replay, Restart) {
     auto source = bms::source(fs::path(REFERENCE_DIR) / "charge.bms");
     replay::Data data;
-    data.utc = 1700000000;
+    data.utcSeconds = 1700000000;
     data.placement = 123;
     data.branch = 44;
     data.view.mode = bms::Mode::Random;
@@ -70,7 +70,7 @@ TEST_F(Replay, Restart) {
     manual.input(mapping[0], false, 1500000);
     manual.button(settings::Scratch, true, 2500000);
     manual.button(settings::SecondScratch, true, 3500000);
-    manual.tick(timeline.finish + 30000);
+    manual.tick(timeline.finishUs + 30000);
     data.events = manual.recording.events;
     data.counts = manual.view.skin.counts;
     replay::save(root, id, 0, data);
@@ -83,7 +83,7 @@ TEST_F(Replay, Restart) {
     play::Attempt player(restored, song, layout, saved.view, &saved);
     player.engine.mix(pcm, 0);
     player.input(3, true, 200000);
-    for (int i = 0; i < restored.finish + 100000; i += 37000) {
+    for (int i = 0; i < restored.finishUs + 100000; i += 37000) {
         player.tick(i);
     }
     EXPECT_EQ(player.result().trace, manual.result().trace);
@@ -93,7 +93,7 @@ TEST_F(Replay, Restart) {
     for (size_t i = 0; i < manual.result().ticks.size(); ++i) {
         auto &a = manual.result().ticks[i];
         auto &b = player.result().ticks[i];
-        EXPECT_EQ(a.time, b.time);
+        EXPECT_EQ(a.timeUs, b.timeUs);
         EXPECT_EQ(a.levels, b.levels);
         EXPECT_EQ(a.active, b.active);
         EXPECT_EQ(a.judgments, b.judgments);
@@ -103,7 +103,7 @@ TEST_F(Replay, Restart) {
 
 TEST_F(Replay, IntegrityAndFormat) {
     replay::Data data;
-    data.utc = 1;
+    data.utcSeconds = 1;
     data.placement = 16777215;
     data.branch = UINT32_MAX;
     data.choices = {1, 3};
@@ -185,14 +185,14 @@ TEST_F(Replay, LateChordAndSpeed) {
         a.input(n.lane, true, 490000);
     }
     a.blur(505000);
-    a.tick(t.finish + 30000);
+    a.tick(t.finishUs + 30000);
     auto &d = a.recording;
     d.branch = 91;
     d.choices = chart.choices;
-    d.utc = 1;
+    d.utcSeconds = 1;
     ASSERT_EQ(d.events.size(), 4u);
-    EXPECT_EQ(d.events[0].time, 500001);
-    EXPECT_EQ(d.events[1].time, 500001);
+    EXPECT_EQ(d.events[0].timeUs, 500001);
+    EXPECT_EQ(d.events[1].timeUs, 500001);
     EXPECT_TRUE(d.events[2].silent);
     replay::save(root, id, 0, d);
     auto saved = replay::load(root, id, 0);
@@ -214,7 +214,7 @@ TEST_F(Replay, LateChordAndSpeed) {
         b.tick(us);
     }
     EXPECT_TRUE(b.flow.closing);
-    EXPECT_LT(b.view.now, t.finish + 60000);
+    EXPECT_LT(b.view.now, t.finishUs + 60000);
     EXPECT_EQ(a.result().trace, b.result().trace);
     EXPECT_EQ(a.view.skin.counts, b.view.skin.counts);
 }
@@ -265,19 +265,19 @@ TEST_F(Replay, DisplayTiming) {
         a.input(0, false, 1500000);
         a.button(settings::Scratch, true, 2500000);
         a.button(settings::SecondScratch, true, 3500000);
-        a.tick(t.finish + 30000);
+        a.tick(t.finishUs + 30000);
         ASSERT_GE(a.result().trace.size(), 4u);
         for (int i = 0; i < 4; i++) {
-            EXPECT_EQ(a.result().trace[i].offset, 0);
+            EXPECT_EQ(a.result().trace[i].offsetUs, 0);
             EXPECT_EQ(a.result().trace[i].grade, scoring::Grade::PG);
         }
-        a.recording.utc = 1;
+        a.recording.utcSeconds = 1;
         replay::save(root, id, 0, a.recording);
         auto saved = replay::load(root, id, 0);
-        EXPECT_EQ(saved.events.front().time, 500000);
+        EXPECT_EQ(saved.events.front().timeUs, 500000);
         play::Attempt b(t, song, layout, saved.view, &saved);
         b.engine.mix({}, 0);
-        for (int us = 0; us < t.finish + 100000; us += 37000) {
+        for (int us = 0; us < t.finishUs + 100000; us += 37000) {
             b.tick(us);
         }
         EXPECT_EQ(a.result().trace, b.result().trace);
@@ -294,13 +294,13 @@ TEST_F(Replay, TimingWatermark) {
         a.engine.mix({}, 0);
         a.tick(w + 20000);
         a.input(6, true, w + delta);
-        a.tick(t.finish + 30000);
+        a.tick(t.finishUs + 30000);
         EXPECT_EQ(a.view.loss, delta <= 0);
         ASSERT_EQ(a.result().trace.size(), 1u);
-        EXPECT_EQ(a.result().trace.front().offset, -1);
+        EXPECT_EQ(a.result().trace.front().offsetUs, -1);
         play::Attempt b(t, song, layout, {}, &a.recording);
         b.engine.mix({}, 0);
-        b.tick(t.finish + 30000);
+        b.tick(t.finishUs + 30000);
         EXPECT_EQ(a.result().trace, b.result().trace);
     }
 }
@@ -323,10 +323,10 @@ TEST(ReplayInput, EventClocks) {
     EXPECT_EQ(a.view.skin.presses[0], 3000001);
     a.tick(1020000);
     ASSERT_EQ(a.result().trace.size(), 1u);
-    EXPECT_EQ(a.result().trace.front().offset, -1);
-    a.tick(timeline.finish + 30000);
+    EXPECT_EQ(a.result().trace.front().offsetUs, -1);
+    a.tick(timeline.finishUs + 30000);
     ASSERT_EQ(a.result().trace.size(), 2u);
-    EXPECT_EQ(a.view.miss, a.result().trace.back().time);
+    EXPECT_EQ(a.view.miss, a.result().trace.back().timeUs);
     std::vector<float> pcm(2 * 48000 * 2);
     a.engine.mix(pcm, 0);
     EXPECT_EQ(pcm[2 * audio::frame(500001)], .5f);
@@ -335,7 +335,7 @@ TEST(ReplayInput, EventClocks) {
 
 TEST_F(Replay, CurrentLayout) {
     replay::Data data;
-    data.utc = 1234;
+    data.utcSeconds = 1234;
     data.placement = 51;
     data.branch = 123;
     data.view.bottom = 2;
@@ -346,7 +346,7 @@ TEST_F(Replay, CurrentLayout) {
     std::getline(file, line);
     EXPECT_EQ(line, "septone-replay " + id + " 1234 51 123");
     auto loaded = replay::load(root, id, 0);
-    EXPECT_EQ(loaded.utc, data.utc);
+    EXPECT_EQ(loaded.utcSeconds, data.utcSeconds);
     EXPECT_EQ(loaded.placement, data.placement);
     EXPECT_EQ(loaded.branch, data.branch);
     EXPECT_EQ(loaded.view, data.view);

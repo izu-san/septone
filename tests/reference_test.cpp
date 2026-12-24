@@ -18,7 +18,7 @@ TEST(Reference, SevenKeyTaps) {
     std::vector<scoring::Edge> presses;
     for (int lane = 0; lane < 8; ++lane) {
         scoring::Edge edge{};
-        ASSERT_TRUE(input >> edge.lane >> edge.time);
+        ASSERT_TRUE(input >> edge.lane >> edge.timeUs);
         presses.push_back(edge);
     }
     input >> std::ws;
@@ -34,9 +34,9 @@ TEST(Reference, SevenKeyTaps) {
         std::array<float, 2> output{};
         attempt.engine.mix(output, 0);
         for (const auto &press : presses) {
-            attempt.input(press.lane, press.down, press.time);
+            attempt.input(press.lane, press.down, press.timeUs);
         }
-        attempt.tick(timeline.finish + 30000);
+        attempt.tick(timeline.finishUs + 30000);
         const auto &result = attempt.result();
         ASSERT_EQ(result.trace.size(), presses.size());
         EXPECT_DOUBLE_EQ(timeline.rules.total, 104.0);
@@ -47,7 +47,7 @@ TEST(Reference, SevenKeyTaps) {
             EXPECT_EQ(event.active, scoring::Gauge::Normal);
             actual += std::format(
                 "{} {} {} {} {} {} {}\n", mapping.at(timeline.notes.at(event.note).lane),
-                event.time, event.offset, static_cast<int>(event.grade), event.combo, event.ex,
+                event.timeUs, event.offsetUs, static_cast<int>(event.grade), event.combo, event.ex,
                 std::lround(event.levels.at(static_cast<int>(event.active)) * 100));
         }
         EXPECT_EQ(actual, reference);
@@ -67,9 +67,9 @@ TEST(Reference, ChargeEndpoints) {
             auto actual = std::format("{} {:.1f}\n", t.judgments, t.rules.total);
             for (size_t i : {0, 1}) {
                 auto &n = t.notes[i];
-                ASSERT_TRUE(n.end);
+                ASSERT_TRUE(n.endUs);
                 EXPECT_EQ(chart.notes[i].release, 2);
-                for (auto time : {n.start, *n.end}) {
+                for (auto time : {n.startUs, *n.endUs}) {
                     actual += std::format("{} {} {}\n", n.lane, time, int(n.type));
                 }
             }
@@ -88,7 +88,7 @@ TEST(Reference, ChargeEndpoints) {
                     a.button(settings::Scratch, true, 2500000);
                     a.button(settings::SecondScratch, true, reverse);
                     a.input(6, true, 4000000);
-                    a.tick(t.finish + 30000);
+                    a.tick(t.finishUs + 30000);
                     auto &r = a.result();
                     ASSERT_EQ(r.trace.size(), 5u);
                     actual += std::format("{} {}", release, reverse);
@@ -332,7 +332,7 @@ TEST(Reference, ScratchHandoffAcrossSources) {
             a.button(settings::Scratch, true, 3000000);
             a.tick(3100000);
             EXPECT_EQ(a.result().trace.size(), t.judgments - 1);
-            EXPECT_EQ(a.result().trace.back().time, 3000000);
+            EXPECT_EQ(a.result().trace.back().timeUs, 3000000);
             EXPECT_EQ(a.result().trace.back().grade, scoring::Grade::PG);
         }
     }
@@ -360,12 +360,12 @@ TEST(Reference, LaneEvents) {
         auto chart = bms::load(directory / file, 0, true);
         play::Timeline t(chart);
         ASSERT_EQ(t.judgments, 1u);
-        EXPECT_EQ(t.notes[0].start, 1750000);
+        EXPECT_EQ(t.notes[0].startUs, 1750000);
         EXPECT_DOUBLE_EQ(t.distance(1750000), 1.5);
         EXPECT_DOUBLE_EQ(t.distance(1250000), .5);
         play::Timeline constant(chart, play::Assist::Constant | play::Assist::RemoveMines);
         EXPECT_DOUBLE_EQ(constant.distance(1750000), .875);
-        EXPECT_EQ(constant.notes[0].start, 1750000);
+        EXPECT_EQ(constant.notes[0].startUs, 1750000);
         EXPECT_TRUE(constant.assisted(bms::Mode::Normal, play::Assist::RemoveMines));
         audio::Song song;
         for (int start : {1000000, 800000, -1, 900000}) {
@@ -443,7 +443,7 @@ TEST(Reference, EventSounds) {
 TEST(Reference, TrailingMine) {
     auto chart = bms::parse("#BPM 120\n#00019:01\n#004D1:ZZ", 0, true);
     play::Timeline t(chart);
-    EXPECT_EQ(t.finish, 13000000);
+    EXPECT_EQ(t.finishUs, 13000000);
     audio::Song song;
     for (int step : {10000, 300000}) {
         play::Attempt a(t, song, bms::layout(bms::Mode::Normal, 0), {.gauge = 3});
@@ -571,7 +571,7 @@ TEST(Reference, ScratchAdvanceRespectsMines) {
             ASSERT_TRUE(a.result().stopped);
             EXPECT_EQ(a.result().trace.size(), size_t(type != 1));
             ASSERT_FALSE(a.result().ticks.empty());
-            EXPECT_EQ(a.result().ticks.back().time, 750000);
+            EXPECT_EQ(a.result().ticks.back().timeUs, 750000);
             EXPECT_EQ(a.result().ticks.back().levels[3], 0);
             EXPECT_EQ(a.result().lamp, scoring::Lamp::Failed);
         }
@@ -631,7 +631,7 @@ TEST(Reference, Layouts) {
                 }
             }
             for (auto &n : t.notes) {
-                if (n.end) {
+                if (n.endUs) {
                     lanes[12] = mapping.at(n.lane);
                 }
             }
@@ -693,18 +693,18 @@ TEST(Reference, RetryRoutes) {
                     for (auto pair : {std::pair{&t, map}, std::pair{&after, nextMap}}) {
                         audio::Song song;
                         auto &n = pair.first->notes.front();
-                        ASSERT_EQ(n.start, 40000);
+                        ASSERT_EQ(n.startUs, 40000);
                         // Leave an active voice behind at the generation boundary.
                         std::array<float, 4> clip{.5, .5, .25, .25};
-                        song.keys[n.lane][n.start].push_back(clip);
+                        song.keys[n.lane][n.startUs].push_back(clip);
                         Attempt a(*pair.first, song, pair.second, s.options.view);
                         std::array<float, 3840> before{};
                         a.engine.mix(before, 0);
                         EXPECT_TRUE(std::ranges::all_of(before, [](float x) { return x == 0; }));
                         EXPECT_TRUE(a.result().trace.empty());
-                        a.input(pair.second[n.lane], true, n.start);
+                        a.input(pair.second[n.lane], true, n.startUs);
                         std::array<float, 2> out{};
-                        a.engine.mix(out, n.start);
+                        a.engine.mix(out, n.startUs);
                         EXPECT_EQ(out[0], .5);
                     }
                 }
@@ -755,7 +755,7 @@ TEST(Autoplay, ChargeAndScratch) {
         int combo = 0;
         for (auto &hit : a.result().trace) {
             EXPECT_EQ(hit.grade, scoring::Grade::PG);
-            EXPECT_EQ(hit.offset, 0);
+            EXPECT_EQ(hit.offsetUs, 0);
             EXPECT_EQ(hit.ex, 2 * ++combo);
             int level = t.notes.front().type == bms::Hold::HCN && combo > 1
                             ? 10000
@@ -770,8 +770,8 @@ TEST(Autoplay, TrailingMusicAndReset) {
                             "end.wav\n#00051:00010002\n#00156:00010002\n#00219:01\n#00401:01\n",
                             0, true);
     play::Timeline t(chart, play::Assist::None, true), manual(chart);
-    EXPECT_EQ(t.finish, 13000000);
-    EXPECT_EQ(manual.finish, 9000000);
+    EXPECT_EQ(t.finishUs, 13000000);
+    EXPECT_EQ(manual.finishUs, 9000000);
     auto map = bms::layout(bms::Mode::Normal, 0);
     audio::Song song;
     play::Attempt a(t, song, map);
@@ -840,7 +840,7 @@ TEST(Autoplay, BackgroundAndMine) {
     auto chart =
         bms::parse("#BPM 120\n#00019:01\n#001D1:01\n#00204:01\n#00307:02\n#00406:03\n", 0, true);
     play::Timeline t(chart, play::Assist::None, true);
-    EXPECT_EQ(t.finish, 11000000);
+    EXPECT_EQ(t.finishUs, 11000000);
     audio::Song song;
     play::Attempt a(t, song, bms::layout(bms::Mode::Normal, 0));
     std::array<float, 96> block{};
@@ -869,7 +869,7 @@ TEST(Autoplay, BackgroundAndMine) {
 TEST(Autoplay, PlayTimerTracksSongAcrossNegativeOrigins) {
     auto chart = bms::parse("#BPM 120\n#00019:01\n#004D1:ZZ", 0, true);
     play::Timeline t(chart, play::Assist::None, true);
-    EXPECT_EQ(t.finish, 13000000);
+    EXPECT_EQ(t.finishUs, 13000000);
     play::Snapshot s{play::Screen::Game};
     s.skin.autoplay = true;
     s.skin.play = 1000000;
@@ -915,9 +915,9 @@ TEST(Reference, LocalTempoFrames) {
             // Negative control keeps all skin animation but shifts both notes.
             if (pass == 2) {
                 for (auto &n : t.notes) {
-                    n.start += 300000;
-                    if (n.end) {
-                        *n.end += 300000;
+                    n.startUs += 300000;
+                    if (n.endUs) {
+                        *n.endUs += 300000;
                     }
                 }
             }
@@ -992,9 +992,9 @@ TEST(Reference, LocalCoverFrames) {
                 play::Timeline t(chart);
                 ASSERT_EQ(t.notes.size(), 3u);
                 for (auto &n : t.notes) {
-                    n.start = notes ? 0 : 3000000;
-                    if (n.end) {
-                        n.end = n.start + 500000;
+                    n.startUs = notes ? 0 : 3000000;
+                    if (n.endUs) {
+                        n.endUs = n.startUs + 500000;
                     }
                 }
                 play::Stage stage;
@@ -1136,7 +1136,7 @@ TEST(Reference, LocalDisplayTiming) {
     std::vector<uint32_t> blank;
     for (int display : {0, -100, 0, 100}) {
         bool control = blank.empty();
-        t.notes.front().start = control ? 4000000 : 1000000;
+        t.notes.front().startUs = control ? 4000000 : 1000000;
         play::Stage stage;
         auto &s = stage.state;
         s.screen = play::Screen::Game;

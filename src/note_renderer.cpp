@@ -47,11 +47,11 @@ struct Lanes {
 
         if (enabled(v.assist, Assist::BpmGuide)) {
             for (auto it =
-                     std::ranges::upper_bound(t.scroll, display, {}, &Timeline::Segment::time);
-                 it != t.scroll.end() && offset(it->time) < 1 - cover; ++it) {
+                     std::ranges::upper_bound(t.scroll, display, {}, &Timeline::Segment::timeUs);
+                 it != t.scroll.end() && offset(it->timeUs) < 1 - cover; ++it) {
                 auto &lane = items.at("lane1");
                 canvas.label(lane.x,
-                             1080 - lane.y - lane.h * (lift + (1 - lift) * offset(it->time)), 18,
+                             1080 - lane.y - lane.h * (lift + (1 - lift) * offset(it->timeUs)), 18,
                              it->bpm ? std::format("{:.1f}", it->bpm) : "STOP");
             }
         }
@@ -113,7 +113,7 @@ struct Lanes {
             return lane.y + lane.h * (lift + (1 - lift) * std::clamp(offset(time), 0., 1.));
         };
         SDL_FRect clip{lane.x, float(lane.y + lane.h * lift), lane.w, float(lane.h * (1 - lift))};
-        auto bottom = y(n.start);
+        auto bottom = y(n.startUs);
         if (mine) {
             if (!tile(i, clip, "mine", bottom)) {
                 // Keep damaging objects visible even on skins without mine art.
@@ -138,8 +138,8 @@ struct Lanes {
             return;
         }
 
-        if (n.end) {
-            hold(n, i, clip, bottom, y(*n.end));
+        if (n.endUs) {
+            hold(n, i, clip, bottom, y(*n.endUs));
         } else {
             tile(i, clip, "note", bottom);
         }
@@ -163,10 +163,10 @@ void NoteRenderer::draw(NoteSurface &surface, const Snapshot &s, const Projectio
 
     const Lanes lanes{surface, s, t, mapping, items, projection};
     lanes.guides();
-    auto first = std::ranges::lower_bound(t.notes, display, {}, &scoring::Note::start);
-    for (auto it = std::ranges::lower_bound(t.mines, display, {}, &bms::LaneEvent::time);
-         it != t.mines.end() && lanes.offset(it->time) <= 1; ++it) {
-        lanes.note({it->lane, it->time}, true);
+    auto first = std::ranges::lower_bound(t.notes, display, {}, &scoring::Note::startUs);
+    for (auto it = std::ranges::lower_bound(t.mines, display, {}, &bms::LaneEvent::timeUs);
+         it != t.mines.end() && lanes.offset(it->timeUs) <= 1; ++it) {
+        lanes.note({it->lane, it->timeUs}, true);
     }
 
     // Include holds whose heads have passed the line.
@@ -176,19 +176,19 @@ void NoteRenderer::draw(NoteSurface &surface, const Snapshot &s, const Projectio
     }
 
     while (passed != first) {
-        if (passed->end) {
+        if (passed->endUs) {
             holds[passed->lane] = &*passed;
         }
         ++passed;
     }
 
     for (auto n : holds) {
-        if (n && *n->end >= display) {
+        if (n && *n->endUs >= display) {
             lanes.note(*n);
         }
     }
 
-    for (auto it = first; it != t.notes.end() && lanes.offset(it->start) <= 1; ++it) {
+    for (auto it = first; it != t.notes.end() && lanes.offset(it->startUs) <= 1; ++it) {
         lanes.note(*it);
     }
 }

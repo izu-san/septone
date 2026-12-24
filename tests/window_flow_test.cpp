@@ -16,7 +16,7 @@ TEST(WindowFlow, AudioHealthAndDiscoveryPrecedence) {
 
     using enum audio::Health;
     audio::OutputSnapshot info{
-        .rate = 48000, .graph = 48000, .quantum = 256, .stamp = 100, .delayUs = 2500};
+        .rate = 48000, .graph = 48000, .quantum = 256, .stampMs = 100, .delayUs = 2500};
     EXPECT_FALSE(reportAudio(editor, info, info.state(false, 0, 100), false));
     EXPECT_EQ(editor.audioStatus, "Playing");
     EXPECT_EQ(editor.audioClock, "PCM 48000 Hz   Graph 48000 Hz / 256 frames");

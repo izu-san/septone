@@ -1,3 +1,4 @@
+#include "time_units.hpp"
 #include "preview_renderer.hpp"
 #include "prism.hpp"
 #include "settings.hpp"
@@ -368,7 +369,9 @@ struct Prism {
                   editor.audioStatus == "Playing" ? text : warning, true);
             label(584, 208, 326, 15, editor.audioClock, text);
             label(584, 238, 326, 15, editor.audioDelay, text);
-            label(584, 288, 326, 15, "Request   48000 Hz / " + value(Buffer), secondary);
+            label(584, 288, 326, 15,
+                  "Request   " + std::to_string(audio::sampleRateHz) + " Hz / " + value(Buffer),
+                  secondary);
             label(568, 352, 350, 16, shorten(value(Sink), 36), text, true);
             label(568, 395, 350, 15,
                   item == RetryAudio ? "Enter refreshes outputs and retries saved settings."

@@ -46,21 +46,22 @@ struct Rules {
 
 struct Note {
     int lane;
-    int64_t start;
-    std::optional<int64_t> end = {};
+    int64_t startUs;
+    std::optional<int64_t> endUs = {};
     bms::Hold type = bms::Hold::LN;
 };
 
+// Judgment timestamps are relative to song start.
 struct Edge {
     int lane;
-    int64_t time;
+    int64_t timeUs;
     bool down = true;
     int direction = 1;
 };
 
 struct Outcome {
     std::size_t note;
-    int64_t time, offset;
+    int64_t timeUs, offsetUs;
     Grade grade;
     int combo, ex;
     std::array<float, 6> levels;
@@ -70,7 +71,7 @@ struct Outcome {
 };
 
 struct Tick {
-    int64_t time;
+    int64_t timeUs;
     std::array<float, 6> levels;
     Gauge active;
     size_t judgments; // Trace size when this gauge update was applied.
@@ -94,7 +95,7 @@ public:
     Live(std::span<const Note>, Rules);
     ~Live();
     void advance(int64_t);
-    void mine(int64_t time, double damage);
+    void mine(int64_t timeUs, double damage);
     void input(Edge, bool otherHeld = false);
     bool holdingScratch() const;
     std::optional<size_t> passing(int lane) const;

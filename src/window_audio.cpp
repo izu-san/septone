@@ -1,3 +1,4 @@
+#include "time_units.hpp"
 #include "window_audio.hpp"
 #include <cstdio>
 #include <format>
@@ -101,12 +102,12 @@ bool reportAudio(settings::Editor &editor, const audio::OutputSnapshot &info, au
         editor.audioStatus = "Waiting for audio";
         return false;
     case audio::Health::Live:
-        editor.audioStatus =
-            discoveryFailed               ? "Scan failed. Retry."
-            : !info.quantum || !info.rate ? "Negotiating"
-            : info.quantum != unsigned(editor.active.bufferFrames) || info.graph != 48000
-                ? "Graph differs from request"
-                : "Playing";
+        editor.audioStatus = discoveryFailed               ? "Scan failed. Retry."
+                             : !info.quantum || !info.rate ? "Negotiating"
+                             : info.quantum != unsigned(editor.active.bufferFrames) ||
+                                     info.graph != audio::sampleRateHz
+                                 ? "Graph differs from request"
+                                 : "Playing";
         if (info.rate && info.graph && info.quantum) {
             editor.audioClock = std::format("PCM {} Hz   Graph {} Hz / {} frames", info.rate,
                                             info.graph, info.quantum);

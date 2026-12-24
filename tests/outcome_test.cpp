@@ -38,9 +38,9 @@ void windows(std::istream &in) {
                             int offset = emptyLimit + delta;
                             std::vector<Edge> edges;
                             if (sign < 0) {
-                                edges = {{lane, note.start}, {lane, note.start + 1, false}};
+                                edges = {{lane, note.startUs}, {lane, note.startUs + 1, false}};
                             }
-                            edges.push_back({lane, note.start - offset});
+                            edges.push_back({lane, note.startUs - offset});
                             auto r = evaluate(std::span(&note, 1), edges,
                                               {.total = 240, .rank = rank, .custom = rate == 400});
                             bool hit = sign > 0 ? delta < 0 : delta >= 0;
@@ -48,7 +48,7 @@ void windows(std::istream &in) {
                             if (hit) {
                                 const auto &event = r.trace.at(sign < 0);
                                 ASSERT_EQ(event.grade, Grade::Empty);
-                                ASSERT_EQ(event.offset, offset);
+                                ASSERT_EQ(event.offsetUs, offset);
                             }
                         }
                     }
@@ -74,11 +74,11 @@ void windows(std::istream &in) {
                             Note note{lane, 1000000};
                             std::vector<Edge> edges;
                             if (tail) {
-                                note.end = 2000000;
-                                edges.push_back({lane, note.start});
-                                edges.push_back({lane, *note.end - offset, false});
+                                note.endUs = 2000000;
+                                edges.push_back({lane, note.startUs});
+                                edges.push_back({lane, *note.endUs - offset, false});
                             } else {
-                                edges.push_back({lane, note.start - offset});
+                                edges.push_back({lane, note.startUs - offset});
                             }
                             auto result =
                                 evaluate(std::span(&note, 1), edges,
@@ -86,7 +86,7 @@ void windows(std::istream &in) {
                             ASSERT_FALSE(result.trace.empty());
                             ASSERT_EQ(int(result.trace.front().grade), grade)
                                 << type << " " << rate << " " << rank << " " << offset;
-                            ASSERT_EQ(result.trace.front().offset, offset);
+                            ASSERT_EQ(result.trace.front().offsetUs, offset);
                         }
                     }
                 }
@@ -209,7 +209,7 @@ void buttons(std::istream &in) {
                                      .rank = timeline.rules.rank,
                                      .selected = Gauge(gauge),
                                      .custom = bool(custom)});
-            std::erase_if(offline.trace, [time](const auto &e) { return e.time > time; });
+            std::erase_if(offline.trace, [time](const auto &e) { return e.timeUs > time; });
             EXPECT_EQ(offline.trace, r.trace);
             ++count;
         }

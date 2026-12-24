@@ -301,9 +301,9 @@ TEST_F(History, SelectionRecords) {
 
 TEST_F(History, SelectionTimingAndIndependentCombo) {
     scoring::Result result;
-    result.trace = {{.offset = 0, .grade = scoring::Grade::PG, .combo = 1, .ex = 2},
-                    {.offset = 12, .grade = scoring::Grade::Great, .combo = 2, .ex = 3},
-                    {.time = 4000008, .offset = -8, .grade = scoring::Grade::Bad, .ex = 3}};
+    result.trace = {{.offsetUs = 0, .grade = scoring::Grade::PG, .combo = 1, .ex = 2},
+                    {.offsetUs = 12, .grade = scoring::Grade::Great, .combo = 2, .ex = 3},
+                    {.timeUs = 4000008, .offsetUs = -8, .grade = scoring::Grade::Bad, .ex = 3}};
     auto r = finish("chart", 42, bms::Mode::Normal, bms::layout(bms::Mode::Normal, 0), false,
                     result, bms::ChartRules{.rank = 100, .total = 300});
     save(path, r);
@@ -440,11 +440,11 @@ TEST_F(History, OutcomeRestart) {
         std::array<float, 2> samples{};
         attempt.engine.mix(samples, 0);
         for (auto &note : timeline.notes) {
-            if (early >= 0 || note.start == 500000) {
-                attempt.input(note.lane, true, note.start - std::max(early, 0));
+            if (early >= 0 || note.startUs == 500000) {
+                attempt.input(note.lane, true, note.startUs - std::max(early, 0));
             }
         }
-        attempt.tick(timeline.finish + 30000);
+        attempt.tick(timeline.finishUs + 30000);
         return finish("chart", 0, bms::Mode::Normal, mapping, false, attempt.result(),
                       timeline.rules, 4, 1, timeline.assisted(bms::Mode::Normal, assist),
                       timeline.judgments);
@@ -487,7 +487,7 @@ TEST_F(History, OutcomeRestart) {
         play::Attempt attempt(modified, song, mapping, {.assist = mask});
         attempt.engine.mix(samples, 0);
         attempt.input(1, true, 1000000);
-        attempt.tick(modified.finish + 30000);
+        attempt.tick(modified.finishUs + 30000);
         return finish("hold", 0, bms::Mode::Normal, mapping, false, attempt.result(),
                       modified.rules, 2, 0, modified.assisted(bms::Mode::Normal, mask),
                       modified.judgments);

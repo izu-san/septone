@@ -175,20 +175,20 @@ void stageCapture(const fs::path &root, SDL_Point size, const Json &frames, play
     {
         std::ifstream input(fs::path(REFERENCE_DIR) / "presses.txt");
         scoring::Edge edge{};
-        while (input >> edge.lane >> edge.time) {
-            attempt.input(edge.lane, true, edge.time);
+        while (input >> edge.lane >> edge.timeUs) {
+            attempt.input(edge.lane, true, edge.timeUs);
             if (frames.front().value("fail", false)) {
                 break;
             }
         }
     }
-    attempt.tick(timeline.finish + 30000);
+    attempt.tick(timeline.finishUs + 30000);
     const auto &result = attempt.result();
 
     auto last = [&](int64_t us) -> std::optional<scoring::Outcome> {
         std::optional<scoring::Outcome> outcome;
         for (auto &event : result.trace) {
-            if (event.time <= us) {
+            if (event.timeUs <= us) {
                 outcome = event;
             }
         }
@@ -233,7 +233,7 @@ void stageCapture(const fs::path &root, SDL_Point size, const Json &frames, play
         s.adjusting = f.value("adjust", false);
         s.options.view.cover = s.adjusting ? 300 : 200;
 
-        s.now = screen == play::Screen::Result ? timeline.finish
+        s.now = screen == play::Screen::Result ? timeline.finishUs
                 : s.skin.play < 0              ? -1
                                                : s.skin.us - s.skin.play - 500000;
         s.songOrigin = s.skin.us - s.now;
@@ -247,7 +247,7 @@ void stageCapture(const fs::path &root, SDL_Point size, const Json &frames, play
                 }
             }
         }
-        while (seen < result.trace.size() && result.trace[seen].time <= s.now) {
+        while (seen < result.trace.size() && result.trace[seen].timeUs <= s.now) {
             s.observe(result.trace[seen++], timeline);
         }
         if (screen != play::Screen::Game) {
