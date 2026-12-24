@@ -237,7 +237,8 @@ TEST_F(Rivals, LockedExits) {
   ASSERT_EQ(sqlite3_open(path.c_str(), &db), SQLITE_OK);
   ASSERT_EQ(sqlite3_exec(db, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr),
             SQLITE_OK);
-  history::Matches queue;
+  Menu menu(path, {});
+  auto &queue = menu.writes;
   for (int i = 0; i < 4; i++) {
     auto r = history::finish("a", 0, 0, bms::layout(bms::Mode::Normal, 0),
                              false, {}, normal);
@@ -245,8 +246,14 @@ TEST_F(Rivals, LockedExits) {
     queue.submit(path, r, {"Bot", 2, "params", i < 3});
   }
   EXPECT_TRUE(queue.pending());
+  std::string heading;
+  history::Lines lines;
+  menu.press(9, false);
+  EXPECT_TRUE(menu.overlay(heading, lines));
+  EXPECT_EQ(heading, "Match not saved");
   sqlite3_close(db);
-  queue.retry(path);
+  menu.press(9, false);
+  EXPECT_FALSE(menu.overlay(heading, lines));
   EXPECT_FALSE(queue.pending());
   EXPECT_EQ(history::lastMatch(path, "a"), "Bot 2 EX   Win +1");
   EXPECT_EQ(history::read(path, "a").plays, 1);
@@ -321,41 +328,110 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
   };
   Menu menu(path, table);
   play(peer, 900);
-  menu.press(6, false);
+  auto choose = [&](Menu &m) {
+    for (int i = 0; i < 500; i++) {
+      m.update(skin, {});
+      if (skin.rivalsAvailable)
+        break;
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    EXPECT_TRUE(skin.rivalsAvailable);
+    m.select(1);
+    m.press(7, false);
+  };
+  choose(menu);
   menu.update(skin, {});
   skin.move(1);
   menu.update(skin, {});
   skin.move(-1);
   auto frozen = wait(menu);
   EXPECT_EQ(frozen.target, 142);
+  auto chartData = bms::source(root / "Main.bms").decode(0, true);
+  EXPECT_FALSE(menu.confirm({}, id, chartData, {}));
+  ScoreTarget selected{ScoreTarget::rival};
+  EXPECT_FALSE(menu.confirm(selected, id, chartData, {.assist = 1}));
+  auto confirmed = menu.confirm(selected, id, chartData, {});
+  ASSERT_TRUE(confirmed);
+  EXPECT_EQ(confirmed->target, frozen.target);
   menu.press(8, false);
+  menu.dismiss();
+  menu.select(1);
+  menu.press(7, false);
+  menu.press(8, false);
+  menu.press(7, true);
+  menu.press(8, false);
+  EXPECT_EQ(wait(menu).name, "Spin");
+  menu.select(-1);
+  menu.press(7, false);
   EXPECT_EQ(wait(menu).name, "Pulse");
   menu.press(9, false);
+  // A subsequent edit must not leak into the captured save.
+  menu.press(8, false);
   auto changed = wait(menu);
+  EXPECT_TRUE(menu.lines[0].contains("(pending)"));
   EXPECT_EQ(changed.name, "Nova");
   EXPECT_EQ(changed.target, 162);
+  EXPECT_EQ(confirmed->target, 142);
+  EXPECT_EQ(confirmed->name, "Pulse");
   auto r = history::finish(id, 0, 0, bms::layout(bms::Mode::Normal, 0), false,
                            {}, normal);
   history::saveMatch(path, r, frozen);
   Menu restart(path, table);
-  restart.press(6, false);
+  choose(restart);
   EXPECT_EQ(wait(restart).name, "Nova");
   EXPECT_TRUE(restart.lines[3].contains("Pulse 142 EX"));
+  restart.select(1);
+  EXPECT_EQ(wait(restart).name, "Beat");
+  EXPECT_TRUE(restart.lines[0].contains("Fallback 66%"));
+  restart.select(-1);
+  EXPECT_EQ(wait(restart).name, "Nova");
+  std::ofstream(root / "rivals.conf") << "65\nNova 1 0 0\n";
+  Menu single(path, table);
+  choose(single);
+  EXPECT_EQ(wait(single).name, "Nova");
+  single.select(1);
+  EXPECT_FALSE(single.enabled());
+  single.select(-1);
+  EXPECT_EQ(wait(single).name, "Nova");
   std::filesystem::remove(table);
   restart.press(9, false);
   EXPECT_EQ(wait(restart).target, 162);
   EXPECT_TRUE(restart.lines[3].contains("failed"));
+  std::ofstream(root / "rivals.conf") << "invalid";
   Menu broken(path, table);
-  broken.press(6, false);
+  broken.select(1);
+  std::string heading;
+  history::Lines lines;
   for (int i = 0; i < 500; i++) {
     broken.update(skin, {});
-    if (broken.lines[3].contains("failed") &&
-        broken.lines[3].contains("Pulse 142 EX"))
+    if (broken.overlay(heading, lines) && lines[0].contains("failed"))
       break;
     std::this_thread::sleep_for(std::chrono::milliseconds(2));
   }
   EXPECT_FALSE(skin.rival);
-  EXPECT_TRUE(broken.lines[1].contains("unavailable"));
-  EXPECT_TRUE(broken.lines[3].contains("Pulse 142 EX"));
+  EXPECT_FALSE(skin.rivalsAvailable);
+  EXPECT_TRUE(lines[0].contains("failed"));
+  EXPECT_FALSE(broken.enabled());
+  std::ofstream(table) << "";
+  broken.press(9, false);
+  choose(broken);
+  EXPECT_EQ(wait(broken).name, "Pulse");
+  EXPECT_TRUE(broken.lines[3].contains("Invalid"));
+  broken.press(9, false);
+  EXPECT_EQ(wait(broken).name, "Pulse");
+  std::string content;
+  std::ifstream(root / "rivals.conf") >> content;
+  EXPECT_EQ(content, "invalid");
+  restart.select(-1);
+  restart.press(9, false);
+  for (int i = 0; i < 500; i++) {
+    restart.update(skin, {});
+    if (!restart.overlay(heading, lines))
+      break;
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+  EXPECT_FALSE(restart.overlay(heading, lines));
+  restart.select(1);
+  EXPECT_EQ(wait(restart).name, "Nova");
   EXPECT_TRUE(restart.lines[3].contains("Pulse 142 EX"));
 }

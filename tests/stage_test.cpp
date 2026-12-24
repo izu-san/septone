@@ -131,22 +131,77 @@ TEST(Stage, LocalPlayback) {
     ASSERT_EQ(selection.confirmed()->path, path);
     ASSERT_EQ(selection.confirmed()->digest, digest);
     selected = *selection.confirmed();
+    selection.record.details.emplace(bms::source(path).decode(0, true));
     rivals::Menu rivals(fs::path(temp) / "scores", tables);
-    rivals.press(6, false);
+    for (int i = 0; i < 500; i++) {
+      rivals.update(selection, {});
+      if (selection.rivalsAvailable)
+        break;
+      std::this_thread::sleep_for(2ms);
+    }
+    ASSERT_TRUE(selection.rivalsAvailable);
+    selection.sample({.us = 1000000});
+    EXPECT_TRUE(selection.visible("network_off"));
+    EXPECT_FALSE(selection.visible("network_on"));
+    ASSERT_TRUE(selection.visible("rival_name_panel"));
+    EXPECT_TRUE(selection.visible("default_rivaldata_rivalselect"));
+    auto click = [&](int x) {
+      int event = selection.click(x, 1020);
+      EXPECT_EQ(event, x < 1417 ? -79 : 79);
+      rivals.select(event > 0 ? 1 : -1);
+      rivals.update(selection, {});
+      selection.sample({.us = 1010000});
+    };
+    click(1500);
     for (int i = 0; i < 500 && !selection.rival; ++i) {
       rivals.update(selection, {});
       std::this_thread::sleep_for(2ms);
     }
     ASSERT_TRUE(selection.rival) << rivals.lines[2] << rivals.lines[3];
     EXPECT_EQ(selection.rival->name, "Pulse");
-    rivals.press(6, false);
+    selection.sample({.us = 1020000});
+    EXPECT_TRUE(selection.visible("default_rivaldata_rivalname"));
+    EXPECT_TRUE(selection.visible("rivaldata_score_count"));
+    EXPECT_FALSE(selection.visible("rivaldata_miss_count"));
+    EXPECT_FALSE(selection.visible("rival_state_clear"));
+    EXPECT_FALSE(selection.visible("rivaldata_diff_score_count"));
+    click(1320);
+    EXPECT_FALSE(rivals.enabled());
+    click(1500);
+    click(1500);
+    rivals.press(7, false);
     for (int i = 0; i < 500; i++) {
       rivals.update(selection, {});
       if (selection.rival)
         break;
       std::this_thread::sleep_for(2ms);
     }
-    selection.panel(0, {}, true);
+    selection.sample({.us = 1100000}, 1);
+    EXPECT_FALSE(selection.visible("default_optionpanel_target_10"));
+    auto label = [&](int n) {
+      auto it = std::ranges::find(
+          selection.items(), "default_optionpanel_target_" + std::to_string(n),
+          &Element::id);
+      return it == selection.items().end() ? std::string{} : it->text;
+    };
+    selection.sample({.us = 1400000}, 1);
+    EXPECT_EQ(label(10), "MAX");
+    selection.target.turn(-1, true);
+    selection.sample({.us = 1410000}, 1);
+    EXPECT_EQ(label(10), "RANK MAX-");
+    for (int i = 0; i < 3; i++)
+      selection.target.turn(1, true);
+    selection.sample({.us = 1420000}, 1);
+    EXPECT_EQ(label(9), "NEXT RANK");
+    EXPECT_EQ(label(10), "RIVAL Spin");
+    EXPECT_EQ(label(11), "RANK A-");
+    selection.sample({.us = 1500000});
+    EXPECT_TRUE(label(10).empty());
+    selection.sample({.us = 1600000}, 1);
+    selection.sample({.us = 1910000}, 1);
+    EXPECT_EQ(label(10), "RIVAL Spin");
+    selection.sample({.us = 1950000});
+    selection.sample({.us = 2500000});
     for (SDL_Point size :
          {SDL_Point{960, 540}, SDL_Point{2560, 1440}, SDL_Point{1024, 768}}) {
       settings::Frame frame(
@@ -154,13 +209,25 @@ TEST(Stage, LocalPlayback) {
           SDL_DestroySurface);
       ASSERT_TRUE(frame);
       PreviewRenderer renderer(*frame);
-      ASSERT_TRUE(
-          renderer.present(selection, rivals.lines, rivals.heading, {}, true));
+      std::string title;
+      history::Lines lines;
+      ASSERT_TRUE(rivals.overlay(title, lines));
+      ASSERT_TRUE(renderer.present(selection, lines, title, {}, true));
       EXPECT_EQ(static_cast<uint32_t *>(frame->pixels)[2] & 0xffffff,
                 prism::panel);
+      rivals.dismiss();
+      EXPECT_FALSE(rivals.overlay(title, lines));
+      ASSERT_TRUE(renderer.present(selection, lines, title));
+      EXPECT_NE(static_cast<uint32_t *>(frame->pixels)[2] & 0xffffff,
+                prism::panel);
+      rivals.press(7, false);
     }
-    opponent = selection.rival;
+    opponent = rivals.confirm(
+        selection.target, history::identity(bms::source(path).bytes, digest),
+        bms::source(path).decode(0, true), {});
+    ASSERT_TRUE(selection.rival);
     ASSERT_TRUE(opponent);
+    EXPECT_EQ(opponent->target, selection.rival->target);
     EXPECT_EQ(opponent->name, "Spin");
     EXPECT_TRUE(rivals.lines[1].contains("Provisional"));
     rivals.update(selection, {.assist = 1});
@@ -1744,6 +1811,16 @@ TEST(Stage, RivalPace) {
  destination={{id="pace",dst=box},{id="target",dst=box},{id="name",dst=box}}}
  )";
   Selection skin(entry);
+  skin.target.rank = 24;
+  skin.sample({.us = 900000, .notes = 10, .counts = {5}});
+  for (const auto &item : skin.items()) {
+    if (item.id == "name")
+      EXPECT_EQ(item.text, "RANK AAA");
+    if (item.id == "pace")
+      EXPECT_FLOAT_EQ(item.w, 90);
+    if (item.id == "target")
+      EXPECT_FLOAT_EQ(item.w, 180);
+  }
   skin.rival = history::Match{"Nova", 13};
   for (int n = 0; n <= 10; n++) {
     skin.sample({.us = 1000000 + n, .notes = 10, .counts = {0, 0, 0, 0, n, 3}});

@@ -80,7 +80,11 @@ Menu::Menu(fs::path db, fs::path t)
       Config c;
       input >> c.fallback;
       std::set<std::string> unique;
-      for (auto &b : c.bots) {
+      c.bots.clear();
+      while (input >> std::ws && !input.eof()) {
+        if (c.bots.size() == 3)
+          throw std::runtime_error("Too many opponents");
+        auto &b = c.bots.emplace_back();
         input >> b.name >> b.base >> b.scratch >> b.ln;
         if (!input || b.base != std::trunc(b.base) ||
             b.scratch != std::trunc(b.scratch) || b.ln != std::trunc(b.ln) ||
@@ -88,11 +92,13 @@ Menu::Menu(fs::path db, fs::path t)
             !unique.insert(b.name).second)
           throw std::runtime_error("Invalid opponent");
       }
+      if (c.bots.empty() || input.bad())
+        throw std::runtime_error("Missing opponent");
       Generation({}, {}, c.fallback, c.bots);
       draft = active = c;
     }
   } catch (const std::exception &) {
-    warning = "Invalid rivals.conf. Defaults loaded.";
+    invalidFile = true;
   }
   start(false);
 }
@@ -100,8 +106,8 @@ void Menu::start(bool save) {
   if (worker.valid())
     return;
   try {
-    building = draft;
-    saving = save;
+    saving = save && !invalidFile;
+    building = saving ? draft : active;
     Generation captured(database, {}, building.fallback, building.bots);
     worker =
         std::async(std::launch::async, [g = std::move(captured), t = tables,
@@ -132,10 +138,12 @@ void Menu::poll() {
       if (!out)
         throw std::runtime_error("Cannot save rivals");
       fs::rename(tmp, file);
-      warning.clear();
     }
     generation = std::make_shared<Generation>(std::move(ready));
     active = building;
+    warning = invalidFile
+                  ? "Invalid rivals.conf. Fix it and restart. Using defaults."
+                  : "";
   } catch (const std::exception &) {
     warning = "Refresh failed. F9 retry.";
   }
@@ -145,21 +153,46 @@ void Menu::resume() {
   retryAfterRead = writes.pending() && lookup.valid();
   row.reset();
 }
+bool Menu::overlay(std::string &title, history::Lines &body) const {
+  body = {};
+  title.clear();
+  if (editing) {
+    title = heading;
+    body = lines;
+    if (writes.pending())
+      body[3] = "Match not saved. F9 retry before quitting.";
+  } else if (writes.pending()) {
+    title = "Match not saved";
+    body[0] = "F9 Retry   Pending matches expire on quit.";
+  } else if (!warning.empty()) {
+    title = generation ? "Rival settings" : "Rivals unavailable";
+    body[0] = warning;
+  }
+  return !body[0].empty();
+}
+void Menu::select(int direction) {
+  if (!generation)
+    return;
+  int count = int(active.bots.size()) + 1;
+  choice = (choice + 1 + direction + count) % count - 1;
+  editing = false;
+  row.reset();
+}
 void Menu::press(int key, bool reverse) {
   row.reset();
   int step = reverse ? -1 : 1;
-  if (key == 6)
-    choice = (choice + 1 + step + 4) % 4 - 1;
   if (key == 9) {
     resume();
-    if (enabled())
-      start(true);
+    if (!writes.pending())
+      start(enabled());
   }
   if (choice < 0)
     return;
-  if (key == 7)
-    field = (field + step + 5) % 5;
-  if (key != 8)
+  if (key == 7) {
+    field = editing ? (field + step + 5) % 5 : 0;
+    editing = true;
+  }
+  if (!editing || key != 8)
     return;
   auto &b = draft.bots[choice];
   if (field == 0) {
@@ -175,10 +208,11 @@ void Menu::press(int key, bool reverse) {
     value = std::clamp(value + step, -100., 100.);
   }
 }
-std::optional<history::Match> Menu::confirm(const std::string &id,
+std::optional<history::Match> Menu::confirm(ScoreTarget target,
+                                            const std::string &id,
                                             const bms::Chart &chart,
                                             const settings::LaneView &v) const {
-  if (choice < 0)
+  if (choice < 0 || target.rank != ScoreTarget::rival)
     return {};
   if (!generation)
     throw std::runtime_error("Rivals unavailable");
@@ -215,10 +249,6 @@ Menu::Comparison Menu::compare(std::shared_ptr<const Generation> generation,
         generation->targets(hash, chart, v.gauge, v.shift, v.bottom);
     data.match = generation->freeze(chart, choice, estimate);
     data.targets = estimate.label();
-    for (auto &target : estimate.targets)
-      data.targets +=
-          std::format("   {}{} {}", target.name == data.match->name ? "> " : "",
-                      target.name, target.ex);
     auto best = history::bestFor(
         database, hash,
         history::competitiveKey(rules, v.gauge, v.shift, v.bottom));
@@ -234,6 +264,10 @@ Menu::Comparison Menu::compare(std::shared_ptr<const Generation> generation,
 }
 void Menu::update(Selection &skin, const settings::LaneView &v) {
   poll();
+  skin.rivalsAvailable = bool(generation);
+  skin.rivalName = enabled() ? active.bots[choice].name : "";
+  if (!enabled() && skin.target.rank == ScoreTarget::rival)
+    skin.target = {};
   auto &highlight = skin.highlighted();
   if (!row || row != highlight || v != view) {
     stale = lookup.valid();
@@ -249,7 +283,7 @@ void Menu::update(Selection &skin, const settings::LaneView &v) {
       constexpr const char *labels[] = {"Name", "Base", "Scratch", "LN",
                                         "Fallback"};
       heading =
-          "F6 Rival   F7 Field   F8 Change   Shift Reverse   F9 Save & refresh";
+          "F7 Field   F8 Change   Shift Reverse   F9 Save all   Esc Close";
       lines[0] = std::format(
           "{}   Base {:+}   Scratch {:+}   LN {:+}   Fallback {}%   > {}{}",
           b.name, b.base, b.scratch, b.ln, draft.fallback, labels[field],

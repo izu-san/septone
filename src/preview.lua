@@ -127,16 +127,15 @@ local function folder(n)
     return #parents < 2
 end
 
--- Relative score targets around the default MAX selection (PlayerConfig).
 local targets = {"RANK A-", "RANK A", "RANK A+", "RANK AA-", "RANK AA",
                  "RANK AA+", "RANK AAA-", "RANK AAA", "RANK AAA+", "RANK MAX-",
                  "MAX", "NEXT RANK"}
-for _,rank in ipairs{1,2,3,4,5,10} do
-    targets[#targets+1]="IR NEXT "..rank.."RANK"
+local metadata, opponent, localRivals
+local rankTarget=27
+local function targetName(offset)
+    local index=(rankTarget-17+offset)%(opponent and 13 or 12)+1
+    return targets[index] or "RIVAL "..opponent
 end
-for _,rank in ipairs{1,5,10} do targets[#targets+1]="IR RANK "..rank end
-
-local metadata, opponent
 local function selectionText(id)
     if id==10 or id==12 then return songs[current] end
     if metadata then
@@ -152,10 +151,10 @@ local function selectionText(id)
         for _,parent in ipairs(parents) do path=path..parent[1][parent[2]].." > " end
         return path
     end
-    if opponent and (id==1 or id==3) then return opponent end
-    if id==3 then return targets[11] end
+    if id==1 then return opponent or "" end
+    if id==3 then return targetName(0) end
     if type(id)=="number" and id>=200 and id<=219 then
-        return targets[id-(id<210 and 199 or 198)] or ""
+        return targetName(id-(id<210 and 210 or 209))
     end
     return ""
 end
@@ -286,11 +285,13 @@ local function distribution(f,n)
     return stats
 end
 local function settings(f)
-    opponent=f.opponent
+    opponent=f.selectedRival or f.opponent
+    localRivals,rankTarget=f.rivalsAvailable,f.rankTarget
     refs[271]=f.target
     if not (playing or result or deciding) then
-        refs[121],refs[151]=f.target,f.target
-        refs[153]=f.target and f.comparison>=0 and f.comparison-f.target or nil
+        local goal=rankTarget==29 and f.target or nil
+        refs[121],refs[151]=goal,goal
+        refs[153]=goal and f.comparison>=0 and f.comparison-goal or nil
     end
     clock=f.us
     for slot=0,3 do
@@ -311,7 +312,9 @@ local function settings(f)
                [72]=f.autoBga and 1 or f.bga and 0 or 2,[75]=f.autoTiming and 1 or 0}
     if not (playing or result or deciding) then
         if folder(current) and not f.retained then indices[89],indices[90],indices[55]=-1,-1,-1 end
-        flags[50],flags[192]=true,true
+        flags[50],flags[51],flags[192]=true,false,true
+        flags[624],flags[625]=not opponent,opponent~=nil
+        indices[371]=-1
         for id=21,29 do refs[id]=f[id] end
         local indexed=songs.ordinals and f.catalog[songs.ordinals[current]]
         if indexed then
@@ -362,7 +365,7 @@ local function number(id)
     if id==368 and not n and not (playing or result or deciding) then return unset end
     if result and id==370 and refs.unsaved then return 0 end
     if id == 170 then return math.max(0,n or 0) end
-    if id==283 or id==284 or id==71 or id==76 or (id>=80 and id<=84) or id == 101 or id == 177 or id == 176 or id==107 or id==407 or id==74 or id==75 then return n and n >= 0 and n or unset end
+    if id==271 or id==371 or id==283 or id==284 or id==71 or id==76 or (id>=80 and id<=84) or id == 101 or id == 177 or id == 176 or id==107 or id==407 or id==74 or id==75 then return n and n >= 0 and n or unset end
     return n or 0
 end
 local function timer(id) return timers[id] or off end
@@ -685,7 +688,10 @@ local function visible(item, includeTransparent)
     if last==0 and loop>=0 then time=math.min(time,0) end
     if time<frames[1].time then return false end
     if item.op and type(item.op)~="table" then return false end
+    -- Only the local selector may bypass the online destination gate.
+    if localRivals and item.key=="rivaldata_miss_count" then return false end
     for _,id in ipairs(item.op or {}) do
+        if id==51 and localRivals and item.localSelector then id=0 end
         if type(id)~="number" or (id~=0 and option(math.abs(id))~=(id>0)) then return false end
     end
     if item.draw and not invoke(item.draw) then return false end
@@ -1083,10 +1089,10 @@ if playing or result or deciding then
         local rate=score*10000//math.max(1,current)
         rates[110],rates[111]=score/maximum,current>0 and score/current or 0
         rates[112],rates[113]=math.max(0,bestEx)/maximum,math.max(0,bestEx)/maximum
-        local target=f.target or maximum
+        local target=f.target or f.rankScore or maximum
         local pace=target*math.min(current,maximum)//maximum
         rates[114],rates[115]=pace/maximum,target/maximum
-        if f.target then
+        if f.target or f.rankScore then
             local percent=target*10000//maximum
             refs[122],refs[123],refs[157],refs[158]=percent//100,percent%100,percent//100,percent%100
         end
@@ -1221,8 +1227,7 @@ if playing or result or deciding then
                     elseif item.ref==1003 then text=metadata.tableLabel
                     elseif item.ref>=13 and item.ref<=16 then text=selectionText(item.ref) end
                 end
-                if item.ref==1 and not deciding then text=opponent or "MAX" end
-                if opponent and item.ref==3 then text=opponent end
+                if (item.ref==1 and not deciding) or item.ref==3 then text=opponent or targetName(0) end
                 if playing and texts[item.key] and type(texts[item.key].value)=="function" then
                     text=invoke(texts[item.key].value) or ""
                 end
@@ -1312,6 +1317,9 @@ for _, d in ipairs(skin.destination) do
             item.title = title
             item.ref = ref
             item.hover = d.mouseRect
+            item.localSelector = (images[d.id] and images[d.id].act==79) or
+                item.id:match("^rival_name_panel_rect") or
+                item.id=="default_rivaldata_rivalname" or item.id=="default_rivaldata_rivalselect"
             item.fit = d.stretch==1
             item.graph = graphs[d.id]
             has_title = has_title or title
@@ -1371,7 +1379,7 @@ for i,d in ipairs(list.lamp or {}) do
     if ok then lamps[i]=item end
 end
 local direct={}
-for _,id in ipairs{19,316,317,318,40,42,55,59,72,74,75,78,301,302,303,304,305,306,307,330,331,341} do direct[id]=true end
+for _,id in ipairs{19,316,317,318,40,42,55,59,72,74,75,77,78,79,301,302,303,304,305,306,307,330,331,341} do direct[id]=true end
 
 local graph=list.graph
 local source=graph and index(skin.graph)[graph.id]
@@ -1582,6 +1590,9 @@ return function(f,step,action,x,y,direction)
                 if flags[191] then widget(item) end
             else
                 local value=item.title and display or selectionText(item.ref)
+                if item.localSelector and not item.ref and texts[item.key] and type(texts[item.key].constantText)=="string" then
+                    value=texts[item.key].constantText
+                end
                 local unavailable=f.retained and folder(current) and (item.title or item.ref==1000)
                 if not unavailable and (not item.ref or item.title or value~="") then widget(item,value)
                 elseif item.ref==30 and item.observe then observe(item,value) end

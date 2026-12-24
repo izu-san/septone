@@ -1781,3 +1781,95 @@ return {w=1920,h=1080,destination={
   skin.sample({}, 0, v);
   EXPECT_FALSE(skin.visible("off"));
 }
+
+TEST(SelectionInput, PlatterTarget) {
+  using namespace settings;
+  EXPECT_EQ(panelEvent(1, Scratch), 77);
+  EXPECT_EQ(panelEvent(1, SecondScratch), -77);
+  for (unsigned panel : {0, 2, 3}) {
+    EXPECT_EQ(panelEvent(panel, Scratch), 0);
+    EXPECT_EQ(panelEvent(panel, SecondScratch), 0);
+  }
+  EXPECT_EQ(navigation(Scratch, false), Down);
+  EXPECT_EQ(navigation(SecondScratch, false), Up);
+}
+
+TEST_F(SelectionTest, OfflineRivalSelector) {
+  std::ofstream(entry()) << R"(
+local row={dst={{x=0,y=0,w=10,h=10}}}
+local s={type=5,w=100,h=100,songlist={center=0,liston={row},listoff={row}},
+image={{id="button",act=79,click=2},{id="network"},{id="offline"}},
+text={{id="title",ref=12},{id="name",ref=1}},
+destination={{id="title",dst=row.dst},{id="button",op={51},dst=row.dst},
+{id="network",op={51},dst=row.dst},{id="offline",op={50},dst=row.dst},
+{id="name",op={625},dst=row.dst}}}
+for i=-10,10 do
+  local id="label"..i
+  table.insert(s.text,{id=id,ref=i==0 and 3 or i<0 and 210+i or 209+i})
+  table.insert(s.destination,{id=id,op={21},timer=21,loop=300,dst={{time=300,x=0,y=0,w=10,h=10}}})
+end
+return s
+)";
+  Selection skin(entry());
+  EXPECT_FALSE(skin.visible("button"));
+  EXPECT_EQ(skin.click(5, 5), 0);
+  skin.rivalsAvailable = true;
+  skin.sample({.us = 100});
+  EXPECT_TRUE(skin.visible("offline"));
+  EXPECT_FALSE(skin.visible("network"));
+  EXPECT_EQ(skin.click(4, 5), -79);
+  EXPECT_EQ(skin.click(5, 5), 79);
+  skin.rivalName = "Pulse";
+  skin.sample({.us = 1000}, 1);
+  EXPECT_FALSE(skin.visible("label0"));
+  EXPECT_TRUE(skin.visible("name"));
+  std::vector<std::string> labels{
+      "RANK A-",  "RANK A",    "RANK A+",    "RANK AA-",  "RANK AA",
+      "RANK AA+", "RANK AAA-", "RANK AAA",   "RANK AAA+", "RANK MAX-",
+      "MAX",      "NEXT RANK", "RIVAL Pulse"};
+  for (int i = 0; i < 13; i++) {
+    skin.sample({.us = 301000 + i}, 1);
+    for (int j = -10; j <= 10; j++) {
+      auto it = std::ranges::find(skin.items(), "label" + std::to_string(j),
+                                  &Element::id);
+      ASSERT_NE(it, skin.items().end()) << i << " " << j;
+      EXPECT_EQ(it->text, labels[(10 + i + j) % 13]);
+    }
+    skin.target.turn(1, true);
+  }
+  skin.sample({.us = 500000});
+  EXPECT_FALSE(skin.visible("label0"));
+}
+
+TEST(SelectionInput, OrdinaryGoals) {
+  ScoreTarget target{ScoreTarget::next};
+  EXPECT_EQ(target.score(54), 30);
+  target.best = 30;
+  EXPECT_EQ(target.score(54), 32);
+  EXPECT_EQ(target.score(27), 27);
+  for (int best : {53, 54}) {
+    target.best = best;
+    EXPECT_EQ(target.score(54), 54);
+  }
+  target.turn(1, false);
+  EXPECT_EQ(target.rank, 17);
+  target.turn(-1, false);
+  EXPECT_EQ(target.rank, ScoreTarget::next);
+}
+
+TEST_F(SelectionTest, DecideTarget) {
+  auto file = root / "decide.json";
+  std::ofstream(file) << R"({"type":6,"w":1920,"h":1080,
+"text":[{"id":"goal","ref":3,"size":18}],
+"destination":[{"id":"goal","dst":[{"x":0,"y":0,"w":200,"h":18}]}]})";
+  Selection skin(file);
+  skin.sample({.us = 1000000});
+  ASSERT_FALSE(skin.items().empty());
+  EXPECT_EQ(skin.items().front().text, "MAX");
+  skin.target.rank = 24;
+  skin.sample({.us = 1100000});
+  EXPECT_EQ(skin.items().front().text, "RANK AAA");
+  skin.rival = history::Match{"Pulse", 10};
+  skin.sample({.us = 1200000});
+  EXPECT_EQ(skin.items().front().text, "Pulse");
+}

@@ -39,6 +39,7 @@ struct Snapshot {
   std::optional<int64_t> miss;
   history::Lines records{};
   std::optional<history::Match> rival;
+  ScoreTarget target;
   bool matchPending{};
   ResultScores scores;
   int64_t bp = 0;

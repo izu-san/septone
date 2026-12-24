@@ -198,6 +198,7 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
                                ? std::optional<uint32_t>(42)
                                : std::nullopt});
     skin.rival = start.rival;
+    skin.target = start.target;
     std::string rivalLabel;
     if (skin.rival && initial != Screen::Decide) {
       const auto &m = *skin.rival;
