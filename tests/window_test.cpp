@@ -319,3 +319,56 @@ TEST_F(Window, ScoreBacklogOutlivesSelectionWindows) {
     EXPECT_EQ(history::read(db, "song").previous, record);
     std::filesystem::remove_all(dir);
 }
+
+TEST_F(Window, ManagementRequiresFocusAndClosedPanels) {
+    ASSERT_STREQ(SDL_GetCurrentVideoDriver(), "dummy");
+    char dir[] = "/tmp/menu-XXXXXX";
+    ASSERT_TRUE(mkdtemp(dir));
+    const std::filesystem::path root = dir;
+    const auto entry = root / "music_select.luaskin";
+    std::ofstream(entry) << R"(
+local row={dst={{x=0,y=0,w=100,h=100}}}
+return {type=5,w=100,h=100,songlist={center=0,liston={row},listoff={row}},
+text={{id="title",ref=12}},destination={{id="title",dst=row.dst}}}
+)";
+    Selection skin(entry);
+    auto watch = [](void *, SDL_Event *shown) {
+        if (shown->type != SDL_EVENT_WINDOW_SHOWN) {
+            return true;
+        }
+
+        const auto id = shown->window.windowID;
+        auto focus = [id](SDL_EventType type) {
+            SDL_Event event{};
+            event.type = type;
+            event.window.windowID = id;
+            SDL_PushEvent(&event);
+        };
+        auto key = [id](SDL_Scancode code, bool down = true) {
+            SDL_Event event{};
+            event.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+            event.key.windowID = id;
+            event.key.scancode = code;
+            SDL_PushEvent(&event);
+        };
+
+        focus(SDL_EVENT_WINDOW_FOCUS_GAINED);
+        key(SDL_SCANCODE_Q);
+        key(SDL_SCANCODE_W);
+        key(SDL_SCANCODE_Q, false);
+        key(SDL_SCANCODE_F4);
+        focus(SDL_EVENT_WINDOW_FOCUS_LOST);
+        key(SDL_SCANCODE_F4);
+        focus(SDL_EVENT_WINDOW_FOCUS_GAINED);
+        key(SDL_SCANCODE_F6);
+        focus(SDL_EVENT_QUIT);
+        return true;
+    };
+    ASSERT_TRUE(SDL_AddEventWatch(watch, nullptr));
+    Manage manage = Manage::None;
+    play::ScoreSaves scores(root / "scores");
+    EXPECT_EQ(run_window(scores, &skin, nullptr, root / "settings", &manage, nullptr), 0);
+    SDL_RemoveEventWatch(watch, nullptr);
+    EXPECT_EQ(manage, Manage::Library);
+    std::filesystem::remove_all(root);
+}
