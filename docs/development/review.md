@@ -25,7 +25,7 @@ Supply the goal, criteria, relevant constraints and specification. For PR review
 | Low | Optional improvement | Author discretion |
 | Nit | Minor presentation detail | Author discretion |
 
-During PR review, compare the planned placement and diff against [size and responsibility](coding-standards.md#size-and-responsibility). Treat unexplained growth beyond a guide as a Medium finding.
+Include planned placement and before and after line counts for touched units near or over a guide in the review packet, including any pre-extraction baseline. During PR review, compare the planned placement and diff against [size and responsibility](coding-standards.md#size-and-responsibility). Treat unexplained growth beyond a guide as a Medium finding.
 
 Validate findings against the specification, source and reproducible evidence. Record rejected findings with reasons. Escalate unresolved design or correctness disagreements to the owner. List each deferred Medium finding and its rationale for the owner to accept or reject when requesting approval. Record each owner decision in the PR and link a follow-up issue for each accepted deferral before merging. After corrections rerun affected checks and request independent review of the fixes and any material changes. Repeat specification review if required behavior changed.
 
@@ -33,7 +33,7 @@ Record the reviewer, scope, revision, findings, dispositions and remaining gaps 
 
 ## Reviewing UI changes
 
-During specification review, check the [ownership record](skin-ownership.md) against the original skin and client paths. During PR review, compare it with the diff and [regression evidence](testing.md#ui-regression-evidence). Challenge each native element separately. Flag duplicate actions or values, missing wiring presented as a skin limitation, and stale specifications or tests. Require evidence for hidden and delayed states before accepting a fallback. Check that necessary error and recovery paths remain available.
+During specification review, check the [ownership record](skin-ownership.md) against the original skin and client paths. Include planned placement and before and after line counts for touched units near or over a guide in the review packet, including any pre-extraction baseline. During PR review, compare it with the diff and [regression evidence](testing.md#ui-regression-evidence). Challenge each native element separately. Flag duplicate actions or values, missing wiring presented as a skin limitation, and stale specifications or tests. Require evidence for hidden and delayed states before accepting a fallback. Check that necessary error and recovery paths remain available.
 
 Record the ownership decision and any unresolved gaps in Review. These checks apply only to UI changes and do not change the review matrix.
 
