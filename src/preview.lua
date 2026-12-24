@@ -100,7 +100,11 @@ if snapshot ~= "" then
             row.course = path:sub(8)
             row.missing = row.course:find('"-"', 1, true) ~= nil
         else
-            row.path = decodePath(path)
+            if path:sub(1,6) == "table:" then
+                row.path = assert(decodePath(path:sub(7)), "missing table path")
+            else
+                row.path = decodePath(path)
+            end
         end
         tracks.charts[#tracks + 1] = row
         tracks[#tracks + 1] = title

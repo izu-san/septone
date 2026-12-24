@@ -735,6 +735,10 @@ int run_window(play::ScoreSaves &scores, Selection *skin, const char *root,
                 if (root && (launch || skin->confirmed())) {
                     problem = "Chart unavailable or changed. Rescan tables.";
                     try {
+                        if (opponents) {
+                            opponents->pause();
+                        }
+
                         if (launch) {
                             grade.clear();
                             auto plan = course::check(data, view.mode, view.gauge);

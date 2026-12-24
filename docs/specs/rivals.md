@@ -102,6 +102,12 @@ play graph and results with local assets on isolated displays.
   retries. A failed match queue cannot reorder or prevent regular saves.
   Report an undrained queue until recovery. Crashes between commits can
   leave an unmatched regular score. Do not discard or overwrite conflicts.
+- Scan only matched `table:` paths in the [snapshot](chart-selection.md).
+  Use chart identity for membership even when selected through a local folder.
+  Pause before single or course launch without waiting for the admitted row
+  to finish. Resume the same scan on return to selection, including failed
+  launches. Keep the original history snapshot until explicit refresh.
+  On shutdown wake and stop the worker before joining it.
 - Copy history and close SQLite before scanning TSV peers. Resolve each
   distinct path once, omit unreadable, changed or unsupported peers. Keep
   matches unavailable until publication. Selection remains responsive.

@@ -433,7 +433,9 @@ def prepare(output, sources, folder, legacy=False, offline=False, settings=None)
         for row in rows:
             digest = row.get("sha256") or row["md5"]
             path = hashes.get(digest, "-")
-            matched += path != "-"
+            if path != "-":
+                matched += 1
+                path = "table:" + path
             append(f"{name}\t{row['level']}\t{row['title']}\t{digest}\t{path}\n")
         level = "Courses"
         levels = {row["level"] for row in rows}
