@@ -46,3 +46,69 @@ the three design examples, clamping and half-up rounding.
 - Read one snapshot. Construct before replacing a generation so errors leave
   existing targets available. On initial read failure the caller can continue
   play without rivals. A missing DB is empty.
+
+## Single-song matches (#10)
+
+Use the installed table order and local chart identities at startup. Cache
+chart features for the generation. Rebuild on explicit selection refresh,
+keeping the last good snapshot on failure. Offer opt-in opponents, editable
+names, base, scratch and hold offsets and shared provisional percentage via
+a selection panel with persistent settings. Show each target, provisional
+status and EX comparison against the player's best when available.
+Freeze the resolved chart, rules, generation inputs and selected target at
+confirmation. Keep them across retries. Exclude courses, replay, autoplay
+and assisted runs. No opponent preserves normal play.
+
+Supply name, target, uniform pace (floor target EX scaled by judged scoring
+units over maximum units), and signed player difference through skin fields.
+Show outcome and final gap at Result and the last saved match on selection.
+Compare final EX for win, loss or tie even on ordinary end failures.
+A stopping failure, withdrawal or retry before completion is an early exit.
+Record only started human matches. Keep immutable snapshots (including
+generation parameters and actual EX) keyed by attempt ID in an additive
+history table independent of regular records. Never count exits as extra
+regular plays. Report save errors and make retries idempotent.
+
+Test all comparisons, interrupted play, retries, excluded modes, DB errors,
+legacy history and reload after changed settings/history. Check selection,
+play graph and results with local assets on isolated displays.
+
+### Precedence and recovery
+
+- As for attempt_timing, explicitly allow transactional CREATE IF NOT EXISTS
+  inside schema 1 without altering attempts. Result saves regular history first, then the match independently.
+  A non-Result exit calls the same ID generator at settlement, writing only
+  the match. Each attempt settles once. On failure show a warning on Result
+  or selection. Retry pending writes on Result exit or next selection refresh
+  request. Pending memory expires at application exit.
+- Start at the Game audio clock start. Ignore loading cancellation and process
+  failure. A normal leave, quit or quick retry before Result always means
+  Early exit, including after the last judgment. At Result, judge.stopped
+  always means Early exit (even on the last note), otherwise compare EX,
+  including shifted survival and ordinary failure. Always use final target
+  for the stored gap. Show latest insertion per chart regardless of rules.
+- Use branch seed zero for matched selection and retain that branch through
+  lane retries. Non-match branching is unchanged. Compare the best for the
+  exact pending rules only. Use configured TSV order, first containing level,
+  resolving local features in a background startup scan. Edits take effect only
+  with explicit refresh. Provide a compact native target and result readout
+  even if the skin omits fields. Never set bot BP or lamp or submit to IR.
+- Capture history, TSV order and settings once at startup/explicit refresh.
+  Publish all resolved levels together after the scan. Never
+  replace a resolved level on failure. Queue only failed match writes FIFO,
+  draining before each new match write and stopping on transient errors. Test
+  delayed level access and multiple locked retries followed by Result.
+- Regular history retains #8 failure semantics and never waits for match
+  retries. A failed match queue cannot reorder or prevent regular saves.
+  Report an undrained queue until recovery. Crashes between commits can
+  leave an unmatched regular score. Do not discard or overwrite conflicts.
+- Copy history and close SQLite before scanning TSV peers. Resolve each
+  distinct path once, omit unreadable, changed or unsupported peers. Keep
+  matches unavailable until publication. Selection remains responsive.
+  Count PG through Miss (including charge tails as judged), never Empty.
+- Create or validate full schema 1 even for the first exit. No foreign key,
+  either record can stand alone. Never wait on locks. Log failures on quit.
+  Quarantine conflicts with a persistent warning and continue valid writes.
+- Switch immediately. Validate edits, keep defaults on malformed startup
+  settings and retain active values on failed refresh. Label best as shared
+  across branches. Test first exit, conflicts, lock and restart.

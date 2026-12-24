@@ -1,6 +1,7 @@
 #pragma once
 #include "chart.hpp"
 #include "scoring.hpp"
+#include <deque>
 #include <functional>
 namespace history {
 void saveCourse(const std::filesystem::path &, const std::string &,
@@ -54,4 +55,25 @@ Record finish(std::string chart, uint32_t seed, int mode, bms::Mapping mapping,
 Summary save(const std::filesystem::path &, const Record &);
 Summary read(const std::filesystem::path &, const std::string &chart,
              bool competitive = false);
+
+struct Match {
+  std::string name;
+  int target{};
+  std::string parameters;
+  bool early{};
+  std::string report(int ex) const;
+};
+void saveMatch(const std::filesystem::path &, const Record &, const Match &);
+std::string lastMatch(const std::filesystem::path &, const std::string &);
+std::optional<int> bestFor(const std::filesystem::path &, const std::string &,
+                           const std::string &);
+class Matches {
+  using Entry = std::pair<Record, Match>;
+  std::deque<Entry> queue, conflicts;
+
+public:
+  bool pending() const { return !queue.empty() || !conflicts.empty(); }
+  void submit(const std::filesystem::path &, const Record &, const Match &);
+  void retry(const std::filesystem::path &);
+};
 } // namespace history

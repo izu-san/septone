@@ -7,6 +7,7 @@
 #include "play.hpp"
 #include "preview_renderer.hpp"
 #include "replay.hpp"
+#include "rival_menu.hpp"
 #include "selection.hpp"
 #include "settings.hpp"
 #include "sounds.hpp"
@@ -96,6 +97,13 @@ int run_window(Selection *skin, const char *root,
   const auto &keys = editor.active.keys;
   SDL_Scancode movement = SDL_SCANCODE_UNKNOWN;
 
+  std::optional<rivals::Menu> opponents;
+  if (skin && root)
+    try {
+      opponents.emplace(history::database(), skin->tableFile);
+    } catch (const std::exception &e) {
+      std::fprintf(stderr, "Rivals unavailable: %s\n", e.what());
+    }
   MenuRecords records;
   MenuRepeat repeat;
   unsigned modifiers[2]{};
@@ -110,6 +118,8 @@ int run_window(Selection *skin, const char *root,
     auto &v = editor.active.view;
     records.poll(skin->highlighted());
     records.updateBars(*skin);
+    if (opponents)
+      opponents->update(*skin, v);
     skin->record = records.current;
     skin->totals = records.totals;
     skin->panel(panel(), v, editor.active.visible);
@@ -188,6 +198,7 @@ int run_window(Selection *skin, const char *root,
     if (!skin)
       return present(window.get());
     bool inactive = monitorAudio();
+    bool showRivals = false;
     history::Lines lines{};
     std::string heading;
     grade.poll();
@@ -207,12 +218,21 @@ int run_window(Selection *skin, const char *root,
     } else if (!problem.empty()) {
       heading = "Unable to play";
       lines = {problem};
+    } else if (opponents) {
+      showRivals = true;
+      heading = opponents->heading;
+      lines = opponents->lines;
+      if (opponents->writes.pending()) {
+        heading = "Match not saved";
+        lines[0] = "F9 Retry   Pending matches expire on quit.";
+      }
     }
     return SDL_SetWindowTitle(window.get(),
                               ("Septone - " + skin->title()).c_str()) &&
            preview->present(*skin, lines, heading,
                             inactive ? "Audio inactive. F2   Audio   Reconnect"
-                                     : editor.footer());
+                                     : editor.footer(),
+                            showRivals);
   };
   if (skin)
     showPanel();
@@ -490,6 +510,12 @@ int run_window(Selection *skin, const char *root,
         if (!joystick && editor.open() &&
             (code == SDL_SCANCODE_UP || code == SDL_SCANCODE_DOWN) && !captured)
           movement = code;
+      } else if (opponents && code >= SDL_SCANCODE_F6 &&
+                 code <= SDL_SCANCODE_F9 && action < 0) {
+        problem.clear();
+        opponents->press(code - SDL_SCANCODE_F6 + 6,
+                         event.key.mod & SDL_KMOD_SHIFT);
+        showPanel();
       } else if (code == keys[Up] || code == keys[Down]) {
         problem.clear();
         if (!analog)
@@ -579,13 +605,21 @@ int run_window(Selection *skin, const char *root,
                 slot = records.selectedReplay(
                     replay::slots(history::database().parent_path(), id));
               }
+              std::optional<history::Match> match;
+              if (opponents && opponents->enabled() && confirmation != Key5 &&
+                  slot < 0 && confirmation != Key7) {
+                problem = "Rivals unavailable. F9 refresh or F6 disable.";
+                match = opponents->confirm(id, source.decode(0, true), view);
+              }
               problem.clear();
               sounds.play(audio::Silence);
               if (play::run(window.get(), row.path, root, source, id,
                             editor.active, returnedAt, &editor, confirmation,
                             joystick, skin->tableLabel(),
-                            output ? &sounds : nullptr,
-                            slot) == play::Destination::Quit)
+                            output ? &sounds : nullptr, slot, nullptr,
+                            match ? &*match : nullptr,
+                            match ? &opponents->writes : nullptr) ==
+                  play::Destination::Quit)
                 return 0;
             }
           } catch (const audio::PcmError &ex) {
@@ -612,6 +646,8 @@ int run_window(Selection *skin, const char *root,
           wheel = {};
           selectionMusic();
           records.reset();
+          if (opponents)
+            opponents->resume();
           skin->resume(editor.active.view, editor.active.visible);
           if (!refresh())
             return fail("Restore selection");

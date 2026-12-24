@@ -254,8 +254,8 @@ const std::vector<std::string> &Selection::gameSheets() const {
 
 Selection::Selection(const fs::path &entry, const fs::path &tables,
                      ResultScores scores, SelectionStart start)
-    : catalog(std::move(start.catalog)), utcEpoch(start.utcEpoch),
-      containerPaths(std::move(start.containerPaths)),
+    : tableFile(tables), catalog(std::move(start.catalog)),
+      utcEpoch(start.utcEpoch), containerPaths(std::move(start.containerPaths)),
       script(std::make_unique<Script>()),
       cursorFile(tables.string() + ".cursor") {
   auto *L = script->vm.get();
@@ -544,6 +544,12 @@ void Selection::update(int step, const char *action, int panel, float x,
     integer("ready", f.ready);
     integer("play", f.play);
     flag("playing", f.playing());
+    if (skin.rival) {
+      lua_pushstring(L, skin.rival->name.c_str());
+      lua_setfield(L, -2, "opponent");
+      integer("target", skin.rival->target);
+      integer("comparison", skin.rivalBest);
+    }
     integer("ex", f.ex);
     integer("combo", f.combo);
     integer("maxCombo", f.maxCombo);

@@ -1,4 +1,5 @@
 #include "preview_renderer.hpp"
+#include "prism.hpp"
 #include "selection.hpp"
 #include <algorithm>
 #include <cmath>
@@ -20,7 +21,7 @@ PreviewRenderer::PreviewRenderer(SDL_Surface &target)
 bool PreviewRenderer::present(const Selection &skin,
                               const history::Lines &lines,
                               const std::string &heading,
-                              const std::string &footer) {
+                              const std::string &footer, bool rivals) {
   auto *r = renderer.get();
   int width, height;
   if (!SDL_GetRenderOutputSize(r, &width, &height))
@@ -100,11 +101,32 @@ bool PreviewRenderer::present(const Selection &skin,
       continue;
     text.draw(item.text, item.style, target, item.clip);
   }
+  if (rivals && !lines.front().empty()) {
+    auto scale = std::min(width / 960., height / 540.);
+    auto panel = target;
+    panel.scaleX = panel.scaleY = scale;
+    float top = height / scale;
+    panel.draw(
+        skin::Sheet(0xff000000 | prism::panel),
+        Element{.x = 0, .y = top - 110, .w = 578, .h = 110, .sw = 1, .sh = 1});
+    auto label = [&](const std::string &value, float y, prism::Color c) {
+      text.draw(value,
+                {.size = 32,
+                 .overflow = 1,
+                 .color = {Uint8(c >> 16), Uint8(c >> 8), Uint8(c), 255},
+                 .box = {14, top - y, 550, 15},
+                 .filter = true},
+                panel);
+    };
+    label(heading, 21, prism::focus);
+    for (size_t i = 0; i < lines.size(); i++)
+      label(lines[i], 41 + 20 * i, prism::text);
+  }
   if (!SDL_UpdateTexture(frame.get(), nullptr, surface->pixels,
                          surface->pitch) ||
       !SDL_RenderTexture(r, frame.get(), nullptr, nullptr))
     return false;
-  if (!lines.front().empty()) {
+  if (!rivals && !lines.front().empty()) {
     SDL_FRect panel{0, 0, float(width), 92};
     if (!SDL_SetRenderDrawColor(r, 10, 17, 34, 255) ||
         !SDL_RenderFillRect(r, &panel) ||

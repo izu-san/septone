@@ -3,6 +3,7 @@
 
 namespace rivals {
 struct Bot {
+  bool operator==(const Bot &) const = default;
   std::string name;
   double base{}, scratch{}, ln{}; // Percentage points.
 };
@@ -28,6 +29,7 @@ using Level = std::map<std::string, Features>;
 // Construct outside gameplay. Each instance owns its history and table
 // snapshot.
 class Generation {
+  friend class Menu;
   struct Sample {
     int64_t latest{};
     std::vector<long double> rates;
@@ -41,6 +43,8 @@ class Generation {
 public:
   Generation(const std::filesystem::path &, std::vector<Level>, double,
              std::vector<Bot>);
+  history::Match match(const std::string &, const bms::Chart &, size_t,
+                       int gauge = 2, int shift = 0, int bottom = 0) const;
   Estimate targets(const std::string &hash, const bms::Chart &, int gauge = 2,
                    int shift = 0, int bottom = 0) const;
 };

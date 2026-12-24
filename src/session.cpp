@@ -655,7 +655,8 @@ Destination run(SDL_Window *selection, const fs::path &path,
                 const std::string &chartId, const settings::Options &options,
                 uint64_t returnedAt, settings::Editor *editor, int confirmation,
                 bool pad, std::string tableLabel, audio::Sounds *sounds,
-                int slot, course::Run *run) {
+                int slot, course::Run *run, const history::Match *match,
+                history::Matches *writes) {
   std::optional<replay::Data> saved, candidate;
   if (run && (slot >= 0 || confirmation == settings::Key5 ||
               confirmation == settings::Key7))
@@ -665,7 +666,9 @@ Destination run(SDL_Window *selection, const fs::path &path,
   bool playback = false;
   const bool autoplay = confirmation == settings::Key5;
   auto freshSeed = std::random_device{}();
-  uint32_t seed = run ? 0 : saved ? saved->branch : freshSeed;
+  if (run || saved || autoplay || !writes)
+    match = nullptr;
+  uint32_t seed = run || match ? 0 : saved ? saved->branch : freshSeed;
   std::seed_seq lanes{freshSeed, 0x4c414e45u};
   std::mt19937 rng(lanes);
   auto chart =
@@ -751,6 +754,10 @@ Destination run(SDL_Window *selection, const fs::path &path,
     else
       next.skin = {.restarted = generation > 0, .autoplay = autoplay};
     next.skin.playback = playback;
+    if (assisted)
+      match = nullptr;
+    if (match && next.screen != Screen::Result)
+      next.rival = *match;
     s = stage.state = next;
     auto &engine = attempt.engine;
     std::optional<audio::Device> device;
@@ -786,7 +793,25 @@ Destination run(SDL_Window *selection, const fs::path &path,
       run->record(rec, life, complete);
       recorded = true;
     };
+    auto exitMatch = [&] {
+      if (!match)
+        return;
+      if (next.screen == Screen::Result) {
+        writes->retry(history::database());
+        return;
+      }
+      if (next.screen != Screen::Game || !s.skin.playing())
+        return;
+      device.reset();
+      auto r = history::finish(
+          chartId, seeds.placement, s.mode, mapping, s.loss, attempt.result(),
+          timeline.rules, s.options.view.gauge, s.options.view.shift, false,
+          timeline.judgments, s.options.view.bottom);
+      s.rival->early = true;
+      writes->submit(history::database(), r, *s.rival);
+    };
     auto leave = [&] {
+      exitMatch();
       recordCourse(s.screen == Screen::Result);
       if (run)
         run->withdraw();
@@ -850,6 +875,7 @@ Destination run(SDL_Window *selection, const fs::path &path,
           updateRefresh();
         if (e.type == SDL_EVENT_QUIT ||
             e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
+          exitMatch();
           recordCourse(s.screen == Screen::Result);
           if (run)
             run->withdraw();
@@ -908,7 +934,9 @@ Destination run(SDL_Window *selection, const fs::path &path,
             retry != Command::None) {
           if (editor && !saved && !run)
             editor->remember(s.options.view, s.options.visible);
-          restart(s, seeds, retry, assisted, !chart.choices.empty(), rng);
+          exitMatch();
+          restart(s, seeds, retry, assisted, !match && !chart.choices.empty(),
+                  rng);
           break;
         }
         if (elapsed > fade) {
@@ -953,7 +981,9 @@ Destination run(SDL_Window *selection, const fs::path &path,
           s.mode = s.options.view.mode;
         }
         candidate.reset();
-        restart(s, seeds, command, assisted, !chart.choices.empty(), rng);
+        exitMatch();
+        restart(s, seeds, command, assisted, !match && !chart.choices.empty(),
+                rng);
         pending.reset();
         break;
       }
@@ -1052,8 +1082,15 @@ Destination run(SDL_Window *selection, const fs::path &path,
       if (playback) {
         s.scores = {pending->ex, pending->bp};
         pending.reset();
-      } else
+      } else {
+        auto record = match ? pending : std::nullopt;
         persist(s, pending);
+        if (match) {
+          s.rival->early = attempt.result().stopped;
+          writes->submit(history::database(), *record, *s.rival);
+          s.matchPending = writes->pending();
+        }
+      }
     }
     flow = attempt.flow;
     next = s;

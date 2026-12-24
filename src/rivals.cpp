@@ -1,6 +1,7 @@
 #include "rivals.hpp"
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <numeric>
 #include <stdexcept>
 
@@ -124,3 +125,17 @@ Estimate Generation::targets(const std::string &hash, const bms::Chart &chart,
   return result;
 }
 } // namespace rivals
+
+history::Match rivals::Generation::match(const std::string &id,
+                                         const bms::Chart &chart, size_t index,
+                                         int gauge, int shift,
+                                         int bottom) const {
+  auto estimate = targets(id, chart, gauge, shift, bottom);
+  auto &bot = bots.at(index);
+  return {bot.name, estimate.targets.at(index).ex,
+          std::format("v1 baseline={} provisional={} fallback={} base={} "
+                      "scratch={} ln={} maximum={}",
+                      estimate.baseline, estimate.provisional, provisional,
+                      bot.base, bot.scratch, bot.ln,
+                      2 * bms::ChartRules(chart.rules).count(chart.notes))};
+}

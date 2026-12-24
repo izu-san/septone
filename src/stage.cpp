@@ -197,6 +197,16 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
          .decorationSeed = sink && initial != Screen::Decide
                                ? std::optional<uint32_t>(42)
                                : std::nullopt});
+    skin.rival = start.rival;
+    std::string rivalLabel;
+    if (skin.rival && initial != Screen::Decide) {
+      const auto &m = *skin.rival;
+      rivalLabel = initial == Screen::Result
+                       ? m.report(start.scores.ex)
+                       : std::format("{}   Target {} EX", m.name, m.target);
+      if (start.matchPending)
+        rivalLabel += "   Match not saved";
+    }
     timing = skin.timing;
     std::map<std::string, skin::Sheet> sheets;
     std::unique_ptr<skin::Gpu> gpu;
@@ -594,6 +604,11 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
         target.draw(sheet, e);
       }
       cairo_surface_mark_dirty(canvas.buffer.get());
+      if (!rivalLabel.empty()) {
+        int width = initial == Screen::Game ? 490 : 940;
+        canvas.box(1920 - width, 68, width, 48, prism::panel);
+        canvas.label(1936 - width, 102, 28, rivalLabel, prism::text);
+      }
       if (initial == Screen::Result && s.replayError)
         canvas.label(25, 130, 32, "Replay save failed. Try again.");
       if (initial == Screen::Result && s.unsaved)

@@ -38,6 +38,8 @@ struct Snapshot {
   std::optional<scoring::Tick> gaugeTick;
   std::optional<int64_t> miss;
   history::Lines records{};
+  std::optional<history::Match> rival;
+  bool matchPending{};
   ResultScores scores;
   int64_t bp = 0;
   bool replayError = false;
