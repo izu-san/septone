@@ -9,290 +9,302 @@
 
 namespace {
 namespace fs = std::filesystem;
+
 struct CourseTest : testing::Test {
-  fs::path root;
-  void SetUp() override {
-    auto dir = (fs::temp_directory_path() / "courses-XXXXXX").string();
-    ASSERT_NE(mkdtemp(dir.data()), nullptr);
-    root = dir;
-  }
-  void TearDown() override {
-    if (!root.empty())
-      fs::remove_all(root);
-  }
-  std::string slot(std::string name,
-                   std::string bytes = "#BPM 120\n#00118:01\n") {
-    auto path = root / name;
-    std::ofstream(path) << bytes;
-    std::string hex;
-    for (unsigned char ch : path.string())
-      hex += std::format("{:02x}", ch);
-    return "[\"" + history::sha256(bytes) + "\",\"" + hex + "\"]";
-  }
-  std::string
-  payload(std::string list,
-          std::string rules = "\"grade_mirror\",\"gauge_lr2\",\"ln\"") {
-    return "{\"version\":1,\"constraint\":[" + rules + "],\"songs\":[" + list +
-           "]}";
-  }
+    fs::path root;
+
+    void SetUp() override {
+        auto dir = (fs::temp_directory_path() / "courses-XXXXXX").string();
+        ASSERT_NE(mkdtemp(dir.data()), nullptr);
+        root = dir;
+    }
+
+    void TearDown() override {
+        if (!root.empty())
+            fs::remove_all(root);
+    }
+
+    std::string slot(std::string name,
+                     std::string bytes = "#BPM 120\n#00118:01\n") {
+        auto path = root / name;
+        std::ofstream(path) << bytes;
+        std::string hex;
+        for (unsigned char ch : path.string())
+            hex += std::format("{:02x}", ch);
+        return "[\"" + history::sha256(bytes) + "\",\"" + hex + "\"]";
+    }
+
+    std::string
+    payload(std::string list,
+            std::string rules = "\"grade_mirror\",\"gauge_lr2\",\"ln\"") {
+        return "{\"version\":1,\"constraint\":[" + rules + "],\"songs\":[" +
+               list + "]}";
+    }
 };
+
 TEST_F(CourseTest, OrderedAndIsolated) {
-  auto a = slot("a.bms"), b = slot("b.bme");
-  auto data = payload(a + "," + b + "," + a);
-  auto skin = root / "preview.luaskin";
-  std::ofstream(skin) << R"(
+    auto a = slot("a.bms"), b = slot("b.bme");
+    auto data = payload(a + "," + b + "," + a);
+    auto skin = root / "preview.luaskin";
+    std::ofstream(skin) << R"(
 local row={dst={{x=0,y=0,w=10,h=20}}}
 return {type=5,w=100,h=100,songlist={center=0,liston={row},listoff={row}},text={{id="title",ref=12}},destination={{id="title",dst=row.dst}}}
 )";
-  auto table = root / "tables.tsv";
-  std::ofstream(table) << "Table\tCourses\tGrade\t" << history::sha256(data)
-                       << "\tcourse:" << data << "\n";
-  Selection menu(skin, table);
-  menu.open();
-  menu.open();
-  EXPECT_EQ(menu.title(), "Grade");
-  EXPECT_FALSE(menu.highlighted());
-  EXPECT_TRUE(menu.neighbors.empty());
-  menu.open();
-  ASSERT_EQ(menu.confirmedCourse(), data);
-  EXPECT_FALSE(menu.confirmed());
-  auto plan = course::check(menu.confirmedCourse(), 1, 3);
-  ASSERT_TRUE(plan) << plan.error();
-  ASSERT_EQ(plan->songs.size(), 3);
-  EXPECT_EQ(plan->songs[0].path, root / "a.bms");
-  EXPECT_EQ(plan->songs[1].path, root / "b.bme");
-  EXPECT_EQ(plan->songs[2], plan->songs[0]);
-  EXPECT_EQ(plan->mode, 1);
-  EXPECT_EQ(plan->gauge, 7);
-  EXPECT_EQ(plan->rules[3], "gauge_lr2");
-  EXPECT_EQ(plan->rules[4], "ln");
-  menu.back();
-  EXPECT_TRUE(menu.confirmedCourse().empty());
-  EXPECT_EQ(menu.folderDepth(), 1);
+    auto table = root / "tables.tsv";
+    std::ofstream(table) << "Table\tCourses\tGrade\t" << history::sha256(data)
+                         << "\tcourse:" << data << "\n";
+    Selection menu(skin, table);
+    menu.open();
+    menu.open();
+    EXPECT_EQ(menu.title(), "Grade");
+    EXPECT_FALSE(menu.highlighted());
+    EXPECT_TRUE(menu.neighbors.empty());
+    menu.open();
+    ASSERT_EQ(menu.confirmedCourse(), data);
+    EXPECT_FALSE(menu.confirmed());
+    auto plan = course::check(menu.confirmedCourse(), 1, 3);
+    ASSERT_TRUE(plan) << plan.error();
+    ASSERT_EQ(plan->songs.size(), 3);
+    EXPECT_EQ(plan->songs[0].path, root / "a.bms");
+    EXPECT_EQ(plan->songs[1].path, root / "b.bme");
+    EXPECT_EQ(plan->songs[2], plan->songs[0]);
+    EXPECT_EQ(plan->mode, 1);
+    EXPECT_EQ(plan->gauge, 7);
+    EXPECT_EQ(plan->rules[3], "gauge_lr2");
+    EXPECT_EQ(plan->rules[4], "ln");
+    menu.back();
+    EXPECT_TRUE(menu.confirmedCourse().empty());
+    EXPECT_EQ(menu.folderDepth(), 1);
 }
+
 TEST_F(CourseTest, RejectsWholeCourse) {
-  auto a = slot("a.bms"), b = slot("b.bms", "#BPM 120\n#00111:01\n");
-  auto missing = "[\"" + std::string(32, 'a') + "\",\"-\"]";
-  EXPECT_EQ(course::check(payload(a + "," + a + "," + missing), 0, 2).error(),
-            "Song 3: missing. Rescan tables.");
-  EXPECT_EQ(course::check(payload(a + "," + b), 0, 2).error(),
-            "Song 2: requires seven-key SP.");
-  std::ofstream(root / "a.bms") << "changed";
-  EXPECT_EQ(course::check(payload(a + "," + missing), 0, 2).error(),
-            "Song 1: changed. Rescan tables.");
-  fs::remove(root / "a.bms");
-  EXPECT_EQ(course::check(payload(a), 0, 2).error(),
-            "Song 1: missing. Rescan tables.");
-  EXPECT_FALSE(course::check(payload(""), 0, 0));
-  EXPECT_FALSE(course::check(payload(a, "\"other\""), 0, 0));
+    auto a = slot("a.bms"), b = slot("b.bms", "#BPM 120\n#00111:01\n");
+    auto missing = "[\"" + std::string(32, 'a') + "\",\"-\"]";
+    EXPECT_EQ(course::check(payload(a + "," + a + "," + missing), 0, 2).error(),
+              "Song 3: missing. Rescan tables.");
+    EXPECT_EQ(course::check(payload(a + "," + b), 0, 2).error(),
+              "Song 2: requires seven-key SP.");
+    std::ofstream(root / "a.bms") << "changed";
+    EXPECT_EQ(course::check(payload(a + "," + missing), 0, 2).error(),
+              "Song 1: changed. Rescan tables.");
+    fs::remove(root / "a.bms");
+    EXPECT_EQ(course::check(payload(a), 0, 2).error(),
+              "Song 1: missing. Rescan tables.");
+    EXPECT_FALSE(course::check(payload(""), 0, 0));
+    EXPECT_FALSE(course::check(payload(a, "\"other\""), 0, 0));
 }
+
 TEST_F(CourseTest, RejectsReplacedLinkAndUnsupportedModes) {
-  auto original = slot("original.bms");
-  auto link = slot("link.bms");
-  fs::remove(root / "link.bms");
-  fs::create_symlink(root / "original.bms", root / "link.bms");
-  EXPECT_FALSE(course::check(payload(link), 0, 0));
-  auto dp = slot("dp.bms", "#BPM 120\n#00118:01\n#00121:01\n");
-  auto pms = slot("chart.pms");
-  auto bmson = slot("chart.bmson",
-                    R"({"version":"1.0.0","info":{"mode_hint":"beat-14k"}})");
-  for (const auto &bad : {dp, pms, bmson}) {
-    auto check = course::check(payload(original + "," + bad), 0, 0);
-    ASSERT_FALSE(check);
-    EXPECT_EQ(check.error(), "Song 2: requires seven-key SP.");
-  }
-  std::stop_source stop;
-  stop.request_stop();
-  EXPECT_FALSE(course::check(payload(original), 0, 0, stop.get_token()));
-}
-TEST_F(CourseTest, ReferenceConstraints) {
-  auto a = slot("a.bms");
-  for (int mode = 0; mode <= 9; mode++) {
-    EXPECT_EQ(
-        course::check(payload(a, "\"grade\",\"grade_random\""), mode, 0)->mode,
-        0);
-    EXPECT_EQ(course::check(payload(a), mode, 0)->mode, mode == 1 ? 1 : 0);
-    EXPECT_EQ(course::check(payload(a, "\"grade_random\""), mode, 0)->mode,
-              mode <= 5 ? mode : 0);
-  }
-  for (auto profile :
-       {"gauge_lr2", "gauge_5k", "gauge_7k", "gauge_9k", "gauge_24k"})
-    for (int g = 0; g < 6; g++) {
-      auto plan = course::check(
-          payload(a, std::format("\"{}\",\"no_speed\",\"no_good\",\"cn\"",
-                                 profile)),
-          2, g);
-      ASSERT_TRUE(plan);
-      EXPECT_EQ(plan->gauge, g < 3 ? 6 : g == 3 ? 7 : 8);
-      EXPECT_EQ(plan->rules[3], profile);
-      EXPECT_EQ(plan->rules[2], "no_good");
+    auto original = slot("original.bms");
+    auto link = slot("link.bms");
+    fs::remove(root / "link.bms");
+    fs::create_symlink(root / "original.bms", root / "link.bms");
+    EXPECT_FALSE(course::check(payload(link), 0, 0));
+    auto dp = slot("dp.bms", "#BPM 120\n#00118:01\n#00121:01\n");
+    auto pms = slot("chart.pms");
+    auto bmson = slot("chart.bmson",
+                      R"({"version":"1.0.0","info":{"mode_hint":"beat-14k"}})");
+    for (const auto &bad : {dp, pms, bmson}) {
+        auto check = course::check(payload(original + "," + bad), 0, 0);
+        ASSERT_FALSE(check);
+        EXPECT_EQ(check.error(), "Song 2: requires seven-key SP.");
     }
+    std::stop_source stop;
+    stop.request_stop();
+    EXPECT_FALSE(course::check(payload(original), 0, 0, stop.get_token()));
+}
+
+TEST_F(CourseTest, ReferenceConstraints) {
+    auto a = slot("a.bms");
+    for (int mode = 0; mode <= 9; mode++) {
+        EXPECT_EQ(
+            course::check(payload(a, "\"grade\",\"grade_random\""), mode, 0)
+                ->mode,
+            0);
+        EXPECT_EQ(course::check(payload(a), mode, 0)->mode, mode == 1 ? 1 : 0);
+        EXPECT_EQ(course::check(payload(a, "\"grade_random\""), mode, 0)->mode,
+                  mode <= 5 ? mode : 0);
+    }
+    for (auto profile :
+         {"gauge_lr2", "gauge_5k", "gauge_7k", "gauge_9k", "gauge_24k"})
+        for (int g = 0; g < 6; g++) {
+            auto plan = course::check(
+                payload(a, std::format("\"{}\",\"no_speed\",\"no_good\",\"cn\"",
+                                       profile)),
+                2, g);
+            ASSERT_TRUE(plan);
+            EXPECT_EQ(plan->gauge, g < 3 ? 6 : g == 3 ? 7 : 8);
+            EXPECT_EQ(plan->rules[3], profile);
+            EXPECT_EQ(plan->rules[2], "no_good");
+        }
 }
 } // namespace
 
 TEST_F(CourseTest, LatestConfirmationReplacesPendingResult) {
-  auto good = payload(slot("good.bms"));
-  auto bad = payload(slot("bad.bms", "#BPM 120\n#00111:01\n"));
-  course::Entry entry;
-  entry.start(good, {});
-  entry.start(bad, {});
-  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
-  while (entry.lines.front() == "Checking all songs..." &&
-         std::chrono::steady_clock::now() < deadline) {
+    auto good = payload(slot("good.bms"));
+    auto bad = payload(slot("bad.bms", "#BPM 120\n#00111:01\n"));
+    course::Entry entry;
+    entry.start(good, {});
+    entry.start(bad, {});
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (entry.lines.front() == "Checking all songs..." &&
+           std::chrono::steady_clock::now() < deadline) {
+        entry.poll();
+        std::this_thread::yield();
+    }
+    EXPECT_EQ(entry.lines.front(), "Song 1: requires seven-key SP.");
+    entry.start(good, {});
+    entry.clear();
     entry.poll();
-    std::this_thread::yield();
-  }
-  EXPECT_EQ(entry.lines.front(), "Song 1: requires seven-key SP.");
-  entry.start(good, {});
-  entry.clear();
-  entry.poll();
-  EXPECT_TRUE(entry.lines.front().empty());
+    EXPECT_TRUE(entry.lines.front().empty());
 }
 
 TEST_F(CourseTest, RunAndRetry) {
-  auto song = slot("first.bms");
-  auto plan = course::check(payload(song + "," + song), 0, 0);
-  ASSERT_TRUE(plan);
-  course::Run run(*plan, "version");
-  history::Record rec{};
-  rec.chart = "chart";
-  rec.ex = 2;
-  run.record(rec, 97, true);
-  EXPECT_EQ(run.outcome, "running");
-  EXPECT_EQ(run.gauge.initial, 97);
-  run.record(rec, 94, true);
-  EXPECT_EQ(run.outcome, "passed");
-  EXPECT_EQ(run.total.ex, 4);
-  auto path = root / "new" / "courses.sqlite3";
-  EXPECT_FALSE(run.save(root));
-  ASSERT_TRUE(run.save(path));
-  EXPECT_TRUE(run.save(path));
-  course::Run failed(*plan, "version");
-  failed.record(rec, 0, true);
-  EXPECT_EQ(failed.outcome, "failed");
-  course::Run withdrawn(*plan, "version");
-  withdrawn.record(rec, 90, false);
-  EXPECT_EQ(withdrawn.outcome, "withdrawn");
+    auto song = slot("first.bms");
+    auto plan = course::check(payload(song + "," + song), 0, 0);
+    ASSERT_TRUE(plan);
+    course::Run run(*plan, "version");
+    history::Record rec{};
+    rec.chart = "chart";
+    rec.ex = 2;
+    run.record(rec, 97, true);
+    EXPECT_EQ(run.outcome, "running");
+    EXPECT_EQ(run.gauge.initial, 97);
+    run.record(rec, 94, true);
+    EXPECT_EQ(run.outcome, "passed");
+    EXPECT_EQ(run.total.ex, 4);
+    auto path = root / "new" / "courses.sqlite3";
+    EXPECT_FALSE(run.save(root));
+    ASSERT_TRUE(run.save(path));
+    EXPECT_TRUE(run.save(path));
+    course::Run failed(*plan, "version");
+    failed.record(rec, 0, true);
+    EXPECT_EQ(failed.outcome, "failed");
+    course::Run withdrawn(*plan, "version");
+    withdrawn.record(rec, 90, false);
+    EXPECT_EQ(withdrawn.outcome, "withdrawn");
 }
 
 TEST_F(CourseTest, LocalCourse) {
-  auto skins = std::getenv("SEPTONE_PLAY_ROOT"),
-       chart = std::getenv("SEPTONE_PLAY_CHART");
-  if (!skins || !chart)
-    GTEST_SKIP();
-  std::string hex;
-  for (unsigned char c : std::string(chart))
-    hex += std::format("{:02x}", c);
-  auto digest = history::sha256(bms::source(chart).bytes);
-  auto song = "[\"" + digest + "\",\"" + hex + "\"]";
-  auto data = payload(song + "," + song);
-  auto table = root / "tables.tsv";
-  std::ofstream(table) << "Table\tCourses\tGrade\t" << history::sha256(data)
-                       << "\tcourse:" << data << "\n";
-  Selection menu(fs::path(skins) / "Luxe_Flat/music_select.luaskin", table);
-  menu.open();
-  menu.open();
-  menu.open();
-  ASSERT_EQ(menu.courseVersion(), history::sha256(data));
-  auto plan = course::check(menu.confirmedCourse(), 0, 0);
-  ASSERT_TRUE(plan) << plan.error();
-  Selection result(fs::path(skins) / "WMII_FHD/result/courseResult.luaskin", {},
-                   {100, 5});
-  result.sample({.us = 2000000, .counts = {50, 0, 0, 0, 5, 0}});
-  EXPECT_FALSE(result.items().empty());
+    auto skins = std::getenv("SEPTONE_PLAY_ROOT"),
+         chart = std::getenv("SEPTONE_PLAY_CHART");
+    if (!skins || !chart)
+        GTEST_SKIP();
+    std::string hex;
+    for (unsigned char c : std::string(chart))
+        hex += std::format("{:02x}", c);
+    auto digest = history::sha256(bms::source(chart).bytes);
+    auto song = "[\"" + digest + "\",\"" + hex + "\"]";
+    auto data = payload(song + "," + song);
+    auto table = root / "tables.tsv";
+    std::ofstream(table) << "Table\tCourses\tGrade\t" << history::sha256(data)
+                         << "\tcourse:" << data << "\n";
+    Selection menu(fs::path(skins) / "Luxe_Flat/music_select.luaskin", table);
+    menu.open();
+    menu.open();
+    menu.open();
+    ASSERT_EQ(menu.courseVersion(), history::sha256(data));
+    auto plan = course::check(menu.confirmedCourse(), 0, 0);
+    ASSERT_TRUE(plan) << plan.error();
+    Selection result(fs::path(skins) / "WMII_FHD/result/courseResult.luaskin",
+                     {}, {100, 5});
+    result.sample({.us = 2000000, .counts = {50, 0, 0, 0, 5, 0}});
+    EXPECT_FALSE(result.items().empty());
 }
 
 TEST_F(CourseTest, RestartAndIsolation) {
-  auto song = slot("stage.bms");
-  auto plan = course::check(payload(song + "," + song), 0, 0);
-  ASSERT_TRUE(plan);
-  auto db = root / "courses.sqlite3", regular = root / "history.sqlite3";
-  history::Record rec{};
-  rec.chart = history::sha256("chart");
-  rec.ex = 2;
-  course::Run attempt(*plan, "v1");
-  attempt.record(rec, 90.125f, true);
-  attempt.record(rec, 85, true);
-  ASSERT_TRUE(attempt.save(db));
-  ASSERT_TRUE(attempt.save(db));
-  EXPECT_THROW(history::saveCourse(db, attempt.id, "{}"), std::runtime_error);
-  EXPECT_EQ(history::totals(regular).plays, 0);
-  EXPECT_FALSE(history::read(regular, rec.chart, true).previous);
-  EXPECT_FALSE(fs::exists(regular));
-  sqlite3 *raw = nullptr;
-  ASSERT_EQ(sqlite3_open_v2(db.c_str(), &raw, SQLITE_OPEN_READONLY, nullptr),
-            SQLITE_OK);
-  std::unique_ptr<sqlite3, decltype(&sqlite3_close)> handle(raw, sqlite3_close);
-  sqlite3_stmt *stmt = nullptr;
-  ASSERT_EQ(sqlite3_prepare_v2(raw, "SELECT payload FROM attempts", -1, &stmt,
-                               nullptr),
-            SQLITE_OK);
-  std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> query(
-      stmt, sqlite3_finalize);
-  ASSERT_EQ(sqlite3_step(stmt), SQLITE_ROW);
-  auto data = nlohmann::json::parse(
-      reinterpret_cast<const char *>(sqlite3_column_text(stmt, 0)));
-  EXPECT_EQ(data.at("version"), "v1");
-  EXPECT_EQ(data.at("outcome"), "passed");
-  EXPECT_EQ(data.at("rules")[0], "grade_mirror");
-  EXPECT_EQ(data.at("slots").size(), 2u);
-  EXPECT_EQ(data.at("results")[1]["start"], 90.125);
-  EXPECT_EQ(sqlite3_step(stmt), SQLITE_DONE);
+    auto song = slot("stage.bms");
+    auto plan = course::check(payload(song + "," + song), 0, 0);
+    ASSERT_TRUE(plan);
+    auto db = root / "courses.sqlite3", regular = root / "history.sqlite3";
+    history::Record rec{};
+    rec.chart = history::sha256("chart");
+    rec.ex = 2;
+    course::Run attempt(*plan, "v1");
+    attempt.record(rec, 90.125f, true);
+    attempt.record(rec, 85, true);
+    ASSERT_TRUE(attempt.save(db));
+    ASSERT_TRUE(attempt.save(db));
+    EXPECT_THROW(history::saveCourse(db, attempt.id, "{}"), std::runtime_error);
+    EXPECT_EQ(history::totals(regular).plays, 0);
+    EXPECT_FALSE(history::read(regular, rec.chart, true).previous);
+    EXPECT_FALSE(fs::exists(regular));
+    sqlite3 *raw = nullptr;
+    ASSERT_EQ(sqlite3_open_v2(db.c_str(), &raw, SQLITE_OPEN_READONLY, nullptr),
+              SQLITE_OK);
+    std::unique_ptr<sqlite3, decltype(&sqlite3_close)> handle(raw,
+                                                              sqlite3_close);
+    sqlite3_stmt *stmt = nullptr;
+    ASSERT_EQ(sqlite3_prepare_v2(raw, "SELECT payload FROM attempts", -1, &stmt,
+                                 nullptr),
+              SQLITE_OK);
+    std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> query(
+        stmt, sqlite3_finalize);
+    ASSERT_EQ(sqlite3_step(stmt), SQLITE_ROW);
+    auto data = nlohmann::json::parse(
+        reinterpret_cast<const char *>(sqlite3_column_text(stmt, 0)));
+    EXPECT_EQ(data.at("version"), "v1");
+    EXPECT_EQ(data.at("outcome"), "passed");
+    EXPECT_EQ(data.at("rules")[0], "grade_mirror");
+    EXPECT_EQ(data.at("slots").size(), 2u);
+    EXPECT_EQ(data.at("results")[1]["start"], 90.125);
+    EXPECT_EQ(sqlite3_step(stmt), SQLITE_DONE);
 }
+
 TEST_F(CourseTest, UndefinedHoldOnly) {
-  std::string notes = "#BPM 120\n#00159:0101\n";
-  EXPECT_EQ(bms::parse(notes, 0, true, bms::Hold::CN).notes.at(0).type,
-            bms::Hold::CN);
-  EXPECT_EQ(bms::parse("#LNMODE 1\n" + notes, 0, true, bms::Hold::CN)
-                .notes.at(0)
-                .type,
-            bms::Hold::LN);
+    std::string notes = "#BPM 120\n#00159:0101\n";
+    EXPECT_EQ(bms::parse(notes, 0, true, bms::Hold::CN).notes.at(0).type,
+              bms::Hold::CN);
+    EXPECT_EQ(bms::parse("#LNMODE 1\n" + notes, 0, true, bms::Hold::CN)
+                  .notes.at(0)
+                  .type,
+              bms::Hold::LN);
 }
 
 TEST_F(CourseTest, LocalOptions) {
-  auto plan =
-      course::check(payload(slot("chart.bms"), "\"grade\",\"no_speed\""), 1, 4);
-  ASSERT_TRUE(plan);
-  settings::LaneView original;
-  original.mode = 1;
-  original.assist = 5;
-  original.shift = 2;
-  auto effective = plan->apply(original);
-  EXPECT_EQ(effective.mode, 0);
-  EXPECT_EQ(effective.fix, 0);
-  EXPECT_EQ(effective.speed, 100);
-  EXPECT_FALSE(effective.sudden);
-  EXPECT_EQ(effective.assist, 0);
-  EXPECT_EQ(effective.shift, 0);
-  EXPECT_EQ(original.mode, 1);
+    auto plan = course::check(
+        payload(slot("chart.bms"), "\"grade\",\"no_speed\""), 1, 4);
+    ASSERT_TRUE(plan);
+    settings::LaneView original;
+    original.mode = 1;
+    original.assist = 5;
+    original.shift = 2;
+    auto effective = plan->apply(original);
+    EXPECT_EQ(effective.mode, 0);
+    EXPECT_EQ(effective.fix, 0);
+    EXPECT_EQ(effective.speed, 100);
+    EXPECT_FALSE(effective.sudden);
+    EXPECT_EQ(effective.assist, 0);
+    EXPECT_EQ(effective.shift, 0);
+    EXPECT_EQ(original.mode, 1);
 }
 
 TEST_F(CourseTest, ClosingErrorPreservesSettledStage) {
-  auto slot1 = slot("chart.bms");
-  auto plan = course::check(payload(slot1 + "," + slot1), 0, 0);
-  ASSERT_TRUE(plan);
-  history::Record record{};
-  course::Run run(*plan, "v1");
-  EXPECT_EQ(run.confirmation(1), 1);
-  run.record(record, 90, true);
-  EXPECT_EQ(run.confirmation(1), -1);
-  auto error = run;
-  error.interrupt("Cannot render play stage");
-  EXPECT_EQ(error.outcome, "error");
-  EXPECT_EQ(error.stages.size(), 1u);
-  EXPECT_EQ(error.reason, "Rendering failed");
-  EXPECT_EQ(error.activeStage, 1u);
-  auto cancelled = run;
-  cancelled.withdraw();
-  EXPECT_EQ(cancelled.outcome, "withdrawn");
-  EXPECT_EQ(cancelled.stages.size(), 1u);
-  run.beginStage();
-  EXPECT_EQ(run.activeStage, 2u);
-  auto failed = run;
-  failed.record(record, 0, true);
-  failed.interrupt("Cannot render play stage");
-  EXPECT_EQ(failed.outcome, "failed");
-  run.record(record, 80, true);
-  run.interrupt("Cannot render play stage");
-  EXPECT_EQ(run.outcome, "passed");
+    auto slot1 = slot("chart.bms");
+    auto plan = course::check(payload(slot1 + "," + slot1), 0, 0);
+    ASSERT_TRUE(plan);
+    history::Record record{};
+    course::Run run(*plan, "v1");
+    EXPECT_EQ(run.confirmation(1), 1);
+    run.record(record, 90, true);
+    EXPECT_EQ(run.confirmation(1), -1);
+    auto error = run;
+    error.interrupt("Cannot render play stage");
+    EXPECT_EQ(error.outcome, "error");
+    EXPECT_EQ(error.stages.size(), 1u);
+    EXPECT_EQ(error.reason, "Rendering failed");
+    EXPECT_EQ(error.activeStage, 1u);
+    auto cancelled = run;
+    cancelled.withdraw();
+    EXPECT_EQ(cancelled.outcome, "withdrawn");
+    EXPECT_EQ(cancelled.stages.size(), 1u);
+    run.beginStage();
+    EXPECT_EQ(run.activeStage, 2u);
+    auto failed = run;
+    failed.record(record, 0, true);
+    failed.interrupt("Cannot render play stage");
+    EXPECT_EQ(failed.outcome, "failed");
+    run.record(record, 80, true);
+    run.interrupt("Cannot render play stage");
+    EXPECT_EQ(run.outcome, "passed");
 }

@@ -1,0 +1,79 @@
+"""Exercise actual commits in a disposable repository."""
+
+import os
+import shutil
+import subprocess
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+ROOT = Path(__file__).resolve().parents[1]
+GOOD = "void f() {\n    f();\n    f();\n}\n\nvoid g() {}\n"
+
+
+def check(repo):
+    config = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    config.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+
+    def git(*args, error=None, env=config):
+        result = subprocess.run(["git", *args], cwd=repo, capture_output=True, env=env)
+        if error is None:
+            result.check_returncode()
+        else:
+            assert result.returncode and error in result.stderr, result.stderr
+        return result.stdout
+
+    git("init", "-q")
+    git("config", "user.name", "Test")
+    git("config", "user.email", "test@example.invalid")
+    git("config", "core.hooksPath", str(ROOT / ".githooks"))
+    style = repo / ".clang-format"
+    style.write_bytes((ROOT / style.name).read_bytes())
+    source = repo / "two words.cpp"
+    ignore = repo / ".clang-format-ignore"
+    for bad in (GOOD.replace("    ", "  "), GOOD.replace("\n\n", "\n")):
+        source.write_text(bad)
+        git("add", ".clang-format", source.name)
+        ignore.write_text("*\n")
+        source.write_text(GOOD)
+        git("commit", "-m", "bad", error=b"two words.cpp")
+        assert git("show", ":" + source.name) == bad.encode()
+        assert source.read_text() == GOOD
+
+    ignore.unlink()
+    git("add", ".")
+    tools = repo / "bin"
+    tools.mkdir()
+    for tool in ("git", "python3"):
+        (tools / tool).symlink_to(shutil.which(tool))
+    git("commit", "-m", "missing", error=b"clang-format", env={**config, "PATH": str(tools)})
+    shutil.rmtree(tools)
+
+    style.write_text("invalid: true")
+    source.write_text("unstaged")
+    git("commit", "-m", "good")
+    assert source.read_text() == "unstaged"
+    git("add", ".clang-format")
+    git("hook", "run", "pre-merge-commit", error=b"invalid")
+    git("restore", "--source=HEAD", "--staged", "--worktree", ".")
+    # Model a commit imported from a branch without the hooks.
+    source.write_text(GOOD.replace("\n\n", "\n"))
+    git("add", source.name)
+    tree = git("write-tree").strip().decode()
+    imported = git("commit-tree", tree, "-p", "HEAD", "-m", "import").strip().decode()
+    git("restore", "--source=HEAD", "--staged", "--worktree", ".")
+    git("commit", "--allow-empty", "-m", "diverge")
+    head = git("rev-parse", "HEAD")
+    git("merge", "--no-edit", imported, error=b"two words.cpp")
+    assert git("rev-parse", "HEAD") == head
+    git("merge", "--abort")
+    git("switch", "--detach", imported)
+    git("hook", "run", "pre-commit")
+    git("hook", "run", "pre-commit", "--", "--all", error=b"two words.cpp")
+    git("hook", "run", "pre-commit", "--", "--al", error=b"Usage")
+    git("rm", source.name)
+    git("commit", "-m", "delete")
+
+
+if __name__ == "__main__":
+    with TemporaryDirectory() as directory:
+        check(Path(directory))
