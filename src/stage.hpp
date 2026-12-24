@@ -38,6 +38,8 @@ struct Snapshot {
   std::optional<scoring::Tick> gaugeTick;
   std::optional<int64_t> miss;
   history::Lines records{};
+  std::optional<history::Match> rival;
+  bool matchPending{};
   ResultScores scores;
   int64_t bp = 0;
   bool replayError = false;
@@ -107,6 +109,7 @@ struct Flow {
 // Main thread owns each attempt. Song and timeline outlive it.
 class Attempt {
   const Timeline &timeline;
+  bool settled{};
   scoring::Live judge;
   const replay::Data *playback; // Borrowed through the Game attempt.
   size_t cursor{};
@@ -142,6 +145,8 @@ public:
           settings::LaneView = {}, const replay::Data * = nullptr,
           int inputMs = 0, audio::LatencyTrace *trace = nullptr,
           std::optional<scoring::CourseGauge> gauge = {});
+  void settleMatch(history::Matches &, const std::filesystem::path &,
+                   const history::Record &, bool reachedResult);
   void key(SDL_Scancode, bool, int64_t captureUs, bool repeat = false);
   void button(int action, bool down, int64_t captureUs);
   void expireMotion(int64_t captureUs);

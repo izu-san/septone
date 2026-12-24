@@ -158,6 +158,9 @@ public:
                      ResultScores = {}, SelectionStart = {});
   ~Selection();
   SkinTiming timing;
+  std::filesystem::path tableFile;
+  std::optional<history::Match> rival;
+  int rivalBest = -1;
   SongRecord record;
   // Offline snapshots can publish newly loaded artwork between samples.
   std::vector<SelectionStart::Entry> catalog;

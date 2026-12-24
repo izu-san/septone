@@ -1,9 +1,13 @@
+#include "rival_menu.hpp"
 #include "rivals.hpp"
 #include <cmath>
 #include <cstdlib>
+#include <format>
+#include <fstream>
 #include <gtest/gtest.h>
 #include <memory>
 #include <sqlite3.h>
+#include <thread>
 
 namespace {
 using namespace rivals;
@@ -198,3 +202,160 @@ TEST_F(Rivals, LocalChart) {
   EXPECT_EQ(after.targets("a", local).baseline, 50);
 }
 } // namespace
+
+TEST_F(Rivals, FrozenMatch) {
+  heads(500);
+  play("a", 700);
+  Generation generation(path, {}, 60, bots);
+  auto match = generation.match("a", chart, 0);
+  EXPECT_EQ(match.target, 710);
+  EXPECT_EQ(match.report(711), "Ahead 710 EX   Win +1");
+  EXPECT_EQ(match.report(710), "Ahead 710 EX   Tie +0");
+  EXPECT_EQ(match.report(709), "Ahead 710 EX   Loss -1");
+  match.early = true;
+  EXPECT_EQ(match.report(711), "Ahead 710 EX   Early exit +1");
+  match.early = false;
+  auto r = history::finish("a", 0, 0, bms::layout(bms::Mode::Normal, 0), false,
+                           {}, normal);
+  r.counts[2] = 500;
+  history::save(path, r);
+  history::saveMatch(path, r, match);
+  history::save(path, r);
+  history::saveMatch(path, r, match);
+  EXPECT_EQ(history::read(path, "a").plays, 2);
+  EXPECT_EQ(generation.match("a", chart, 0).target, 710);
+  Generation reload(path, {}, 70, {{"New", 5}});
+  EXPECT_EQ(reload.match("a", chart, 0).target, 400);
+  EXPECT_EQ(history::lastMatch(path, "a"), match.report(0));
+  match.target++;
+  EXPECT_THROW(history::saveMatch(path, r, match), std::runtime_error);
+}
+TEST_F(Rivals, LockedExits) {
+  play("a", 600);
+  EXPECT_TRUE(history::lastMatch(path, "a").empty());
+  sqlite3 *db{};
+  ASSERT_EQ(sqlite3_open(path.c_str(), &db), SQLITE_OK);
+  ASSERT_EQ(sqlite3_exec(db, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr),
+            SQLITE_OK);
+  history::Matches queue;
+  for (int i = 0; i < 4; i++) {
+    auto r = history::finish("a", 0, 0, bms::layout(bms::Mode::Normal, 0),
+                             false, {}, normal);
+    r.ex = i;
+    queue.submit(path, r, {"Bot", 2, "params", i < 3});
+  }
+  EXPECT_TRUE(queue.pending());
+  sqlite3_close(db);
+  queue.retry(path);
+  EXPECT_FALSE(queue.pending());
+  EXPECT_EQ(history::lastMatch(path, "a"), "Bot 2 EX   Win +1");
+  EXPECT_EQ(history::read(path, "a").plays, 1);
+  ASSERT_EQ(sqlite3_open(path.c_str(), &db), SQLITE_OK);
+  sqlite3_stmt *s{};
+  ASSERT_EQ(
+      sqlite3_prepare_v2(db, "SELECT count(*) FROM matches", -1, &s, nullptr),
+      SQLITE_OK);
+  ASSERT_EQ(sqlite3_step(s), SQLITE_ROW);
+  EXPECT_EQ(sqlite3_column_int(s, 0), 4);
+  sqlite3_finalize(s);
+  sqlite3_close(db);
+}
+TEST_F(Rivals, FirstExitAndConflict) {
+  history::Matches queue;
+  history::Match match{"Bot", 2, "params", true};
+  auto r = history::finish("a", 0, 0, bms::layout(bms::Mode::Normal, 0), false,
+                           {}, normal);
+  queue.submit(path, r, match);
+  EXPECT_EQ(history::lastMatch(path, "a"), "Bot 2 EX   Early exit -2");
+  EXPECT_EQ(history::read(path, "a").plays, 0);
+  play("a", 500);
+  match.target++;
+  queue.submit(path, r, match);
+  EXPECT_TRUE(queue.pending());
+  EXPECT_EQ(history::lastMatch(path, "a"), "Bot 2 EX   Early exit -2");
+  r.id += "b";
+  queue.submit(path, r, match);
+  EXPECT_EQ(history::lastMatch(path, "a"), "Bot 3 EX   Early exit -3");
+  EXPECT_TRUE(queue.pending());
+}
+
+TEST_F(Rivals, SelectionRefreshAndRestart) {
+  auto root = path.parent_path();
+  auto entry = root / "music_select.luaskin";
+  std::ofstream(entry) << R"(
+local row={dst={{x=0,y=0,w=40,h=10}}}
+return {type=5,w=100,h=100,songlist={center=0,clickable={0},liston={row},listoff={row}},
+text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
+)";
+  auto table = root / "tables.tsv";
+  auto add = [&](std::string title) {
+    auto p = root / (title + ".bms");
+    std::string data = "#TITLE " + title + "\n#BPM 120\n#00119:";
+    for (int i = 0; i < 100; i++)
+      data += "01";
+    data += "\n";
+    std::ofstream(p) << data;
+    std::string encoded;
+    for (unsigned char c : p.string())
+      encoded += std::format("{:02x}", c);
+    auto id = history::sha256(data);
+    std::ofstream(table, std::ios::app)
+        << "Table\t1\t" << title << "\t" << id << "\t" << encoded << "\n";
+    return id;
+  };
+  auto id = add("Main");
+  auto peer = add("Peer");
+  play(peer, 700);
+  Selection skin(entry, table);
+  skin.open();
+  skin.open();
+  auto wait = [&](Menu &menu) {
+    for (int i = 0; i < 500; i++) {
+      menu.update(skin, {});
+      if (skin.rival && !menu.lines[3].starts_with("Loading"))
+        break;
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    EXPECT_TRUE(skin.rival) << menu.lines[2] << menu.lines[3];
+    return skin.rival.value_or(history::Match{});
+  };
+  Menu menu(path, table);
+  play(peer, 900);
+  menu.press(6, false);
+  menu.update(skin, {});
+  skin.move(1);
+  menu.update(skin, {});
+  skin.move(-1);
+  auto frozen = wait(menu);
+  EXPECT_EQ(frozen.target, 142);
+  menu.press(8, false);
+  EXPECT_EQ(wait(menu).name, "Pulse");
+  menu.press(9, false);
+  auto changed = wait(menu);
+  EXPECT_EQ(changed.name, "Nova");
+  EXPECT_EQ(changed.target, 162);
+  auto r = history::finish(id, 0, 0, bms::layout(bms::Mode::Normal, 0), false,
+                           {}, normal);
+  history::saveMatch(path, r, frozen);
+  Menu restart(path, table);
+  restart.press(6, false);
+  EXPECT_EQ(wait(restart).name, "Nova");
+  EXPECT_TRUE(restart.lines[3].contains("Pulse 142 EX"));
+  std::filesystem::remove(table);
+  restart.press(9, false);
+  EXPECT_EQ(wait(restart).target, 162);
+  EXPECT_TRUE(restart.lines[3].contains("failed"));
+  Menu broken(path, table);
+  broken.press(6, false);
+  for (int i = 0; i < 500; i++) {
+    broken.update(skin, {});
+    if (broken.lines[3].contains("failed") &&
+        broken.lines[3].contains("Pulse 142 EX"))
+      break;
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+  EXPECT_FALSE(skin.rival);
+  EXPECT_TRUE(broken.lines[1].contains("unavailable"));
+  EXPECT_TRUE(broken.lines[3].contains("Pulse 142 EX"));
+  EXPECT_TRUE(restart.lines[3].contains("Pulse 142 EX"));
+}

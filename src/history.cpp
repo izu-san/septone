@@ -475,4 +475,91 @@ Lines Summary::lines() const {
           std::format("Best BP    {}", bp->bp) + info(*bp),
           std::string("Best lamp  ") + lamps[int(lamp->lamp)] + info(*lamp)};
 }
+
+std::string Match::report(int ex) const {
+  auto outcome = early         ? "Early exit"
+                 : ex > target ? "Win"
+                 : ex < target ? "Loss"
+                               : "Tie";
+  return std::format("{} {} EX   {} {:+}", name, target, outcome, ex - target);
+}
+struct MatchConflict : std::runtime_error {
+  using std::runtime_error::runtime_error;
+};
+void saveMatch(const fs::path &path, const Record &r, const Match &m) {
+  if (path.has_parent_path())
+    fs::create_directories(path.parent_path());
+  Database db(path, true);
+  db.exec("PRAGMA synchronous=FULL; BEGIN IMMEDIATE");
+  schema(db);
+  db.exec(R"(CREATE TABLE IF NOT EXISTS matches(
+    seq INTEGER PRIMARY KEY,id TEXT UNIQUE NOT NULL,chart TEXT NOT NULL,
+    utc INTEGER NOT NULL,rules TEXT NOT NULL,ex INTEGER NOT NULL,
+    opponent TEXT NOT NULL,target INTEGER NOT NULL,parameters TEXT NOT NULL,
+    early INTEGER NOT NULL,report TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS chart_matches ON matches(chart,seq))");
+  Statement insert(db, R"(INSERT INTO matches VALUES(NULL,?,?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(id) DO UPDATE SET id=excluded.id
+    WHERE (chart,utc,rules,ex,opponent,target,parameters,early,report)=
+    (excluded.chart,excluded.utc,excluded.rules,excluded.ex,excluded.opponent,
+    excluded.target,excluded.parameters,excluded.early,excluded.report))");
+  insert.bind(1, r.id);
+  insert.bind(2, r.chart);
+  insert.bind(3, r.utc);
+  insert.bind(4, r.rules);
+  insert.bind(5, r.ex);
+  insert.bind(6, m.name);
+  insert.bind(7, m.target);
+  insert.bind(8, m.parameters);
+  insert.bind(9, m.early);
+  insert.bind(10, m.report(r.ex));
+  insert.next();
+  if (!sqlite3_changes(db.handle.get()))
+    throw MatchConflict("Conflicting match ID");
+  db.exec("COMMIT");
+}
+std::string lastMatch(const fs::path &path, const std::string &chart) {
+  if (!fs::exists(path))
+    return {};
+  Database db(path, false);
+  if (!initialized(db) || !scalar(db, "SELECT count(*) FROM sqlite_master "
+                                      "WHERE type='table' AND name='matches'"))
+    return {};
+  Statement q(
+      db, "SELECT report FROM matches WHERE chart=? ORDER BY seq DESC LIMIT 1");
+  q.bind(1, chart);
+  return q.next() ? q.text(0) : std::string{};
+}
+std::optional<int> bestFor(const fs::path &path, const std::string &chart,
+                           const std::string &rules) {
+  if (!fs::exists(path))
+    return {};
+  Database db(path, false);
+  db.exec("BEGIN");
+  if (!initialized(db))
+    return {};
+  auto best = summarize(db, chart, rules, INT64_MAX).ex;
+  if (best)
+    return best->ex;
+  return {};
+}
+void Matches::submit(const fs::path &path, const Record &record,
+                     const Match &match) {
+  queue.emplace_back(record, match);
+  retry(path);
+}
+void Matches::retry(const fs::path &path) {
+  while (!queue.empty()) {
+    try {
+      saveMatch(path, queue.front().first, queue.front().second);
+    } catch (const MatchConflict &) {
+      conflicts.push_back(std::move(queue.front()));
+      std::fprintf(stderr, "Conflicting match ID\n");
+    } catch (const std::exception &e) {
+      std::fprintf(stderr, "Match not saved: %s\n", e.what());
+      return;
+    }
+    queue.pop_front();
+  }
+}
 } // namespace history

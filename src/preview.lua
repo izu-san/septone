@@ -136,7 +136,7 @@ for _,rank in ipairs{1,2,3,4,5,10} do
 end
 for _,rank in ipairs{1,5,10} do targets[#targets+1]="IR RANK "..rank end
 
-local metadata
+local metadata, opponent
 local function selectionText(id)
     if id==10 or id==12 then return songs[current] end
     if metadata then
@@ -152,6 +152,7 @@ local function selectionText(id)
         for _,parent in ipairs(parents) do path=path..parent[1][parent[2]].." > " end
         return path
     end
+    if opponent and (id==1 or id==3) then return opponent end
     if id==3 then return targets[11] end
     if type(id)=="number" and id>=200 and id<=219 then
         return targets[id-(id<210 and 199 or 198)] or ""
@@ -285,6 +286,12 @@ local function distribution(f,n)
     return stats
 end
 local function settings(f)
+    opponent=f.opponent
+    refs[271]=f.target
+    if not (playing or result or deciding) then
+        refs[121],refs[151]=f.target,f.target
+        refs[153]=f.target and f.comparison>=0 and f.comparison-f.target or nil
+    end
     clock=f.us
     for slot=0,3 do
         local base=slot==0 and 196 or 1193+3*slot
@@ -1076,7 +1083,13 @@ if playing or result or deciding then
         local rate=score*10000//math.max(1,current)
         rates[110],rates[111]=score/maximum,current>0 and score/current or 0
         rates[112],rates[113]=math.max(0,bestEx)/maximum,math.max(0,bestEx)/maximum
-        rates[114],rates[115]=current/maximum,1
+        local target=f.target or maximum
+        local pace=target*math.min(current,maximum)//maximum
+        rates[114],rates[115]=pace/maximum,target/maximum
+        if f.target then
+            local percent=target*10000//maximum
+            refs[122],refs[123],refs[157],refs[158]=percent//100,percent%100,percent//100,percent%100
+        end
         rates[102]=f.ready>=0 and 1 or 0
         refs[71],refs[426]=score,f.counts[5]+f.counts[6]
         local total=math.max(1,f.notes)
@@ -1096,7 +1109,7 @@ if playing or result or deciding then
         refs[101],refs[104],refs[105]=score,f.combo,f.maxCombo
         refs[102],refs[103]=rate//100,rate%100
         refs[115],refs[116]=refs[102],refs[103]
-        refs[121],refs[151],refs[153]=maximum,maximum,score-current
+        refs[121],refs[151],refs[153]=target,target,score-pace
         refs[150],refs[152]=math.max(0,bestEx),score-math.max(0,bestEx)
         refs[14],refs[314]=f.coverAmount,f.liftAmount
         if f.adjusting and not f.sudden and not f.lifted then refs[14]=f.storedCover end
@@ -1208,7 +1221,8 @@ if playing or result or deciding then
                     elseif item.ref==1003 then text=metadata.tableLabel
                     elseif item.ref>=13 and item.ref<=16 then text=selectionText(item.ref) end
                 end
-                if item.ref==1 and not deciding then text="MAX" end
+                if item.ref==1 and not deciding then text=opponent or "MAX" end
+                if opponent and item.ref==3 then text=opponent end
                 if playing and texts[item.key] and type(texts[item.key].value)=="function" then
                     text=invoke(texts[item.key].value) or ""
                 end

@@ -1,0 +1,293 @@
+#include "rival_menu.hpp"
+#include "play.hpp"
+#include <algorithm>
+#include <charconv>
+#include <cmath>
+#include <format>
+#include <fstream>
+#include <set>
+#include <sstream>
+
+namespace rivals {
+namespace fs = std::filesystem;
+namespace {
+constexpr std::string_view names[]{"Pulse", "Spin", "Hold", "Nova",
+                                   "Beat",  "Wave", "Echo", "Flux"};
+// Preserve first occurrence order even for non-contiguous TSV groups.
+std::vector<Level> scan(const fs::path &tables, std::stop_token stop) {
+  if (tables.empty())
+    return {};
+  std::ifstream in(tables);
+  if (!in || fs::file_size(tables) > 16 * 1024 * 1024)
+    throw std::runtime_error("Cannot read rival tables");
+  std::map<std::string, size_t> indices;
+  std::vector<Level> levels;
+  std::map<std::pair<std::string, std::string>,
+           std::pair<std::string, Features>>
+      cache;
+  std::string line;
+  while (std::getline(in, line)) {
+    if (stop.stop_requested())
+      return {};
+    std::istringstream fields(line);
+    std::string table, level, title, digest, hex;
+    if (!std::getline(fields, table, '\t') ||
+        !std::getline(fields, level, '\t') ||
+        !std::getline(fields, title, '\t') ||
+        !std::getline(fields, digest, '\t') || !std::getline(fields, hex) ||
+        hex == "-" || hex.starts_with("course:"))
+      continue;
+    if (hex.size() % 2 || hex.size() > 8190)
+      continue;
+    std::string path;
+    for (size_t i = 0; i < hex.size(); i += 2) {
+      unsigned byte{};
+      auto end = hex.data() + i + 2;
+      if (std::from_chars(end - 2, end, byte, 16).ptr != end || !byte)
+        throw std::runtime_error("Invalid rival path");
+      path += char(byte);
+    }
+    auto [index, added] = indices.emplace(table + "\t" + level, levels.size());
+    if (added)
+      levels.emplace_back();
+    auto [it, fresh] = cache.try_emplace({path, digest});
+    if (fresh)
+      try {
+        if (!fs::path(path).is_absolute() ||
+            !fs::is_regular_file(fs::symlink_status(path)))
+          continue;
+        auto source = bms::source(path);
+        auto id = history::identity(source.bytes, digest);
+        it->second = {id, Features::from(source.decode(0, true))};
+      } catch (const std::exception &) {
+        continue;
+      }
+    auto &[id, features] = it->second;
+    if (!id.empty())
+      levels[index->second].emplace(id, features);
+  }
+  if (in.bad())
+    throw std::runtime_error("Incomplete rival tables");
+  return levels;
+}
+} // namespace
+Menu::Menu(fs::path db, fs::path t)
+    : database(std::move(db)), file(database.parent_path() / "rivals.conf"),
+      tables(std::move(t)) {
+  try {
+    if (fs::exists(file)) {
+      std::ifstream input(file);
+      Config c;
+      input >> c.fallback;
+      std::set<std::string> unique;
+      for (auto &b : c.bots) {
+        input >> b.name >> b.base >> b.scratch >> b.ln;
+        if (!input || b.base != std::trunc(b.base) ||
+            b.scratch != std::trunc(b.scratch) || b.ln != std::trunc(b.ln) ||
+            !std::ranges::contains(names, b.name) ||
+            !unique.insert(b.name).second)
+          throw std::runtime_error("Invalid opponent");
+      }
+      Generation({}, {}, c.fallback, c.bots);
+      draft = active = c;
+    }
+  } catch (const std::exception &) {
+    warning = "Invalid rivals.conf. Defaults loaded.";
+  }
+  start(false);
+}
+void Menu::start(bool save) {
+  if (worker.valid())
+    return;
+  try {
+    building = draft;
+    saving = save;
+    Generation captured(database, {}, building.fallback, building.bots);
+    worker =
+        std::async(std::launch::async, [g = std::move(captured), t = tables,
+                                        token = stop.get_token()]() mutable {
+          g.levels = scan(t, token);
+          return std::move(g);
+        });
+  } catch (const std::exception &) {
+    warning = "Refresh failed. F9 retry.";
+  }
+}
+void Menu::poll() {
+  if (!worker.valid() ||
+      worker.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+    return;
+  try {
+    row.reset();
+    auto ready = worker.get();
+    if (saving) {
+      fs::create_directories(file.parent_path());
+      auto tmp = file.string() + ".tmp";
+      std::ofstream out(tmp);
+      out << building.fallback << "\n";
+      for (auto &b : building.bots)
+        out << b.name << " " << b.base << " " << b.scratch << " " << b.ln
+            << "\n";
+      out.close();
+      if (!out)
+        throw std::runtime_error("Cannot save rivals");
+      fs::rename(tmp, file);
+      warning.clear();
+    }
+    generation = std::make_shared<Generation>(std::move(ready));
+    active = building;
+  } catch (const std::exception &) {
+    warning = "Refresh failed. F9 retry.";
+  }
+}
+void Menu::resume() {
+  writes.retry(database);
+  retryAfterRead = writes.pending() && lookup.valid();
+  row.reset();
+}
+void Menu::press(int key, bool reverse) {
+  row.reset();
+  int step = reverse ? -1 : 1;
+  if (key == 6)
+    choice = (choice + 1 + step + 4) % 4 - 1;
+  if (key == 9) {
+    resume();
+    if (enabled())
+      start(true);
+  }
+  if (choice < 0)
+    return;
+  if (key == 7)
+    field = (field + step + 5) % 5;
+  if (key != 8)
+    return;
+  auto &b = draft.bots[choice];
+  if (field == 0) {
+    int i = std::ranges::find(names, b.name) - names;
+    do {
+      i = (i + step + 8) % 8;
+    } while (std::ranges::contains(draft.bots, names[i], &Bot::name));
+    b.name = names[i];
+  } else if (field == 4)
+    draft.fallback = std::clamp(draft.fallback + step, 0, 100);
+  else {
+    auto &value = field == 1 ? b.base : field == 2 ? b.scratch : b.ln;
+    value = std::clamp(value + step, -100., 100.);
+  }
+}
+std::optional<history::Match> Menu::confirm(const std::string &id,
+                                            const bms::Chart &chart,
+                                            const settings::LaneView &v) const {
+  if (choice < 0)
+    return {};
+  if (!generation)
+    throw std::runtime_error("Rivals unavailable");
+  if (play::Timeline(chart, v.assist).assisted(v.mode, v.assist))
+    return {};
+  return generation->match(id, chart, choice, v.gauge, v.shift, v.bottom);
+}
+Menu::Comparison Menu::compare(std::shared_ptr<const Generation> generation,
+                               fs::path database, ConfirmedChart row,
+                               settings::LaneView v, int choice) {
+  Comparison data;
+  try {
+    if (!fs::is_regular_file(fs::symlink_status(row.path)))
+      throw std::runtime_error("Invalid chart path");
+    auto source = bms::source(row.path);
+    auto hash = history::identity(source.bytes, row.digest);
+    try {
+      data.previous = history::lastMatch(database, hash);
+    } catch (const std::exception &) {
+      data.previous = "Unavailable";
+    }
+    if (!generation) {
+      data.targets = "Rival targets unavailable";
+      return data;
+    }
+    auto chart = source.decode(0, true);
+    if (play::Timeline(chart, v.assist).assisted(v.mode, v.assist)) {
+      data.targets = "Assist enabled. No match.";
+      return data;
+    }
+    auto rules = chart.rules;
+    rules.count(chart.notes);
+    auto estimate =
+        generation->targets(hash, chart, v.gauge, v.shift, v.bottom);
+    data.match = generation->freeze(chart, choice, estimate);
+    data.targets = estimate.label();
+    for (auto &target : estimate.targets)
+      data.targets +=
+          std::format("   {}{} {}", target.name == data.match->name ? "> " : "",
+                      target.name, target.ex);
+    auto best = history::bestFor(
+        database, hash,
+        history::competitiveKey(rules, v.gauge, v.shift, v.bottom));
+    data.best = best.value_or(-1);
+    data.gap = best ? std::format("Best EX (all branches) {}   Gap {:+}", *best,
+                                  *best - data.match->target)
+                    : "No best under these rules";
+  } catch (const std::exception &e) {
+    std::fprintf(stderr, "Rival: %s\n", e.what());
+    data.gap = "Chart or history unavailable";
+  }
+  return data;
+}
+void Menu::update(Selection &skin, const settings::LaneView &v) {
+  poll();
+  auto &highlight = skin.highlighted();
+  if (!row || row != highlight || v != view) {
+    stale = lookup.valid();
+    requested = false;
+    row = highlight;
+    view = v;
+    skin.rival.reset();
+    skin.rivalBest = -1;
+    lines = {};
+    heading.clear();
+    if (enabled()) {
+      auto &b = draft.bots[choice];
+      constexpr const char *labels[] = {"Name", "Base", "Scratch", "LN",
+                                        "Fallback"};
+      heading =
+          "F6 Rival   F7 Field   F8 Change   Shift Reverse   F9 Save & refresh";
+      lines[0] = std::format(
+          "{}   Base {:+}   Scratch {:+}   LN {:+}   Fallback {}%   > {}{}",
+          b.name, b.base, b.scratch, b.ln, draft.fallback, labels[field],
+          draft == active ? "" : " (pending)");
+      lines[1] = row ? "Reading chart..." : "Select a chart";
+      lines[3] = worker.valid() ? "Loading rivals... F9 after scan." : warning;
+      requested = row.has_value();
+    }
+  }
+  if (lookup.valid() &&
+      lookup.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+    auto result = lookup.get();
+    if (retryAfterRead) {
+      retryAfterRead = false;
+      writes.retry(database);
+      row.reset();
+      return;
+    }
+    if (!stale) {
+      skin.rival = std::move(result.match);
+      skin.rivalBest = result.best;
+      lines[1] = std::move(result.targets);
+      lines[2] = std::move(result.gap);
+      if (!result.previous.empty()) {
+        if (!lines[3].empty())
+          lines[3] += "   ";
+        lines[3] += "Last match   " + result.previous;
+      }
+    }
+  }
+  if (requested && !lookup.valid()) {
+    requested = stale = false;
+    try {
+      lookup = std::async(std::launch::async, compare, generation, database,
+                          *row, view, choice);
+    } catch (const std::exception &) {
+      lines[1] = "Cannot start chart read. F9 retry.";
+    }
+  }
+}
+} // namespace rivals

@@ -4,6 +4,10 @@
 #include "scoring.hpp"
 #include <random>
 #include <stdexcept>
+namespace history {
+struct Match;
+class Matches;
+} // namespace history
 namespace course {
 struct Run;
 }
@@ -85,5 +89,7 @@ Destination run(SDL_Window *selection, const std::filesystem::path &,
                 uint64_t returnedAt, settings::Editor * = nullptr,
                 int confirmation = -1, bool pad = false,
                 std::string tableLabel = {}, audio::Sounds *sounds = nullptr,
-                int slot = -1, course::Run *run = nullptr);
+                int slot = -1, course::Run *run = nullptr,
+                const history::Match *match = nullptr,
+                history::Matches *writes = nullptr);
 } // namespace play
