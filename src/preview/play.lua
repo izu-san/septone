@@ -397,6 +397,8 @@ return function(f)
         assert(math.type(n) == "integer" and n >= 0 and n <= 2147483647, "invalid skin time "..key)
         return n * 1000
     end
-    return skin.w,skin.h,entry,nil,nil,nil,nil,nil,ms("input"),ms("scene"),ms("fadeout"),
-           ms("loadstart")+ms("loadend"),ms("playstart"),ms("close"),ms("finishmargin")
+    return {width=tonumber(skin.w), height=tonumber(skin.h), title=entry,
+            input=ms("input"), scene=ms("scene"), fade=ms("fadeout"),
+            load=ms("loadstart")+ms("loadend"), play=ms("playstart"),
+            close=ms("close"), margin=ms("finishmargin")}
 end

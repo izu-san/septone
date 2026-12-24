@@ -1,3 +1,6 @@
+#include "preview_frame.hpp"
+#include <lua.hpp>
+#include <memory>
 #include "selection.hpp"
 #include <cstdlib>
 #include <filesystem>
@@ -187,5 +190,79 @@ return {w=640,h=480,input=1,scene=2,fadeout=3,loadstart=4,loadend=5,
     EXPECT_EQ(items[1].position, 1);
     EXPECT_EQ(items[2].id, "@gaugegraph");
     EXPECT_EQ(items[2].text, "foo,bar");
+}
+
+TEST_F(Preview, RejectMalformedFrameBeforePublication) {
+    auto file = root / "result.luaskin";
+    std::ofstream(file) << R"(
+local skin={w=100,h=200,loadstart=2147483647,loadend=2147483647}
+local calls=0
+skin.destination={{id="ok",draw=function()
+    calls=calls+1
+    if calls>1 then skin.h={} end
+    return calls==1
+end,dst={{x=1,y=2,w=3,h=4}}}}
+return skin
+)";
+    Selection skin(file);
+    EXPECT_EQ(skin.timing.load, 4294967294000LL);
+    try {
+        skin.move(1);
+        FAIL();
+    } catch (const std::runtime_error &error) {
+        EXPECT_TRUE(std::string(error.what()).contains("height")) << error.what();
+    }
+    EXPECT_EQ(skin.height(), 200);
+    EXPECT_TRUE(skin.visible("ok"));
+}
+
+TEST(PreviewFrame, ValidateNamedSceneFields) {
+    std::unique_ptr<lua_State, decltype(&lua_close)> vm(luaL_newstate(), lua_close);
+    auto *L = vm.get();
+    ASSERT_NE(L, nullptr);
+    luaL_openlibs(L);
+    auto check = [&](const char *change, const char *error) {
+        SCOPED_TRACE(change);
+        std::string source = R"(
+local f={width=1,height=65536,title="",depth=0,directory=false,event=-1,
+         rowDigest="missing",neighbors={}}
+for i=1,128 do f.neighbors[i]="item" end
+)";
+        lua_pushcfunction(L, [](lua_State *state) {
+            auto frame = skins::readFrame(state, true);
+            lua_pushinteger(state, frame.neighborCount);
+            return 1;
+        });
+        ASSERT_EQ(luaL_dostring(L, (source + change + "\nreturn f").c_str()), LUA_OK);
+        auto status = lua_pcall(L, 1, 1, 0);
+        if (error) {
+            ASSERT_NE(status, LUA_OK);
+            EXPECT_TRUE(std::string(lua_tostring(L, -1)).contains(error)) << lua_tostring(L, -1);
+        } else {
+            ASSERT_EQ(status, LUA_OK);
+            EXPECT_EQ(lua_tointeger(L, -1), 128);
+        }
+        lua_pop(L, 1);
+    };
+    check("", nullptr);
+    check("f.width='1'", "width");
+    check("f.height=0/0", "height");
+    check("f.height=1/0", "height");
+    check("f.title=123", "title");
+    check("f.event=0.5", "event");
+    check("f.directory=0", "directory");
+    check("f.depth=3", "depth");
+    check("f.course=false", "course");
+    check("f.ordnal=1", "ordnal");
+    check("f.scene=1", "scene");
+    check("f.selectedPath='x'", "selectedDigest");
+    check("f.rowPath='x' f.rowDigest=nil", "rowDigest");
+    check("f.neighbors[1]=nil f.neighbors[2]=nil", "neighbors");
+    check("f.neighbors[128]=nil", "neighbors");
+    check("f.neighbors[129]='x' f.neighbors[130]='y'", "neighbors");
+    check("f.neighbors[4]=1", "neighbors");
+    check("f.neighbors=false", "neighbors");
+    check("f.cursor=7", "cursor");
+    check("f.title=nil setmetatable(f,{__index={title='bad'}})", "title");
 }
 } // namespace

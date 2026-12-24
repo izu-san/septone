@@ -436,7 +436,10 @@ return function(f,step,action,x,y,direction)
         end
     end
     if implicit then paintRows(display,f) end
-    return skin.w, skin.h, prefix .. display, position(),
-           selected and selected.path, selected and selected.digest,
-           available, row and row.digest,nil,nil,nil,nil,nil,nil,nil,folder(host.current),pending,f.requests,host.songs.ordinals and host.songs.ordinals[host.current],#parents,selected and selected.course
+    return {width=skin.w, height=skin.h, title=prefix .. display, cursor=position(),
+            selectedPath=selected and selected.path, selectedDigest=selected and selected.digest,
+            rowPath=available or nil, rowDigest=row and row.digest, directory=folder(host.current),
+            event=math.tointeger(pending or 0), neighbors=f.requests,
+            ordinal=host.songs.ordinals and host.songs.ordinals[host.current],
+            depth=#parents, course=selected and selected.course}
 end

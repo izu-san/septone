@@ -148,6 +148,10 @@ struct SelectionStart {
 };
 
 // One owner thread per VM. Items live until the next evaluation.
+namespace skins {
+struct PreviewFrame;
+}
+
 class Selection {
 public:
     explicit Selection(const std::filesystem::path &entry, const std::filesystem::path &tables = {},
@@ -247,6 +251,7 @@ public:
     }
 
 private:
+    void publish(const skins::PreviewFrame &);
     void update(int step, const char *action, int panel = 0, float x = 0, float y = 0,
                 bool right = false, bool sampled = false);
     SkinFrame frame;

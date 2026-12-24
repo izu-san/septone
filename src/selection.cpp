@@ -1,6 +1,7 @@
 #include "selection.hpp"
 #include "lane_random.hpp"
 #include "preview_host.hpp"
+#include "preview_frame.hpp"
 #include "storage.hpp"
 #include <algorithm>
 #include <cmath>
@@ -70,6 +71,7 @@ float coordinate(lua_State *L, int index) {
 
 struct Selection::Script {
     fs::path root, resolved;
+    bool selection{};
     std::vector<std::string> gameSheets;
     std::vector<Element> pending;
     std::optional<bms::LaneRandom> decorations;
@@ -378,12 +380,12 @@ struct Selection::Script {
 
     static int setup(lua_State *L) {
         skins::pushPreview(L);
-        lua_pushvalue(L, 1);
+        lua_pushstring(L, static_cast<char *>(lua_touserdata(L, 1)));
         lua_pushvalue(L, 2);
         lua_pushcclosure(L, lookup, 1);
         lua_pushvalue(L, 2);
         lua_pushcclosure(L, emit, 1);
-        lua_pushvalue(L, 3);
+        lua_pushstring(L, static_cast<char *>(lua_touserdata(L, 3)));
         for (int i = 4; i <= 10; ++i) {
             lua_pushvalue(L, i);
         }
@@ -443,9 +445,11 @@ Selection::Selection(const fs::path &entry, const fs::path &tables, ResultScores
     }
     script->root = fs::canonical(fs::absolute(entry).parent_path());
     lua_pushcfunction(L, Script::setup);
-    lua_pushstring(L, entry.filename().c_str());
+    auto filename = entry.filename().string();
+    auto snapshot = tables.string();
+    lua_pushlightuserdata(L, filename.data());
     lua_pushlightuserdata(L, script.get());
-    lua_pushstring(L, tables.c_str());
+    lua_pushlightuserdata(L, snapshot.data());
     lua_pushinteger(L, scores.ex);
     lua_pushinteger(L, scores.bp);
     lua_pushinteger(L, scores.bestEx);
@@ -461,7 +465,9 @@ Selection::Selection(const fs::path &entry, const fs::path &tables, ResultScores
     lua_pushinteger(L, scores.bestCombo);
     script->header = start.header;
     script->values = start.values;
-    lua_pushinteger(L, skins::previewScene(entry, start.scene));
+    const int scene = skins::previewScene(entry, start.scene);
+    script->selection = scene == 5;
+    lua_pushinteger(L, scene);
     lua_pushboolean(L, start.inspect);
     lua_pushboolean(L, !catalog.empty());
     lua_pushboolean(L, start.validateHeader);
@@ -563,7 +569,19 @@ void Selection::update(int step, const char *action, int panel, float x, float y
     }
 
     auto *L = script->vm.get();
-    script->pending.clear();
+
+    struct Call {
+        lua_State *state;
+        Script &script;
+        const char *action;
+        skins::PreviewFrame result;
+
+        ~Call() {
+            lua_settop(state, 1);
+            script.pending.clear();
+        }
+    } call{L, *script, action};
+
     if (trace) {
         trace->clear();
     }
@@ -839,69 +857,68 @@ void Selection::update(int step, const char *action, int panel, float x, float y
         series("bombs", f.bombs);
         series("presses", f.presses);
         series("releases", f.releases);
-        for (int i = 3; i <= 7; ++i) {
+        auto &call = *static_cast<Call *>(lua_touserdata(L, 4));
+        lua_pushvalue(L, 3);
+        lua_pushstring(L, call.action);
+        for (int i = 5; i <= 7; ++i) {
             lua_pushvalue(L, i);
         }
-        lua_call(L, 6, 21);
-        return 21;
+        lua_call(L, 6, 1);
+        call.result = skins::readFrame(L, call.script.selection);
+        return 1;
     });
     lua_pushvalue(L, 1);
     lua_pushlightuserdata(L, this);
     lua_pushinteger(L, step);
-    lua_pushstring(L, action);
+    lua_pushlightuserdata(L, &call);
     lua_pushnumber(L, x);
     lua_pushnumber(L, y);
     lua_pushinteger(L, right ? -1 : 1);
-    script->check(lua_pcall(L, 7, 21, 0));
-    neighbors.clear();
-    if (lua_istable(L, 19)) {
-        auto length = lua_rawlen(L, 19);
-        for (size_t i = 1; i < length && i < 128; i += 2) {
-            lua_rawgeti(L, 19, i);
-            lua_rawgeti(L, 19, i + 1);
-            if (lua_type(L, -2) == LUA_TSTRING && lua_type(L, -1) == LUA_TSTRING) {
-                neighbors.emplace_back(lua_tostring(L, -2), lua_tostring(L, -1));
-            }
-            lua_pop(L, 2);
-        }
+    script->check(lua_pcall(L, 7, 1, 0));
+    publish(call.result);
+}
+
+void Selection::publish(const skins::PreviewFrame &next) {
+    std::vector<ConfirmedChart> requests;
+    for (int i = 0; i < next.neighborCount; i += 2) {
+        requests.emplace_back(next.neighbors[i], next.neighbors[i + 1]);
     }
-    event = lua_tointeger(L, 18);
-    depth = lua_tointeger(L, 21);
-    directory = lua_toboolean(L, 17);
-    timing = {lua_tointeger(L, 10), lua_tointeger(L, 11), lua_tointeger(L, 12),
-              lua_tointeger(L, 13), lua_tointeger(L, 14), lua_tointeger(L, 15),
-              lua_tointeger(L, 16)};
-    double width = lua_tonumber(L, 2), height = lua_tonumber(L, 3);
-    if (!(width >= 1 && width <= 65536 && height >= 1 && height <= 65536)) {
-        throw std::runtime_error("invalid skin dimensions");
+    std::optional<ConfirmedChart> nextRow, confirmed;
+    if (next.rowPath) {
+        nextRow.emplace(next.rowPath, next.rowDigest);
+    }
+    if (next.selectedPath) {
+        confirmed.emplace(next.selectedPath, next.selectedDigest);
     }
 
-    w = width;
-    h = height;
-    current = lua_tostring(L, 4);
-    cursor = lua_isnil(L, 5) ? "" : lua_tostring(L, 5);
-    std::optional<ConfirmedChart> nextRow;
-    if (lua_isstring(L, 8) && lua_isstring(L, 9)) {
-        nextRow.emplace(lua_tostring(L, 8), lua_tostring(L, 9));
+    const bool changed = row != nextRow;
+    std::optional<SongDetails> details;
+    if (next.ordinal > 0 && static_cast<size_t>(next.ordinal) <= catalog.size()) {
+        details = catalog[next.ordinal - 1].details;
+    } else if (!changed) {
+        details = record.details;
     }
+    std::string title = next.title, position = next.cursor ? next.cursor : "";
+    std::string version = next.rowDigest ? next.rowDigest : "",
+                course = next.course ? next.course : "";
 
-    if (row != nextRow) {
+    if (changed) {
         record = {};
     }
+    neighbors = std::move(requests);
     row = std::move(nextRow);
-    auto ordinal = lua_tointeger(L, 20);
-    if (ordinal > 0 && static_cast<size_t>(ordinal) <= catalog.size()) {
-        displayed = catalog[ordinal - 1].details;
-    } else {
-        displayed = record.details;
-    }
-    courseId = lua_isstring(L, 9) ? lua_tostring(L, 9) : "";
-    selectedCourse = lua_type(L, 22) == LUA_TSTRING ? lua_tostring(L, 22) : "";
-    selectedChart.reset();
-    if (!lua_isnil(L, 6)) {
-        selectedChart.emplace(lua_tostring(L, 6), lua_tostring(L, 7));
-    }
-    lua_settop(L, 1);
+    selectedChart = std::move(confirmed);
+    displayed = std::move(details);
+    current = std::move(title);
+    cursor = std::move(position);
+    courseId = std::move(version);
+    selectedCourse = std::move(course);
+    event = next.event;
+    depth = next.depth;
+    directory = next.directory;
+    timing = next.timing;
+    w = next.width;
+    h = next.height;
     elements.swap(script->pending);
 }
 
