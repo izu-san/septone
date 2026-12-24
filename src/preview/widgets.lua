@@ -108,7 +108,7 @@ local function paint(item, text, selected, relative)
     out.sx,out.sy=src.x or 0,src.y or 0
     out.sw,out.sh=firstCell(src.w,src.divx),firstCell(src.h,src.divy)
     out.selected,out.fit=not not selected,not not item.fit
-    out.action=target and target.act or 0
+    out.action=target and target.act and math.tointeger(target.act) or 0
     out.transformed=r.angle~=0 or item.pivot~=0 or item.blend~=0 or item.filter~=0
     if out.transformed then
         out.angle,out.center,out.blend,out.filter=r.angle,item.pivot,item.blend,item.filter
@@ -137,7 +137,8 @@ local function paint(item, text, selected, relative)
     if item.kind=="slider" then
         out.sliderRange,out.sliderPosition=item.sliderRange or 0,item.sliderPosition or 0
     elseif item.kind=="distribution" then
-        out.distributionType,out.delayMs,out.reverse=item.distributionType,item.delayMs,item.reverse
+        out.distributionType=math.tointeger(item.distributionType) or 0
+        out.delayMs,out.reverse=item.delayMs,item.reverse
     elseif item.kind=="timing" or item.kind=="gaugeGraph" then
         out.graphColors=item.graphColors
     end

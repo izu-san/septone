@@ -297,4 +297,106 @@ return {w=640,h=480,judgegraph={graph},destination={
     ASSERT_EQ(skin.items().size(), 2u);
     EXPECT_EQ(skin.items().back().delayMs, 500);
 }
+
+TEST(PreviewFrame, StageSchema) {
+    std::unique_ptr<lua_State, decltype(&lua_close)> vm(luaL_newstate(), lua_close);
+    auto *L = vm.get();
+    ASSERT_NE(L, nullptr);
+    auto check = [&](const char *change, const char *error) {
+        SCOPED_TRACE(change);
+        std::string source = R"(
+local f={width=1,height=1,title="",input=2147483647000,scene=0,fade=0,
+         load=4294967294000,play=0,close=0,margin=0}
+)";
+        lua_pushcfunction(L, [](lua_State *state) {
+            skins::readFrame(state, false);
+            return 0;
+        });
+        ASSERT_EQ(luaL_dostring(L, (source + change + "\nreturn f").c_str()), LUA_OK);
+        auto status = lua_pcall(L, 1, 0, 0);
+        if (!error) {
+            EXPECT_EQ(status, LUA_OK);
+            return;
+        }
+        ASSERT_NE(status, LUA_OK);
+        EXPECT_TRUE(std::string(lua_tostring(L, -1)).contains(error)) << lua_tostring(L, -1);
+        lua_pop(L, 1);
+    };
+    check("", nullptr);
+    check("f.input=2147483647001", "input");
+    check("f.load=4294967294001", "load");
+    check("f.fade=-1", "fade");
+    check("f.play=0.5", "play");
+    check("f.margin=nil", "margin");
+    check("f.directory=false", "directory");
+}
+
+TEST(PreviewFrame, ReusedElementRecord) {
+    std::vector<Element> items;
+    std::unique_ptr<lua_State, decltype(&lua_close)> vm(luaL_newstate(), lua_close);
+    auto *L = vm.get();
+    ASSERT_NE(L, nullptr);
+    lua_pushlightuserdata(L, &items);
+    lua_pushcclosure(
+        L,
+        [](lua_State *state) {
+            auto *out =
+                static_cast<std::vector<Element> *>(lua_touserdata(state, lua_upvalueindex(1)));
+            return skins::emitElement(state, *out);
+        },
+        1);
+    lua_setglobal(L, "emit");
+    ASSERT_EQ(luaL_dostring(L, R"(
+r={kind="slider",id="test",text="",path="",x=1,y=2,w=3,h=4,sx=5,sy=6,sw=7,sh=8,
+   selected=false,fit=false,action=17,transformed=false,clipped=false,
+   r=1,g=2,b=3,a=4,styled=false,separateBox=false,relative=false,
+   sliderRange=91,sliderPosition=0.75,distributionType=2,delayMs=100,reverse=1}
+emit(r)
+r.kind="drawable" emit(r)
+r.kind="distribution" emit(r)
+r.kind="density" emit(r)
+r.kind="tempo" emit(r)
+r.kind="emptyDensity" emit(r)
+)"),
+              LUA_OK);
+    ASSERT_EQ(items.size(), 6u);
+    EXPECT_EQ(items[0].sliderRange, 91);
+    EXPECT_EQ(items[0].sliderPosition, .75);
+    EXPECT_EQ(items[0].action, 17);
+    EXPECT_EQ(items[1].sliderRange, 0);
+    EXPECT_EQ(items[1].distributionType, 0);
+    EXPECT_EQ(items[2].sliderPosition, 0);
+    EXPECT_EQ(items[2].distributionType, 2);
+    EXPECT_EQ(items[3].kind, ElementKind::Density);
+    EXPECT_EQ(items[4].kind, ElementKind::Tempo);
+    EXPECT_EQ(items[5].kind, ElementKind::EmptyDensity);
+
+    auto reject = [&](const char *script, const char *field) {
+        SCOPED_TRACE(script);
+        ASSERT_NE(luaL_dostring(L, script), LUA_OK);
+        EXPECT_TRUE(std::string(lua_tostring(L, -1)).contains(field)) << lua_tostring(L, -1);
+        lua_pop(L, 1);
+    };
+    reject("r.kind='other' emit(r)", "kind");
+    reject("r.kind='drawable' r.action=nil emit(r)", "action");
+    reject("r.action={} emit(r)", "action");
+    reject("r.kind='distribution' r.action=0 r.distributionType=nil emit(r)", "distributionType");
+    reject("r.distributionType={} emit(r)", "distributionType");
+}
+
+TEST_F(Preview, NormalizeExternalElementIntegers) {
+    auto file = root / "result.luaskin";
+    std::ofstream(file) << R"(
+local box={{x=1,y=2,w=3,h=4}}
+return {w=100,h=200,judgegraph={{id=1,type="2"},{id=2,type="bad"}},
+        image={{id=1,act="12"},{id=2,act={}}},
+        destination={{id=1,dst=box},{id=2,dst=box}}}
+)";
+    Selection skin(file);
+    ASSERT_EQ(skin.items().size(), 2u);
+    EXPECT_EQ(skin.items()[0].distributionType, 2);
+    EXPECT_EQ(skin.items()[0].action, 12);
+    EXPECT_EQ(skin.items()[1].distributionType, 0);
+    EXPECT_EQ(skin.items()[1].action, 0);
+}
 } // namespace

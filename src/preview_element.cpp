@@ -24,6 +24,9 @@ struct Record {
 
     lua_Integer integer(const char *key) const {
         lua_getfield(L, 1, key);
+        if (!lua_isinteger(L, -1)) {
+            luaL_error(L, "invalid integer for %s", key);
+        }
         auto n = lua_tointeger(L, -1);
         lua_pop(L, 1);
         return n;
