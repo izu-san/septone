@@ -4,25 +4,67 @@ on:
     branches: [main]
   push:
     branches: [main]
+    paths: [.github/ci/Dockerfile, .github/workflows/linux.yml]
+  schedule:
+    - cron: '17 22 * * *'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   linux:
-    name: Septone Linux build and tests
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    name: ${{ github.event_name == 'pull_request' && 'Septone Linux build and tests' || 'Prepare Linux image' }}
     runs-on: ubuntu-latest
-    container: ubuntu:26.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
-      - name: Install build dependencies
-        run: |
-          apt-get update
-          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            libsqlite3-dev ca-certificates nlohmann-json3-dev python3 python3-pil git clang g++ cmake ninja-build libsdl3-dev libpipewire-0.3-dev libsndfile1-dev libegl-dev libgles-dev libx11-dev libgl1-mesa-dri libegl-mesa0 libxcb1-dev libcairo2-dev libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libgtest-dev liblua5.4-dev libpng-dev pkg-config libfreetype-dev libfontconfig-dev libharfbuzz-dev fonts-noto-cjk fonts-dejavu-core
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          fetch-depth: 2
           persist-credentials: false
-      - run: cmake --preset linux
-      - run: cmake --build --preset linux
-      - run: ctest --preset linux
+      - name: Select weekly image
+        id: image
+        run: |
+          # Compare the merge tree with its base without the path filter's 300-file limit.
+          if [[ $GITHUB_EVENT_NAME == pull_request ]]; then
+            if git diff --quiet HEAD^1 HEAD -- . ':(exclude,glob)**/*.md'; then
+              echo "No non-Markdown changes"
+              exit 0
+            fi
+            echo "test=true" >> "$GITHUB_OUTPUT"
+          fi
+          # Seed the next week before the Monday UTC rollover.
+          when=now
+          if [[ $GITHUB_EVENT_NAME == schedule ]]; then when='+3 hours'; fi
+          echo "week=$(date -u -d "$when" +%G-%V)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        if: steps.image.outputs.week
+        id: cache
+        with:
+          path: ~/linux.tar
+          lookup-only: ${{ github.event_name != 'pull_request' }}
+          key: linux-${{ runner.arch }}-${{ steps.image.outputs.week }}-${{ hashFiles('.github/ci/Dockerfile') }}
+      - name: Prepare build environment
+        if: steps.image.outputs.week && (steps.image.outputs.test || steps.cache.outputs.cache-hit != 'true')
+        run: |
+          if [[ ! -f ~/linux.tar ]] || ! docker load -i ~/linux.tar; then
+            docker build --pull -t septone-linux - < .github/ci/Dockerfile
+            docker save -o ~/linux.tar septone-linux
+          fi
+      - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        if: steps.cache.outputs.cache-primary-key && steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: ~/linux.tar
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+      - name: Start isolated build container
+        if: steps.image.outputs.test
+        run: |
+          docker run -d --name linux --network none -e CI -e GITHUB_ACTIONS \
+            -v "$PWD:/src" -v "$PWD/.git:/src/.git:ro" -w /src septone-linux sleep infinity
+      - if: steps.image.outputs.test
+        run: docker exec linux cmake --preset linux
+      - if: steps.image.outputs.test
+        run: docker exec linux cmake --build --preset linux
+      - if: steps.image.outputs.test
+        run: docker exec linux ctest --preset linux
