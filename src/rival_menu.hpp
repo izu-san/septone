@@ -74,8 +74,10 @@ class Menu {
     std::optional<ConfirmedChart> row;
     settings::LaneView view;
     std::string warning;
+    std::optional<std::string> original;
     void start(bool);
     void poll();
+    void saveRoster();
 
 public:
     history::Matches writes;

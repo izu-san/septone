@@ -1,6 +1,7 @@
 #include "selection.hpp"
 #include "lane_random.hpp"
 #include "preview.hpp"
+#include "storage.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -503,19 +504,11 @@ void Selection::save() const {
         return;
     }
 
-    auto temp = cursorFile.string() + ".XXXXXX";
-    int fd = mkstemp(temp.data());
-    if (fd >= 0) {
-        const auto bytes = write(fd, cursor.data(), cursor.size());
-        bool synced = bytes == static_cast<ssize_t>(cursor.size()) && fsync(fd) == 0;
-        if (close(fd) == 0 && synced && rename(temp.c_str(), cursorFile.c_str()) == 0) {
-            return;
-        }
-
-        unlink(temp.c_str());
+    try {
+        storage::replace(cursorFile, cursor);
+    } catch (const std::exception &e) {
+        std::fprintf(stderr, "Cannot save cursor to %s: %s\n", cursorFile.c_str(), e.what());
     }
-
-    std::fprintf(stderr, "Cannot save cursor to %s\n", cursorFile.c_str());
 }
 
 void Selection::back() {

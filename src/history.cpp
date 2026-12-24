@@ -1,4 +1,5 @@
 #include "history.hpp"
+#include "storage.hpp"
 #include <algorithm>
 #include <charconv>
 #include <ctime>
@@ -443,17 +444,12 @@ void saveCourse(const fs::path &path, const std::string &id, const std::string &
 }
 
 fs::path database() {
-    auto base = std::getenv("XDG_DATA_HOME");
-    if (base && fs::path(base).is_absolute()) {
-        return fs::path(base) / "septone/history.sqlite3";
-    }
-
-    auto home = std::getenv("HOME");
-    if (!home || !fs::path(home).is_absolute()) {
+    const auto base = storage::dataHome();
+    if (base.empty()) {
         throw std::runtime_error("Missing history directory");
     }
 
-    return fs::path(home) / ".local/share/septone/history.sqlite3";
+    return base / "septone/history.sqlite3";
 }
 
 std::string sha256(std::string_view data) {

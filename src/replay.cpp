@@ -1,6 +1,7 @@
 #include "replay.hpp"
 #include "history.hpp"
 #include "settings.hpp"
+#include "storage.hpp"
 #include <algorithm>
 #include <fcntl.h>
 #include <fstream>
@@ -135,49 +136,9 @@ void save(const Path &root, const std::string &id, int slot, const Data &d) {
     auto body = encode(id, d);
     auto bytes = history::sha256(body) + "\n" + body;
     fs::create_directories(file.parent_path());
-    auto temp = file.string() + ".XXXXXX";
-    int fd = mkstemp(temp.data());
-    if (fd < 0) {
-        throw std::runtime_error("Cannot create replay");
-    }
-
-    struct Pending {
-        int fd;
-        const char *name;
-
-        ~Pending() {
-            if (fd >= 0) {
-                close(fd);
-            }
-
-            if (name) {
-                unlink(name);
-            }
-        }
-    } pending{fd, temp.c_str()};
-
-    size_t pos = 0;
-    while (pos < bytes.size()) {
-        auto n = write(fd, bytes.data() + pos, bytes.size() - pos);
-        if (n <= 0) {
-            throw std::runtime_error("Cannot write replay");
-        }
-
-        pos += n;
-    }
-
-    if (fsync(fd)) {
-        throw std::runtime_error("Cannot sync replay");
-    }
-
-    pending.fd = -1;
-    if (close(fd)) {
-        throw std::runtime_error("Cannot close replay");
-    }
-
-    fs::rename(temp, file);
-    pending.name = nullptr;
-    int dir = open(file.parent_path().c_str(), O_DIRECTORY | O_RDONLY);
+    const auto parent = file.parent_path();
+    storage::replace(file, bytes);
+    int dir = open(parent.c_str(), O_DIRECTORY | O_RDONLY | O_CLOEXEC);
     if (dir >= 0) {
         fsync(dir);
         close(dir);

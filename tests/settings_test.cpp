@@ -1114,7 +1114,7 @@ TEST_F(Profile, ControllerCaptureAndOff) {
     }
     std::ofstream(file) << good.substr(0, good.rfind(' '));
     EXPECT_FALSE(Editor(file).warning.empty());
-    std::ofstream(file) << good;
+    std::ofstream(file) << good << '\n';
     for (auto k : {SDL_SCANCODE_F2, SDL_SCANCODE_F3, SDL_SCANCODE_TAB, SDL_SCANCODE_F10}) {
         e.press(k);
     }
