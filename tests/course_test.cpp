@@ -37,8 +37,7 @@ struct CourseTest : testing::Test {
     std::string
     payload(std::string list,
             std::string rules = "\"grade_mirror\",\"gauge_lr2\",\"ln\"") {
-        return "{\"version\":1,\"constraint\":[" + rules + "],\"songs\":[" +
-               list + "]}";
+        return "{\"constraint\":[" + rules + "],\"songs\":[" + list + "]}";
     }
 };
 
@@ -62,6 +61,7 @@ return {type=5,w=100,h=100,songlist={center=0,liston={row},listoff={row}},text={
     menu.open();
     ASSERT_EQ(menu.confirmedCourse(), data);
     EXPECT_FALSE(menu.confirmed());
+    EXPECT_FALSE(course::check("{\"version\":1," + data.substr(1), 1, 3));
     auto plan = course::check(menu.confirmedCourse(), 1, 3);
     ASSERT_TRUE(plan) << plan.error();
     ASSERT_EQ(plan->songs.size(), 3);
@@ -243,6 +243,7 @@ TEST_F(CourseTest, RestartAndIsolation) {
     ASSERT_EQ(sqlite3_step(stmt), SQLITE_ROW);
     auto data = nlohmann::json::parse(
         reinterpret_cast<const char *>(sqlite3_column_text(stmt, 0)));
+    EXPECT_FALSE(data.contains("schema"));
     EXPECT_EQ(data.at("version"), "v1");
     EXPECT_EQ(data.at("outcome"), "passed");
     EXPECT_EQ(data.at("rules")[0], "grade_mirror");

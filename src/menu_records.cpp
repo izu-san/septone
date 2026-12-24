@@ -46,10 +46,8 @@ SongRecord MenuRecords::load(const ConfirmedChart &chart,
             data.ex = best.ex->ex;
             data.counts = best.ex->counts;
             data.combo = best.combo.value_or(-1);
-            if (best.ex->timing) {
-                data.early = best.ex->timing->early;
-                data.late = best.ex->timing->late;
-            }
+            data.early = best.ex->timing.early;
+            data.late = best.ex->timing.late;
         }
         if (best.bp)
             data.bp = best.bp->bp;

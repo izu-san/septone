@@ -380,7 +380,8 @@ struct Selection::Script {
         } else
             lua_pushnil(L);
         lua_pushvalue(L, 13);
-        lua_call(L, 17, 1);
+        lua_pushvalue(L, 14);
+        lua_call(L, 18, 1);
         return 1;
     }
 
@@ -431,7 +432,8 @@ Selection::Selection(const fs::path &entry, const fs::path &tables,
     script->values = start.values;
     lua_pushinteger(L, start.expectedType);
     lua_pushboolean(L, start.inspect);
-    script->check(lua_pcall(L, 13, 1, 0));
+    lua_pushboolean(L, !catalog.empty());
+    script->check(lua_pcall(L, 14, 1, 0));
     script->header = nullptr;
     script->values = nullptr;
     if (start.inspect)
@@ -594,8 +596,7 @@ void Selection::update(int step, const char *action, int panel, float x,
         indexed(28, seconds / 60 % 60);
         indexed(29, seconds % 60);
         if (skin.totals) {
-            if (skin.totals->seconds)
-                integer("playtime", *skin.totals->seconds);
+            integer("playtime", skin.totals->seconds);
             integer("totalPlays", skin.totals->plays);
             integer("totalClears", skin.totals->clears);
             integer("totalNotes", skin.totals->notes);

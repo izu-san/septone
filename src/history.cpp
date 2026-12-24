@@ -4,6 +4,7 @@
 #include <ctime>
 #include <format>
 #include <random>
+#include <span>
 #include <sqlite3.h>
 extern "C" {
 #include <libavutil/hash.h>
@@ -35,8 +36,6 @@ std::string describe(std::string_view key) {
     std::string label;
     if (key.starts_with("assist-")) {
         key.remove_prefix(7);
-        if (key.starts_with("v2-"))
-            key.remove_prefix(3);
         label = "Assist ";
     }
     if (key.starts_with("g")) {
@@ -168,13 +167,10 @@ struct Statement {
                  text(17)};
         for (int i = 0; i < 6; i++)
             r.counts[i] = number(11 + i);
-        if (sqlite3_column_count(stmt.get()) > 19 &&
-            sqlite3_column_type(stmt.get(), 19) != SQLITE_NULL) {
-            r.timing = Timing{number(19), number(20), number(21), number(22)};
-            for (int i = 19; i <= 22; ++i)
-                if (number(i) < 0 || number(i) > INT32_MAX)
-                    throw std::runtime_error("Invalid attempt timing");
-        }
+        r.timing = Timing{number(19), number(20), number(21), number(22)};
+        for (int i = 19; i <= 22; ++i)
+            if (number(i) < 0 || number(i) > INT32_MAX)
+                throw std::runtime_error("Invalid attempt timing");
         auto lanes = r.mapping;
         std::ranges::sort(lanes);
         for (auto count : r.counts)
@@ -198,49 +194,58 @@ int64_t scalar(Database &db, const char *sql) {
     return q.number(0);
 }
 
-bool initialized(Database &db) {
-    auto version = scalar(db, "PRAGMA user_version");
-    if (version == 1)
-        return true;
-    if (version != 0 || scalar(db, "SELECT count(*) FROM sqlite_master") != 0)
-        throw std::runtime_error("Unsupported history schema");
-    return false;
-}
-
-void schema(Database &db) {
-    if (initialized(db))
-        return;
-    db.exec(R"(
- CREATE TABLE attempts(
+constexpr const char *historySchema[] = {
+    R"(CREATE TABLE attempts(
  seq INTEGER PRIMARY KEY, id TEXT UNIQUE NOT NULL, chart TEXT NOT NULL,
  utc INTEGER NOT NULL, seed INTEGER NOT NULL, mode INTEGER NOT NULL,
  mapping TEXT NOT NULL, loss INTEGER NOT NULL, ex INTEGER NOT NULL,
  bp INTEGER NOT NULL, lamp INTEGER NOT NULL, pg INTEGER NOT NULL,
  great INTEGER NOT NULL, good INTEGER NOT NULL, bad INTEGER NOT NULL,
  miss INTEGER NOT NULL, empty INTEGER NOT NULL,
- rules TEXT NOT NULL, completed INTEGER NOT NULL);
- CREATE INDEX chart_history ON attempts(chart,rules,seq);
- PRAGMA user_version=1;
- )");
+ rules TEXT NOT NULL, completed INTEGER NOT NULL,
+ combo INTEGER NOT NULL, early INTEGER NOT NULL, late INTEGER NOT NULL, seconds INTEGER NOT NULL))",
+    R"(CREATE INDEX chart_history ON attempts(chart,rules,seq))",
+    R"(CREATE TABLE matches(
+    seq INTEGER PRIMARY KEY,id TEXT UNIQUE NOT NULL,chart TEXT NOT NULL,
+    utc INTEGER NOT NULL,rules TEXT NOT NULL,ex INTEGER NOT NULL,
+    opponent TEXT NOT NULL,target INTEGER NOT NULL,parameters TEXT NOT NULL,
+    early INTEGER NOT NULL,report TEXT NOT NULL))",
+    R"(CREATE INDEX chart_matches ON matches(chart,seq))"};
+constexpr const char *courseSchema[] = {
+    "CREATE TABLE attempts(id TEXT PRIMARY KEY NOT NULL, payload TEXT NOT NULL)"};
+
+bool initialized(Database &db,
+                 std::span<const char *const> definitions = historySchema) {
+    if (scalar(db, "PRAGMA application_id") ||
+        scalar(db, "PRAGMA user_version"))
+        throw std::runtime_error("Unsupported database metadata");
+    if (!scalar(db, "SELECT count(*) FROM sqlite_master"))
+        return false;
+    if (scalar(db,
+               "SELECT count(*) FROM sqlite_master WHERE sql IS NOT NULL") !=
+        int64_t(definitions.size()))
+        throw std::runtime_error("Unsupported history schema");
+    for (auto sql : definitions) {
+        Statement match(db, "SELECT 1 FROM sqlite_master WHERE sql=?");
+        match.bind(1, sql);
+        if (!match.next())
+            throw std::runtime_error("Unsupported history schema");
+    }
+    return true;
 }
 
-bool hasTiming(Database &db) {
-    return scalar(db,
-                  "SELECT count(*) FROM sqlite_master WHERE type='table' AND "
-                  "name='attempt_timing'");
+void schema(Database &db,
+            std::span<const char *const> definitions = historySchema) {
+    if (!initialized(db, definitions))
+        for (auto sql : definitions)
+            db.exec(sql);
 }
 
 Summary summarize(Database &db, const std::string &chart,
                   const std::string &rules, int64_t before) {
-    bool detailed = hasTiming(db);
     Statement q(
-        db,
-        detailed
-            ? "SELECT a.*, t.combo, t.early, t.late, t.seconds FROM attempts a "
-              "LEFT JOIN attempt_timing t ON t.id=a.id WHERE chart=? "
-              "AND rules=? AND completed=1 AND seq<? ORDER BY seq"
-            : "SELECT * FROM attempts WHERE chart=? AND rules=? AND "
-              "completed=1 AND seq<? ORDER BY seq");
+        db, "SELECT * FROM attempts WHERE chart=? AND rules=? AND completed=1 "
+            "AND seq<? ORDER BY seq");
     q.bind(1, chart);
     q.bind(2, rules);
     q.bind(3, before);
@@ -251,8 +256,8 @@ Summary summarize(Database &db, const std::string &chart,
         if (r.lamp != scoring::Lamp::Failed)
             ++s.clears;
         s.previous = r;
-        if (r.timing && (!s.combo || *s.combo < r.timing->combo))
-            s.combo = r.timing->combo;
+        if (!s.combo || *s.combo < r.timing.combo)
+            s.combo = r.timing.combo;
         if (!s.ex || s.ex->ex < r.ex)
             s.ex = r;
         if (!s.bp || s.bp->bp > r.bp)
@@ -304,23 +309,13 @@ Totals totals(const fs::path &path) {
     Database db(path, false);
     if (!initialized(db))
         return {};
-    Statement q(db, "SELECT count(*),coalesce(sum(lamp>0),0),"
-                    "coalesce(sum(pg+great+good+bad),0) "
-                    "FROM attempts WHERE completed=1");
+    Statement q(db,
+                "SELECT count(*),coalesce(sum(lamp>0),0),"
+                "coalesce(sum(pg+great+good+bad),0),coalesce(sum(seconds),0) "
+                "FROM attempts WHERE completed=1");
     if (!q.next())
         throw std::runtime_error("Missing play totals");
-    Totals result{q.number(0), q.number(1), q.number(2)};
-    if (result.plays) {
-        result.seconds.reset();
-        if (hasTiming(db)) {
-            Statement timing(db,
-                             "SELECT count(*),sum(seconds) FROM attempts JOIN "
-                             "attempt_timing USING(id) WHERE completed=1");
-            if (timing.next() && timing.number(0) == result.plays)
-                result.seconds = timing.number(1);
-        }
-    }
-    return result;
+    return {q.number(0), q.number(1), q.number(2), q.number(3)};
 }
 
 Summary read(const fs::path &path, const std::string &chart, bool competitive) {
@@ -350,9 +345,10 @@ Summary save(const fs::path &path, const Record &r) {
     // Closing the connection rolls back any unfinished transaction.
     db.exec("PRAGMA synchronous=FULL; BEGIN IMMEDIATE");
     schema(db);
-    Statement insert(db, "INSERT INTO attempts "
-                         "VALUES(NULL,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1) ON "
-                         "CONFLICT(id) DO NOTHING");
+    Statement insert(
+        db, "INSERT INTO attempts "
+            "VALUES(NULL,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?) ON "
+            "CONFLICT(id) DO NOTHING");
     insert.bind(1, r.id);
     insert.bind(2, r.chart);
     insert.bind(3, r.utc);
@@ -366,29 +362,12 @@ Summary save(const fs::path &path, const Record &r) {
     for (int i = 0; i < 6; i++)
         insert.bind(11 + i, r.counts[i]);
     insert.bind(17, r.rules);
+    insert.bind(18, r.timing.combo);
+    insert.bind(19, r.timing.early);
+    insert.bind(20, r.timing.late);
+    insert.bind(21, r.timing.seconds);
     insert.next();
-    const bool added = sqlite3_changes(db.handle.get()) != 0;
-    // Keep the original v1 attempts layout readable by older clients.
-    db.exec(
-        "CREATE TABLE IF NOT EXISTS attempt_timing(id TEXT PRIMARY KEY, combo "
-        "INTEGER NOT NULL, early INTEGER NOT NULL, late INTEGER NOT NULL, "
-        "seconds INTEGER NOT NULL)");
-    if (added && r.timing) {
-        Statement timing(db, "INSERT INTO attempt_timing VALUES(?,?,?,?,?) ON "
-                             "CONFLICT(id) DO NOTHING");
-        timing.bind(1, r.id);
-        timing.bind(2, r.timing->combo);
-        timing.bind(3, r.timing->early);
-        timing.bind(4, r.timing->late);
-        timing.bind(5, r.timing->seconds);
-        timing.next();
-        if (!sqlite3_changes(db.handle.get()))
-            throw std::runtime_error("Conflicting attempt ID");
-    }
-    Statement find(
-        db, "SELECT a.*, t.combo, t.early, t.late, t.seconds FROM "
-            "attempts a LEFT JOIN "
-            "attempt_timing t ON t.id=a.id WHERE a.id=? AND completed=1");
+    Statement find(db, "SELECT * FROM attempts WHERE id=? AND completed=1");
     find.bind(1, r.id);
     if (!find.next() || find.record() != r)
         throw std::runtime_error("Conflicting attempt ID");
@@ -401,8 +380,8 @@ void saveCourse(const fs::path &path, const std::string &id,
                 const std::string &payload) {
     fs::create_directories(path.parent_path());
     Database db(path, true);
-    db.exec("CREATE TABLE IF NOT EXISTS attempts(id TEXT PRIMARY KEY, payload "
-            "TEXT NOT NULL)");
+    db.exec("BEGIN IMMEDIATE");
+    schema(db, courseSchema);
     Statement insert(
         db, "INSERT INTO attempts VALUES(?,?) ON CONFLICT(id) DO UPDATE SET "
             "payload=excluded.payload WHERE attempts.payload=excluded.payload");
@@ -411,6 +390,7 @@ void saveCourse(const fs::path &path, const std::string &id,
     insert.next();
     if (sqlite3_changes(db.handle.get()) != 1)
         throw std::runtime_error("Conflicting course attempt");
+    db.exec("COMMIT");
 }
 
 fs::path database() {
@@ -449,11 +429,11 @@ Record finish(std::string chart, uint32_t seed, int mode, bms::Mapping mapping,
         0,
         result.lamp,
         {},
-        std::string(assisted ? "assist-v2-" : "") +
+        std::string(assisted ? "assist-" : "") +
             competitiveKey(rules, gauge, shift, bottom)};
     for (int lane : mapping)
         r.mapping += char('0' + lane);
-    auto &timing = r.timing.emplace();
+    auto &timing = r.timing;
     for (auto &o : result.trace) {
         ++r.counts.at(int(o.grade));
         timing.combo = std::max<int64_t>(timing.combo, o.combo);
@@ -531,12 +511,6 @@ void saveMatch(const fs::path &path, const Record &r, const Match &m) {
     Database db(path, true);
     db.exec("PRAGMA synchronous=FULL; BEGIN IMMEDIATE");
     schema(db);
-    db.exec(R"(CREATE TABLE IF NOT EXISTS matches(
-    seq INTEGER PRIMARY KEY,id TEXT UNIQUE NOT NULL,chart TEXT NOT NULL,
-    utc INTEGER NOT NULL,rules TEXT NOT NULL,ex INTEGER NOT NULL,
-    opponent TEXT NOT NULL,target INTEGER NOT NULL,parameters TEXT NOT NULL,
-    early INTEGER NOT NULL,report TEXT NOT NULL);
-    CREATE INDEX IF NOT EXISTS chart_matches ON matches(chart,seq))");
     Statement insert(db, R"(INSERT INTO matches VALUES(NULL,?,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(id) DO UPDATE SET id=excluded.id
     WHERE (chart,utc,rules,ex,opponent,target,parameters,early,report)=
@@ -562,9 +536,7 @@ std::string lastMatch(const fs::path &path, const std::string &chart) {
     if (!fs::exists(path))
         return {};
     Database db(path, false);
-    if (!initialized(db) ||
-        !scalar(db, "SELECT count(*) FROM sqlite_master "
-                    "WHERE type='table' AND name='matches'"))
+    if (!initialized(db))
         return {};
     Statement q(
         db,

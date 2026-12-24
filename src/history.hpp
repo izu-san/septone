@@ -25,7 +25,7 @@ struct Record {
     scoring::Lamp lamp;
     std::array<int64_t, 6> counts{};
     std::string rules;
-    std::optional<Timing> timing;
+    Timing timing{};
     bool operator==(const Record &) const = default;
 };
 
@@ -39,7 +39,7 @@ using Lines = std::array<std::string, 4>;
 
 struct Totals {
     int64_t plays{}, clears{}, notes{};
-    std::optional<int64_t> seconds = 0;
+    int64_t seconds{};
 };
 
 Totals totals(const std::filesystem::path &);

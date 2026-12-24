@@ -73,9 +73,9 @@ void selection(const fs::path &root, SDL_Point size, const Json &frames) {
         snapshot = "table.tsv";
         std::ofstream out(snapshot);
         out.exceptions(std::ios::badbit | std::ios::failbit);
-        out << "Folder\tSeven\tEight taps\n"
+        out << "Folder\tSeven\tEight taps\t0123456789abcdef0123456789abcdef\t-\n"
                "Folder\tSeven\tZ \u661f\u7a7a - A long multilingual title across "
-               "the entire selection bar\n";
+               "the entire selection bar\t0123456789abcdef0123456789abcdef\t-\n";
     }
     Selection skin(root / "Luxe_Flat/music_select.luaskin", snapshot, {},
                    {start,

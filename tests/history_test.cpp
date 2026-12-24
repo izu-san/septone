@@ -327,12 +327,12 @@ TEST_F(History, SelectionTimingAndIndependentCombo) {
     save(path, r);
     save(path, r);
     auto best = read(path, "chart");
-    ASSERT_TRUE(best.ex && best.ex->timing);
-    EXPECT_EQ(best.ex->timing->early, 1);
-    EXPECT_EQ(best.ex->timing->late, 1);
+    ASSERT_TRUE(best.ex);
+    EXPECT_EQ(best.ex->timing.early, 1);
+    EXPECT_EQ(best.ex->timing.late, 1);
     EXPECT_EQ(totals(path).seconds, 4);
     EXPECT_EQ(best.combo, 2);
-    ++r.timing->combo;
+    ++r.timing.combo;
     EXPECT_THROW(save(path, r), std::runtime_error);
     auto better = make(4, 0, scoring::Lamp::Normal);
     save(path, better);
@@ -340,50 +340,20 @@ TEST_F(History, SelectionTimingAndIndependentCombo) {
     EXPECT_EQ(best.combo, 2);
     EXPECT_EQ(best.ex, better);
     EXPECT_EQ(best.plays, 2);
-    sqlite3 *db = nullptr;
-    ASSERT_EQ(sqlite3_open(path.c_str(), &db), SQLITE_OK);
-    ASSERT_EQ(sqlite3_exec(db, "DROP TABLE attempt_timing", nullptr, nullptr,
-                           nullptr),
-              SQLITE_OK);
-    sqlite3_close(db);
-
-    EXPECT_FALSE(totals(path).seconds);
-    best = read(path, "chart");
-    ASSERT_TRUE(best.ex);
-    EXPECT_FALSE(best.ex->timing);
-    EXPECT_FALSE(best.combo);
-    EXPECT_EQ(best.plays, 2);
-    // Even a privileged CI process must leave legacy databases untouched.
-    {
-        ASSERT_EQ(
-            sqlite3_open_v2(path.c_str(), &db, SQLITE_OPEN_READONLY, nullptr),
-            SQLITE_OK);
-        std::unique_ptr<sqlite3, decltype(&sqlite3_close)> reader(
-            db, sqlite3_close);
-        sqlite3_stmt *stmt = nullptr;
-        ASSERT_EQ(sqlite3_prepare_v2(
-                      db,
-                      "SELECT 1 FROM sqlite_master WHERE name='attempt_timing'",
-                      -1, &stmt, nullptr),
-                  SQLITE_OK);
-        std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> query(
-            stmt, sqlite3_finalize);
-        EXPECT_EQ(sqlite3_step(stmt), SQLITE_DONE);
-    }
     auto tied = make(4, 1, scoring::Lamp::Normal);
-    tied.timing->combo = 3;
+    tied.timing.combo = 3;
     save(path, tied);
     auto lower = make(3, 0, scoring::Lamp::Normal);
-    lower.timing->combo = 2;
+    lower.timing.combo = 2;
     save(path, lower);
     best = read(path, "chart");
     ASSERT_TRUE(best.ex);
     EXPECT_EQ(best.ex->id, better.id);
-    EXPECT_FALSE(best.ex->timing);
+    EXPECT_EQ(best.ex->timing, better.timing);
     EXPECT_EQ(best.combo, 3);
     auto other = make(5, 0, scoring::Lamp::Normal);
     other.rules = "assist-" + other.rules;
-    other.timing->combo = 5;
+    other.timing.combo = 5;
     save(path, other);
     // read() selects the latest completed attempt's rules.
     EXPECT_EQ(read(path, "chart").combo, 5);
@@ -391,38 +361,34 @@ TEST_F(History, SelectionTimingAndIndependentCombo) {
     EXPECT_EQ(read(path, "chart").combo, 3);
 }
 
-TEST_F(History, OrphanTimingConflictRollsBack) {
-    auto record = make(3, 0, scoring::Lamp::Normal);
-    record.timing->combo = 3;
+TEST_F(History, RejectsChangedSchemaWithoutWriting) {
+    auto record = make(0, 0, scoring::Lamp::Failed);
     save(path, record);
-    sqlite3 *raw = nullptr;
-    ASSERT_EQ(sqlite3_open(path.c_str(), &raw), SQLITE_OK);
-    std::unique_ptr<sqlite3, decltype(&sqlite3_close)> db(raw, sqlite3_close);
-    ASSERT_EQ(
-        sqlite3_exec(raw, "DELETE FROM attempts", nullptr, nullptr, nullptr),
-        SQLITE_OK);
-    for (bool timed : {true, false}) {
-        if (!timed)
-            record.timing.reset();
-        try {
+    EXPECT_EQ(read(path, "chart").previous, record);
+    auto bytes = [&] {
+        std::ifstream file(path);
+        return std::string(std::istreambuf_iterator<char>(file), {});
+    };
+    for (
+        auto sql :
+        {"PRAGMA application_id=1", "PRAGMA user_version=1",
+         "CREATE TABLE attempt_timing(id TEXT PRIMARY KEY)",
+         "DROP INDEX chart_history; CREATE INDEX chart_history ON attempts(chart)",
+         "CREATE TABLE attempts(id TEXT PRIMARY KEY, payload TEXT NOT NULL)"}) {
+        SCOPED_TRACE(sql);
+        std::filesystem::remove(path);
+        if (!std::string_view(sql).starts_with("CREATE TABLE attempts("))
             save(path, record);
-            FAIL() << "Expected a conflict";
-        } catch (const std::runtime_error &e) {
-            EXPECT_STREQ(e.what(), "Conflicting attempt ID");
-        }
-        EXPECT_EQ(totals(path).plays, 0);
-        sqlite3_stmt *stmt = nullptr;
-        ASSERT_EQ(sqlite3_prepare_v2(raw, "SELECT combo FROM attempt_timing",
-                                     -1, &stmt, nullptr),
-                  SQLITE_OK);
-        std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> query(
-            stmt, sqlite3_finalize);
-        ASSERT_EQ(sqlite3_step(stmt), SQLITE_ROW);
-        EXPECT_EQ(sqlite3_column_int(stmt, 0), 3);
-        EXPECT_EQ(sqlite3_step(stmt), SQLITE_DONE);
+        sqlite3 *db = nullptr;
+        ASSERT_EQ(sqlite3_open(path.c_str(), &db), SQLITE_OK);
+        ASSERT_EQ(sqlite3_exec(db, sql, nullptr, nullptr, nullptr), SQLITE_OK);
+        sqlite3_close(db);
+        auto original = bytes();
+        EXPECT_THROW(read(path, "chart"), std::runtime_error);
+        EXPECT_THROW(save(path, record), std::runtime_error);
+        EXPECT_THROW(saveCourse(path, "id", "payload"), std::runtime_error);
+        EXPECT_EQ(original, bytes());
     }
-    save(path, make(1, 0, scoring::Lamp::Normal));
-    EXPECT_EQ(totals(path).plays, 1);
 }
 
 TEST_F(History, StoppedRunCannotImproveBPWithUnjudgedHeads) {
@@ -439,10 +405,10 @@ TEST_F(History, StoppedRunCannotImproveBPWithUnjudgedHeads) {
     EXPECT_EQ(stopped.trace.size(), 2u);
     save(path, record);
     EXPECT_EQ(read(path, "chart").bp, completed);
-    auto legacy = make(0, 1, scoring::Lamp::Failed);
-    save(path, legacy);
+    auto lower = make(0, 1, scoring::Lamp::Failed);
+    save(path, lower);
     save(path, make(6, 2, scoring::Lamp::Normal));
-    EXPECT_EQ(read(path, "chart").bp, legacy);
+    EXPECT_EQ(read(path, "chart").bp, lower);
 }
 
 TEST_F(History, StoppedSummaryHasSeparateEventCountsAndRecordBP) {
@@ -511,13 +477,8 @@ TEST_F(History, OutcomeRestart) {
     auto worse = playTaps(0, 50000);
     auto widened = playTaps(1, 50000);
     auto failed = playTaps(0, -1);
-    auto old = playTaps(0, 0);
-    old.rules = "assist-" + perfect.rules;
-    EXPECT_FALSE(save(path, old).previous);
-    EXPECT_EQ(read(path, "chart").lamp, old);
-    EXPECT_FALSE(read(path, "chart", true).previous);
     EXPECT_EQ(perfect.rules, "g41-normal-ln-r125-t104");
-    EXPECT_EQ(widened.rules, "assist-v2-" + perfect.rules);
+    EXPECT_EQ(widened.rules, "assist-" + perfect.rules);
     EXPECT_EQ(perfect.ex, 16);
     EXPECT_EQ(worse.ex, 8);
     EXPECT_EQ(widened.ex, 16);
@@ -584,7 +545,6 @@ TEST_F(History, OutcomeRestart) {
     EXPECT_EQ(assisted.ex, widened);
     EXPECT_EQ(read(path, "chart", true).lamp, perfect);
     EXPECT_EQ(read(path, "chart", true).previous, perfect);
-    EXPECT_FALSE(save(path, old).previous);
     EXPECT_EQ(playTaps(1, -1).lamp, scoring::Lamp::Failed);
     auto prior = save(path, failed);
     EXPECT_EQ(prior.previous, perfect);

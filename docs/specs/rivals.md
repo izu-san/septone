@@ -71,13 +71,12 @@ history table independent of regular records. Never count exits as extra
 regular plays. Report save errors and make retries idempotent.
 
 Test all comparisons, interrupted play, retries, excluded modes, DB errors,
-legacy history and reload after changed settings/history. Check selection,
+rejected schemas and reload after changed settings/history. Check selection,
 play graph and results with local assets on isolated displays.
 
 ### Precedence and recovery
 
-- As for attempt_timing, explicitly allow transactional CREATE IF NOT EXISTS
-  inside schema 1 without altering attempts. Result saves regular history first, then the match independently.
+- Initialize matches and attempts in the same transaction. Result saves regular history first, then the match independently.
   A non-Result exit calls the same ID generator at settlement, writing only
   the match. Each attempt settles once. On failure show a warning on Result
   or selection. Retry pending writes on Result exit or next selection refresh
@@ -107,7 +106,7 @@ play graph and results with local assets on isolated displays.
   distinct path once, omit unreadable, changed or unsupported peers. Keep
   matches unavailable until publication. Selection remains responsive.
   Count PG through Miss (including charge tails as judged), never Empty.
-- Create or validate full schema 1 even for the first exit. No foreign key,
+- Create or validate the full history schema even for the first exit. No foreign key,
   either record can stand alone. Never wait on locks. Log failures on quit.
   Quarantine conflicts with a persistent warning and continue valid writes.
 - Switch immediately. Validate edits, keep defaults on malformed startup

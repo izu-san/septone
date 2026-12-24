@@ -51,13 +51,13 @@ See [shared skin evaluation](skin-evaluation.md) for the updated runtime coverag
 
 Compare beatoraja e58f5f889784d3efd5891bb98b1e1615f5faed30 using self-authored seven-key fixtures and an offline Java oracle. Keep native playback independent. Compare each option 0–9 by source identity, sound and destination across seeds and branch choices including empty rows, dense chords, scratch and held lanes. Resolve branches independently, apply supported scroll, LEGACY and mine removal before placement. Preserve song times and route sounds by final lane. Check timing offset and unchanged modifiers.
 
-Use maximum effective assist. Widened 400/400/100 and effective LEGACY give AssistEasy, light modifiers and options 5–9 give LightAssistEasy, failures stay Failed. Only level zero competes. Keep historical rows separate from new assisted previous and best records. Verify all-PG, failure and restart reads.
+Use maximum effective assist. Widened 400/400/100 and effective LEGACY give AssistEasy, light modifiers and options 5–9 give LightAssistEasy, failures stay Failed. Only level zero competes. Verify all-PG, failure and restart reads.
 
 Exercise 5/7 through fade and START/SELECT failure paths with simulated input. Verify fresh launch, eligible seed reuse, assisted reroll, independent branch reload, draw sequence including equal results, and reset of audio and attempt state. Use isolated native tests, local read-only charts and skins, sanitizers and aggregate evidence.
 
 ### Detailed contract
 
-For completed manual single-song plays only, pool new assisted attempts under assist-v2- plus gauge/shift, LN family, rank and total, independent of modifier combination or layout. Leave historical assist- pools readable in isolation, including old Max, without migration. Selection competitive bests use the latest standard group. Local result comparisons use the saved group. No changes to other modes or aborted plays.
+For completed manual single-song plays only, pool assisted attempts under assist- plus gauge/shift, LN family, rank and total, independent of modifier combination or layout. Selection competitive bests use the latest standard group. Local result comparisons use the saved group. No changes to other modes or aborted plays.
 
 Use level 2 for enabled widened preset (only custom choice), LEGACY with holds. Level 1 for CONSTANT with BPM/stop/scroll changes, mine removal with mines, guide with BPM variation, IDs 5–9 unconditionally. Other flags do not affect eligibility. Use chart-relative microseconds before lead-in. Preserve BGM and event times, apply display adjustment only for PG through Good within inclusive ±150 ms, signed nearest 30 ms steps. Route head, hidden and release by source sound at mapped lane including scratch. LEGACY removes releases.
 
