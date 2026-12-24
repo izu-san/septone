@@ -71,7 +71,8 @@ struct StageSkin {
     SelectionStart options{.deferFirstSample = initial == Screen::Game,
                            .decorationSeed = sink && initial != Screen::Decide
                                                  ? std::optional<uint32_t>(42)
-                                                 : std::nullopt};
+                                                 : std::nullopt,
+                           .scene = skins::types[scene]};
     std::unique_ptr<Selection> loaded;
     bool comparisonUnavailable{};
 

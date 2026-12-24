@@ -13,7 +13,6 @@ namespace skins {
 namespace fs = std::filesystem;
 
 namespace {
-constexpr std::array types{5, 6, 0, 7, 15};
 constexpr std::array names{"Selection", "Decide", "Seven-key play", "Result", "Course result"};
 constexpr size_t limit = 1 << 20;
 
@@ -235,6 +234,8 @@ std::string Set::entry(int i) const {
 std::unique_ptr<Selection> Set::load(int i, const fs::path &table, ResultScores scores,
                                      SelectionStart start, Header *draft) const {
     auto path = entry(i);
+    start.scene = types[i];
+    start.validateHeader = true;
     try {
         if (!fs::path(path).is_absolute() || !fs::is_regular_file(path)) {
             throw std::runtime_error("Missing entry");
@@ -256,7 +257,6 @@ std::unique_ptr<Selection> Set::load(int i, const fs::path &table, ResultScores 
         auto it = profile.values.find(path);
         start.values = it == profile.values.end() ? nullptr : &it->second;
         start.header = draft ? draft : &header;
-        start.expectedType = types[i];
         auto result = std::make_unique<Selection>(path, table, scores, start);
         if (!start.deferFirstSample) {
             for (auto &item : result->items()) {
@@ -285,7 +285,6 @@ std::unique_ptr<Selection> Set::load(int i, const fs::path &table, ResultScores 
         Header fallback;
         start.header = &fallback;
         start.values = nullptr;
-        start.expectedType = types[i];
         return std::make_unique<Selection>(Set{paths}.entry(i), table, scores, std::move(start));
     }
 }

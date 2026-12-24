@@ -110,7 +110,12 @@ def lint(root, paths):
     template = root / "src/preview.hpp.in"
     if template.exists():
         lua = (root / "src/preview.lua").read_bytes()
-        (root / "preview.hpp").write_bytes(template.read_bytes().replace(b"@PREVIEW@", lua))
+
+        def module(match):
+            return (root / "src/preview" / (match[1].decode() + ".lua")).read_bytes()
+
+        header = re.sub(rb"@preview_([a-z]+)@", module, template.read_bytes())
+        (root / "preview.hpp").write_bytes(header.replace(b"@PREVIEW@", lua))
 
     def analyze(path):
         args = flags.copy()
@@ -133,7 +138,9 @@ def lint(root, paths):
 def check(all_files):
     changed = set(os.fsdecode(git("diff", "--cached", "--no-renames", "--name-only", "-z")).split("\0"))
     files = index()
-    full = all_files or bool(changed & INPUTS) or any(p.lower().endswith(HEADERS) for p in changed)
+    full = all_files or bool(changed & INPUTS) or any(
+        p.lower().endswith(HEADERS) or p.startswith("src/preview/") for p in changed
+    )
     paths = [p for p in files if p.lower().endswith(SOURCES + HEADERS) and (full or p in changed)]
     if not paths:
         return

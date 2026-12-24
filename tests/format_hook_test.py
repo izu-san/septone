@@ -133,6 +133,19 @@ def check(repo):
     git("commit", "-m", "lua", error=b"static assertion failed")
     git("restore", "--source=HEAD", "--staged", "--worktree", ".")
 
+    modules = src / "preview"
+    modules.mkdir()
+    widget = modules / "widgets.lua"
+    widget.write_text("0")
+    (src / "preview.hpp.in").write_text("constexpr int value = @PREVIEW@ + @preview_widgets@;\n")
+    git("add", ".")
+    git("commit", "-m", "module")
+    widget.write_text("1")
+    git("add", ".")
+    widget.write_text("0")
+    git("commit", "-m", "module edit", error=b"static assertion failed")
+    git("restore", "--source=HEAD", "--staged", "--worktree", ".")
+
     # Model a commit imported from a branch without the hooks.
     source.write_text(GOOD.replace("\n\n", "\n"))
     git("add", source.name)

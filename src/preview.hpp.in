@@ -1,1 +1,16 @@
+struct PreviewModule {
+    const char *name;
+    const char *source;
+};
+
+constexpr PreviewModule modules[] = {
+    {"navigation", R"lua(@preview_navigation@)lua"},
+    {"sandbox", R"lua(@preview_sandbox@)lua"},
+    {"configuration", R"lua(@preview_configuration@)lua"},
+    {"layout", R"lua(@preview_layout@)lua"},
+    {"widgets", R"lua(@preview_widgets@)lua"},
+    {"selection", R"lua(@preview_selection@)lua"},
+    {"play", R"lua(@preview_play@)lua"},
+};
+
 constexpr char preview[] = R"lua(@PREVIEW@)lua";

@@ -1,6 +1,6 @@
 #include "selection.hpp"
 #include "lane_random.hpp"
-#include "preview.hpp"
+#include "preview_host.hpp"
 #include "storage.hpp"
 #include <algorithm>
 #include <cmath>
@@ -8,7 +8,6 @@
 #include <cstdlib>
 #include <lua.hpp>
 #include <stdexcept>
-#include <sys/stat.h>
 #include <unistd.h>
 
 namespace fs = std::filesystem;
@@ -378,23 +377,13 @@ struct Selection::Script {
     }
 
     static int setup(lua_State *L) {
-        luaL_openlibs(L);
-        if (luaL_loadbuffer(L, preview, sizeof(preview) - 1, "@preview.lua")) {
-            return lua_error(L);
-        }
-
+        skins::pushPreview(L);
         lua_pushvalue(L, 1);
         lua_pushvalue(L, 2);
         lua_pushcclosure(L, lookup, 1);
         lua_pushvalue(L, 2);
         lua_pushcclosure(L, emit, 1);
         lua_pushvalue(L, 3);
-        lua_pushcfunction(L, [](lua_State *state) {
-            struct stat info;
-            const char *path = luaL_checkstring(state, 1);
-            lua_pushboolean(state, lstat(path, &info) == 0 && S_ISREG(info.st_mode));
-            return 1;
-        });
         for (int i = 4; i <= 10; ++i) {
             lua_pushvalue(L, i);
         }
@@ -414,9 +403,11 @@ struct Selection::Script {
         } else {
             lua_pushnil(L);
         }
-        lua_pushvalue(L, 13);
-        lua_pushvalue(L, 14);
-        lua_call(L, 18, 1);
+        for (int i = 13; i <= 15; ++i) {
+            lua_pushvalue(L, i);
+        }
+
+        lua_call(L, 20, 1);
         return 1;
     }
 
@@ -470,10 +461,11 @@ Selection::Selection(const fs::path &entry, const fs::path &tables, ResultScores
     lua_pushinteger(L, scores.bestCombo);
     script->header = start.header;
     script->values = start.values;
-    lua_pushinteger(L, start.expectedType);
+    lua_pushinteger(L, skins::previewScene(entry, start.scene));
     lua_pushboolean(L, start.inspect);
     lua_pushboolean(L, !catalog.empty());
-    script->check(lua_pcall(L, 14, 1, 0));
+    lua_pushboolean(L, start.validateHeader);
+    script->check(lua_pcall(L, 15, 1, 0));
     script->header = nullptr;
     script->values = nullptr;
     if (start.inspect) {

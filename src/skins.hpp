@@ -13,6 +13,7 @@ struct SelectionStart;
 struct ResultScores;
 
 namespace skins {
+inline constexpr std::array types{5, 6, 0, 7, 15};
 using Values = std::map<std::string, std::string>;
 
 struct Field {

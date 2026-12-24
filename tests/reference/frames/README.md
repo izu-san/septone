@@ -79,12 +79,12 @@ The self-authored [definition](shared.luaskin) exercises the actual selection pa
 
 ### Private evaluation trace
 
-To reproduce the [inventory](../../../docs/specs/skin-evaluation.md#shared-rendering-audit-83), export the Septone revision into a disposable directory first. Use a fresh TRACE directory. The generator creates a new file exclusively. In the disposable export only, substitute this instrumented Lua host before configuring. No external script is loaded by the installed client. Run the builds and tests with the same desktop isolation. Mount the original skins, table snapshot and song tree read-only.
+To reproduce the [inventory](../../../docs/specs/skin-evaluation.md#shared-rendering-audit-83), export the Septone revision into a disposable directory first. Use a fresh TRACE directory. The generator creates a new directory exclusively. In the disposable export only, substitute these instrumented Lua modules before configuring. No external script is loaded by the installed client. Run the builds and tests with the same desktop isolation. Mount the original skins, table snapshot and song tree read-only.
 
 ```sh
 umask 077
-python3 -B "$D/trace.py" "$TRACE/host.lua"
-cp "$TRACE/host.lua" src/preview.lua
+python3 -B "$D/trace.py" "$TRACE/modules"
+cp "$TRACE/modules"/*.lua src/preview/
 cmake --preset linux
 cmake --build --preset linux --target frame_capture selection_test
 python3 -B "$D/route.py" build/linux/frame_capture "$SKINS" "$TRACE/native" 2>"$TRACE/route.log"

@@ -4,16 +4,21 @@ from pathlib import Path
 import sys
 
 
-def instrument(source):
+def instrument(modules):
     def before(anchor, code):
-        nonlocal source
-        if source.count(anchor) != 1:
+        if sum(source.count(anchor) for source in modules.values()) != 1:
             raise ValueError(f"Expected one host marker {anchor}")
-        source = source.replace(anchor, code + "\n" + anchor)
+        for name, source in modules.items():
+            modules[name] = source.replace(anchor, code + "\n" + anchor)
 
-    before("local songs =", Path(__file__).with_suffix(".lua").read_text())
-    before('    assert(peek()=="","trailing Decide data")', "    inspect(data)")
-    before("local function index(entries", "if not deciding then inspect(skin) end")
+    prelude = Path(__file__).with_suffix(".lua").read_text()
+    before("host.current = 1", "local entry = host.entry\n" + prelude +
+           "\nhost.trace, host.traceSkin, host.callbackNames = trace, inspect, callbackNames")
+    for name in modules.keys() - {"navigation.lua"}:
+        modules[name] = modules[name].replace("local host = ...",
+            "local host = ...\nlocal trace, callbackNames = host.trace, host.callbackNames")
+    before('    assert(peek()=="","trailing Decide data")', "    host.traceSkin(data)")
+    before("local function index(entries", "if not host.deciding then host.traceSkin(skin) end")
     before("    local env = {", """
     for name,fn in pairs(state) do
         if type(fn)=="function" then
@@ -25,9 +30,9 @@ def instrument(source):
                     if result==unset then kind="unset"
                     elseif refs[id]==nil then kind="unavailable" end
                 elseif name=="text" and id~=10 and id~=12 then kind="unavailable"
-                elseif name=="event_index" and indices[id]==nil then kind="unavailable"
+                elseif name=="event_index" and host.indices[id]==nil then kind="unavailable"
                 elseif name=="option" then
-                    kind=chosen[id] and "configured" or
+                    kind=host.chosen[id] and "configured" or
                         (flags[id]~=nil or id==1 or id==2 or id>=21 and id<=23)
                         and "native" or "unavailable"
                 end
@@ -37,7 +42,7 @@ def instrument(source):
         end
     end""")
     before("    local ok, value = pcall(fn,...)", '    trace("call",callbackNames[fn] or "host")')
-    before("    clock=f.us", '    trace("sample",f.us,f.panel)')
+    before("    host.clock=f.us", '    trace("sample",f.us,f.panel)')
     before("    local start = 0\n    if type(item.timer)", """
     trace("evaluate",item.key)
     if type(item.timer)=="number" then
@@ -50,7 +55,7 @@ def instrument(source):
     before("    local event = events[id]", '    trace("event",type(id)=="number" and id or "callback")')
     before("                if direct[target.act]", '                trace("click",type(target.act)=="number" and target.act or "callback")')
     before("    local n=value.sample", '    trace("digits",value.ref, value.value and "callback" or refs[value.ref]~=nil and "native" or "unavailable")')
-    before("        local n=type(set.value)", '        trace("imageset",set.ref,set.value and "callback" or indices[set.ref]~=nil and "native" or "unavailable")')
+    before("        local n=type(set.value)", '        trace("imageset",set.ref,set.value and "callback" or host.indices[set.ref]~=nil and "native" or "unavailable")')
     before("    local target=selectors[item.key]", """
     if item.image and not item.path then
         local def=images[item.key]
@@ -61,12 +66,16 @@ def instrument(source):
         local label=relative or item.label or {}
         trace("text",item.key,label.font and label.font~="" and "resolved" or "fallback")
     end""")
-    before("            timers[t.id]=math.type", '            trace("custom",t.id,value==off and "off" or "on")')
+    before("            host.timers[t.id]=math.type", '            trace("custom",t.id,value==off and "off" or "on")')
     before("    if flags[id]~=nil", '    trace("condition",id,(flags[id]~=nil or id==1 or id==2) and "native" or chosen[id] and "configured" or "unavailable")')
-    return source
 
 
 if __name__ == "__main__":
-    host = Path(__file__).resolve().parents[3] / "src/preview.lua"
-    with Path(sys.argv[1]).open("x") as out:
-        out.write(instrument(host.read_text()))
+    root = Path(__file__).resolve().parents[3] / "src/preview"
+    modules = {path.name: path.read_text() for path in root.glob("*.lua")}
+    instrument(modules)
+    output = Path(sys.argv[1])
+    output.mkdir()
+    for name, source in modules.items():
+        with (output / name).open("x") as out:
+            out.write(source)
