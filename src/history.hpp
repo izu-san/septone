@@ -3,28 +3,32 @@
 #include "scoring.hpp"
 #include <deque>
 #include <functional>
+
 namespace history {
 void saveCourse(const std::filesystem::path &, const std::string &,
                 const std::string &);
+
 struct Timing {
-  int64_t combo{}, early{}, late{}, seconds{};
-  bool operator==(const Timing &) const = default;
+    int64_t combo{}, early{}, late{}, seconds{};
+    bool operator==(const Timing &) const = default;
 };
+
 struct Record {
-  std::string id, chart;
-  int64_t utc;
-  uint32_t seed;
-  int mode;
-  std::string mapping;
-  bool loss;
-  int ex;
-  int64_t bp;
-  scoring::Lamp lamp;
-  std::array<int64_t, 6> counts{};
-  std::string rules;
-  std::optional<Timing> timing;
-  bool operator==(const Record &) const = default;
+    std::string id, chart;
+    int64_t utc;
+    uint32_t seed;
+    int mode;
+    std::string mapping;
+    bool loss;
+    int ex;
+    int64_t bp;
+    scoring::Lamp lamp;
+    std::array<int64_t, 6> counts{};
+    std::string rules;
+    std::optional<Timing> timing;
+    bool operator==(const Record &) const = default;
 };
+
 std::string competitiveKey(const bms::ChartRules &, int gauge, int shift,
                            int bottom);
 // Completed regular plays, newest first. The record is borrowed during the
@@ -32,18 +36,22 @@ std::string competitiveKey(const bms::ChartRules &, int gauge, int shift,
 void visitCompetitive(const std::filesystem::path &,
                       const std::function<void(int64_t, const Record &)> &);
 using Lines = std::array<std::string, 4>;
+
 struct Totals {
-  int64_t plays{}, clears{}, notes{};
-  std::optional<int64_t> seconds = 0;
+    int64_t plays{}, clears{}, notes{};
+    std::optional<int64_t> seconds = 0;
 };
+
 Totals totals(const std::filesystem::path &);
+
 struct Summary {
-  std::optional<Record> previous, ex, bp, lamp;
-  int64_t plays{}, clears{};
-  std::optional<int64_t> combo;
-  std::string heading() const;
-  Lines lines() const;
+    std::optional<Record> previous, ex, bp, lamp;
+    int64_t plays{}, clears{};
+    std::optional<int64_t> combo;
+    std::string heading() const;
+    Lines lines() const;
 };
+
 std::string conditions(const bms::ChartRules &);
 std::string sha256(std::string_view);
 std::string identity(std::string_view bytes, const std::string &expected);
@@ -57,23 +65,26 @@ Summary read(const std::filesystem::path &, const std::string &chart,
              bool competitive = false);
 
 struct Match {
-  std::string name;
-  int target{};
-  std::string parameters;
-  bool early{};
-  std::string report(int ex) const;
+    std::string name;
+    int target{};
+    std::string parameters;
+    bool early{};
+    std::string report(int ex) const;
 };
+
 void saveMatch(const std::filesystem::path &, const Record &, const Match &);
 std::string lastMatch(const std::filesystem::path &, const std::string &);
 std::optional<int> bestFor(const std::filesystem::path &, const std::string &,
                            const std::string &);
+
 class Matches {
-  using Entry = std::pair<Record, Match>;
-  std::deque<Entry> queue, conflicts;
+    using Entry = std::pair<Record, Match>;
+    std::deque<Entry> queue, conflicts;
 
 public:
-  bool pending() const { return !queue.empty() || !conflicts.empty(); }
-  void submit(const std::filesystem::path &, const Record &, const Match &);
-  void retry(const std::filesystem::path &);
+    bool pending() const { return !queue.empty() || !conflicts.empty(); }
+
+    void submit(const std::filesystem::path &, const Record &, const Match &);
+    void retry(const std::filesystem::path &);
 };
 } // namespace history

@@ -12,263 +12,267 @@
 namespace {
 class Window : public testing::Test {
 protected:
-  void SetUp() override {
-    ASSERT_TRUE(SDL_Init(SDL_INIT_VIDEO)) << SDL_GetError();
-  }
-  void TearDown() override { SDL_Quit(); }
+    void SetUp() override {
+        ASSERT_TRUE(SDL_Init(SDL_INIT_VIDEO)) << SDL_GetError();
+    }
 
-  void expect_success(SDL_EventType type) {
-    SDL_Event event{};
-    event.type = type;
-    ASSERT_TRUE(SDL_PushEvent(&event)) << SDL_GetError();
-    bool shown = false;
-    auto watch = [](void *data, SDL_Event *event) {
-      if (event->type == SDL_EVENT_WINDOW_SHOWN)
-        *static_cast<bool *>(data) = true;
-      return true;
-    };
-    ASSERT_TRUE(SDL_AddEventWatch(watch, &shown));
-    EXPECT_EQ(run_window(), 0);
-    SDL_RemoveEventWatch(watch, &shown);
-    EXPECT_TRUE(shown);
-    EXPECT_FALSE(SDL_HasEvent(type));
-    int count = -1;
-    auto windows = SDL_GetWindows(&count);
-    SDL_free(static_cast<void *>(windows));
-    EXPECT_EQ(count, 0);
-  }
+    void TearDown() override { SDL_Quit(); }
+
+    void expect_success(SDL_EventType type) {
+        SDL_Event event{};
+        event.type = type;
+        ASSERT_TRUE(SDL_PushEvent(&event)) << SDL_GetError();
+        bool shown = false;
+        auto watch = [](void *data, SDL_Event *event) {
+            if (event->type == SDL_EVENT_WINDOW_SHOWN)
+                *static_cast<bool *>(data) = true;
+            return true;
+        };
+        ASSERT_TRUE(SDL_AddEventWatch(watch, &shown));
+        EXPECT_EQ(run_window(), 0);
+        SDL_RemoveEventWatch(watch, &shown);
+        EXPECT_TRUE(shown);
+        EXPECT_FALSE(SDL_HasEvent(type));
+        int count = -1;
+        auto windows = SDL_GetWindows(&count);
+        SDL_free(static_cast<void *>(windows));
+        EXPECT_EQ(count, 0);
+    }
 };
 
 TEST_F(Window, Quit) { expect_success(SDL_EVENT_QUIT); }
+
 TEST_F(Window, Close) { expect_success(SDL_EVENT_WINDOW_CLOSE_REQUESTED); }
 } // namespace
 
 TEST_F(Window, UnsupportedRulesKeepSelectionVisible) {
-  ASSERT_STREQ(SDL_GetCurrentVideoDriver(), "dummy");
-  auto selection = SDL_CreateWindow("Selection", 960, 540, 0);
-  ASSERT_NE(selection, nullptr);
-  for (auto header : {"#DEFEXRANK 200", "#TOTAL 1000001"}) {
-    bms::Source source{std::string(header) + "\n#BPM 120\n#00119:01", false};
-    EXPECT_THROW(
-        play::run(selection, "example.bms", ".", source, "unused", {}, 0),
-        play::UnsupportedRules);
-    EXPECT_EQ(SDL_GetWindowFlags(selection) & SDL_WINDOW_HIDDEN, 0u);
-  }
-  SDL_DestroyWindow(selection);
+    ASSERT_STREQ(SDL_GetCurrentVideoDriver(), "dummy");
+    auto selection = SDL_CreateWindow("Selection", 960, 540, 0);
+    ASSERT_NE(selection, nullptr);
+    for (auto header : {"#DEFEXRANK 200", "#TOTAL 1000001"}) {
+        bms::Source source{std::string(header) + "\n#BPM 120\n#00119:01",
+                           false};
+        EXPECT_THROW(
+            play::run(selection, "example.bms", ".", source, "unused", {}, 0),
+            play::UnsupportedRules);
+        EXPECT_EQ(SDL_GetWindowFlags(selection) & SDL_WINDOW_HIDDEN, 0u);
+    }
+    SDL_DestroyWindow(selection);
 }
 
 TEST_F(Window, SelectionEvents) {
-  ASSERT_STREQ(SDL_GetCurrentVideoDriver(), "dummy");
-  ASSERT_TRUE(SDL_InitSubSystem(SDL_INIT_JOYSTICK));
-  SDL_VirtualJoystickDesc device{};
-  SDL_INIT_INTERFACE(&device);
-  device.naxes = 1;
-  device.nbuttons = 1;
-  auto deck = SDL_AttachVirtualJoystick(&device);
-  ASSERT_NE(deck, 0u);
-  char guid[33]{};
-  SDL_GUIDToString(SDL_GetJoystickGUIDForID(deck), guid, sizeof guid);
-  settings::Options options;
-  options.pad.guid = guid;
-  options.calibrations[guid].axis = 1;
-  options.pad.buttons[settings::Start] = 1;
-  char dir[] = "/tmp/deck-XXXXXX";
-  ASSERT_TRUE(mkdtemp(dir));
-  std::filesystem::path root = dir;
-  auto data = std::getenv("XDG_DATA_HOME");
-  std::optional<std::string> old;
-  if (data)
-    old = data;
-  setenv("XDG_DATA_HOME", dir, 1);
-  settings::save(root / "settings", options);
-  auto entry = root / "music_select.luaskin";
-  std::ofstream(entry) << R"(
+    ASSERT_STREQ(SDL_GetCurrentVideoDriver(), "dummy");
+    ASSERT_TRUE(SDL_InitSubSystem(SDL_INIT_JOYSTICK));
+    SDL_VirtualJoystickDesc device{};
+    SDL_INIT_INTERFACE(&device);
+    device.naxes = 1;
+    device.nbuttons = 1;
+    auto deck = SDL_AttachVirtualJoystick(&device);
+    ASSERT_NE(deck, 0u);
+    char guid[33]{};
+    SDL_GUIDToString(SDL_GetJoystickGUIDForID(deck), guid, sizeof guid);
+    settings::Options options;
+    options.pad.guid = guid;
+    options.calibrations[guid].axis = 1;
+    options.pad.buttons[settings::Start] = 1;
+    char dir[] = "/tmp/deck-XXXXXX";
+    ASSERT_TRUE(mkdtemp(dir));
+    std::filesystem::path root = dir;
+    auto data = std::getenv("XDG_DATA_HOME");
+    std::optional<std::string> old;
+    if (data)
+        old = data;
+    setenv("XDG_DATA_HOME", dir, 1);
+    settings::save(root / "settings", options);
+    auto entry = root / "music_select.luaskin";
+    std::ofstream(entry) << R"(
 local row={dst={{x=0,y=0,w=100,h=100}}}
 return {type=5,w=100,h=100,songlist={center=0,liston={row},listoff={row}},
 image={{id="button",act=79,click=2}},text={{id="title",ref=12}},
 destination={{id="title",dst=row.dst},{id="button",op={51},dst=row.dst}}}
 )";
-  Selection skin(entry);
-  std::atomic<SDL_WindowID> id{};
-  auto watch = [](void *p, SDL_Event *event) {
-    if (event->type == SDL_EVENT_WINDOW_SHOWN)
-      *static_cast<std::atomic<SDL_WindowID> *>(p) = event->window.windowID;
-    return true;
-  };
-  ASSERT_TRUE(SDL_AddEventWatch(watch, &id));
-  std::jthread input([&] {
-    // Let the window consume the attachment before the 100 ms initial-state
-    // guard.
-    auto deadline = SDL_GetTicks() + 5000;
-    while ((!id || SDL_HasEvent(SDL_EVENT_JOYSTICK_ADDED)) &&
-           SDL_GetTicks() < deadline)
-      SDL_Delay(5);
-    SDL_Delay(150);
-    SDL_Event event{};
-    event.type = SDL_EVENT_WINDOW_FOCUS_GAINED;
-    event.window.windowID = id;
-    SDL_PushEvent(&event);
-    event = {};
-    event.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
-    event.button.windowID = id;
-    event.button.button = SDL_BUTTON_LEFT;
-    event.button.x = 720;
-    event.button.y = 270;
-    SDL_PushEvent(&event);
-    auto start = [&](bool down) {
-      SDL_Event e{};
-      e.type =
-          down ? SDL_EVENT_JOYSTICK_BUTTON_DOWN : SDL_EVENT_JOYSTICK_BUTTON_UP;
-      e.jbutton.which = deck;
-      SDL_PushEvent(&e);
+    Selection skin(entry);
+    std::atomic<SDL_WindowID> id{};
+    auto watch = [](void *p, SDL_Event *event) {
+        if (event->type == SDL_EVENT_WINDOW_SHOWN)
+            *static_cast<std::atomic<SDL_WindowID> *>(p) =
+                event->window.windowID;
+        return true;
     };
-    auto axis = [&](int value) {
-      SDL_Event e{};
-      e.type = SDL_EVENT_JOYSTICK_AXIS_MOTION;
-      e.jaxis.which = deck;
-      e.jaxis.value = value;
-      SDL_PushEvent(&e);
-    };
-    start(true);
-    for (int n : {0, 600, 0, 600})
-      axis(n);
-    start(false);
-    start(true);
-    axis(1200);
-    axis(1800);
-    start(false);
-    event = {};
-    event.type = SDL_EVENT_KEY_DOWN;
-    event.key.scancode = SDL_SCANCODE_F6;
-    SDL_PushEvent(&event);
-    event = {};
-    event.type = SDL_EVENT_QUIT;
-    SDL_PushEvent(&event);
-  });
-  EXPECT_EQ(run_window(&skin, dir, root / "settings"), 0);
-  input.join();
-  SDL_RemoveEventWatch(watch, &id);
-  EXPECT_EQ(skin.rivalName, "Pulse");
-  EXPECT_EQ(skin.target.rank, ScoreTarget::rival);
-  SDL_DetachVirtualJoystick(deck);
-  if (old)
-    setenv("XDG_DATA_HOME", old->c_str(), 1);
-  else
-    unsetenv("XDG_DATA_HOME");
-  std::filesystem::remove_all(root);
+    ASSERT_TRUE(SDL_AddEventWatch(watch, &id));
+    std::jthread input([&] {
+        // Let the window consume the attachment before the 100 ms initial-state
+        // guard.
+        auto deadline = SDL_GetTicks() + 5000;
+        while ((!id || SDL_HasEvent(SDL_EVENT_JOYSTICK_ADDED)) &&
+               SDL_GetTicks() < deadline)
+            SDL_Delay(5);
+        SDL_Delay(150);
+        SDL_Event event{};
+        event.type = SDL_EVENT_WINDOW_FOCUS_GAINED;
+        event.window.windowID = id;
+        SDL_PushEvent(&event);
+        event = {};
+        event.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+        event.button.windowID = id;
+        event.button.button = SDL_BUTTON_LEFT;
+        event.button.x = 720;
+        event.button.y = 270;
+        SDL_PushEvent(&event);
+        auto start = [&](bool down) {
+            SDL_Event e{};
+            e.type = down ? SDL_EVENT_JOYSTICK_BUTTON_DOWN
+                          : SDL_EVENT_JOYSTICK_BUTTON_UP;
+            e.jbutton.which = deck;
+            SDL_PushEvent(&e);
+        };
+        auto axis = [&](int value) {
+            SDL_Event e{};
+            e.type = SDL_EVENT_JOYSTICK_AXIS_MOTION;
+            e.jaxis.which = deck;
+            e.jaxis.value = value;
+            SDL_PushEvent(&e);
+        };
+        start(true);
+        for (int n : {0, 600, 0, 600})
+            axis(n);
+        start(false);
+        start(true);
+        axis(1200);
+        axis(1800);
+        start(false);
+        event = {};
+        event.type = SDL_EVENT_KEY_DOWN;
+        event.key.scancode = SDL_SCANCODE_F6;
+        SDL_PushEvent(&event);
+        event = {};
+        event.type = SDL_EVENT_QUIT;
+        SDL_PushEvent(&event);
+    });
+    EXPECT_EQ(run_window(&skin, dir, root / "settings"), 0);
+    input.join();
+    SDL_RemoveEventWatch(watch, &id);
+    EXPECT_EQ(skin.rivalName, "Pulse");
+    EXPECT_EQ(skin.target.rank, ScoreTarget::rival);
+    SDL_DetachVirtualJoystick(deck);
+    if (old)
+        setenv("XDG_DATA_HOME", old->c_str(), 1);
+    else
+        unsetenv("XDG_DATA_HOME");
+    std::filesystem::remove_all(root);
 }
 
 TEST_F(Window, DisplayTrial) {
-  using namespace settings;
-  using namespace presentation;
-  std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window(
-      SDL_CreateWindow("Display", 960, 540, 0), SDL_DestroyWindow);
-  ASSERT_TRUE(window);
-  char dir[] = "/tmp/display-XXXXXX";
-  ASSERT_TRUE(mkdtemp(dir));
-  auto file = std::filesystem::path(dir) / "settings";
-  Editor e(file);
-  auto &m = e.screen;
-  m.start(window.get(), e.active.display);
-  ASSERT_TRUE(m.notice.empty()) << m.notice << " " << SDL_GetError();
-  e.press(SDL_SCANCODE_F2);
-  e.selectTab(8);
-  e.press(SDL_SCANCODE_DOWN);
-  e.press(SDL_SCANCODE_RETURN);
-  ASSERT_EQ(e.values().display.mode, Borderless);
-  e.press(SDL_SCANCODE_F10);
-  ASSERT_NE(e.deadline, 0u) << e.status() << " " << SDL_GetError();
-  EXPECT_EQ(m.live.mode, Borderless);
-  EXPECT_FALSE(std::filesystem::exists(file));
-  e.trialShownNs = 100;
-  e.press(SDL_SCANCODE_F10, 99);
-  ASSERT_TRUE(e.open());
-  EXPECT_FALSE(std::filesystem::exists(file));
-  EXPECT_FALSE(e.expire(e.deadline - 1));
-  EXPECT_TRUE(e.expire(e.deadline));
-  EXPECT_EQ(m.live.mode, Windowed);
-  e.press(SDL_SCANCODE_F10);
-  e.press(SDL_SCANCODE_ESCAPE);
-  EXPECT_EQ(m.live.mode, Windowed);
-  EXPECT_TRUE(e.open());
-  e.press(SDL_SCANCODE_F10);
-  e.press(SDL_SCANCODE_F10);
-  EXPECT_FALSE(e.open());
-  auto saved = Editor(file).active.display;
-  EXPECT_EQ(saved.mode, Borderless);
-  play::Stage stage;
-  SDL_Event key{};
-  key.type = SDL_EVENT_KEY_DOWN;
-  key.key.windowID = SDL_GetWindowID(window.get());
-  key.key.scancode = SDL_SCANCODE_RETURN;
-  key.key.mod = SDL_KMOD_ALT;
-  EXPECT_TRUE(m.event(key, false, false, saved));
-  EXPECT_TRUE(m.event(key, true, true, saved));
-  EXPECT_EQ(m.live.mode, Borderless);
-  EXPECT_TRUE(stage.displayEvent(window.get(), &e, key, true));
-  EXPECT_EQ(m.live.mode, Windowed);
-  int width, height;
-  ASSERT_TRUE(SDL_GetWindowSizeInPixels(window.get(), &width, &height));
-  EXPECT_EQ(stage.output.load().x, width);
-  EXPECT_EQ(stage.output.load().y, height);
-  key.key.repeat = true;
-  EXPECT_TRUE(stage.displayEvent(window.get(), &e, key, true));
-  EXPECT_EQ(m.live.mode, Windowed);
-  key.type = SDL_EVENT_KEY_UP;
-  EXPECT_TRUE(stage.displayEvent(window.get(), &e, key, true));
-  m.start(window.get(), saved);
-  EXPECT_EQ(m.live.mode, Borderless);
-  SDL_Event removal{};
-  removal.type = SDL_EVENT_DISPLAY_REMOVED;
-  removal.display.displayID = SDL_GetDisplayForWindow(window.get());
-  EXPECT_TRUE(m.event(removal, true, false, saved));
-  EXPECT_EQ(m.live.mode, Windowed);
-  EXPECT_FALSE(m.notice.empty());
-  EXPECT_EQ(Editor(file).active.display, saved);
-  e.press(SDL_SCANCODE_F2);
-  e.selectTab(8);
-  e.press(SDL_SCANCODE_UP);
-  e.press(SDL_SCANCODE_RETURN);
-  e.press(SDL_SCANCODE_F10);
-  ASSERT_TRUE(e.deadline);
-  ASSERT_EQ(m.live.cap, 30);
-  EXPECT_TRUE(m.event(removal, true, true, saved));
-  e.checkTrial();
-  EXPECT_EQ(e.deadline, 0u);
-  EXPECT_EQ(m.live.cap, saved.cap);
-  e.press(SDL_SCANCODE_ESCAPE);
-  auto bad = saved;
-  bad.cap = 30;
-  bad.sync = false;
-  ASSERT_TRUE(m.apply(bad));
-  bad.monitor = 123;
-  EXPECT_FALSE(m.apply(bad));
-  EXPECT_EQ(m.live.cap, 30);
-  EXPECT_FALSE(m.live.sync);
-  EXPECT_EQ(m.live.mode, Windowed);
-  EXPECT_FALSE(SDL_GetWindowFlags(window.get()) & SDL_WINDOW_FULLSCREEN);
-  bad.monitor = 0;
-  bad.mode = Exclusive;
-  bad.size = {999, 777, 12345};
-  EXPECT_FALSE(m.apply(bad));
-  EXPECT_EQ(m.live.mode, Windowed);
-  ASSERT_FALSE(m.outputs.empty());
-  if (std::string_view(SDL_GetCurrentVideoDriver()) == "x11")
-    ASSERT_FALSE(m.outputs.front().modes.empty());
-  if (!m.outputs.front().modes.empty()) {
-    bad.size = m.outputs.front().modes.front();
-    EXPECT_TRUE(m.apply(bad)) << SDL_GetError();
-    EXPECT_TRUE(m.apply({}));
-  }
-  e.press(SDL_SCANCODE_F2);
-  e.selectTab(8);
-  e.press(SDL_SCANCODE_F10);
-  ASSERT_TRUE(e.deadline);
-  std::filesystem::rename(file, file.string() + ".saved");
-  std::filesystem::create_directory(file);
-  e.press(SDL_SCANCODE_F10);
-  EXPECT_TRUE(e.open());
-  EXPECT_TRUE(e.status().contains("Save failed"));
-  EXPECT_EQ(m.live.mode, Windowed);
-  std::filesystem::remove_all(dir);
+    using namespace settings;
+    using namespace presentation;
+    std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window(
+        SDL_CreateWindow("Display", 960, 540, 0), SDL_DestroyWindow);
+    ASSERT_TRUE(window);
+    char dir[] = "/tmp/display-XXXXXX";
+    ASSERT_TRUE(mkdtemp(dir));
+    auto file = std::filesystem::path(dir) / "settings";
+    Editor e(file);
+    auto &m = e.screen;
+    m.start(window.get(), e.active.display);
+    ASSERT_TRUE(m.notice.empty()) << m.notice << " " << SDL_GetError();
+    e.press(SDL_SCANCODE_F2);
+    e.selectTab(8);
+    e.press(SDL_SCANCODE_DOWN);
+    e.press(SDL_SCANCODE_RETURN);
+    ASSERT_EQ(e.values().display.mode, Borderless);
+    e.press(SDL_SCANCODE_F10);
+    ASSERT_NE(e.deadline, 0u) << e.status() << " " << SDL_GetError();
+    EXPECT_EQ(m.live.mode, Borderless);
+    EXPECT_FALSE(std::filesystem::exists(file));
+    e.trialShownNs = 100;
+    e.press(SDL_SCANCODE_F10, 99);
+    ASSERT_TRUE(e.open());
+    EXPECT_FALSE(std::filesystem::exists(file));
+    EXPECT_FALSE(e.expire(e.deadline - 1));
+    EXPECT_TRUE(e.expire(e.deadline));
+    EXPECT_EQ(m.live.mode, Windowed);
+    e.press(SDL_SCANCODE_F10);
+    e.press(SDL_SCANCODE_ESCAPE);
+    EXPECT_EQ(m.live.mode, Windowed);
+    EXPECT_TRUE(e.open());
+    e.press(SDL_SCANCODE_F10);
+    e.press(SDL_SCANCODE_F10);
+    EXPECT_FALSE(e.open());
+    auto saved = Editor(file).active.display;
+    EXPECT_EQ(saved.mode, Borderless);
+    play::Stage stage;
+    SDL_Event key{};
+    key.type = SDL_EVENT_KEY_DOWN;
+    key.key.windowID = SDL_GetWindowID(window.get());
+    key.key.scancode = SDL_SCANCODE_RETURN;
+    key.key.mod = SDL_KMOD_ALT;
+    EXPECT_TRUE(m.event(key, false, false, saved));
+    EXPECT_TRUE(m.event(key, true, true, saved));
+    EXPECT_EQ(m.live.mode, Borderless);
+    EXPECT_TRUE(stage.displayEvent(window.get(), &e, key, true));
+    EXPECT_EQ(m.live.mode, Windowed);
+    int width, height;
+    ASSERT_TRUE(SDL_GetWindowSizeInPixels(window.get(), &width, &height));
+    EXPECT_EQ(stage.output.load().x, width);
+    EXPECT_EQ(stage.output.load().y, height);
+    key.key.repeat = true;
+    EXPECT_TRUE(stage.displayEvent(window.get(), &e, key, true));
+    EXPECT_EQ(m.live.mode, Windowed);
+    key.type = SDL_EVENT_KEY_UP;
+    EXPECT_TRUE(stage.displayEvent(window.get(), &e, key, true));
+    m.start(window.get(), saved);
+    EXPECT_EQ(m.live.mode, Borderless);
+    SDL_Event removal{};
+    removal.type = SDL_EVENT_DISPLAY_REMOVED;
+    removal.display.displayID = SDL_GetDisplayForWindow(window.get());
+    EXPECT_TRUE(m.event(removal, true, false, saved));
+    EXPECT_EQ(m.live.mode, Windowed);
+    EXPECT_FALSE(m.notice.empty());
+    EXPECT_EQ(Editor(file).active.display, saved);
+    e.press(SDL_SCANCODE_F2);
+    e.selectTab(8);
+    e.press(SDL_SCANCODE_UP);
+    e.press(SDL_SCANCODE_RETURN);
+    e.press(SDL_SCANCODE_F10);
+    ASSERT_TRUE(e.deadline);
+    ASSERT_EQ(m.live.cap, 30);
+    EXPECT_TRUE(m.event(removal, true, true, saved));
+    e.checkTrial();
+    EXPECT_EQ(e.deadline, 0u);
+    EXPECT_EQ(m.live.cap, saved.cap);
+    e.press(SDL_SCANCODE_ESCAPE);
+    auto bad = saved;
+    bad.cap = 30;
+    bad.sync = false;
+    ASSERT_TRUE(m.apply(bad));
+    bad.monitor = 123;
+    EXPECT_FALSE(m.apply(bad));
+    EXPECT_EQ(m.live.cap, 30);
+    EXPECT_FALSE(m.live.sync);
+    EXPECT_EQ(m.live.mode, Windowed);
+    EXPECT_FALSE(SDL_GetWindowFlags(window.get()) & SDL_WINDOW_FULLSCREEN);
+    bad.monitor = 0;
+    bad.mode = Exclusive;
+    bad.size = {999, 777, 12345};
+    EXPECT_FALSE(m.apply(bad));
+    EXPECT_EQ(m.live.mode, Windowed);
+    ASSERT_FALSE(m.outputs.empty());
+    if (std::string_view(SDL_GetCurrentVideoDriver()) == "x11")
+        ASSERT_FALSE(m.outputs.front().modes.empty());
+    if (!m.outputs.front().modes.empty()) {
+        bad.size = m.outputs.front().modes.front();
+        EXPECT_TRUE(m.apply(bad)) << SDL_GetError();
+        EXPECT_TRUE(m.apply({}));
+    }
+    e.press(SDL_SCANCODE_F2);
+    e.selectTab(8);
+    e.press(SDL_SCANCODE_F10);
+    ASSERT_TRUE(e.deadline);
+    std::filesystem::rename(file, file.string() + ".saved");
+    std::filesystem::create_directory(file);
+    e.press(SDL_SCANCODE_F10);
+    EXPECT_TRUE(e.open());
+    EXPECT_TRUE(e.status().contains("Save failed"));
+    EXPECT_EQ(m.live.mode, Windowed);
+    std::filesystem::remove_all(dir);
 }

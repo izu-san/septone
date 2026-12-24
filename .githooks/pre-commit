@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Check staged C++ blobs without changing either the index or the worktree."""
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+VERSION = "23.1.7"
+STYLE = ".clang-format"
+EXTENSIONS = (".cpp", ".cc", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".ipp", ".inl", ".cppm")
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args])
+
+
+def check():
+    changed = set(os.fsdecode(git("diff", "--cached", "--no-renames", "--name-only", "-z")).split("\0"))
+    files = {}
+    for entry in git("ls-files", "--stage", "-z").split(b"\0"):
+        if not entry:
+            continue
+        metadata, name = entry.split(b"\t", 1)
+        mode, oid, stage = metadata.split()
+        path = os.fsdecode(name)
+        if stage != b"0":
+            sys.exit("Resolve index conflicts before checking formatting.")
+        if path.endswith(("/.clang-format", "/_clang-format")) or path == "_clang-format":
+            sys.exit(f"Use only the root {STYLE} configuration: {path}")
+        if mode.startswith(b"100"):
+            files[path] = oid
+
+    if STYLE not in files:
+        sys.exit(f"Missing staged {STYLE}")
+    sources = [path for path in files if path.lower().endswith(EXTENSIONS)
+               and (STYLE in changed or path in changed)]
+    if not sources:
+        return 0
+
+    version = subprocess.check_output(["clang-format", "--version"], text=True)
+    if VERSION not in version.split():
+        sys.exit(f"Expected clang-format {VERSION}, found {version.strip()}")
+
+    failed = False
+    with TemporaryDirectory() as directory:
+        config = Path(directory) / STYLE
+        config.write_bytes(git("cat-file", "blob", files[STYLE]))
+        for path in sources:
+            result = subprocess.run(
+                ["clang-format", f"--style=file:{config}", f"--assume-filename={path}",
+                 "--dry-run", "--Werror", "--ferror-limit=3"],
+                input=git("cat-file", "blob", files[path]),
+            )
+            if result.returncode:
+                failed = True
+                print(f"Formatting failed: {path}", file=sys.stderr)
+    if failed:
+        sys.exit("Run clang-format -i on the affected files, then review and stage your edits.")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(check())
+    except (OSError, subprocess.CalledProcessError) as error:
+        sys.exit(f"Cannot verify C++ formatting: {error}")

@@ -9,6 +9,7 @@
 
 class Selection;
 struct TempoGraph;
+
 namespace settings {
 class Editor;
 using Frame = std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)>;
@@ -19,21 +20,21 @@ Frame render(const Editor &, double scale = 1);
 // Borrows a main-thread window which must outlive the renderer.
 class PreviewRenderer {
 public:
-  explicit PreviewRenderer(SDL_Window *window);
-  // Offscreen target must outlive the renderer.
-  explicit PreviewRenderer(SDL_Surface &target);
-  bool settingsScreen(const settings::Editor &);
-  bool present(const Selection &skin, const history::Lines &lines = {},
-               const std::string &heading = {}, const std::string &footer = {},
-               bool rivals = false);
+    explicit PreviewRenderer(SDL_Window *window);
+    // Offscreen target must outlive the renderer.
+    explicit PreviewRenderer(SDL_Surface &target);
+    bool settingsScreen(const settings::Editor &);
+    bool present(const Selection &skin, const history::Lines &lines = {},
+                 const std::string &heading = {},
+                 const std::string &footer = {}, bool rivals = false);
 
 private:
-  using Texture = std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)>;
-  std::unique_ptr<SDL_Renderer, decltype(&SDL_DestroyRenderer)> renderer;
-  settings::Frame surface{nullptr, SDL_DestroySurface};
-  TextRenderer text;
-  std::shared_ptr<const TempoGraph> tempo;
-  skin::Sheet graph{0u};
-  Texture frame{nullptr, SDL_DestroyTexture};
-  std::unordered_map<std::string, skin::Sheet> sheets;
+    using Texture = std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)>;
+    std::unique_ptr<SDL_Renderer, decltype(&SDL_DestroyRenderer)> renderer;
+    settings::Frame surface{nullptr, SDL_DestroySurface};
+    TextRenderer text;
+    std::shared_ptr<const TempoGraph> tempo;
+    skin::Sheet graph{0u};
+    Texture frame{nullptr, SDL_DestroyTexture};
+    std::unordered_map<std::string, skin::Sheet> sheets;
 };

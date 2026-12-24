@@ -8,4 +8,19 @@ Follow the [native architecture](../native-architecture.md). Keep provisional li
 - Document thread ownership, synchronization, queue capacity, overflow behavior and shutdown order. Publish complete snapshots. Keep input timestamps independent of rendering.
 - Preallocate audio buffers and voices. Keep callback work bounded. Exclude allocation, deallocation, blocking, file access, logging and Lua from the audio callback, including indirect calls and final reference releases.
 - On retry, reject stale commands and frames by generation. Reclaim old resources off the audio thread only after consumers release them.
-- Use project clang-format and clang-tidy settings once available. Keep formatting scoped to the change. Explain necessary suppressions locally.
+- Explain necessary static analysis suppressions locally.
+
+## Local C++ formatting
+
+Use clang-format 23.1.7 (provided locally by the Arch Linux clang package) with the root `.clang-format`. Indent blocks with four spaces. Separate function definitions with a blank line. The formatter also separates other definition blocks such as classes and enums. Keep LLVM continuation alignment. Use blank lines within functions to group related steps during review. Do not reformat unrelated files.
+
+Install the hooks once per clone with Python 3 and Git available. Check `git config --get core.hooksPath` and the active hooks directory first. If you have custom hooks, chain the checks from them instead of replacing them. Otherwise run:
+
+```sh
+git config --local core.hooksPath .githooks
+git hook run pre-commit
+```
+
+After staging, the commit and automatic merge hooks check whole staged C++ files against the staged configuration. A style change checks all tracked C++ files. The checks never rewrite files. Run `clang-format -i -- path/to/file.cpp` on the working copy, review the result and stage only intended edits. Run `python3 tests/format_hook_test.py` to verify the hooks in a temporary repository.
+
+Do not bypass checks. Git can skip hooks during rebases or with `--no-verify`, and branches without executable hooks have no protection. After such a checkout or history rewrite, verify the full tree from the repository root with `git ls-files -z '*.cpp' '*.hpp' | xargs -0 clang-format --dry-run --Werror`. Run the full check when upgrading clang-format too.

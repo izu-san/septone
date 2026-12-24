@@ -9,535 +9,561 @@
 #include <ctime>
 #include <memory>
 #include <sndfile.h>
+
 namespace audio {
 namespace fs = std::filesystem;
+
 int64_t frame(int64_t us) { return std::llround(us * .048); }
+
 namespace {
 std::vector<float> decode(const fs::path &path, PcmBudget &budget) {
-  if (fs::file_size(path) == 0)
-    return {};
-  SF_INFO info{};
-  std::unique_ptr<SNDFILE, decltype(&sf_close)> file(
-      sf_open(path.c_str(), SFM_READ, &info), sf_close);
-  if (!file || info.frames < 0 || info.frames > 1000000000 ||
-      info.channels < 1 || info.channels > 2 || info.samplerate < 8000 ||
-      info.samplerate > 192000)
-    throw std::runtime_error("unsupported audio");
-  // Stream source blocks through linear interpolation during preparation.
-  std::array<float, 8192> block;
-  size_t index = 0, count = 0;
-  auto read = [&]() -> std::optional<std::array<float, 2>> {
-    if (index == count) {
-      count = sf_readf_float(file.get(), block.data(), 4096);
-      index = 0;
-      if (count > 4096 || sf_error(file.get()) != SF_ERR_NO_ERROR)
-        throw std::runtime_error("audio read error");
-      if (!count)
+    if (fs::file_size(path) == 0)
         return {};
-    }
-    size_t i = index++ * info.channels;
-    return std::array{block[i], block[i + info.channels - 1]};
-  };
-  auto a = read();
-  if (!a)
-    return {};
-  if (!info.frames)
-    throw std::runtime_error("invalid audio frame count");
-  uint64_t frames =
-      (info.frames * 48000 + info.samplerate - 1) / info.samplerate;
-  budget.charge(frames);
-  std::vector<float> pcm(frames * 2);
+    SF_INFO info{};
+    std::unique_ptr<SNDFILE, decltype(&sf_close)> file(
+        sf_open(path.c_str(), SFM_READ, &info), sf_close);
+    if (!file || info.frames < 0 || info.frames > 1000000000 ||
+        info.channels < 1 || info.channels > 2 || info.samplerate < 8000 ||
+        info.samplerate > 192000)
+        throw std::runtime_error("unsupported audio");
+    // Stream source blocks through linear interpolation during preparation.
+    std::array<float, 8192> block;
+    size_t index = 0, count = 0;
+    auto read = [&]() -> std::optional<std::array<float, 2>> {
+        if (index == count) {
+            count = sf_readf_float(file.get(), block.data(), 4096);
+            index = 0;
+            if (count > 4096 || sf_error(file.get()) != SF_ERR_NO_ERROR)
+                throw std::runtime_error("audio read error");
+            if (!count)
+                return {};
+        }
+        size_t i = index++ * info.channels;
+        return std::array{block[i], block[i + info.channels - 1]};
+    };
+    auto a = read();
+    if (!a)
+        return {};
+    if (!info.frames)
+        throw std::runtime_error("invalid audio frame count");
+    uint64_t frames =
+        (info.frames * 48000 + info.samplerate - 1) / info.samplerate;
+    budget.charge(frames);
+    std::vector<float> pcm(frames * 2);
 
-  auto b = read();
-  int64_t pos = 0;
-  for (size_t i = 0; i < frames; i++) {
-    auto t = i * int64_t(info.samplerate);
-    while (pos < int64_t(t / 48000)) {
-      // Some compressed streams overestimate their duration. Only a clean
-      // EOF can shorten playback, never synthesize a missing tail.
-      if (!b) {
-        pcm.resize(2 * i);
-        return pcm;
-      }
-      a = b;
-      ++pos;
-      b = read();
+    auto b = read();
+    int64_t pos = 0;
+    for (size_t i = 0; i < frames; i++) {
+        auto t = i * int64_t(info.samplerate);
+        while (pos < int64_t(t / 48000)) {
+            // Some compressed streams overestimate their duration. Only a clean
+            // EOF can shorten playback, never synthesize a missing tail.
+            if (!b) {
+                pcm.resize(2 * i);
+                return pcm;
+            }
+            a = b;
+            ++pos;
+            b = read();
+        }
+        for (int ch = 0; ch < 2; ch++) {
+            float x = std::lerp((*a)[ch], (b ? *b : *a)[ch],
+                                float(t % 48000) / 48000);
+            if (!std::isfinite(x))
+                throw std::runtime_error("nonfinite audio");
+            pcm[2 * i + ch] = std::clamp(x, -1.f, 1.f);
+        }
     }
-    for (int ch = 0; ch < 2; ch++) {
-      float x =
-          std::lerp((*a)[ch], (b ? *b : *a)[ch], float(t % 48000) / 48000);
-      if (!std::isfinite(x))
-        throw std::runtime_error("nonfinite audio");
-      pcm[2 * i + ch] = std::clamp(x, -1.f, 1.f);
-    }
-  }
-  return pcm;
+    return pcm;
 }
 } // namespace
-Song prepare(const bms::Chart &chart, const fs::path &dir) {
-  assets::Resolver resolver{fs::canonical(dir.empty() ? "." : dir), {}};
-  Song s;
-  PcmBudget budget(chart.pulses && sizeof(size_t) >= 8 ? 2560 : 1024);
-  std::map<int, Clip> loaded;
-  auto load = [&](const bms::SoundEvent &e, Group *group) {
-    auto it = chart.wav.find(e.channel);
-    auto label = "channel " + std::to_string(e.channel);
-    if (it != chart.wav.end())
-      label += " " + it->second;
-    try {
-      if (e.offsetUs < 0 || e.offsetUs > 86400000000LL ||
-          (e.durationUs &&
-           (*e.durationUs < 0 || *e.durationUs > 86400000000LL)))
-        throw std::runtime_error("invalid slice");
-      auto [entry, first] = loaded.try_emplace(e.channel);
-      if (first) {
-        if (it == chart.wav.end())
-          s.warnings.push_back(label + " undefined");
-        else if (auto path = resolver.resolve(it->second); !path.empty()) {
-          if (!s.pcm.contains(path))
-            s.pcm.emplace(path, decode(path, budget));
-          entry->second = s.pcm.at(path);
-          if (entry->second.empty())
-            s.warnings.push_back(label + ": empty audio");
-        } else
-          s.warnings.push_back(label + ": missing file");
-      }
 
-      if (e.note) {
-        auto lane = chart.notes.at(*e.note).lane;
-        if (lane < 0 || lane >= 8)
-          throw std::runtime_error("invalid lane");
-        // Preserve silent positions for nearest-edge lookup.
-        group = &s.keys.at(lane + 8 * e.release)[e.timeUs];
-      }
-      Clip clip = entry->second;
-      if (clip.empty())
-        return;
-      auto offset = frame(e.offsetUs);
-      // A bmson continuation can start at EOF. Keep its silent key position.
-      if (chart.pulses && offset > 0 && size_t(offset) >= clip.size() / 2)
-        return;
-      if (offset < 0 || size_t(offset) >= clip.size() / 2)
-        throw std::runtime_error("slice outside audio");
-      clip = clip.subspan(2 * offset);
-      if (e.durationUs)
-        clip =
-            clip.first(std::min(clip.size(), size_t(frame(*e.durationUs)) * 2));
-      if (!group)
-        s.bgm.emplace_back(frame(e.timeUs), clip);
-      else {
-        if (group->size() == 64)
-          throw std::runtime_error("too many layers");
-        group->push_back(clip);
-      }
-    } catch (const PcmError &) {
-      throw;
-    } catch (const std::bad_alloc &) {
-      throw PcmError("Audio allocation failed. Free memory and retry.");
-    } catch (const std::exception &ex) {
-      throw std::runtime_error(label + ": " + ex.what());
+Song prepare(const bms::Chart &chart, const fs::path &dir) {
+    assets::Resolver resolver{fs::canonical(dir.empty() ? "." : dir), {}};
+    Song s;
+    PcmBudget budget(chart.pulses && sizeof(size_t) >= 8 ? 2560 : 1024);
+    std::map<int, Clip> loaded;
+    auto load = [&](const bms::SoundEvent &e, Group *group) {
+        auto it = chart.wav.find(e.channel);
+        auto label = "channel " + std::to_string(e.channel);
+        if (it != chart.wav.end())
+            label += " " + it->second;
+        try {
+            if (e.offsetUs < 0 || e.offsetUs > 86400000000LL ||
+                (e.durationUs &&
+                 (*e.durationUs < 0 || *e.durationUs > 86400000000LL)))
+                throw std::runtime_error("invalid slice");
+            auto [entry, first] = loaded.try_emplace(e.channel);
+            if (first) {
+                if (it == chart.wav.end())
+                    s.warnings.push_back(label + " undefined");
+                else if (auto path = resolver.resolve(it->second);
+                         !path.empty()) {
+                    if (!s.pcm.contains(path))
+                        s.pcm.emplace(path, decode(path, budget));
+                    entry->second = s.pcm.at(path);
+                    if (entry->second.empty())
+                        s.warnings.push_back(label + ": empty audio");
+                } else
+                    s.warnings.push_back(label + ": missing file");
+            }
+
+            if (e.note) {
+                auto lane = chart.notes.at(*e.note).lane;
+                if (lane < 0 || lane >= 8)
+                    throw std::runtime_error("invalid lane");
+                // Preserve silent positions for nearest-edge lookup.
+                group = &s.keys.at(lane + 8 * e.release)[e.timeUs];
+            }
+            Clip clip = entry->second;
+            if (clip.empty())
+                return;
+            auto offset = frame(e.offsetUs);
+            // A bmson continuation can start at EOF. Keep its silent key position.
+            if (chart.pulses && offset > 0 && size_t(offset) >= clip.size() / 2)
+                return;
+            if (offset < 0 || size_t(offset) >= clip.size() / 2)
+                throw std::runtime_error("slice outside audio");
+            clip = clip.subspan(2 * offset);
+            if (e.durationUs)
+                clip = clip.first(
+                    std::min(clip.size(), size_t(frame(*e.durationUs)) * 2));
+            if (!group)
+                s.bgm.emplace_back(frame(e.timeUs), clip);
+            else {
+                if (group->size() == 64)
+                    throw std::runtime_error("too many layers");
+                group->push_back(clip);
+            }
+        } catch (const PcmError &) {
+            throw;
+        } catch (const std::bad_alloc &) {
+            throw PcmError("Audio allocation failed. Free memory and retry.");
+        } catch (const std::exception &ex) {
+            throw std::runtime_error(label + ": " + ex.what());
+        }
+    };
+    for (auto &e : chart.pulses ? chart.pulses->sounds : chart.timed)
+        load(e, nullptr);
+    for (auto &e : chart.events) {
+        if (!e.sound && !chart.wav.contains(0))
+            continue;
+        auto &groups = e.damage ? s.mines : s.hidden;
+        load({0, e.sound, {}, false, e.time, 0, {}},
+             &groups.at(e.lane)[e.time]);
     }
-  };
-  for (auto &e : chart.pulses ? chart.pulses->sounds : chart.timed)
-    load(e, nullptr);
-  for (auto &e : chart.events) {
-    if (!e.sound && !chart.wav.contains(0))
-      continue;
-    auto &groups = e.damage ? s.mines : s.hidden;
-    load({0, e.sound, {}, false, e.time, 0, {}}, &groups.at(e.lane)[e.time]);
-  }
-  return s;
+    return s;
 }
+
 std::array<int, 26> bindings(std::string_view keys) {
-  std::array<int, 26> lanes;
-  lanes.fill(-1);
-  if (keys.size() != 8)
-    throw std::invalid_argument("expected eight letter keys");
-  for (int i = 0; i < 8; i++) {
-    char c = keys[i];
-    if (c < 'a' || c > 'z' || c == 'r' || lanes[c - 'a'] != -1)
-      throw std::invalid_argument(std::string("invalid or duplicate key ") + c);
-    lanes[c - 'a'] = i;
-  }
-  return lanes;
+    std::array<int, 26> lanes;
+    lanes.fill(-1);
+    if (keys.size() != 8)
+        throw std::invalid_argument("expected eight letter keys");
+    for (int i = 0; i < 8; i++) {
+        char c = keys[i];
+        if (c < 'a' || c > 'z' || c == 'r' || lanes[c - 'a'] != -1)
+            throw std::invalid_argument(
+                std::string("invalid or duplicate key ") + c);
+        lanes[c - 'a'] = i;
+    }
+    return lanes;
 }
+
 int64_t origin(int64_t nowUs, int64_t delay, unsigned num, unsigned den,
                int64_t queued, int64_t submitted) {
-  return nowUs + std::llround(delay * 1e6 * num / den +
-                              (queued - submitted) * 1e6 / 48000);
+    return nowUs + std::llround(delay * 1e6 * num / den +
+                                (queued - submitted) * 1e6 / 48000);
 }
+
 static int64_t monotonicUs() {
-  timespec now{};
-  clock_gettime(CLOCK_MONOTONIC, &now);
-  return now.tv_sec * 1000000 + now.tv_nsec / 1000;
+    timespec now{};
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return now.tv_sec * 1000000 + now.tv_nsec / 1000;
 }
 
 void Engine::beginCallback() {
-  if (trace && trace->warming)
-    trace->callback(monotonicUs());
+    if (trace && trace->warming)
+        trace->callback(monotonicUs());
 }
 
 void Engine::beginAttack(int lane, int64_t capture) {
-  pending = 0;
-  if (!trace)
-    return;
-  if (trace->count == trace->capacity) {
-    ++trace->dropped;
-    return;
-  }
-  pending = ++trace->count;
-  trace->events[pending - 1] = {
-      generation(), lane, capture, monotonicUs(), 0, 0, false, stamp};
+    pending = 0;
+    if (!trace)
+        return;
+    if (trace->count == trace->capacity) {
+        ++trace->dropped;
+        return;
+    }
+    pending = ++trace->count;
+    trace->events[pending - 1] = {
+        generation(), lane, capture, monotonicUs(), 0, 0, false, stamp};
 }
 
 void Engine::submit(Command cmd, int64_t selected, int lane) {
-  if (pending && !cmd.mute && trace->events[pending - 1].lane == lane) {
-    cmd.tag = pending;
-    pending = 0;
-    auto &event = trace->events[cmd.tag - 1];
-    event.selected = selected;
-    event.enqueue = monotonicUs();
-  }
-  bool accepted = commands.push(cmd);
-  if (cmd.tag)
-    trace->events[cmd.tag - 1].accepted = accepted;
-  if (!accepted) {
-    lost = true;
-    if (trace)
-      ++trace->rejected;
-  }
+    if (pending && !cmd.mute && trace->events[pending - 1].lane == lane) {
+        cmd.tag = pending;
+        pending = 0;
+        auto &event = trace->events[cmd.tag - 1];
+        event.selected = selected;
+        event.enqueue = monotonicUs();
+    }
+    bool accepted = commands.push(cmd);
+    if (cmd.tag)
+        trace->events[cmd.tag - 1].accepted = accepted;
+    if (!accepted) {
+        lost = true;
+        if (trace)
+            ++trace->rejected;
+    }
 }
 
 void Engine::retry() {
-  endAttack();
-  current.reset();
-  clocks.discard();
-  requestedStep = 4;
-  ++requested;
-  lost = false;
-  previous = std::numeric_limits<int64_t>::min();
+    endAttack();
+    current.reset();
+    clocks.discard();
+    requestedStep = 4;
+    ++requested;
+    lost = false;
+    previous = std::numeric_limits<int64_t>::min();
 }
+
 std::optional<int64_t> Engine::edge(int lane, bool up, int64_t captureUs,
                                     int offsetUs, bool audition) {
-  if (!active())
-    return {};
-  auto us = previous = std::max(previous, captureUs - anchor.load() + offsetUs);
-  if (audition) {
-    if (!up)
-      beginAttack(lane, captureUs);
-    auditionKey(lane, up, us, us);
-    endAttack();
-  }
-  return us;
+    if (!active())
+        return {};
+    auto us = previous =
+        std::max(previous, captureUs - anchor.load() + offsetUs);
+    if (audition) {
+        if (!up)
+            beginAttack(lane, captureUs);
+        auditionKey(lane, up, us, us);
+        endAttack();
+    }
+    return us;
 }
+
 void Engine::auditionKey(int lane, bool up, int64_t scheduled, int64_t time) {
-  const auto &groups = song.keys.at(lane + 8 * up);
-  if (!active() || groups.empty())
-    return;
-  auto it = groups.lower_bound(scheduled);
-  if (it != groups.begin() &&
-      (it == groups.end() ||
-       scheduled - std::prev(it)->first <= it->first - scheduled))
-    --it;
-  if (!it->second.empty())
-    submit({.frame = frame(time), .group = &it->second, .audition = true},
-           it->first, up ? -1 : lane);
+    const auto &groups = song.keys.at(lane + 8 * up);
+    if (!active() || groups.empty())
+        return;
+    auto it = groups.lower_bound(scheduled);
+    if (it != groups.begin() &&
+        (it == groups.end() ||
+         scheduled - std::prev(it)->first <= it->first - scheduled))
+        --it;
+    if (!it->second.empty())
+        submit({.frame = frame(time), .group = &it->second, .audition = true},
+               it->first, up ? -1 : lane);
 }
+
 void Engine::extra(int lane, bool mine, int64_t scheduled, int64_t time) {
-  const auto &groups = (mine ? song.mines : song.hidden).at(lane);
-  auto it = groups.find(scheduled);
-  if (!active() || it == groups.end() || it->second.empty())
-    return;
-  submit({frame(time), &it->second}, scheduled, mine ? -1 : lane);
+    const auto &groups = (mine ? song.mines : song.hidden).at(lane);
+    auto it = groups.find(scheduled);
+    if (!active() || it == groups.end() || it->second.empty())
+        return;
+    submit({frame(time), &it->second}, scheduled, mine ? -1 : lane);
 }
+
 void Engine::endpoint(int lane, bool up, int64_t scheduled, int64_t time,
                       std::optional<bool> mute) {
-  const auto &groups = song.keys.at(lane + 8 * up);
-  auto it = groups.find(scheduled);
-  if (active() && it != groups.end() && !it->second.empty())
-    submit({frame(time), &it->second, mute}, scheduled, up ? -1 : lane);
+    const auto &groups = song.keys.at(lane + 8 * up);
+    auto it = groups.find(scheduled);
+    if (active() && it != groups.end() && !it->second.empty())
+        submit({frame(time), &it->second, mute}, scheduled, up ? -1 : lane);
 }
+
 void Engine::start(Clip clip, const Group *group) {
-  if (clip.empty())
-    return;
-  if (live == voices.size()) {
-    if (trace)
-      ++trace->voiceLoss;
-    overloaded = true;
-  } else
-    voices[live++] = {clip, group};
+    if (clip.empty())
+        return;
+    if (live == voices.size()) {
+        if (trace)
+            ++trace->voiceLoss;
+        overloaded = true;
+    } else
+        voices[live++] = {clip, group};
 }
+
 int64_t Engine::songTime(int64_t now) {
-  if (!automatic)
-    return now - anchor.load();
-  while (auto next = clocks.front()) {
-    if (next->generation != requested.load()) {
-      clocks.pop();
-      continue;
-    }
-    if (current && next->presentation > now)
-      break;
-    current = *next;
-    clocks.pop();
-  }
-  if (!current)
-    return -1;
-  return current->song + (now - current->presentation) * current->step / 4;
-}
-void Engine::mix(std::span<float> stereo, int64_t presentationUs) {
-  // Only the input producer can request retry. It cannot enqueue again
-  // until ready acknowledges the reset, so discard includes all old work.
-  ++block;
-  unsigned gen = requested;
-  bool reset = ready != gen;
-  if (reset) {
-    commands.discard();
-    live = 0;
-    quarters = 0;
-    background = 0;
-    overloaded = false;
-  }
-  int64_t songUs = std::llround(quarters * 1e6 / 192000);
-  if (automatic) {
-    auto rate = requestedStep.load();
-    if (clocks.push({presentationUs, songUs, rate, gen}))
-      step = rate;
-    else
-      overloaded = true;
-  } else
-    anchor = presentationUs - songUs;
-  ready = gen;
-  unsigned bg = 0, inputs = 0;
-  for (size_t i = 0; i < stereo.size(); i += 2, quarters += step) {
-    auto submitted = quarters / 4;
-    while (bg < 256 && background < song.bgm.size() &&
-           song.bgm[background].first <= submitted) {
-      if (trace && song.bgm[background].first < submitted)
-        ++trace->lateBgm;
-      start(song.bgm[background++].second);
-      ++bg;
-    }
-    if (bg == 256 && background < song.bgm.size() &&
-        song.bgm[background].first <= submitted) {
-      overloaded = true;
-      if (trace)
-        ++trace->deferredBgm;
-      ++bg; // Count this block once.
-    }
-    while (inputs < 256) {
-      auto cmd = commands.front();
-      if (!cmd || cmd->frame > submitted)
-        break;
-      if (trace && cmd->frame < submitted)
-        ++(cmd->audition ? trace->lateAudition : trace->lateEndpoint);
-      if (cmd->mute) {
-        for (size_t j = 0; j < live; ++j)
-          if (voices[j].group == cmd->group)
-            voices[j].muted = *cmd->mute;
-      } else {
-        auto before = live;
-        auto consumed = cmd->tag ? monotonicUs() : 0;
-        size_t layers = 0;
-        for (auto clip : *cmd->group) {
-          if (!clip.empty()) {
-            ++layers;
-            start(clip, cmd->group);
-          }
+    if (!automatic)
+        return now - anchor.load();
+    while (auto next = clocks.front()) {
+        if (next->generation != requested.load()) {
+            clocks.pop();
+            continue;
         }
-        if (cmd->tag)
-          trace->mixed[cmd->tag - 1] = {
-              consumed,    presentationUs,
-              i / 2,       stereo.size() / 2,
-              block,       layers && live - before == layers,
-              graphDelayUs};
-      }
-      commands.pop();
-      ++inputs;
+        if (current && next->presentation > now)
+            break;
+        current = *next;
+        clocks.pop();
     }
-    if (trace && i + 2 == stereo.size()) {
-      auto next = commands.front();
-      trace->finishInputBlock(inputs, submitted,
-                              next ? std::optional(next->frame) : std::nullopt);
+    if (!current)
+        return -1;
+    return current->song + (now - current->presentation) * current->step / 4;
+}
+
+void Engine::mix(std::span<float> stereo, int64_t presentationUs) {
+    // Only the input producer can request retry. It cannot enqueue again
+    // until ready acknowledges the reset, so discard includes all old work.
+    ++block;
+    unsigned gen = requested;
+    bool reset = ready != gen;
+    if (reset) {
+        commands.discard();
+        live = 0;
+        quarters = 0;
+        background = 0;
+        overloaded = false;
     }
-    float l = 0, r = 0;
-    for (size_t j = 0; j < live;) {
-      auto &v = voices[j].clip;
-      if (!voices[j].muted) {
-        l += v[0];
-        r += v[1];
-      }
-      auto &phase = voices[j].phase;
-      phase += step;
-      v = v.subspan(std::min(v.size(), size_t(phase / 4) * 2));
-      phase %= 4;
-      if (v.empty())
-        voices[j] = voices[--live];
-      else
-        ++j;
+    int64_t songUs = std::llround(quarters * 1e6 / 192000);
+    if (automatic) {
+        auto rate = requestedStep.load();
+        if (clocks.push({presentationUs, songUs, rate, gen}))
+            step = rate;
+        else
+            overloaded = true;
+    } else
+        anchor = presentationUs - songUs;
+    ready = gen;
+    unsigned bg = 0, inputs = 0;
+    for (size_t i = 0; i < stereo.size(); i += 2, quarters += step) {
+        auto submitted = quarters / 4;
+        while (bg < 256 && background < song.bgm.size() &&
+               song.bgm[background].first <= submitted) {
+            if (trace && song.bgm[background].first < submitted)
+                ++trace->lateBgm;
+            start(song.bgm[background++].second);
+            ++bg;
+        }
+        if (bg == 256 && background < song.bgm.size() &&
+            song.bgm[background].first <= submitted) {
+            overloaded = true;
+            if (trace)
+                ++trace->deferredBgm;
+            ++bg; // Count this block once.
+        }
+        while (inputs < 256) {
+            auto cmd = commands.front();
+            if (!cmd || cmd->frame > submitted)
+                break;
+            if (trace && cmd->frame < submitted)
+                ++(cmd->audition ? trace->lateAudition : trace->lateEndpoint);
+            if (cmd->mute) {
+                for (size_t j = 0; j < live; ++j)
+                    if (voices[j].group == cmd->group)
+                        voices[j].muted = *cmd->mute;
+            } else {
+                auto before = live;
+                auto consumed = cmd->tag ? monotonicUs() : 0;
+                size_t layers = 0;
+                for (auto clip : *cmd->group) {
+                    if (!clip.empty()) {
+                        ++layers;
+                        start(clip, cmd->group);
+                    }
+                }
+                if (cmd->tag)
+                    trace->mixed[cmd->tag - 1] = {
+                        consumed,    presentationUs,
+                        i / 2,       stereo.size() / 2,
+                        block,       layers && live - before == layers,
+                        graphDelayUs};
+            }
+            commands.pop();
+            ++inputs;
+        }
+        if (trace && i + 2 == stereo.size()) {
+            auto next = commands.front();
+            trace->finishInputBlock(inputs, submitted,
+                                    next ? std::optional(next->frame)
+                                         : std::nullopt);
+        }
+        float l = 0, r = 0;
+        for (size_t j = 0; j < live;) {
+            auto &v = voices[j].clip;
+            if (!voices[j].muted) {
+                l += v[0];
+                r += v[1];
+            }
+            auto &phase = voices[j].phase;
+            phase += step;
+            v = v.subspan(std::min(v.size(), size_t(phase / 4) * 2));
+            phase %= 4;
+            if (v.empty())
+                voices[j] = voices[--live];
+            else
+                ++j;
+        }
+        stereo[i] = std::clamp(l, -1.f, 1.f);
+        stereo[i + 1] = std::clamp(r, -1.f, 1.f);
     }
-    stereo[i] = std::clamp(l, -1.f, 1.f);
-    stereo[i + 1] = std::clamp(r, -1.f, 1.f);
-  }
 }
 
 namespace {
 fs::path soundFile(const fs::path &dir, const char *name) {
-  if (!dir.empty())
-    for (auto ext : {".wav", ".flac", ".ogg", ".mp3"}) {
-      auto file = dir / (std::string(name) + ext);
-      std::error_code ec;
-      if (fs::is_regular_file(file, ec))
-        return file;
-    }
-  return {};
+    if (!dir.empty())
+        for (auto ext : {".wav", ".flac", ".ogg", ".mp3"}) {
+            auto file = dir / (std::string(name) + ext);
+            std::error_code ec;
+            if (fs::is_regular_file(file, ec))
+                return file;
+        }
+    return {};
 }
+
 fs::path chooseSet(fs::path root, const char *variable, const char *marker,
                    std::mt19937 &rng) {
-  if (auto value = std::getenv(variable))
-    root = value;
-  std::error_code ec;
-  if (!fs::is_directory(fs::symlink_status(root, ec)))
-    return {};
-  std::vector<fs::path> sets;
-  auto add = [&](const fs::path &dir) {
-    if (!soundFile(dir, marker).empty())
-      sets.push_back(dir);
-  };
-  add(root);
-  for (fs::recursive_directory_iterator
-           it(root, fs::directory_options::skip_permission_denied, ec),
-       end;
-       !ec && it != end; it.increment(ec))
-    if (fs::is_directory(it->symlink_status(ec)))
-      add(it->path());
-  if (sets.empty())
-    return {};
-  return sets[std::uniform_int_distribution<size_t>(0, sets.size() - 1)(rng)];
+    if (auto value = std::getenv(variable))
+        root = value;
+    std::error_code ec;
+    if (!fs::is_directory(fs::symlink_status(root, ec)))
+        return {};
+    std::vector<fs::path> sets;
+    auto add = [&](const fs::path &dir) {
+        if (!soundFile(dir, marker).empty())
+            sets.push_back(dir);
+    };
+    add(root);
+    for (fs::recursive_directory_iterator
+             it(root, fs::directory_options::skip_permission_denied, ec),
+         end;
+         !ec && it != end; it.increment(ec))
+        if (fs::is_directory(it->symlink_status(ec)))
+            add(it->path());
+    if (sets.empty())
+        return {};
+    return sets[std::uniform_int_distribution<size_t>(0, sets.size() - 1)(rng)];
 }
 } // namespace
+
 bool Sounds::load(const fs::path &root, std::mt19937 &rng) {
-  const char *names[Count] = {
-      "",        "select",    "clear",    "fail",    "resultclose",
-      "decide",  "playready", "playstop", "scratch", "f-open",
-      "f-close", "o-open",    "o-close",  "o-change"};
-  auto bgm = chooseSet(root / "Luxe_Flat/bgm", "SEPTONE_BGM", "select", rng);
-  auto fx = chooseSet(root / "Luxe_Flat/sound", "SEPTONE_SOUND", "clear", rng);
-  Sounds fresh;
-  auto loop = std::getenv("SEPTONE_LOOP_RESULT");
-  fresh.loopResult = loop && std::string_view(loop) == "1";
-  if (auto value = std::getenv("SEPTONE_SYSTEM_VOLUME")) {
-    unsigned n;
-    auto [end, error] =
-        std::from_chars(value, value + std::string_view(value).size(), n);
-    if (error == std::errc{} && !*end && n <= 100)
-      fresh.volume = n;
-  }
-  PcmBudget budget(256);
-  for (int i = 1; i < Count; i++) {
-    auto path = soundFile(i == Select || i == Decide ? bgm : fx, names[i]);
-    if (path.empty())
-      path = soundFile("defaultsound", names[i]);
-    if (path.empty())
-      continue;
-    try {
-      auto remaining = budget;
-      fresh.pcm[i] = decode(path, remaining);
-      budget = remaining;
-    } catch (const std::exception &e) {
-      std::fprintf(stderr, "Cannot decode system sound %s: %s\n", names[i],
-                   e.what());
+    const char *names[Count] = {
+        "",        "select",    "clear",    "fail",    "resultclose",
+        "decide",  "playready", "playstop", "scratch", "f-open",
+        "f-close", "o-open",    "o-close",  "o-change"};
+    auto bgm = chooseSet(root / "Luxe_Flat/bgm", "SEPTONE_BGM", "select", rng);
+    auto fx =
+        chooseSet(root / "Luxe_Flat/sound", "SEPTONE_SOUND", "clear", rng);
+    Sounds fresh;
+    auto loop = std::getenv("SEPTONE_LOOP_RESULT");
+    fresh.loopResult = loop && std::string_view(loop) == "1";
+    if (auto value = std::getenv("SEPTONE_SYSTEM_VOLUME")) {
+        unsigned n;
+        auto [end, error] =
+            std::from_chars(value, value + std::string_view(value).size(), n);
+        if (error == std::errc{} && !*end && n <= 100)
+            fresh.volume = n;
     }
-  }
-  replace(fresh, false);
-  return std::ranges::any_of(pcm, [](auto &clip) { return !clip.empty(); });
+    PcmBudget budget(256);
+    for (int i = 1; i < Count; i++) {
+        auto path = soundFile(i == Select || i == Decide ? bgm : fx, names[i]);
+        if (path.empty())
+            path = soundFile("defaultsound", names[i]);
+        if (path.empty())
+            continue;
+        try {
+            auto remaining = budget;
+            fresh.pcm[i] = decode(path, remaining);
+            budget = remaining;
+        } catch (const std::exception &e) {
+            std::fprintf(stderr, "Cannot decode system sound %s: %s\n",
+                         names[i], e.what());
+        }
+    }
+    replace(fresh, false);
+    return std::ranges::any_of(pcm, [](auto &clip) { return !clip.empty(); });
 }
+
 // Called with callbacks excluded. Move buffers only. The caller releases
 // the replaced PCM after unlocking the non-RT PipeWire thread loop.
 void Sounds::replace(Sounds &fresh, bool continuous) noexcept {
-  foreground = {};
-  effects = {};
-  menu.discard();
-  play(Silence);
-  for (unsigned i = 0; i < shots.size(); ++i) {
-    auto &voice = transitions[i];
-    bool pending = shots[i].exchange(false);
-    if (!continuous)
-      voice = {};
-    else if (pending && Decide + i == Stop)
-      voice = {Stop};
-    if (voice.cue != Silence && !voice.tail) {
-      tails[i].swap(pcm[voice.cue]);
-      voice.tail = true;
+    foreground = {};
+    effects = {};
+    menu.discard();
+    play(Silence);
+    for (unsigned i = 0; i < shots.size(); ++i) {
+        auto &voice = transitions[i];
+        bool pending = shots[i].exchange(false);
+        if (!continuous)
+            voice = {};
+        else if (pending && Decide + i == Stop)
+            voice = {Stop};
+        if (voice.cue != Silence && !voice.tail) {
+            tails[i].swap(pcm[voice.cue]);
+            voice.tail = true;
+        }
+        if (voice.cue == Silence)
+            tails[i].swap(fresh.tails[i]);
     }
-    if (voice.cue == Silence)
-      tails[i].swap(fresh.tails[i]);
-  }
-  fresh.pcm.swap(pcm);
-  volume = fresh.volume;
-  loopResult = fresh.loopResult;
+    fresh.pcm.swap(pcm);
+    volume = fresh.volume;
+    loopResult = fresh.loopResult;
 }
+
 void Sounds::play(Sound cue) noexcept {
-  if (cue == Close && pcm[Close].empty())
-    return;
-  if (cue <= Close)
-    requested = ((requested.load() & ~255u) + 256u) | unsigned(cue);
-  else if (cue <= Stop)
-    shots[cue - Decide] = true;
-  else
-    menu.push({requested.load(), cue});
+    if (cue == Close && pcm[Close].empty())
+        return;
+    if (cue <= Close)
+        requested = ((requested.load() & ~255u) + 256u) | unsigned(cue);
+    else if (cue <= Stop)
+        shots[cue - Decide] = true;
+    else
+        menu.push({requested.load(), cue});
 }
+
 void Sounds::mix(std::span<float> out, int64_t) {
-  std::ranges::fill(out, 0.f);
-  // Observe transition starts before sampling the foreground. A Decide
-  // observed here must also see the earlier stop of selection music.
-  for (unsigned i = 0; i < shots.size(); i++)
-    if (shots[i].exchange(false))
-      transitions[i] = {Sound(Decide + i)};
-  auto revision = requested.load();
-  if (current != revision) {
-    current = revision;
-    auto cue = Sound(current & 255);
-    foreground = {
-        cue, 0, cue == Select || (loopResult && (cue == Clear || cue == Fail))};
-  }
-  for (unsigned n = 0; n < 256; n++) {
-    auto event = menu.front();
-    if (!event)
-      break;
-    if (event->revision != current && requested.load() != current)
-      break;
-    if (event->revision == current)
-      for (auto &voice : effects)
-        if (voice.cue == Silence) {
-          voice = {event->cue};
-          break;
-        }
-    menu.pop();
-  }
-  auto render = [&](Voice &voice) {
-    auto &samples = voice.tail ? tails[voice.cue - Decide] : pcm[voice.cue];
-    if (samples.empty()) {
-      voice = {};
-      return;
+    std::ranges::fill(out, 0.f);
+    // Observe transition starts before sampling the foreground. A Decide
+    // observed here must also see the earlier stop of selection music.
+    for (unsigned i = 0; i < shots.size(); i++)
+        if (shots[i].exchange(false))
+            transitions[i] = {Sound(Decide + i)};
+    auto revision = requested.load();
+    if (current != revision) {
+        current = revision;
+        auto cue = Sound(current & 255);
+        foreground = {cue, 0,
+                      cue == Select ||
+                          (loopResult && (cue == Clear || cue == Fail))};
     }
-    for (auto &x : out) {
-      x += samples[voice.offset++];
-      if (voice.offset == samples.size()) {
-        if (!voice.loop) {
-          voice = {};
-          break;
-        }
-        voice.offset = 0;
-      }
+    for (unsigned n = 0; n < 256; n++) {
+        auto event = menu.front();
+        if (!event)
+            break;
+        if (event->revision != current && requested.load() != current)
+            break;
+        if (event->revision == current)
+            for (auto &voice : effects)
+                if (voice.cue == Silence) {
+                    voice = {event->cue};
+                    break;
+                }
+        menu.pop();
     }
-  };
-  render(foreground);
-  for (auto &voice : transitions)
-    render(voice);
-  for (auto &voice : effects)
-    render(voice);
-  float gain = volume * master.load() / 10000.f;
-  for (auto &x : out)
-    x = std::clamp(x * gain, -1.f, 1.f);
+    auto render = [&](Voice &voice) {
+        auto &samples = voice.tail ? tails[voice.cue - Decide] : pcm[voice.cue];
+        if (samples.empty()) {
+            voice = {};
+            return;
+        }
+        for (auto &x : out) {
+            x += samples[voice.offset++];
+            if (voice.offset == samples.size()) {
+                if (!voice.loop) {
+                    voice = {};
+                    break;
+                }
+                voice.offset = 0;
+            }
+        }
+    };
+    render(foreground);
+    for (auto &voice : transitions)
+        render(voice);
+    for (auto &voice : effects)
+        render(voice);
+    float gain = volume * master.load() / 10000.f;
+    for (auto &x : out)
+        x = std::clamp(x * gain, -1.f, 1.f);
 }
 } // namespace audio
