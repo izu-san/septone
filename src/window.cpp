@@ -778,6 +778,7 @@ int run_window(play::ScoreSaves &scores, Selection *skin, const char *root,
                                     }
                                 } catch (const std::exception &ex) {
                                     run.interrupt(ex);
+                                    std::fprintf(stderr, "Course: %s\n", ex.what());
                                     problem = "Course interrupted. Check chart, skin and audio.";
                                 }
 

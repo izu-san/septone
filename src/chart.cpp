@@ -830,7 +830,10 @@ Source source(const std::filesystem::path &path) {
 
     std::ifstream input(path, std::ios::binary);
     if (!input) {
-        throw failure::Error(failure::Kind::Missing, "cannot open chart");
+        std::error_code ec;
+        const bool missing = !std::filesystem::exists(path, ec) && !ec;
+        throw failure::Error(missing ? failure::Kind::Missing : failure::Kind::Preparation,
+                             "cannot open chart");
     }
 
     std::string data;

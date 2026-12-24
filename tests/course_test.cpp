@@ -373,3 +373,16 @@ TEST_F(CourseTest, TypedCausesIgnoreDiagnosticText) {
         check(error, preparation, "Replay unavailable, incompatible or out of sync.");
     }
 }
+
+TEST_F(CourseTest, UnreadableChartIsNotMissing) {
+    auto song = slot("locked.bms");
+    const auto path = root / "locked.bms";
+    fs::permissions(path, fs::perms::none);
+    if (std::ifstream(path)) {
+        GTEST_SKIP() << "Process can read files without permission bits";
+    }
+
+    auto result = course::check(payload(song), 0, 0);
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error(), "Song 1: unreadable or unsupported chart.");
+}
