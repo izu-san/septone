@@ -4,15 +4,17 @@ on:
     branches: [main]
     paths-ignore: ['**.md']
   push:
-    branches: [main, ci/144-cache-linux-dependencies]
-    paths-ignore: ['**.md']
+    branches: [main]
+    paths: [.github/ci/Dockerfile, .github/workflows/linux.yml]
+  schedule:
+    - cron: '17 0 * * 1'
 
 permissions:
   contents: read
 
 jobs:
   linux:
-    name: Septone Linux build and tests
+    name: ${{ github.event_name == 'pull_request' && 'Septone Linux build and tests' || 'Prepare Linux image' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -26,14 +28,21 @@ jobs:
         id: cache
         with:
           path: ~/linux.tar
+          lookup-only: ${{ github.event_name != 'pull_request' }}
           key: linux-${{ runner.arch }}-${{ steps.image.outputs.week }}-${{ hashFiles('.github/ci/Dockerfile') }}
       - name: Prepare build environment
+        if: github.event_name == 'pull_request' || steps.cache.outputs.cache-hit != 'true'
         run: |
-          if ! docker load -i ~/linux.tar; then
+          if [[ ! -f ~/linux.tar ]] || ! docker load -i ~/linux.tar; then
             docker build --pull -t septone-linux - < .github/ci/Dockerfile
             docker save -o ~/linux.tar septone-linux
           fi
-          docker run -d --name linux --network none -v "$PWD:/src" -w /src septone-linux sleep infinity
-      - run: docker exec linux cmake --preset linux
-      - run: docker exec linux cmake --build --preset linux
-      - run: docker exec linux ctest --preset linux
+      - name: Start isolated build container
+        if: github.event_name == 'pull_request'
+        run: docker run -d --name linux --network none -v "$PWD:/src" -w /src septone-linux sleep infinity
+      - if: github.event_name == 'pull_request'
+        run: docker exec linux cmake --preset linux
+      - if: github.event_name == 'pull_request'
+        run: docker exec linux cmake --build --preset linux
+      - if: github.event_name == 'pull_request'
+        run: docker exec linux ctest --preset linux
