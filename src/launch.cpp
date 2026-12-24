@@ -127,6 +127,41 @@ std::string missing(const Paths &paths) {
     return {};
 }
 
+void HeldKeys::reset() {
+    if (std::string_view(SDL_GetCurrentVideoDriver()) != "x11")
+        return;
+    // X11 may report the first repeat after focus as a fresh press.
+    std::unique_ptr<xcb_connection_t, decltype(&xcb_disconnect)> connection(
+        xcb_connect(nullptr, nullptr), xcb_disconnect);
+    auto c = connection.get();
+    std::unique_ptr<xcb_query_keymap_reply_t, decltype(&std::free)> state(
+        xcb_query_keymap_reply(c, xcb_query_keymap(c), nullptr), std::free);
+    if (!state)
+        throw std::runtime_error("Cannot check initial key state");
+    std::copy_n(state->keys, held.size(), held.begin());
+
+    // Input can already be queued by the time the first frame is ready.
+    // Keep releases to clear keys that were down during the snapshot.
+    SDL_PumpEvents();
+    SDL_FlushEvent(SDL_EVENT_KEY_DOWN);
+    SDL_FlushEvent(SDL_EVENT_TEXT_INPUT);
+    suppressText = false;
+}
+
+bool HeldKeys::ignore(const SDL_Event &event) {
+    if (event.type == SDL_EVENT_TEXT_INPUT)
+        return suppressText;
+    if (event.type != SDL_EVENT_KEY_DOWN && event.type != SDL_EVENT_KEY_UP)
+        return false;
+    auto raw = event.key.raw;
+    bool inherited = raw < 256 && (held[raw / 8] & (1 << (raw % 8)));
+    if (event.type == SDL_EVENT_KEY_DOWN)
+        suppressText = inherited;
+    else if (inherited)
+        held[raw / 8] &= ~(1 << (raw % 8));
+    return inherited;
+}
+
 Action Setup::handle(const SDL_Event &e) {
     using enum Action;
     if (e.type == SDL_EVENT_QUIT || e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED)
@@ -156,7 +191,7 @@ Action Setup::handle(const SDL_Event &e) {
         if (armed == SDL_SCANCODE_UNKNOWN || key != armed)
             return Wait;
         armed = SDL_SCANCODE_UNKNOWN;
-        return protectedFile || key == SDL_SCANCODE_F10 ? Once : Submit;
+        return !protection.empty() || key == SDL_SCANCODE_F10 ? Once : Submit;
     }
     switch (key) {
     case SDL_SCANCODE_ESCAPE:
@@ -233,15 +268,13 @@ void Setup::render(SDL_Surface *frame, TextRenderer &font) const {
               y + 51, 17, active ? onFocus : text);
     }
     label(error, 385, 16, warning);
-    if (protectedFile)
-        label(
-            "Cannot read launch.conf. Move it aside and restart to save launch paths.",
-            411, 15, warning);
+    if (!protection.empty())
+        label(protection, 411, 15, warning);
     label(
         "Up / Down   Choose field        Type   Append        Backspace   Erase        Delete   Clear field",
         459, 15, secondary);
     label(
-        protectedFile
+        !protection.empty()
             ? "Enter   Launch once          Esc   Quit"
             : "Enter   Save and launch          F10   Launch once          Esc   Quit",
         504, 17, focus);
@@ -272,7 +305,7 @@ Setup::prepare(const fs::path &file, const Profile &original, bool commit) {
     std::unique_ptr<Selection> skin;
     try {
         skin = std::make_unique<Selection>(paths[0], paths[1]);
-        if (commit && !protectedFile)
+        if (commit && protection.empty())
             save(file, original, paths);
         return skin;
     } catch (const std::exception &e) {
@@ -298,32 +331,13 @@ std::unique_ptr<Selection> configure(Setup &setup, const fs::path &file,
         throw std::runtime_error(SDL_GetError());
     TextRenderer font;
     draw(window.get(), frame.get(), font, setup);
-    // The first X11 repeat of a key held before focus can arrive as a
-    // normal press. Ignore those keycodes until their first release.
-    std::array<uint8_t, 32> held{};
+    HeldKeys keys;
     SDL_Event event;
     while (SDL_WaitEvent(&event)) {
-        if (event.type == SDL_EVENT_WINDOW_FOCUS_GAINED &&
-            std::string_view(SDL_GetCurrentVideoDriver()) == "x11") {
-            std::unique_ptr<xcb_connection_t, decltype(&xcb_disconnect)>
-                connection(xcb_connect(nullptr, nullptr), xcb_disconnect);
-            auto c = connection.get();
-            std::unique_ptr<xcb_query_keymap_reply_t, decltype(&std::free)>
-                state(xcb_query_keymap_reply(c, xcb_query_keymap(c), nullptr),
-                      std::free);
-            if (!state)
-                throw std::runtime_error("Cannot check initial key state");
-            std::copy_n(state->keys, held.size(), held.begin());
-        }
-        if (event.type == SDL_EVENT_KEY_DOWN ||
-            event.type == SDL_EVENT_KEY_UP) {
-            auto raw = event.key.raw;
-            if (raw < 256 && (held[raw / 8] & (1 << (raw % 8)))) {
-                if (event.type == SDL_EVENT_KEY_UP)
-                    held[raw / 8] &= ~(1 << (raw % 8));
-                continue;
-            }
-        }
+        if (event.type == SDL_EVENT_WINDOW_FOCUS_GAINED)
+            keys.reset();
+        if (keys.ignore(event))
+            continue;
         auto action = setup.handle(event);
         if (action == Action::Cancel)
             return {};
@@ -331,6 +345,7 @@ std::unique_ptr<Selection> configure(Setup &setup, const fs::path &file,
             if (auto skin =
                     setup.prepare(file, original, action == Action::Submit))
                 return skin;
+            keys.reset();
         }
         if (event.type == SDL_EVENT_WINDOW_EXPOSED ||
             event.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED ||
@@ -352,7 +367,10 @@ int daily() {
         original = read(file);
     } catch (const std::exception &e) {
         std::fprintf(stderr, "Launch: %s\n", e.what());
-        setup.protectedFile = true;
+        setup.protection =
+            file.empty()
+                ? "Set HOME or XDG_CONFIG_HOME to an absolute path and restart to save."
+                : "Cannot read launch.conf. Move it aside and restart to save launch paths.";
     }
     setup.paths = original ? *original : defaults();
     std::unique_ptr<Selection> skin;

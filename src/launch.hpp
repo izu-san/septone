@@ -24,10 +24,18 @@ void save(const std::filesystem::path &, const Profile &, const Paths &);
 std::string missing(const Paths &);
 enum class Action { Wait, Cancel, Submit, Once };
 
+// Main-thread filter for the transition into a new X11 window.
+struct HeldKeys {
+    std::array<uint8_t, 32> held{};
+    bool suppressText = false;
+    void reset();
+    bool ignore(const SDL_Event &);
+};
+
 struct Setup {
     Paths paths;
     int row = 0;
-    bool protectedFile = false;
+    std::string protection;
     std::string error;
     std::unique_ptr<Selection> prepare(const std::filesystem::path &,
                                        const Profile &, bool commit);

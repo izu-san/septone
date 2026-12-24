@@ -160,7 +160,7 @@ TEST(LaunchInput, FocusAndRecoveryNotice) {
     event.type = SDL_EVENT_KEY_DOWN;
     event.key.scancode = SDL_SCANCODE_DOWN;
     page.handle(event);
-    page.protectedFile = true;
+    page.protection = "Invalid launch.conf";
     page.render(frame.get(), font);
     EXPECT_EQ(count(135, 201, prism::focus), 0);
     EXPECT_GT(count(209, 275, prism::focus), 40000);
@@ -169,4 +169,21 @@ TEST(LaunchInput, FocusAndRecoveryNotice) {
     page.handle(event);
     event.type = SDL_EVENT_KEY_UP;
     EXPECT_EQ(page.handle(event), launch::Action::Once);
+}
+
+TEST(LaunchInput, HeldKeysSuppressRepeatsAndTextUntilRelease) {
+    launch::HeldKeys keys;
+    keys.held[4] = 1 << 4;
+    SDL_Event event{};
+    event.type = SDL_EVENT_KEY_DOWN;
+    event.key.raw = 36;
+    EXPECT_TRUE(keys.ignore(event));
+    event.type = SDL_EVENT_TEXT_INPUT;
+    EXPECT_TRUE(keys.ignore(event));
+    event.type = SDL_EVENT_KEY_UP;
+    EXPECT_TRUE(keys.ignore(event));
+    event.type = SDL_EVENT_KEY_DOWN;
+    EXPECT_FALSE(keys.ignore(event));
+    event.type = SDL_EVENT_TEXT_INPUT;
+    EXPECT_FALSE(keys.ignore(event));
 }
