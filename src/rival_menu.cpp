@@ -179,15 +179,16 @@ void Menu::select(int direction) {
   row.reset();
 }
 void Menu::press(int key, bool reverse) {
-  row.reset();
-  int step = reverse ? -1 : 1;
   if (key == 9) {
     resume();
     if (!writes.pending())
       start(enabled());
+    return;
   }
   if (choice < 0 || rotating())
     return;
+  row.reset();
+  int step = reverse ? -1 : 1;
   if (key == 7) {
     field = editing ? (field + step + 5) % 5 : 0;
     editing = true;

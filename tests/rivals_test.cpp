@@ -405,8 +405,14 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
   single.select(1);
   EXPECT_EQ(wait(single).name, "Nova");
   EXPECT_EQ(skin.rivalName, "ROTATE");
-  single.press(7, false);
-  EXPECT_FALSE(single.editorOpen());
+  const auto preview = single.lines;
+  for (int key : {7, 8}) {
+    single.press(key, false);
+    single.update(skin, {});
+    EXPECT_FALSE(single.editorOpen());
+    EXPECT_TRUE(skin.rival);
+    EXPECT_EQ(single.lines, preview);
+  }
   single.select(1);
   EXPECT_FALSE(single.enabled());
   single.select(-1);
