@@ -18,7 +18,7 @@ struct ScoreRetry : testing::Test {
 
     void TearDown() override { std::filesystem::remove_all(dir); }
 
-    void render(const std::filesystem::path &root) {
+    void render(const std::filesystem::path &root, bool breakSkin = false) {
         Timeline t(bms::parse("#BPM 120\n#00019:01\n", 0, true));
         Stage stage;
         auto &s = stage.state;
@@ -31,29 +31,32 @@ struct ScoreRetry : testing::Test {
         ASSERT_TRUE(s.unsaved);
         std::stop_source stop;
         int frame = 0;
-        stage.draw(stop.get_token(), 0, root, dir, t,
-                   bms::layout(bms::Mode::Normal, 0), 0,
-                   [&](auto pixels, const Selection &skin) {
-                       if (root == dir) {
-                           bool notice = false;
-                           for (int y = 28; y < 48; ++y)
-                               for (int x = 10; x < 180; ++x)
-                                   notice |=
-                                       (pixels[y * 960 + x] & 0xffffff) != 0;
-                           EXPECT_EQ(notice, frame == 0);
-                       }
-                       EXPECT_EQ(skin.visible("whiteBar"), frame == 0);
-                       EXPECT_EQ(skin.visible("best_miss"), frame != 0);
-                       if (++frame == 1) {
-                           std::filesystem::remove(db);
-                           history::save(db, song());
-                           saves.poll(s, 2000);
-                           EXPECT_FALSE(s.unsaved);
-                           s.skin.us += 2000000;
-                       } else
-                           stop.request_stop();
-                   },
-                   {960, 540});
+        stage.draw(
+            stop.get_token(), 0, root, dir, t,
+            bms::layout(bms::Mode::Normal, 0), 0,
+            [&](auto pixels, const Selection &skin) {
+                if (root == dir) {
+                    bool notice = false;
+                    for (int y = 28; y < 48; ++y)
+                        for (int x = 10; x < 180; ++x)
+                            notice |= (pixels[y * 960 + x] & 0xffffff) != 0;
+                    EXPECT_EQ(notice, frame == 0);
+                }
+                EXPECT_EQ(skin.visible("whiteBar"), frame == 0 || breakSkin);
+                EXPECT_EQ(skin.visible("best_miss"), frame != 0 && !breakSkin);
+                if (++frame == 1) {
+                    if (breakSkin)
+                        std::filesystem::remove(
+                            root / "WMII_FHD/result/result.luaskin");
+                    std::filesystem::remove(db);
+                    history::save(db, song());
+                    saves.poll(s, 2000);
+                    EXPECT_FALSE(s.unsaved);
+                    s.skin.us += 2000000;
+                } else
+                    stop.request_stop();
+            },
+            {960, 540});
         EXPECT_FALSE(stage.failed);
         EXPECT_EQ(frame, 2);
     }
@@ -75,6 +78,8 @@ local id=state.number(176)<0 and "whiteBar" or "best_miss"
 return {w=1920,h=1080,destination={{id=id,dst={{x=0,y=0,w=1,h=1}}}}}
 )";
     render(root);
+    std::filesystem::remove(db);
+    render(root, true);
 }
 
 TEST_F(ScoreRetry, LocalResult) {

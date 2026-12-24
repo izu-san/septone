@@ -304,6 +304,7 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
         auto passed = t.notes.begin();
         std::array<const scoring::Note *, 8> holds{};
         using Clock = std::chrono::steady_clock;
+        bool comparisonUnavailable = false;
         SwapGuard swaps;
         const auto epoch = Clock::now();
         while (!stop.stop_requested()) {
@@ -315,7 +316,14 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
             }
             // Some Result skins choose destinations from prior scores at load.
             if (initial == Screen::Result && start.unsaved && !s.unsaved) {
-                loaded = load(s.scores);
+                try {
+                    loaded = load(s.scores);
+                } catch (const std::exception &error) {
+                    comparisonUnavailable = true;
+                    std::fprintf(stderr,
+                                 "Cannot refresh Result comparisons: %s\n",
+                                 error.what());
+                }
                 start.unsaved = false;
             }
             auto &skin = *loaded;
@@ -359,7 +367,7 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
             if (s.mode < 4)
                 for (int i = 0; i < 7; ++i)
                     frame.layout[mapping[i]] = i + 1;
-            frame.unsaved = s.unsaved;
+            frame.unsaved = s.unsaved || comparisonUnavailable;
             frame.adjusting = s.adjusting;
             // Skin properties are sampled before the lane renderer advances.
             frame.bpm = laneBpm;
