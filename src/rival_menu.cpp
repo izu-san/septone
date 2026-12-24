@@ -173,21 +173,22 @@ bool Menu::overlay(std::string &title, history::Lines &body) const {
 void Menu::select(int direction) {
   if (!generation)
     return;
-  int count = int(active.bots.size()) + 1;
+  int count = int(active.bots.size()) + 2;
   choice = (choice + 1 + direction + count) % count - 1;
   editing = false;
   row.reset();
 }
 void Menu::press(int key, bool reverse) {
-  row.reset();
-  int step = reverse ? -1 : 1;
   if (key == 9) {
     resume();
     if (!writes.pending())
       start(enabled());
-  }
-  if (choice < 0)
     return;
+  }
+  if (choice < 0 || rotating())
+    return;
+  row.reset();
+  int step = reverse ? -1 : 1;
   if (key == 7) {
     field = editing ? (field + step + 5) % 5 : 0;
     editing = true;
@@ -208,17 +209,19 @@ void Menu::press(int key, bool reverse) {
     value = std::clamp(value + step, -100., 100.);
   }
 }
-std::optional<history::Match> Menu::confirm(ScoreTarget target,
-                                            const std::string &id,
-                                            const bms::Chart &chart,
-                                            const settings::LaneView &v) const {
+std::vector<history::Match> Menu::confirm(ScoreTarget target,
+                                          const std::string &id,
+                                          const bms::Chart &chart,
+                                          const settings::LaneView &v) const {
   if (choice < 0 || target.rank != ScoreTarget::rival)
     return {};
   if (!generation)
     throw std::runtime_error("Rivals unavailable");
   if (play::Timeline(chart, v.assist).assisted(v.mode, v.assist))
     return {};
-  return generation->match(id, chart, choice, v.gauge, v.shift, v.bottom);
+  if (rotating())
+    return generation->rotation(id, chart, v.gauge, v.shift, v.bottom);
+  return {generation->match(id, chart, choice, v.gauge, v.shift, v.bottom)};
 }
 Menu::Comparison Menu::compare(std::shared_ptr<const Generation> generation,
                                fs::path database, ConfirmedChart row,
@@ -247,6 +250,12 @@ Menu::Comparison Menu::compare(std::shared_ptr<const Generation> generation,
     rules.count(chart.notes);
     auto estimate =
         generation->targets(hash, chart, v.gauge, v.shift, v.bottom);
+    if (choice == int(estimate.targets.size())) {
+      auto lowest = std::ranges::min_element(estimate.targets, {}, &Target::ex);
+      if (lowest == estimate.targets.end())
+        return data;
+      choice = int(lowest - estimate.targets.begin());
+    }
     data.match = generation->freeze(chart, choice, estimate);
     data.targets = estimate.label();
     auto best = history::bestFor(
@@ -265,7 +274,9 @@ Menu::Comparison Menu::compare(std::shared_ptr<const Generation> generation,
 void Menu::update(Selection &skin, const settings::LaneView &v) {
   poll();
   skin.rivalsAvailable = bool(generation);
-  skin.rivalName = enabled() ? active.bots[choice].name : "";
+  skin.rivalName = rotating()  ? "ROTATE"
+                   : enabled() ? active.bots[choice].name
+                               : "";
   if (!enabled() && skin.target.rank == ScoreTarget::rival)
     skin.target = {};
   auto &highlight = skin.highlighted();
@@ -279,15 +290,17 @@ void Menu::update(Selection &skin, const settings::LaneView &v) {
     lines = {};
     heading.clear();
     if (enabled()) {
-      auto &b = draft.bots[choice];
-      constexpr const char *labels[] = {"Name", "Base", "Scratch", "LN",
-                                        "Fallback"};
-      heading =
-          "F7 Field   F8 Change   Shift Reverse   F9 Save all   Esc Close";
-      lines[0] = std::format(
-          "{}   Base {:+}   Scratch {:+}   LN {:+}   Fallback {}%   > {}{}",
-          b.name, b.base, b.scratch, b.ln, draft.fallback, labels[field],
-          draft == active ? "" : " (pending)");
+      if (!rotating()) {
+        auto &b = draft.bots[choice];
+        constexpr const char *labels[] = {"Name", "Base", "Scratch", "LN",
+                                          "Fallback"};
+        heading =
+            "F7 Field   F8 Change   Shift Reverse   F9 Save all   Esc Close";
+        lines[0] = std::format(
+            "{}   Base {:+}   Scratch {:+}   LN {:+}   Fallback {}%   > {}{}",
+            b.name, b.base, b.scratch, b.ln, draft.fallback, labels[field],
+            draft == active ? "" : " (pending)");
+      }
       lines[1] = row ? "Reading chart..." : "Select a chart";
       lines[3] = worker.valid() ? "Loading rivals... F9 after scan." : warning;
       requested = row.has_value();

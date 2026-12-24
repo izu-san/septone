@@ -132,12 +132,12 @@ StringPropertyFactory,BooleanPropertyFactory}. The local catalog excludes IR.
   activates the skin's rival tint. NEXT RANK takes the first higher threshold
   starting at 15/27, capped at MAX. Use pre-play competitive best or zero
   if unavailable. Keep the rank and best through retries and scale to the
-  resolved maximum. Only the rival entry starts a fixed match.
+  resolved maximum. Only the rival entry starts a match.
   Courses, autoplay and replay retain MAX. Assisted singles keep ordinary
   goals and fall back to MAX for a rival goal.
 - In default_rivaldata the original click=2 image sends action 79 through
   preview.lua and Selection::click. Left steps back and right advances.
-  Menu owns Off and the published slots in file order (one to three, default
+  Menu owns Off, Rotate and the published slots in file order (one to three, default
   three). Each slot can generate a provisional score. No selector before
   publication. Off removes the rival pace and resets it to MAX if active.
   Changing slots while targeting a rival changes that target immediately.
@@ -202,3 +202,39 @@ at target ±1 and target with both Normal and Failed lamps. Visible digits
 were −0001, +0000 and +0001 in both scenes. These simulated scores
 test presentation independently of settlement. Names are restricted to
 the editor's fixed list.
+
+## RIVAL ROTATE (#118)
+
+Supersede the old F6 proposal with #133's original action 79. Cycle Off,
+each published slot, then Rotate in either direction. Show ROTATE as
+the selected comparison (RIVAL ROTATE in the pace list). Keep F7/F8
+for fixed slots and F9 for refresh. No added controls or overlays.
+Use the #133 and #134 inventory, timing and dispatch above.
+Preview the lowest target and best gap. Only confirming the rival pace
+starts a match. Freeze every slot in the active generation at confirmation,
+even if the preview was older. Keep fixed exclusions and ordinary
+branching for an empty lineup. Sort stably by final EX, preserving file
+order on ties. One entry behaves like a fixed match.
+
+Publish the first entry before play on every attempt. After each judgment
+skip targets strictly below cumulative player EX while another remains. Keep equality
+and the last entry. Feed name, final target, uniform pace and signed
+gap from one snapshot into the existing graph. Advance before settlement
+even on exit, settle before resetting on retry. Save only the final active
+opponent under existing rules, including for Result and last match.
+Verify boundaries, jumps, retry and reload in deterministic tests and
+check original selection, play and Result fields through transitions.
+
+Rotate counts as comparing for 624/625. Selecting it closes the editor
+and preserves drafts. F7 and F8 do nothing there. F9 saves all drafts
+as for a selected slot. Slot count is fixed until restart. An empty
+lineup uses MAX without a match, notice or write. Keep the selection on
+return. Persist the entire active snapshot including generation parameters.
+Use the existing last-match query and fixed-slot editor to inspect it.
+
+In LocalPlayback with the original skins, click through to Rotate with
+rival pace selected. Check the hidden panel at opening and the label
+after 400 ms. In the #134 probe, change the snapshot from first to last
+at 1450 or 2100 ms. Check text, scores, gap and graphs together at
+1280×720 and 2560×1440. Check zero and one entry, equal targets,
+multiple advances and a beaten final entry separately with simulated input.

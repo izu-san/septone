@@ -31,6 +31,8 @@ class Menu {
   Config building;
   bool saving{};
   int choice = -1, field{};
+  // Slot count is fixed for the lifetime of the menu.
+  bool rotating() const { return choice == int(active.bots.size()); }
   bool editing = false, invalidFile = false;
   std::optional<ConfirmedChart> row;
   settings::LaneView view;
@@ -52,8 +54,8 @@ public:
   void update(Selection &, const settings::LaneView &);
   bool enabled() const { return choice >= 0; }
   void resume();
-  std::optional<history::Match> confirm(ScoreTarget, const std::string &,
-                                        const bms::Chart &,
-                                        const settings::LaneView &) const;
+  std::vector<history::Match> confirm(ScoreTarget, const std::string &,
+                                      const bms::Chart &,
+                                      const settings::LaneView &) const;
 };
 } // namespace rivals

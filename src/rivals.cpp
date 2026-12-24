@@ -126,6 +126,16 @@ Estimate Generation::targets(const std::string &hash, const bms::Chart &chart,
 }
 } // namespace rivals
 
+std::vector<history::Match>
+rivals::Generation::rotation(const std::string &id, const bms::Chart &chart,
+                             int gauge, int shift, int bottom) const {
+  auto estimate = targets(id, chart, gauge, shift, bottom);
+  std::vector<history::Match> lineup;
+  for (size_t i = 0; i < bots.size(); ++i)
+    lineup.push_back(freeze(chart, i, estimate));
+  std::ranges::stable_sort(lineup, {}, &history::Match::target);
+  return lineup;
+}
 history::Match rivals::Generation::match(const std::string &id,
                                          const bms::Chart &chart, size_t index,
                                          int gauge, int shift,

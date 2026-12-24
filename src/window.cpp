@@ -616,21 +616,20 @@ int run_window(Selection *skin, const char *root,
                 slot = records.selectedReplay(
                     replay::slots(history::database().parent_path(), id));
               }
-              std::optional<history::Match> match;
+              std::vector<history::Match> lineup;
               if (opponents && skin->target.rank == ScoreTarget::rival &&
                   confirmation != Key5 && slot < 0 && confirmation != Key7) {
                 problem = "Rivals unavailable. F9 refresh or choose MAX.";
-                match = opponents->confirm(skin->target, id,
-                                           source.decode(0, true), view);
+                lineup = opponents->confirm(skin->target, id,
+                                            source.decode(0, true), view);
               }
               problem.clear();
               sounds.play(audio::Silence);
               if (play::run(window.get(), row.path, root, source, id,
                             editor.active, returnedAt, &editor, confirmation,
                             joystick, skin->tableLabel(),
-                            output ? &sounds : nullptr, slot, nullptr,
-                            match ? &*match : nullptr,
-                            match ? &opponents->writes : nullptr,
+                            output ? &sounds : nullptr, slot, nullptr, lineup,
+                            lineup.empty() ? nullptr : &opponents->writes,
                             skin->target) == play::Destination::Quit)
                 return 0;
             }

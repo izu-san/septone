@@ -347,12 +347,24 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
   auto frozen = wait(menu);
   EXPECT_EQ(frozen.target, 142);
   auto chartData = bms::source(root / "Main.bms").decode(0, true);
-  EXPECT_FALSE(menu.confirm({}, id, chartData, {}));
+  EXPECT_TRUE(menu.confirm({}, id, chartData, {}).empty());
   ScoreTarget selected{ScoreTarget::rival};
-  EXPECT_FALSE(menu.confirm(selected, id, chartData, {.assist = 1}));
+  EXPECT_TRUE(menu.confirm(selected, id, chartData, {.assist = 1}).empty());
   auto confirmed = menu.confirm(selected, id, chartData, {});
-  ASSERT_TRUE(confirmed);
-  EXPECT_EQ(confirmed->target, frozen.target);
+  ASSERT_EQ(confirmed.size(), 1);
+  EXPECT_EQ(confirmed.front().target, frozen.target);
+  menu.select(-1);
+  menu.select(-1);
+  EXPECT_EQ(wait(menu).target, frozen.target);
+  EXPECT_EQ(skin.rivalName, "ROTATE");
+  auto rotation = menu.confirm(selected, id, chartData, {});
+  ASSERT_EQ(rotation.size(), 3);
+  EXPECT_TRUE(menu.confirm({}, id, chartData, {}).empty());
+  EXPECT_TRUE(menu.confirm(selected, id, chartData, {.assist = 1}).empty());
+  menu.select(1);
+  EXPECT_FALSE(menu.enabled());
+  menu.select(1);
+  menu.press(7, false);
   menu.press(8, false);
   menu.dismiss();
   menu.select(1);
@@ -371,8 +383,9 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
   EXPECT_TRUE(menu.lines[0].contains("(pending)"));
   EXPECT_EQ(changed.name, "Nova");
   EXPECT_EQ(changed.target, 162);
-  EXPECT_EQ(confirmed->target, 142);
-  EXPECT_EQ(confirmed->name, "Pulse");
+  EXPECT_EQ(confirmed.front().target, 142);
+  EXPECT_EQ(confirmed.front().name, "Pulse");
+  EXPECT_EQ(rotation.front().target, 142);
   auto r = history::finish(id, 0, 0, bms::layout(bms::Mode::Normal, 0), false,
                            {}, normal);
   history::saveMatch(path, r, frozen);
@@ -389,6 +402,17 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
   Menu single(path, table);
   choose(single);
   EXPECT_EQ(wait(single).name, "Nova");
+  single.select(1);
+  EXPECT_EQ(wait(single).name, "Nova");
+  EXPECT_EQ(skin.rivalName, "ROTATE");
+  const auto preview = single.lines;
+  for (int key : {7, 8}) {
+    single.press(key, false);
+    single.update(skin, {});
+    EXPECT_FALSE(single.editorOpen());
+    EXPECT_TRUE(skin.rival);
+    EXPECT_EQ(single.lines, preview);
+  }
   single.select(1);
   EXPECT_FALSE(single.enabled());
   single.select(-1);
@@ -434,4 +458,23 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
   restart.select(1);
   EXPECT_EQ(wait(restart).name, "Nova");
   EXPECT_TRUE(restart.lines[3].contains("Pulse 142 EX"));
+}
+
+TEST_F(Rivals, StableRotation) {
+  heads(5);
+  EXPECT_TRUE(Generation(path, {}, 50, {}).rotation("a", chart).empty());
+  auto one = Generation(path, {}, 50, {{"Only"}}).rotation("a", chart);
+  ASSERT_EQ(one.size(), 1);
+  EXPECT_EQ(one.front().target, 5);
+  Generation generation(path, {}, 50,
+                        {{"High", 20}, {"First", 1}, {"Second", -1}});
+  auto frozen = generation.rotation("a", chart);
+  ASSERT_EQ(frozen.size(), 3);
+  EXPECT_EQ(frozen[0].name, "First");
+  EXPECT_EQ(frozen[1].name, "Second");
+  EXPECT_EQ(frozen[2].name, "High");
+  EXPECT_EQ(frozen[0].target, 5);
+  EXPECT_EQ(frozen[1].target, 5);
+  EXPECT_EQ(frozen[2].target, 7);
+  EXPECT_EQ(frozen[0].parameters, generation.match("a", chart, 1).parameters);
 }

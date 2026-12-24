@@ -4,6 +4,7 @@
 #include "score_target.hpp"
 #include "scoring.hpp"
 #include <random>
+#include <span>
 #include <stdexcept>
 namespace history {
 struct Match;
@@ -91,6 +92,6 @@ Destination run(SDL_Window *selection, const std::filesystem::path &,
                 int confirmation = -1, bool pad = false,
                 std::string tableLabel = {}, audio::Sounds *sounds = nullptr,
                 int slot = -1, course::Run *run = nullptr,
-                const history::Match *match = nullptr,
+                std::span<const history::Match> lineup = {},
                 history::Matches *writes = nullptr, ScoreTarget target = {});
 } // namespace play

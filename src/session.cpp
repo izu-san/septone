@@ -415,6 +415,7 @@ void Attempt::tick(int64_t nowUs) {
   while (seen < judge.settled()) {
     view.last = result.trace[seen++];
     view.observe(*view.last, timeline);
+    advanceRival(view.last->ex);
     auto &v = view.options.view;
     auto offset = view.last->offset;
     if (v.autoTiming && view.last->grade <= scoring::Grade::Good &&
@@ -486,11 +487,25 @@ void Attempt::tick(int64_t nowUs) {
     view.lamp = result.lamp;
   }
 }
+void Attempt::startMatch(std::span<const history::Match> lineup) {
+  remaining = lineup;
+  view.rival.reset();
+  if (!remaining.empty())
+    view.rival = remaining.front();
+}
+void Attempt::advanceRival(int ex) {
+  while (remaining.size() > 1 && ex > remaining.front().target) {
+    remaining = remaining.subspan(1);
+    view.rival = remaining.front();
+  }
+}
 void Attempt::settleMatch(history::Matches &writes, const fs::path &path,
                           const history::Record &record, bool reachedResult) {
   if (settled || !view.rival || !view.skin.playing() || timeline.autoplay ||
       playback || timeline.assisted(view.mode, view.options.view.assist))
     return;
+  // An exit can precede the next display tick.
+  advanceRival(record.ex);
   view.rival->early = !reachedResult || result().stopped;
   writes.submit(path, record, *view.rival);
   view.matchPending = writes.pending();
@@ -654,7 +669,8 @@ Destination run(SDL_Window *selection, const fs::path &path,
                 const std::string &chartId, const settings::Options &options,
                 uint64_t returnedAt, settings::Editor *editor, int confirmation,
                 bool pad, std::string tableLabel, audio::Sounds *sounds,
-                int slot, course::Run *run, const history::Match *match,
+                int slot, course::Run *run,
+                std::span<const history::Match> lineup,
                 history::Matches *writes, ScoreTarget target) {
   std::optional<replay::Data> saved, candidate;
   if (run && (slot >= 0 || confirmation == settings::Key5 ||
@@ -665,8 +681,7 @@ Destination run(SDL_Window *selection, const fs::path &path,
   bool playback = false;
   const bool autoplay = confirmation == settings::Key5;
   auto freshSeed = std::random_device{}();
-  if (run || saved || autoplay || !writes)
-    match = nullptr;
+  bool match = !lineup.empty() && !run && !saved && !autoplay && writes;
   uint32_t seed = run || match ? 0 : saved ? saved->branch : freshSeed;
   std::seed_seq lanes{freshSeed, 0x4c414e45u};
   std::mt19937 rng(lanes);
@@ -770,10 +785,11 @@ Destination run(SDL_Window *selection, const fs::path &path,
       next.skin = {.restarted = generation > 0, .autoplay = autoplay};
     next.skin.playback = playback;
     if (assisted)
-      match = nullptr;
-    if (match && next.screen != Screen::Result)
-      next.rival = *match;
-    s = stage.state = next;
+      match = false;
+    s = next;
+    if (next.screen != Screen::Result)
+      attempt.startMatch(match ? lineup : std::span<const history::Match>{});
+    stage.state = s;
     auto &engine = attempt.engine;
     std::optional<audio::Device> device;
     bool recorded = false;
