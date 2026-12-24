@@ -180,6 +180,13 @@ Action Setup::handle(const SDL_Event &e) {
     }
     if (!focused)
         return Wait;
+    if (library) {
+        if (library->handle(e)) {
+            library.reset();
+            error = missing(paths);
+        }
+        return Wait;
+    }
     auto &value = paths[row];
     if (e.type == SDL_EVENT_TEXT_INPUT) {
         auto next = value + e.text.text;
@@ -201,6 +208,10 @@ Action Setup::handle(const SDL_Event &e) {
         return !protection.empty() || key == SDL_SCANCODE_F10 ? Once : Submit;
     }
     switch (key) {
+    case SDL_SCANCODE_F6:
+        armed = SDL_SCANCODE_UNKNOWN;
+        library.emplace(paths[1]);
+        break;
     case SDL_SCANCODE_ESCAPE:
         return Cancel;
     case SDL_SCANCODE_RETURN:
@@ -253,6 +264,60 @@ void Setup::render(SDL_Surface *frame, TextRenderer &font) const {
                    .filter = true},
                   target);
     };
+    if (library) {
+        auto &lib = *library;
+        label(lib.dirty ? "Library   /   Unsaved changes" : "Library", 51, 28,
+              text);
+        label(
+            "Private library directory only. Built-in tables stay first. Delete removes registrations only.",
+            84, 15, secondary);
+        int total = int(lib.roots.size() + lib.tables.size());
+        int first = std::max(0, lib.row - 4);
+        for (int i = first; i < std::min(first + 5, total); ++i) {
+            int y = 102 + 40 * (i - first);
+            bool active = i == lib.row;
+            SDL_Rect box{38, y, 884, 38};
+            SDL_FillSurfaceRect(frame, &box, active ? focus : panel);
+            bool folder = i < int(lib.roots.size());
+            auto &value =
+                folder ? lib.roots[i] : lib.tables[i - lib.roots.size()];
+            label(std::string(active ? "> " : "") +
+                      (folder ? "Folder    " : "Table    ") + value,
+                  y + 25, 16, active ? onFocus : text);
+        }
+        if (!total && lib.ready)
+            label("Add a song folder or refresh the built-in tables.", 155, 17,
+                  text);
+        if (lib.editing) {
+            auto tail = lib.input.c_str() + lib.input.size();
+            for (int i = 0; i < 60 && tail != lib.input.c_str(); ++i)
+                SDL_StepBackUTF8(lib.input.c_str(), &tail);
+            label(std::string(lib.editing == SDL_SCANCODE_F1
+                                  ? "Absolute folder    "
+                                  : "HTTPS header JSON URL    ") +
+                      tail + "_",
+                  343, 16, focus);
+        } else
+            label(
+                "Up / Down   Select      Left / Right   Move table      Delete   Unregister",
+                343, 15, secondary);
+        label(lib.status, 386, 16, lib.warning ? warning : text);
+        if (lib.busy())
+            label("Working...   Close window to stop", 480, 16, secondary);
+        else if (lib.editing)
+            label(
+                "Type or Ctrl+V   Paste      Backspace   Erase      Enter   Add      Esc   Cancel",
+                480, 16, text);
+        else {
+            label(
+                "F1   Add folder      F2   Add table      Esc   Back and discard unsaved changes",
+                449, 16, text);
+            label(
+                "F5   Apply and rescan offline      F10   Apply and refresh online",
+                499, 17, focus);
+        }
+        return;
+    }
     label("Set up Septone", 55, 28, text);
     label("Choose trusted local files. Skins run scripts. Use absolute paths.",
           89, 16, secondary);
@@ -282,8 +347,8 @@ void Setup::render(SDL_Surface *frame, TextRenderer &font) const {
         459, 15, secondary);
     label(
         !protection.empty()
-            ? "Enter   Launch once          Esc   Quit"
-            : "Enter   Save and launch          F10   Launch once          Esc   Quit",
+            ? "F6   Library       Enter   Launch once          Esc   Quit"
+            : "F6   Library       Enter   Save and launch          F10   Launch once          Esc   Quit",
         504, 17, focus);
 }
 
@@ -327,7 +392,7 @@ Setup::prepare(const fs::path &file, const Profile &original, bool commit) {
 
 namespace {
 std::unique_ptr<Selection> configure(Setup &setup, const fs::path &file,
-                                     const Profile &original) {
+                                     Profile &original) {
     std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window(
         SDL_CreateWindow("Septone setup", 960, 540, SDL_WINDOW_RESIZABLE),
         SDL_DestroyWindow);
@@ -340,7 +405,16 @@ std::unique_ptr<Selection> configure(Setup &setup, const fs::path &file,
     draw(window.get(), frame.get(), font, setup);
     HeldKeys keys;
     SDL_Event event;
-    while (SDL_WaitEvent(&event)) {
+    for (;;) {
+        if (setup.library && setup.library->busy()) {
+            auto status = setup.library->status;
+            setup.library->poll();
+            if (!setup.library->busy() || setup.library->status != status)
+                draw(window.get(), frame.get(), font, setup);
+            if (!SDL_WaitEventTimeout(&event, 50))
+                continue;
+        } else if (!SDL_WaitEvent(&event))
+            break;
         if (event.type == SDL_EVENT_WINDOW_FOCUS_GAINED)
             keys.reset();
         if (keys.ignore(event))
@@ -350,8 +424,11 @@ std::unique_ptr<Selection> configure(Setup &setup, const fs::path &file,
             return {};
         if (action == Action::Submit || action == Action::Once) {
             if (auto skin =
-                    setup.prepare(file, original, action == Action::Submit))
+                    setup.prepare(file, original, action == Action::Submit)) {
+                if (action == Action::Submit)
+                    original = setup.paths;
                 return skin;
+            }
             keys.reset();
         }
         if (event.type == SDL_EVENT_WINDOW_EXPOSED ||
@@ -385,8 +462,18 @@ int daily() {
         skin = setup.prepare(file, original, false);
     else
         setup.error = missing(setup.paths);
-    if (!skin)
-        skin = configure(setup, file, original);
-    return skin ? run_window(skin.get(), setup.paths[2].c_str()) : 0;
+    for (;;) {
+        if (!skin)
+            skin = configure(setup, file, original);
+        if (!skin)
+            return 0;
+        bool manage = false;
+        int result = run_window(skin.get(), setup.paths[2].c_str(),
+                                settings::profile(), &manage);
+        if (!manage)
+            return result;
+        skin.reset();
+        setup.library.emplace(setup.paths[1]);
+    }
 }
 }

@@ -1,4 +1,5 @@
 #pragma once
+#include "library.hpp"
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_surface.h>
 #include <array>
@@ -34,6 +35,7 @@ struct HeldKeys {
 
 struct Setup {
     Paths paths;
+    std::optional<Library> library;
     int row = 0;
     std::string protection;
     std::string error;

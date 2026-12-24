@@ -37,7 +37,7 @@ bool present(SDL_Window *window) {
 } // namespace
 
 int run_window(Selection *skin, const char *root,
-               const std::filesystem::path &file) {
+               const std::filesystem::path &file, bool *manage) {
     std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window(
         SDL_CreateWindow("Septone", 960, 540, 0), SDL_DestroyWindow);
     if (!window)
@@ -550,6 +550,15 @@ int run_window(Selection *skin, const char *root,
                 (movement == SDL_SCANCODE_UNKNOWN || movement != code))
                 break;
             movement = SDL_SCANCODE_UNKNOWN;
+            if (manage && code == SDL_SCANCODE_F6 && !editor.open() &&
+                !panel() && (!opponents || !opponents->editorOpen()) &&
+                (!pendingCourse || pendingCourse->saved) &&
+                std::ranges::find(keys, code) == std::end(keys) &&
+                focus.accepts(event, returnedAt)) {
+                skin->save();
+                *manage = true;
+                return 0;
+            }
             if (editor.open() || code == SDL_SCANCODE_F2) {
                 repeat = {};
                 bool captured = editor.capturing();

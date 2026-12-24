@@ -169,6 +169,16 @@ TEST(LaunchInput, FocusAndRecoveryNotice) {
     page.handle(event);
     event.type = SDL_EVENT_KEY_UP;
     EXPECT_EQ(page.handle(event), launch::Action::Once);
+    event.type = SDL_EVENT_KEY_DOWN;
+    event.key.scancode = SDL_SCANCODE_F6;
+    page.handle(event);
+    page.render(frame.get(), font);
+    EXPECT_EQ(count(135, 349, prism::focus), 0);
+    EXPECT_GT(count(350, 430, prism::warning), 0);
+    event.key.scancode = SDL_SCANCODE_ESCAPE;
+    page.handle(event);
+    page.render(frame.get(), font);
+    EXPECT_GT(count(209, 275, prism::focus), 40000);
 }
 
 TEST(LaunchInput, HeldKeysSuppressRepeatsAndTextUntilRelease) {
@@ -197,4 +207,84 @@ TEST(LaunchInput, HeldKeysSuppressRepeatsAndTextUntilRelease) {
     EXPECT_FALSE(keys.ignore(event));
     event.type = SDL_EVENT_TEXT_INPUT;
     EXPECT_FALSE(keys.ignore(event));
+}
+
+TEST(LaunchInput, LibraryDraft) {
+    launch::Setup page;
+    SDL_Event e{};
+    auto key = [&](SDL_Scancode code) {
+        e.type = SDL_EVENT_KEY_DOWN;
+        e.key.scancode = code;
+        e.key.repeat = false;
+        page.handle(e);
+    };
+    key(SDL_SCANCODE_F6);
+    ASSERT_TRUE(page.library);
+    key(SDL_SCANCODE_ESCAPE);
+    EXPECT_FALSE(page.library);
+}
+
+TEST_F(Launch, LibraryJobAndRestart) {
+    launch::Setup page;
+    page.paths[1] = dir / "data/tables.tsv";
+    SDL_Event event{};
+    auto key = [&](SDL_Scancode code) {
+        event = {};
+        event.type = SDL_EVENT_KEY_DOWN;
+        event.key.scancode = code;
+        page.handle(event);
+    };
+    auto type = [&](const char *s) {
+        event = {};
+        event.type = SDL_EVENT_TEXT_INPUT;
+        event.text.text = s;
+        page.handle(event);
+    };
+    auto finish = [&] {
+        auto deadline = SDL_GetTicks() + 10000;
+        while (page.library->busy() && SDL_GetTicks() < deadline) {
+            page.library->poll();
+            SDL_Delay(5);
+        }
+        EXPECT_FALSE(page.library->busy());
+        EXPECT_TRUE(page.library->ready) << page.library->status;
+    };
+    key(SDL_SCANCODE_F6);
+    finish();
+    key(SDL_SCANCODE_F1);
+    type("日本");
+    key(SDL_SCANCODE_BACKSPACE);
+    EXPECT_EQ(page.library->input, "日");
+    key(SDL_SCANCODE_ESCAPE);
+    key(SDL_SCANCODE_F1);
+    type(dir.c_str());
+    key(SDL_SCANCODE_RETURN);
+    key(SDL_SCANCODE_F2);
+    type("https://a.example/header");
+    key(SDL_SCANCODE_RETURN);
+    key(SDL_SCANCODE_F2);
+    type("https://b.example/header");
+    key(SDL_SCANCODE_RETURN);
+    key(SDL_SCANCODE_LEFT);
+    ASSERT_EQ(page.library->tables.size(), 2u);
+    EXPECT_EQ(page.library->tables.front(), "https://b.example/header");
+    EXPECT_TRUE(page.library->dirty);
+    std::ofstream(dir / "test.bms") << "#TITLE Song";
+    key(SDL_SCANCODE_F5);
+    key(SDL_SCANCODE_DELETE);
+    finish();
+    ASSERT_FALSE(page.library->dirty) << page.library->status;
+    EXPECT_TRUE(page.library->warning);
+    key(SDL_SCANCODE_ESCAPE);
+    key(SDL_SCANCODE_F6);
+    finish();
+    EXPECT_EQ(page.library->roots.size(), 1u);
+    EXPECT_EQ(page.library->tables.size(), 2u);
+    key(SDL_SCANCODE_DELETE);
+    key(SDL_SCANCODE_ESCAPE);
+    EXPECT_TRUE(fs::exists(dir / "test.bms"));
+    std::ifstream snapshot(page.paths[1]);
+    std::string line;
+    std::getline(snapshot, line);
+    EXPECT_TRUE(line.starts_with("Local songs\t"));
 }

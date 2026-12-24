@@ -11,6 +11,74 @@ import tables
 
 
 class Tables(unittest.TestCase):
+    def test_client_failure_recovery(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(tables.SOURCES, {}, clear=True):
+            root = Path(directory)
+            snapshot = root / "tables.tsv"
+            config = root / "library.json"
+            url = "https://example.org/a"
+            urls = [url]
+            entries = [dict(level="1", title="Chart", md5="0"*32)]
+            snapshot.write_bytes(b"unrelated")
+            with self.assertRaises(ValueError):
+                tables.apply(root, [], urls, True)
+            self.assertEqual(snapshot.read_bytes(), b"unrelated")
+            snapshot.unlink()
+            with tables.writer(root), self.assertRaises(BlockingIOError):
+                tables.register(root, None, [])
+            with patch.object(tables, "refresh", return_value=entries):
+                tables.apply(root, [], urls, False)
+            original = (snapshot.read_bytes(), config.read_bytes())
+            with self.assertRaises(ValueError):
+                tables.apply(root, [], [], True, "stale")
+            with self.assertRaises(ValueError):
+                tables.apply(root, [], ["http://example.org/a"], False)
+            (root / ("custom." + tables.source_id(url) + ".json")).unlink()
+            with patch.object(tables, "refresh", side_effect=ValueError), self.assertRaises(ValueError):
+                tables.apply(root, [], urls, False)
+            self.assertEqual(original, (snapshot.read_bytes(), config.read_bytes()))
+            tables.apply(root, [], [], True)
+            self.assertIn("Empty", snapshot.read_text())
+            tables.apply(root, [], [], True)
+
+    def test_client_library(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(tables.SOURCES, {}, clear=True):
+            root = Path(directory)
+            a, b = root / "a", root / "b"
+            a.mkdir()
+            b.mkdir()
+            (a / "first.bms").write_bytes(b"one")
+            (b / "copy.bme").write_bytes(b"one")
+            (b / "extra.bmson").write_bytes(b"two")
+            config = root / "library.json"
+            config.write_text(json.dumps(dict(songs=str(a), tables={})))
+            snapshot = root / "tables.tsv"
+            urls = ["https://example.org/a", "https://example.org/b"]
+            digest = hashlib.md5(b"one").hexdigest()
+            entries = [dict(level="1", title="Chart", md5=digest)]
+            with patch.object(tables, "refresh", return_value=entries):
+                tables.apply(root, [str(b), str(a)], urls, False)
+            initial = snapshot.read_text()
+            self.assertEqual(initial.count("Local songs\t"), 2)
+            self.assertIn("first.bms", initial)
+            self.assertNotIn("copy.bme", initial)
+            ids = list(json.loads(config.read_text())["tables"])
+            with patch.object(tables, "hash_chart", side_effect=AssertionError):
+                tables.apply(root, [str(b)], urls[::-1], True)
+            self.assertTrue(snapshot.read_text().startswith(ids[1] + "\t"))
+            self.assertIn("copy.bme", snapshot.read_text())
+            self.assertEqual((a / "first.bms").read_bytes(), b"one")
+            saved = snapshot.read_bytes(), config.read_bytes()
+            with self.assertRaises(OSError):
+                tables.apply(root, [str(root / "lost")], [], True)
+            self.assertEqual(saved, (snapshot.read_bytes(), config.read_bytes()))
+            with patch.object(tables, "refresh", side_effect=OSError("offline")):
+                self.assertFalse(tables.apply(root, [], urls[:1], False))
+            self.assertIn("\t-\n", snapshot.read_text())
+            self.assertNotIn(ids[1], snapshot.read_text())
+            tables.apply(root, [], [], True)
+            self.assertIn("Empty", snapshot.read_text())
+
     def test_course_snapshot(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
