@@ -281,6 +281,13 @@ TEST_F(CourseTest, ClosingErrorPreservesSettledStage) {
   EXPECT_EQ(error.outcome, "error");
   EXPECT_EQ(error.stages.size(), 1u);
   EXPECT_EQ(error.reason, "Rendering failed");
+  EXPECT_EQ(error.activeStage, 1u);
+  auto cancelled = run;
+  cancelled.withdraw();
+  EXPECT_EQ(cancelled.outcome, "withdrawn");
+  EXPECT_EQ(cancelled.stages.size(), 1u);
+  run.beginStage();
+  EXPECT_EQ(run.activeStage, 2u);
   auto failed = run;
   failed.record(record, 0, true);
   failed.interrupt("Cannot render play stage");

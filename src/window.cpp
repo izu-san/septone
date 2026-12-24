@@ -540,6 +540,7 @@ int run_window(Selection *skin, const char *root,
                 bool quit = false;
                 try {
                   for (auto &song : run.plan.songs) {
+                    run.beginStage();
                     if (!std::filesystem::is_regular_file(
                             std::filesystem::symlink_status(song.path)))
                       throw std::runtime_error("Missing course stage");

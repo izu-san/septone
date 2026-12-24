@@ -543,7 +543,8 @@ Command dispatch(Attempt &attempt, const SDL_Event &e, SDL_WindowID window,
       attempt.saveSlot = code - SDL_SCANCODE_1;
     return Command::None;
   }
-  if (e.key.down && code == keys[Leave] && s.screen == Screen::Game)
+  if (e.key.down && code == keys[Leave] &&
+      (s.screen == Screen::Game || (s.course && attempt.flow.closing)))
     return Command::Leave;
   int action = -1;
   for (int i = Start; i <= Scratch; i++)
@@ -787,6 +788,8 @@ Destination run(SDL_Window *selection, const fs::path &path,
     };
     auto leave = [&] {
       recordCourse(s.screen == Screen::Result);
+      if (run)
+        run->withdraw();
       if (s.screen == Screen::Game && engine.active() &&
           std::ranges::count_if(attempt.result().trace, [](auto &hit) {
             return hit.grade != scoring::Grade::Empty;
@@ -848,8 +851,8 @@ Destination run(SDL_Window *selection, const fs::path &path,
         if (e.type == SDL_EVENT_QUIT ||
             e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
           recordCourse(s.screen == Screen::Result);
-          if (run && run->outcome == "running")
-            run->outcome = "withdrawn";
+          if (run)
+            run->withdraw();
           return Destination::Quit;
         }
         auto command =

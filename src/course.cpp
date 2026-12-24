@@ -263,7 +263,7 @@ bool Run::save(const std::filesystem::path &path) {
     for (auto &stage : stages)
       data["results"].push_back(Json::parse(stage));
     if (outcome == "error")
-      data["error"] = {{"stage", stages.size() + 1}, {"reason", reason}};
+      data["error"] = {{"stage", activeStage}, {"reason", reason}};
     history::saveCourse(path, id, data.dump());
     return saved = true;
   } catch (const std::exception &) {

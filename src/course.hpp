@@ -31,6 +31,12 @@ struct Run {
   SkinFrame aggregate{};
   bool saved = false;
   std::string reason;
+  size_t activeStage = 1;
+  void beginStage() { activeStage = stages.size() + 1; }
+  void withdraw() {
+    if (outcome == "running")
+      outcome = "withdrawn";
+  }
   int confirmation(int action) const { return stages.empty() ? action : -1; }
   void interrupt(std::string_view);
   Run(Plan, std::string);
