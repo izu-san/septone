@@ -3,6 +3,7 @@
 #include <charconv>
 #include <format>
 #include <nlohmann/json.hpp>
+#include <utility>
 
 namespace course {
 namespace {
@@ -127,5 +128,48 @@ Result check(const std::string &payload, int mode, int gauge,
     plan.songs.push_back({path, digest});
   }
   return plan;
+}
+
+void Entry::clear() {
+  cancel.request_stop();
+  next.reset();
+  lines = {};
+}
+
+void Entry::start(const std::string &data, const settings::LaneView &view) {
+  Request request{data, view.mode, view.gauge};
+  if (active == request && !cancel.stop_requested())
+    return;
+  cancel.request_stop();
+  next = std::move(request);
+  lines = {"Checking all songs..."};
+  poll();
+}
+
+void Entry::poll() {
+  if (pending.valid()) {
+    if (pending.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+      return;
+    active.reset();
+    try {
+      auto result = pending.get();
+      if (!cancel.stop_requested())
+        lines = result ? result->summary() : history::Lines{result.error()};
+    } catch (const std::exception &) {
+      if (!cancel.stop_requested())
+        lines = {"Cannot check course."};
+    }
+  }
+  if (!next)
+    return;
+  active = std::exchange(next, std::nullopt);
+  cancel = std::stop_source{};
+  try {
+    pending = std::async(std::launch::async, check, active->data, active->mode,
+                         active->gauge, cancel.get_token());
+  } catch (const std::exception &) {
+    active.reset();
+    lines = {"Cannot start course check."};
+  }
 }
 } // namespace course

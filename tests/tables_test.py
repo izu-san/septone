@@ -36,6 +36,10 @@ class Tables(unittest.TestCase):
             self.assertTrue(tables.prepare(root, url, root, offline=True))
             self.assertEqual(snapshot, (root / "tables.tsv").read_text())
             self.assertEqual(tables.courses([grade]), [grade])
+            for empty in [None, []]:
+                self.assertEqual(tables.courses([dict(grade, sha256=empty)]), [grade])
+            with self.assertRaises(ValueError):
+                tables.courses([dict(grade, sha256=["bad"])])
             padded = dict(grade, constraint=grade["constraint"] + [""])
             self.assertEqual(tables.courses([padded]), [grade])
             for bad in [[], ["bad"], [digest, None]]:

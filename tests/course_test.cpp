@@ -2,6 +2,7 @@
 #include <format>
 #include <fstream>
 #include <gtest/gtest.h>
+#include <thread>
 
 namespace {
 namespace fs = std::filesystem;
@@ -125,3 +126,22 @@ TEST_F(CourseTest, ReferenceConstraints) {
     }
 }
 } // namespace
+
+TEST_F(CourseTest, LatestConfirmationReplacesPendingResult) {
+  auto good = payload(slot("good.bms"));
+  auto bad = payload(slot("bad.bms", "#BPM 120\n#00111:01\n"));
+  course::Entry entry;
+  entry.start(good, {});
+  entry.start(bad, {});
+  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+  while (entry.lines.front() == "Checking all songs..." &&
+         std::chrono::steady_clock::now() < deadline) {
+    entry.poll();
+    std::this_thread::yield();
+  }
+  EXPECT_EQ(entry.lines.front(), "Song 1: requires seven-key SP.");
+  entry.start(good, {});
+  entry.clear();
+  entry.poll();
+  EXPECT_TRUE(entry.lines.front().empty());
+}

@@ -14,55 +14,10 @@
 #include <algorithm>
 #include <cstdio>
 #include <format>
-#include <future>
 #include <memory>
 #include <optional>
 
 namespace {
-// The menu owns one isolated check. Navigation invalidates the result and
-// requests cancellation between charts. The future joins on destruction.
-class CourseEntry {
-  std::future<course::Result> pending;
-  std::stop_source cancel;
-
-public:
-  history::Lines lines{};
-  ~CourseEntry() { clear(); }
-  void clear() {
-    cancel.request_stop();
-    lines = {};
-  }
-  void poll() {
-    if (!pending.valid() ||
-        pending.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
-      return;
-    try {
-      auto result = pending.get();
-      if (!cancel.stop_requested())
-        lines = result ? result->summary() : history::Lines{result.error()};
-    } catch (const std::exception &) {
-      if (!cancel.stop_requested())
-        lines = {"Cannot check course."};
-    }
-  }
-  void start(const std::string &data, const settings::LaneView &view) {
-    poll();
-    if (pending.valid()) {
-      if (cancel.stop_requested())
-        lines = {"Previous check stopping. Confirm again."};
-      return;
-    }
-    cancel = std::stop_source{};
-    lines = {"Checking all songs..."};
-    try {
-      pending = std::async(std::launch::async, course::check, data, view.mode,
-                           view.gauge, cancel.get_token());
-    } catch (const std::exception &) {
-      lines = {"Cannot start course check."};
-    }
-  }
-};
-
 int fail(const char *operation) {
   std::fprintf(stderr, "%s: %s\n", operation, SDL_GetError());
   return 1;
@@ -131,7 +86,7 @@ int run_window(Selection *skin, const char *root,
     }
   };
   selectionMusic();
-  CourseEntry grade;
+  course::Entry grade;
   auto move = [&](int step) {
     grade.clear();
     sounds.play(audio::Scratch);

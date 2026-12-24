@@ -109,7 +109,7 @@ def courses(groups):
         for entry in group if isinstance(group, list) else [group]:
             if not isinstance(entry, dict) or not isinstance(entry.get("name"), str):
                 raise ValueError("invalid course")
-            key = "sha256" if "sha256" in entry else "md5"
+            key = "md5" if entry.get("sha256") in (None, [], "") else "sha256"
             songs = entry.get(key)
             rules = entry.get("constraint", [])
             if isinstance(rules, list):
