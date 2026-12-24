@@ -1,3 +1,4 @@
+#include "session.hpp"
 #include "score_saves.hpp"
 #include "play.hpp"
 #include "selection.hpp"
@@ -60,7 +61,14 @@ TEST_F(Window, UnsupportedRulesKeepSelectionVisible) {
     ASSERT_NE(selection, nullptr);
     for (auto header : {"#DEFEXRANK 200", "#TOTAL 1000001"}) {
         bms::Source source{std::string(header) + "\n#BPM 120\n#00119:01", false};
-        EXPECT_THROW(play::run(scores, selection, "example.bms", ".", source, "unused", {}, 0),
+        EXPECT_THROW(play::run({.scores = scores,
+                                .selection = selection,
+                                .path = "example.bms",
+                                .root = ".",
+                                .source = source,
+                                .chartId = "unused",
+                                .options = {},
+                                .returnedAt = 0}),
                      play::UnsupportedRules);
         EXPECT_EQ(SDL_GetWindowFlags(selection) & SDL_WINDOW_HIDDEN, 0u);
     }

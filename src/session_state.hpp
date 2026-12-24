@@ -1,0 +1,81 @@
+#pragma once
+#include "session.hpp"
+#include "course.hpp"
+#include "device.hpp"
+#include "latency.hpp"
+#include "score_saves.hpp"
+#include "stage.hpp"
+#include <variant>
+
+namespace play {
+struct Session {
+    SessionRequest request;
+    std::optional<replay::Data> saved, candidate;
+    bool playback = false, autoplay{}, match{};
+    uint32_t freshSeed{}, seed{};
+    std::mt19937 rng;
+    bms::Chart chart;
+    std::optional<Timeline> prepared;
+    std::optional<audio::Song> samples;
+    RetrySeeds seeds{};
+    SDL_Point viewport{};
+    Sint64 xid{};
+    std::optional<SongDetails> selected;
+    Snapshot next;
+    Flow flow;
+    bms::Mapping mapping = bms::layout(bms::Mode::Normal, 0);
+    settings::InputFocus focus{};
+    unsigned generation{};
+    Uint64 transition{};
+
+    explicit Session(SessionRequest);
+    Session(const Session &) = delete;
+    void prepareDisplay();
+    void reload();
+    std::optional<Destination> advance();
+};
+
+enum class Transition { Restart, Settle };
+using LoopResult = std::variant<Transition, Destination>;
+
+struct Generation {
+    Session &session;
+    const SessionRequest &request;
+    const Timeline &timeline;
+    const bool assisted;
+    Stage stage;
+    audio::LatencyFile latency;
+    Attempt attempt;
+    Snapshot &s;
+    std::optional<audio::Device> device;
+    bool recorded = false;
+    const Uint64 start;
+    Uint64 retryRefresh{}, last{};
+    int64_t frames{}, end = -1;
+    bool visible = false;
+    // Last member joins first, before device shutdown and engine/trace destruction.
+    // Explicit device resets may stop output earlier while rendering continues.
+    std::jthread renderer;
+
+    explicit Generation(Session &);
+    Generation(const Generation &) = delete;
+    void begin();
+    void updateRefresh();
+    void startRenderer();
+    LoopResult loop(ScoreStage &);
+    std::optional<Destination> events();
+    void replayClick(const SDL_Event &);
+    void saveReplay();
+    std::optional<LoopResult> closing(int64_t now);
+    std::optional<LoopResult> advanceFlow(int64_t now);
+    bool advanceAudio(Uint64 pump, int64_t now);
+    void publish();
+    void remember();
+    void recordCourse(bool complete);
+    void exitMatch();
+    void withdraw();
+    void leave();
+    void settleSong();
+    std::optional<Destination> settle();
+};
+} // namespace play
