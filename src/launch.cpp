@@ -149,6 +149,11 @@ void HeldKeys::reset() {
 }
 
 bool HeldKeys::ignore(const SDL_Event &event) {
+    if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
+        held.fill(0);
+        suppressText = false;
+        return false;
+    }
     if (event.type == SDL_EVENT_TEXT_INPUT)
         return suppressText;
     if (event.type != SDL_EVENT_KEY_DOWN && event.type != SDL_EVENT_KEY_UP)
@@ -157,8 +162,10 @@ bool HeldKeys::ignore(const SDL_Event &event) {
     bool inherited = raw < 256 && (held[raw / 8] & (1 << (raw % 8)));
     if (event.type == SDL_EVENT_KEY_DOWN)
         suppressText = inherited;
-    else if (inherited)
+    else if (inherited) {
         held[raw / 8] &= ~(1 << (raw % 8));
+        suppressText = false;
+    }
     return inherited;
 }
 
