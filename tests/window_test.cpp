@@ -1,3 +1,4 @@
+#include "score_saves.hpp"
 #include "play.hpp"
 #include "selection.hpp"
 #include "settings.hpp"
@@ -47,14 +48,15 @@ TEST_F(Window, Close) { expect_success(SDL_EVENT_WINDOW_CLOSE_REQUESTED); }
 
 TEST_F(Window, UnsupportedRulesKeepSelectionVisible) {
     ASSERT_STREQ(SDL_GetCurrentVideoDriver(), "dummy");
+    play::ScoreSaves scores;
     auto selection = SDL_CreateWindow("Selection", 960, 540, 0);
     ASSERT_NE(selection, nullptr);
     for (auto header : {"#DEFEXRANK 200", "#TOTAL 1000001"}) {
         bms::Source source{std::string(header) + "\n#BPM 120\n#00119:01",
                            false};
-        EXPECT_THROW(
-            play::run(selection, "example.bms", ".", source, "unused", {}, 0),
-            play::UnsupportedRules);
+        EXPECT_THROW(play::run(scores, selection, "example.bms", ".", source,
+                               "unused", {}, 0),
+                     play::UnsupportedRules);
         EXPECT_EQ(SDL_GetWindowFlags(selection) & SDL_WINDOW_HIDDEN, 0u);
     }
     SDL_DestroyWindow(selection);

@@ -1,3 +1,4 @@
+#include "score_saves.hpp"
 #include "window.hpp"
 #include "course.hpp"
 #include "device.hpp"
@@ -39,6 +40,7 @@ bool present(SDL_Window *window) {
 int run_window(Selection *skin, const char *root,
                const std::filesystem::path &file, Manage *manage,
                const skins::Set *configured) {
+    play::ScoreSaves scores;
     std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window(
         SDL_CreateWindow("Septone", 960, 540, 0), SDL_DestroyWindow);
     if (!window)
@@ -657,9 +659,9 @@ int run_window(Selection *skin, const char *root,
                                             source.bytes, song.digest);
                                         quit =
                                             play::run(
-                                                window.get(), song.path, root,
-                                                source, id, options, returnedAt,
-                                                &editor,
+                                                scores, window.get(), song.path,
+                                                root, source, id, options,
+                                                returnedAt, &editor,
                                                 run.confirmation(confirmation),
                                                 joystick, skin->tableLabel(),
                                                 output ? &sounds : nullptr, -1,
@@ -708,16 +710,18 @@ int run_window(Selection *skin, const char *root,
                             }
                             problem.clear();
                             sounds.play(audio::Silence);
-                            if (play::run(window.get(), row.path, root, source,
-                                          id, editor.active, returnedAt,
-                                          &editor, confirmation, joystick,
-                                          skin->tableLabel(),
-                                          output ? &sounds : nullptr, slot,
-                                          nullptr, lineup,
-                                          lineup.empty() ? nullptr
-                                                         : &opponents->writes,
-                                          skin->target, configured) ==
-                                play::Destination::Quit)
+                            auto destination = play::run(
+                                scores, window.get(), row.path, root, source,
+                                id, editor.active, returnedAt, &editor,
+                                confirmation, joystick, skin->tableLabel(),
+                                output ? &sounds : nullptr, slot, nullptr,
+                                lineup,
+                                lineup.empty() ? nullptr : &opponents->writes,
+                                skin->target, configured);
+                            if (destination == play::Destination::HistoryFull)
+                                problem =
+                                    "8 unsaved scores. Unlock or repair history and retry. Exiting loses unsaved scores.";
+                            if (destination == play::Destination::Quit)
                                 return 0;
                         }
                     } catch (const audio::PcmError &ex) {
