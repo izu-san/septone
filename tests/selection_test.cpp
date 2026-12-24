@@ -773,8 +773,10 @@ TEST_F(SelectionTest, LuxeFlatPlayOptions) {
     ASSERT_EQ(event, action);
     apply(event);
   }
-  for (int key : {settings::Key1, settings::Key3, settings::Key5})
-    apply(settings::panelEvent(3, key));
+  apply(settings::panelEvent(3, settings::Key1));
+  apply(settings::panelEvent(3, settings::Key3));
+  EXPECT_TRUE(settings::Editor(file).active.view.autoTiming);
+  apply(settings::panelEvent(3, settings::Key5));
   auto saved = settings::Editor(file).active.view;
   EXPECT_TRUE(saved.autoBga);
   EXPECT_FALSE(saved.autoTiming);
