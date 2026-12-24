@@ -18,9 +18,9 @@ Install the hooks once per clone with Python 3 and Git available. Check `git con
 
 ```sh
 git config --local core.hooksPath .githooks
-git hook run pre-commit
+.githooks/pre-commit --all
 ```
 
 After staging, the commit and automatic merge hooks check whole staged C++ files against the staged configuration. A style change checks all tracked C++ files. The checks never rewrite files. Run `clang-format -i -- path/to/file.cpp` on the working copy, review the result and stage only intended edits. Run `python3 tests/format_hook_test.py` to verify the hooks in a temporary repository.
 
-Do not bypass checks. Git can skip hooks during rebases or with `--no-verify`, and branches without executable hooks have no protection. After such a checkout or history rewrite, verify the full tree from the repository root with `git ls-files -z '*.cpp' '*.hpp' | xargs -0 clang-format --dry-run --Werror`. Run the full check when upgrading clang-format too.
+Do not bypass checks. Git can skip hooks during rebases or with `--no-verify`, and branches without executable hooks have no protection. After such a checkout or history rewrite, verify the full index from the repository root with `.githooks/pre-commit --all`. Run the full check when upgrading clang-format too.

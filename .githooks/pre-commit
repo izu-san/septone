@@ -16,7 +16,7 @@ def git(*args):
     return subprocess.check_output(["git", *args])
 
 
-def check():
+def check(all_files):
     changed = set(os.fsdecode(git("diff", "--cached", "--no-renames", "--name-only", "-z")).split("\0"))
     files = {}
     for entry in git("ls-files", "--stage", "-z").split(b"\0"):
@@ -35,7 +35,7 @@ def check():
     if STYLE not in files:
         sys.exit(f"Missing staged {STYLE}")
     sources = [path for path in files if path.lower().endswith(EXTENSIONS)
-               and (STYLE in changed or path in changed)]
+               and (all_files or STYLE in changed or path in changed)]
     if not sources:
         return 0
 
@@ -51,6 +51,7 @@ def check():
             result = subprocess.run(
                 ["clang-format", f"--style=file:{config}", f"--assume-filename={path}",
                  "--dry-run", "--Werror", "--ferror-limit=3"],
+                cwd=directory,
                 input=git("cat-file", "blob", files[path]),
             )
             if result.returncode:
@@ -63,6 +64,6 @@ def check():
 
 if __name__ == "__main__":
     try:
-        sys.exit(check())
+        sys.exit(check(all_files=sys.argv[1:] == ["--all"]))
     except (OSError, subprocess.CalledProcessError) as error:
         sys.exit(f"Cannot verify C++ formatting: {error}")
