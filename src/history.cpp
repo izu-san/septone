@@ -417,7 +417,7 @@ Summary save(const fs::path &path, const Record &r) {
     Statement find(db, "SELECT * FROM attempts WHERE id=? AND completed=1");
     find.bind(1, r.id);
     if (!find.next() || find.record() != r) {
-        throw std::runtime_error("Conflicting attempt ID");
+        throw AttemptConflict("Conflicting attempt ID");
     }
 
     auto s = summarize(db, r.chart, r.rules, find.number(0));

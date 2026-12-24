@@ -3,6 +3,7 @@
 #include "scoring.hpp"
 #include <deque>
 #include <functional>
+#include <stdexcept>
 
 namespace history {
 void saveCourse(const std::filesystem::path &, const std::string &, const std::string &);
@@ -57,6 +58,11 @@ std::filesystem::path database();
 Record finish(std::string chart, uint32_t seed, int mode, bms::Mapping mapping, bool loss,
               const scoring::Result &, const bms::ChartRules &, int gauge = 2, int shift = 0,
               bool assisted = false, size_t heads = 0, int bottom = 0);
+
+struct AttemptConflict : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
+
 Summary save(const std::filesystem::path &, const Record &);
 Summary read(const std::filesystem::path &, const std::string &chart, bool competitive = false);
 

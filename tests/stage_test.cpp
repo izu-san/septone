@@ -6,6 +6,7 @@
 #include "rival_menu.hpp"
 #include "selection.hpp"
 #include "sounds.hpp"
+#include "score_saves.hpp"
 #include "stage.hpp"
 #include "video.hpp"
 #include <algorithm>
@@ -15,6 +16,7 @@
 #include <fstream>
 #include <gtest/gtest.h>
 #include <semaphore>
+#include <sqlite3.h>
 #include <unistd.h>
 using namespace play;
 namespace fs = std::filesystem;
@@ -335,10 +337,19 @@ TEST(Stage, LocalPlayback) {
         EXPECT_TRUE(first.visible("whiteBar"));
         EXPECT_FALSE(first.visible("best_miss"));
         play::Snapshot replay{Screen::Result};
-        std::optional<history::Record> pending =
-            history::finish(id, 0, 2, mapping, false, live.result(), t.rules);
-        persist(replay, pending, db);
+        ScoreSaves saves(db);
+        auto second = history::finish(id, 0, 2, mapping, false, live.result(), t.rules);
+        sqlite3 *lock;
+        ASSERT_EQ(sqlite3_open(db.c_str(), &lock), SQLITE_OK);
+        ASSERT_EQ(sqlite3_exec(lock, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr), SQLITE_OK);
+        saves.submit(replay, second, 0);
+        sqlite3_close(lock);
+        ASSERT_TRUE(replay.unsaved);
+        ScoreStage resultStage(saves, Screen::Result, false, false, false);
+        resultStage.poll(replay, 2000);
         ASSERT_FALSE(replay.unsaved);
+        EXPECT_EQ(history::read(db, id).previous, second);
+        EXPECT_EQ(history::read(db, id).plays, 2);
         records = replay.records;
         scores = replay.scores;
         Selection result(fs::path(root) / "WMII_FHD/result/result.luaskin", {}, scores);

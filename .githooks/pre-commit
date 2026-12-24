@@ -67,7 +67,12 @@ def format_source(root, path):
         if b"NOLINT" in line and not re.search(rb"NOLINT(?:NEXTLINE)?\([a-z-]+\) +\S", line):
             print(f"{path}:{number}: name the suppressed check and give a reason", file=sys.stderr)
             return False
-        if b"\t" in line or len(line.decode()) > 100 or b"clang-format off" in line:
+        try:
+            width = len(line.decode())
+        except UnicodeDecodeError:
+            print(f"{path}:{number}: expected UTF-8 source", file=sys.stderr)
+            return False
+        if b"\t" in line or width > 100 or b"clang-format off" in line:
             print(f"{path}:{number}: use spaces, at most 100 columns and no format overrides", file=sys.stderr)
             return False
     result = subprocess.run(
@@ -141,7 +146,8 @@ def check(all_files):
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(git("cat-file", "blob", oid))
 
-        if not all(format_source(root, path) for path in paths):
+        results = [format_source(root, path) for path in paths]
+        if not all(results):
             sys.exit("Run clang-format -i on the affected files, then review and stage your edits.")
         if not lint(root, paths):
             sys.exit("Resolve clang-tidy diagnostics before committing.")

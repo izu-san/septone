@@ -1,5 +1,6 @@
 #include "history.hpp"
 #include "menu_records.hpp"
+#include "score_saves.hpp"
 #include "stage.hpp"
 #include <cmath>
 #include <fstream>
@@ -103,18 +104,16 @@ TEST_F(History, InvalidRowCannotBecomeBest) {
 TEST_F(History, PendingResult) {
     play::Snapshot view{play::Screen::Result};
     auto a = make(2, 1, scoring::Lamp::Failed);
-    std::optional<Record> pending = a;
+    play::ScoreSaves saves(path);
     std::filesystem::create_directory(path);
-    play::persist(view, pending, path);
+    saves.submit(view, a, 0);
     EXPECT_TRUE(view.unsaved);
     EXPECT_EQ(view.scores.ex, 2);
     EXPECT_EQ(view.scores.bp, 1);
     EXPECT_EQ(view.scores.bestBp, -1);
-    EXPECT_EQ(pending, a);
     std::filesystem::remove(path);
-    play::persist(view, pending, path);
+    saves.poll(view, 2000);
     EXPECT_FALSE(view.unsaved);
-    EXPECT_FALSE(pending);
     EXPECT_EQ(view.records.front(), "Unplayed");
     EXPECT_EQ(read(path, "chart").previous, a);
 }
@@ -239,8 +238,7 @@ TEST_F(History, GaugeAndAssistPartitions) {
 TEST_F(History, ResultSkinComparesAgainstPriorAttempts) {
     play::Snapshot view{play::Screen::Result};
     auto submit = [&](int ex, int bp) {
-        std::optional<Record> pending = make(ex, bp, scoring::Lamp::Failed);
-        play::persist(view, pending, path);
+        play::ScoreSaves(path).submit(view, make(ex, bp, scoring::Lamp::Failed), 0);
         EXPECT_EQ(view.scores.ex, ex);
         EXPECT_EQ(view.scores.bp, bp);
     };
@@ -401,12 +399,11 @@ TEST_F(History, StoppedSummaryHasSeparateEventCountsAndRecordBP) {
                       bms::ChartRules{.rank = 100, .total = 300}, 3, 0, false, 8);
     };
     play::Snapshot s{play::Screen::Result};
-    std::optional<Record> pending = makeStopped();
-    play::persist(s, pending, path);
+    play::ScoreSaves saves(path);
+    saves.submit(s, makeStopped(), 0);
     EXPECT_EQ(s.scores.bp, 9);
     EXPECT_EQ(read(path, "chart").bp->bp, 9);
-    pending = makeStopped();
-    play::persist(s, pending, path);
+    saves.submit(s, makeStopped(), 0);
     EXPECT_EQ(s.scores.bestBp, 9);
     auto file = path.parent_path() / "result.luaskin";
     std::ofstream(file) << R"(
@@ -535,8 +532,7 @@ TEST_F(History, AutoplayCannotReplaceBest) {
     save(path, first);
     play::Snapshot view;
     view.skin.autoplay = true;
-    std::optional<Record> pending = make(6, 0, scoring::Lamp::Max);
-    play::persist(view, pending, path);
+    play::ScoreSaves(path).submit(view, make(6, 0, scoring::Lamp::Max), 0);
     auto h = read(path, "chart");
     ASSERT_TRUE(h.previous);
     EXPECT_EQ(h.previous->id, first.id);

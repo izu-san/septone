@@ -20,6 +20,7 @@ def check(repo):
             result.check_returncode()
         else:
             assert result.returncode and error in result.stderr, result.stderr
+            return result.stderr
         return result.stdout
 
     git("init", "-q")
@@ -39,6 +40,9 @@ def check(repo):
         "void g() {}\n",
         "// " + "x" * 98 + "\n",
         "//\tinvalid\n",
+        "// NOLINT\n",
+        "// NOLINTBEGIN\n",
+        "// clang-format off\n",
     ):
         source.write_text(bad)
         git("add", ".clang-format", ".clang-tidy", source.name)
@@ -93,6 +97,42 @@ def check(repo):
     lint.write_text("Checks: '-*,bugprone-unused-raii'\n")
     git("commit", "-am", "incomplete", error=b"required checks")
     git("restore", "--source=HEAD", "--staged", "--worktree", ".")
+    second = repo / "second.cpp"
+    source.write_text("void f() {}\n")
+    second.write_text("void g() {}\n")
+    git("add", ".")
+    diagnostics = git("commit", "-m", "multiple", error=b"second.cpp")
+    assert b"two words.cpp" in diagnostics, diagnostics
+    second.write_bytes(b"// \xff\n")
+    git("add", second.name)
+    git("commit", "-m", "encoding", error=b"second.cpp:1")
+    git("rm", "-f", second.name)
+    git("restore", "--source=HEAD", "--staged", "--worktree", ".")
+
+    second.symlink_to(source.name)
+    git("add", second.name)
+    git("commit", "-m", "link", error=b"non-regular")
+    git("rm", "-f", second.name)
+    src = repo / "src"
+    src.mkdir()
+    nested = src / ".clang-tidy"
+    nested.write_text("Checks: '*'\n")
+    git("add", ".")
+    git("commit", "-m", "nested", error=b"root C++ settings")
+    git("rm", "-f", "src/.clang-tidy")
+    src.mkdir(exist_ok=True)
+    (src / "preview.hpp.in").write_text("constexpr int value = @PREVIEW@;\n")
+    lua = src / "preview.lua"
+    lua.write_text("1")
+    second.write_text('#include "preview.hpp"\n\nstatic_assert(value == 1);\n')
+    git("add", ".")
+    git("commit", "-m", "generated")
+    lua.write_text("2")
+    git("add", ".")
+    lua.write_text("1")
+    git("commit", "-m", "lua", error=b"static assertion failed")
+    git("restore", "--source=HEAD", "--staged", "--worktree", ".")
+
     # Model a commit imported from a branch without the hooks.
     source.write_text(GOOD.replace("\n\n", "\n"))
     git("add", source.name)

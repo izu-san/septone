@@ -73,8 +73,6 @@ struct Snapshot {
     scoring::Lamp lamp = scoring::Lamp::Failed;
 };
 
-// Main thread only. Keep the frozen record until a successful save.
-void persist(Snapshot &, std::optional<history::Record> &, const std::filesystem::path &path = {});
 enum class ReplayMode { Playback, Pattern, Fresh };
 enum class Command { None, Leave, Play, Retry, Reroll, Audio };
 void restart(Snapshot &, RetrySeeds &, Command, bool assisted, bool branches, std::mt19937 &);

@@ -1,5 +1,6 @@
 #include "launch.hpp"
 #include "prism.hpp"
+#include "score_saves.hpp"
 #include "selection.hpp"
 #include "window.hpp"
 #include <SDL3/SDL.h>
@@ -598,7 +599,7 @@ int daily() {
     } else {
         setup.error = missing(setup.paths);
     }
-
+    play::ScoreSaves scores;
     for (;;) {
         if (!skin) {
             skin = configure(setup, file, original);
@@ -609,8 +610,8 @@ int daily() {
         }
 
         Manage manage = Manage::None;
-        int result = run_window(skin.get(), setup.paths[2].c_str(), settings::profile(), &manage,
-                                &setup.active);
+        int result = run_window(scores, skin.get(), setup.paths[2].c_str(), settings::profile(),
+                                &manage, &setup.active);
         if (manage == Manage::None) {
             return result;
         }

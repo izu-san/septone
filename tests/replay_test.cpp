@@ -1,3 +1,4 @@
+#include "score_saves.hpp"
 #include "stage.hpp"
 #include <fstream>
 #include <gtest/gtest.h>
@@ -149,8 +150,8 @@ TEST_F(Replay, DecideAndResult) {
     f.timing.input = f.timing.fade = 0;
     f.edge(s, Key7, true, false, 12);
     EXPECT_EQ(f.advance(s, 13), Command::Leave);
-    std::optional<history::Record> record(std::in_place);
-    persist(s, record, root / "history");
+    ScoreSaves(root / "history").submit(s, {}, 0);
+    EXPECT_FALSE(s.unsaved);
     EXPECT_FALSE(fs::exists(root / "history"));
 }
 
