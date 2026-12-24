@@ -9,7 +9,7 @@
 
 namespace play {
 namespace {
-TEST(StageRender, CaptureOrderRewindAndFailure) {
+void checkCapture(bool gpu) {
     char name[] = "/tmp/septone-XXXXXX";
     ASSERT_TRUE(mkdtemp(name));
     const std::filesystem::path root = name, dir = root / "WMII_FHD/play";
@@ -22,10 +22,7 @@ TEST(StageRender, CaptureOrderRewindAndFailure) {
  )";
     Timeline t(bms::parse("#BPM 120\n#000D1:01\n#00019:01\n", 0, true));
     const auto mapping = bms::layout(bms::Mode::Normal, 0);
-    for (bool gpu : {false, true}) {
-        if (gpu && !std::getenv("SEPTONE_GPU_CAPTURE")) {
-            continue;
-        }
+    {
         Stage stage;
         stage.state.screen = Screen::Game;
         stage.state.now = 0;
@@ -51,13 +48,26 @@ TEST(StageRender, CaptureOrderRewindAndFailure) {
     Stage failed;
     failed.state.screen = Screen::Game;
     testing::internal::CaptureStderr();
-    failed.draw({}, 0, root, dir, t, mapping,
-                [](auto, const Selection &) { throw std::runtime_error("capture interrupted"); });
+    failed.draw(
+        {}, 0, root, dir, t, mapping,
+        [](auto, const Selection &) { throw std::runtime_error("capture interrupted"); },
+        {960, 540}, 144000, gpu);
     EXPECT_NE(testing::internal::GetCapturedStderr().find("Stage: capture interrupted"),
               std::string::npos);
     EXPECT_TRUE(failed.failed);
     EXPECT_FALSE(failed.ready);
     std::filesystem::remove_all(root);
+}
+
+TEST(StageRender, SoftwareCaptureOrderRewindAndFailure) {
+    checkCapture(false);
+}
+
+TEST(StageRender, GpuCaptureOrderRewindAndFailure) {
+    if (!std::getenv("SEPTONE_GPU_CAPTURE")) {
+        GTEST_SKIP() << "Set SEPTONE_GPU_CAPTURE for offscreen EGL";
+    }
+    checkCapture(true);
 }
 
 TEST(StageRender, GameProjectionUsesPriorLaneAndDistinctClocks) {
@@ -160,7 +170,7 @@ TEST(StageRender, LaneReadingsFollowMarkersAndRewindRebuildsHolds) {
     sample(499999, 0, 0, 2);
     sample(500000, 120, 2000, 2);
     sample(800000, 240, 1000, 1);
-    sample(400000, 240, 1000, 2);
+    sample(0, 240, 1000, 2);
     sample(400000, 120, 2000, 2);
 }
 } // namespace
