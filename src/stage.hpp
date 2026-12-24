@@ -75,8 +75,7 @@ struct Snapshot {
 
 enum class ReplayMode { Playback, Pattern, Fresh };
 enum class Command { None, Leave, Play, Retry, Reroll, Audio };
-void restart(Snapshot &, RetrySeeds &, Command, bool assisted, bool branches,
-             std::mt19937 &);
+void restart(Snapshot &, RetrySeeds &, Command, bool assisted, bool branches, std::mt19937 &);
 
 // Event and frame times are monotonic microseconds. One instance per play
 // session.
@@ -93,8 +92,7 @@ struct Flow {
     double referenceBpm = 120;
     float entrySpeed{};
     void configureSpeed(const Timeline &, const settings::LaneView &);
-    int64_t since = 0, fade = -1, ready = -1, both = -1, lastStart = -1,
-            released = 0;
+    int64_t since = 0, fade = -1, ready = -1, both = -1, lastStart = -1, released = 0;
     bool startPad = false, showAmounts = false;
     int repeatDirection = 0;
     int64_t repeatStart = 0, repeatStep = 0;
@@ -107,10 +105,8 @@ struct Flow {
     void release(bool pad);
     void begin(int64_t now);
     void adjust(Snapshot &, int direction);
-    void edge(Snapshot &, int action, bool down, bool pad, int64_t now,
-              bool carried = false);
-    ReplayMode replayOptions(settings::LaneView &,
-                             const settings::LaneView &) const;
+    void edge(Snapshot &, int action, bool down, bool pad, int64_t now, bool carried = false);
+    ReplayMode replayOptions(settings::LaneView &, const settings::LaneView &) const;
     Command failureRetry() const;
     Command advance(Snapshot &, int64_t now);
 };
@@ -133,8 +129,7 @@ class Attempt {
     int lastAttack = 0;
     // A failed early HCN can have a live head voice before its body begins.
     std::array<std::optional<size_t>, 8> earlyAudio{};
-    void edge(int lane, bool down, int64_t us, bool silent, int direction,
-              bool otherHeld = false);
+    void edge(int lane, bool down, int64_t us, bool silent, int direction, bool otherHeld = false);
     void scratch(int attack, int64_t us, bool silent = false);
     size_t seen = 0, nextMine = 0, nextAction = 0;
     unsigned speeds = 0;
@@ -151,14 +146,13 @@ public:
     Flow flow;
     Snapshot view{Screen::Game};
     audio::Engine engine;
-    Attempt(const Timeline &, const audio::Song &, bms::Mapping,
-            settings::LaneView = {}, const replay::Data * = nullptr,
-            audio::LatencyTrace *trace = nullptr,
+    Attempt(const Timeline &, const audio::Song &, bms::Mapping, settings::LaneView = {},
+            const replay::Data * = nullptr, audio::LatencyTrace *trace = nullptr,
             std::optional<scoring::CourseGauge> gauge = {});
     // The caller owns the frozen lineup through all attempts.
     void startMatch(std::span<const history::Match>);
-    void settleMatch(history::Matches &, const std::filesystem::path &,
-                     const history::Record &, bool reachedResult);
+    void settleMatch(history::Matches &, const std::filesystem::path &, const history::Record &,
+                     bool reachedResult);
     void key(SDL_Scancode, bool, int64_t captureUs, bool repeat = false);
     void button(int action, bool down, int64_t captureUs);
     void expireMotion(int64_t captureUs);
@@ -167,17 +161,19 @@ public:
     void blur(int64_t captureUs);
     void input(int lane, bool down, int64_t captureUs, bool focus = false);
 
-    const auto &result() const { return judge.result(); }
+    const auto &result() const {
+        return judge.result();
+    }
 
     void tick(int64_t nowUs);
 };
 
-Command joystick(Attempt &, settings::Editor &, const SDL_Event &, bool focused,
-                 int64_t captureUs, bool carried = false);
+Command joystick(Attempt &, settings::Editor &, const SDL_Event &, bool focused, int64_t captureUs,
+                 bool carried = false);
 Command dispatch(Attempt &, const SDL_Event &, SDL_WindowID, int64_t captureUs,
                  bool carried = false);
-Command sessionEvent(Attempt &, settings::Editor *, settings::InputFocus &,
-                     const SDL_Event &, Uint64 start, Uint64 returnedAt);
+Command sessionEvent(Attempt &, settings::Editor *, settings::InputFocus &, const SDL_Event &,
+                     Uint64 start, Uint64 returnedAt);
 // Synchronous offscreen capture. Both arguments expire on return.
 using Sink = std::function<void(std::span<const uint32_t>, const Selection &)>;
 
@@ -192,8 +188,7 @@ struct Stage {
     SkinTiming timing;
     std::atomic<bool> ready{}, failed{};
     // Main thread publishes display changes without touching the render context.
-    bool displayEvent(SDL_Window *, settings::Editor *, const SDL_Event &,
-                      bool accepted);
+    bool displayEvent(SDL_Window *, settings::Editor *, const SDL_Event &, bool accepted);
     std::atomic<SDL_Point> output{};
     std::atomic<int> refreshMilliHz{};
     // The lane supplies BPM only after its first draw.
@@ -209,8 +204,7 @@ struct Stage {
     std::vector<Button> buttons;
     int replayButton(float x, float y);
     void draw(std::stop_token, uint32_t, const std::filesystem::path &,
-              const std::filesystem::path &, const Timeline &, bms::Mapping,
-              size_t, Sink = {}, SDL_Point size = {960, 540},
-              int milliHz = 144000, bool gpuCapture = false);
+              const std::filesystem::path &, const Timeline &, bms::Mapping, size_t, Sink = {},
+              SDL_Point size = {960, 540}, int milliHz = 144000, bool gpuCapture = false);
 };
 } // namespace play

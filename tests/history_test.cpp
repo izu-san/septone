@@ -18,18 +18,21 @@ struct History : testing::Test {
         path = std::filesystem::path(dir) / "db";
     }
 
-    void TearDown() override { std::filesystem::remove_all(dir); }
+    void TearDown() override {
+        std::filesystem::remove_all(dir);
+    }
 
     Record make(int ex, int bp, scoring::Lamp lamp) {
         scoring::Result result;
         result.lamp = lamp;
-        for (int i = 1; i <= ex; i++)
+        for (int i = 1; i <= ex; i++) {
             result.trace.push_back({.grade = scoring::Grade::Great, .ex = i});
-        for (int i = 0; i < bp; i++)
-            result.trace.push_back(
-                {.grade = scoring::Grade(3 + i % 3), .ex = ex});
-        return finish("chart", 42, 0, bms::layout(bms::Mode::Normal, 0), false,
-                      result, bms::ChartRules{.rank = 100, .total = 300});
+        }
+        for (int i = 0; i < bp; i++) {
+            result.trace.push_back({.grade = scoring::Grade(3 + i % 3), .ex = ex});
+        }
+        return finish("chart", 42, 0, bms::layout(bms::Mode::Normal, 0), false, result,
+                      bms::ChartRules{.rank = 100, .total = 300});
     }
 };
 
@@ -40,8 +43,7 @@ TEST_F(History, Reopen) {
     EXPECT_FALSE(save(path, a).previous);
     EXPECT_TRUE(read(path, "chart").lines()[0].contains("EX 0"));
     EXPECT_FALSE(read(path, "other").previous);
-    auto b = make(20, 4, scoring::Lamp::Failed),
-         c = make(17, 0, scoring::Lamp::Failed),
+    auto b = make(20, 4, scoring::Lamp::Failed), c = make(17, 0, scoring::Lamp::Failed),
          d = make(17, 2, scoring::Lamp::Normal);
     b.loss = true;
     c.utc = b.utc;
@@ -64,13 +66,11 @@ TEST_F(History, Reopen) {
 }
 
 TEST_F(History, Recovery) {
-    auto a = make(1, 1, scoring::Lamp::Failed),
-         b = make(1, 0, scoring::Lamp::Max);
+    auto a = make(1, 1, scoring::Lamp::Failed), b = make(1, 0, scoring::Lamp::Max);
     save(path, a);
     sqlite3 *db;
     ASSERT_EQ(sqlite3_open(path.c_str(), &db), SQLITE_OK);
-    ASSERT_EQ(sqlite3_exec(db, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr),
-              SQLITE_OK);
+    ASSERT_EQ(sqlite3_exec(db, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr), SQLITE_OK);
     EXPECT_THROW(save(path, b), std::runtime_error);
     sqlite3_close(db);
     EXPECT_EQ(save(path, b).previous->id, a.id);
@@ -85,11 +85,9 @@ TEST_F(History, Recovery) {
 }
 
 TEST_F(History, Identity) {
-    EXPECT_EQ(
-        identity("abc", "900150983cd24fb0d6963f7d28e17f72"),
-        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
-    EXPECT_THROW(identity("abd", "900150983cd24fb0d6963f7d28e17f72"),
-                 std::runtime_error);
+    EXPECT_EQ(identity("abc", "900150983cd24fb0d6963f7d28e17f72"),
+              "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    EXPECT_THROW(identity("abd", "900150983cd24fb0d6963f7d28e17f72"), std::runtime_error);
 }
 
 TEST_F(History, InvalidRowCannotBecomeBest) {
@@ -97,13 +95,10 @@ TEST_F(History, InvalidRowCannotBecomeBest) {
     save(path, a);
     sqlite3 *db;
     ASSERT_EQ(sqlite3_open(path.c_str(), &db), SQLITE_OK);
-    ASSERT_EQ(sqlite3_exec(db, "UPDATE attempts SET bp=-1", nullptr, nullptr,
-                           nullptr),
-              SQLITE_OK);
+    ASSERT_EQ(sqlite3_exec(db, "UPDATE attempts SET bp=-1", nullptr, nullptr, nullptr), SQLITE_OK);
     sqlite3_close(db);
     EXPECT_THROW(read(path, "chart"), std::runtime_error);
-    EXPECT_THROW(save(path, make(0, 2, scoring::Lamp::Failed)),
-                 std::runtime_error);
+    EXPECT_THROW(save(path, make(0, 2, scoring::Lamp::Failed)), std::runtime_error);
 }
 
 TEST_F(History, PendingResult) {
@@ -124,18 +119,15 @@ TEST_F(History, PendingResult) {
 }
 
 TEST_F(History, EmptyDatabase) {
-    std::ofstream{path};
+    ASSERT_TRUE(std::ofstream{path}.good());
     EXPECT_EQ(read(path, "chart").lines()[0], "Unplayed");
     EXPECT_EQ(std::filesystem::file_size(path), 0);
     sqlite3 *db;
     ASSERT_EQ(sqlite3_open(path.c_str(), &db), SQLITE_OK);
-    ASSERT_EQ(sqlite3_exec(db, "CREATE TABLE unrelated(x)", nullptr, nullptr,
-                           nullptr),
-              SQLITE_OK);
+    ASSERT_EQ(sqlite3_exec(db, "CREATE TABLE unrelated(x)", nullptr, nullptr, nullptr), SQLITE_OK);
     sqlite3_close(db);
     EXPECT_THROW(read(path, "chart"), std::runtime_error);
-    EXPECT_THROW(save(path, make(0, 1, scoring::Lamp::Failed)),
-                 std::runtime_error);
+    EXPECT_THROW(save(path, make(0, 1, scoring::Lamp::Failed)), std::runtime_error);
 }
 
 TEST_F(History, RulesGroups) {
@@ -147,17 +139,15 @@ TEST_F(History, RulesGroups) {
     auto c = make(2, 1, scoring::Lamp::Failed);
     c.rules = "normal-ln-r75-t300.125";
     EXPECT_FALSE(save(path, c).previous);
-    EXPECT_TRUE(
-        read(path, "chart").heading().contains("Rank 75%   TOTAL 300.125"));
+    EXPECT_TRUE(read(path, "chart").heading().contains("Rank 75%   TOTAL 300.125"));
     auto conflict = c;
     conflict.rules = b.rules;
     EXPECT_THROW(save(path, conflict), std::runtime_error);
     EXPECT_FALSE(save(path, c).previous);
     EXPECT_EQ(save(path, make(2, 0, scoring::Lamp::Max)).previous, b);
     EXPECT_EQ(read(path, "chart").ex->ex, 2);
-    for (auto bad :
-         {"normal-ln-r75-t3e2", "normal-ln-r75-t+300", "normal-ln-r75-t300.0",
-          "normal-ln-r75-tNaN", "normal-ln-r075-t300", "unknown"}) {
+    for (auto bad : {"normal-ln-r75-t3e2", "normal-ln-r75-t+300", "normal-ln-r75-t300.0",
+                     "normal-ln-r75-tNaN", "normal-ln-r075-t300", "unknown"}) {
         auto invalid = make(3, 0, scoring::Lamp::Normal);
         invalid.rules = bad;
         EXPECT_THROW(save(path, invalid), std::runtime_error);
@@ -165,14 +155,13 @@ TEST_F(History, RulesGroups) {
 }
 
 TEST_F(History, ExactConditions) {
-    for (double total : {std::numeric_limits<double>::denorm_min(), 1000000.,
-                         0.1, 300., std::nextafter(300., 301.)}) {
+    for (double total : {std::numeric_limits<double>::denorm_min(), 1000000., 0.1, 300.,
+                         std::nextafter(300., 301.)}) {
         bms::ChartRules rules{.rank = 75, .total = total};
         if (total == 1000000.) {
             EXPECT_EQ(rules.label(), "Rank 75%   TOTAL 1e+06");
         }
-        auto row = finish("x", 1, 0, bms::layout(bms::Mode::Normal, 0), false,
-                          {}, rules);
+        auto row = finish("x", 1, 0, bms::layout(bms::Mode::Normal, 0), false, {}, rules);
         EXPECT_FALSE(save(path, row).previous);
         auto latest = read(path, "x");
         EXPECT_EQ(latest.previous, row);
@@ -184,10 +173,9 @@ TEST_F(History, ExactConditions) {
     save(path, valid);
     sqlite3 *db;
     ASSERT_EQ(sqlite3_open(path.c_str(), &db), SQLITE_OK);
-    ASSERT_EQ(
-        sqlite3_exec(db, "UPDATE attempts SET rules='invalid' WHERE chart='x'",
-                     nullptr, nullptr, nullptr),
-        SQLITE_OK);
+    ASSERT_EQ(sqlite3_exec(db, "UPDATE attempts SET rules='invalid' WHERE chart='x'", nullptr,
+                           nullptr, nullptr),
+              SQLITE_OK);
     sqlite3_close(db);
     EXPECT_THROW(read(path, "x"), std::runtime_error);
     EXPECT_EQ(read(path, "chart").previous, valid);
@@ -212,19 +200,17 @@ TEST_F(History, LatestCompletedConditions) {
     EXPECT_EQ(latest.bp, a);
     EXPECT_EQ(latest.lamp, a);
     EXPECT_TRUE(latest.heading().contains("Normal LN"));
-    EXPECT_EQ(latest.heading(),
-              "SCORE HISTORY   /   Normal LN   Rank 100%   TOTAL 300");
+    EXPECT_EQ(latest.heading(), "SCORE HISTORY   /   Normal LN   Rank 100%   TOTAL 300");
     sqlite3 *db;
     ASSERT_EQ(sqlite3_open(path.c_str(), &db), SQLITE_OK);
-    ASSERT_EQ(sqlite3_exec(db, "UPDATE attempts SET completed=0 WHERE seq=4",
-                           nullptr, nullptr, nullptr),
-              SQLITE_OK);
+    ASSERT_EQ(
+        sqlite3_exec(db, "UPDATE attempts SET completed=0 WHERE seq=4", nullptr, nullptr, nullptr),
+        SQLITE_OK);
     sqlite3_close(db);
     EXPECT_EQ(read(path, "chart").previous, b);
     ASSERT_EQ(sqlite3_open(path.c_str(), &db), SQLITE_OK);
-    ASSERT_EQ(sqlite3_exec(db,
-                           "UPDATE attempts SET rules='invalid' WHERE seq=3",
-                           nullptr, nullptr, nullptr),
+    ASSERT_EQ(sqlite3_exec(db, "UPDATE attempts SET rules='invalid' WHERE seq=3", nullptr, nullptr,
+                           nullptr),
               SQLITE_OK);
     sqlite3_close(db);
     EXPECT_THROW(read(path, "chart"), std::runtime_error);
@@ -232,13 +218,14 @@ TEST_F(History, LatestCompletedConditions) {
 
 TEST_F(History, GaugeAndAssistPartitions) {
     auto record = [](int gauge, int shift, bool assist, int bottom = 0) {
-        return finish("chart", 42, 2, bms::layout(bms::Mode::Random, 42), false,
-                      {}, bms::ChartRules{.rank = 100, .total = 300}, gauge,
-                      shift, assist, 0, bottom);
+        return finish("chart", 42, 2, bms::layout(bms::Mode::Random, 42), false, {},
+                      bms::ChartRules{.rank = 100, .total = 300}, gauge, shift, assist, 0, bottom);
     };
-    for (int shift : {3, 4})
-        for (int floor : {0, 1, 2})
+    for (int shift : {3, 4}) {
+        for (int floor : {0, 1, 2}) {
             EXPECT_FALSE(save(path, record(3, shift, false, floor)).previous);
+        }
+    }
     EXPECT_EQ(record(3, 2, false, 2).rules, record(3, 2, false).rules);
     auto standard = record(2, 0, false);
     EXPECT_FALSE(save(path, standard).previous);
@@ -251,8 +238,7 @@ TEST_F(History, GaugeAndAssistPartitions) {
 TEST_F(History, ResultSkinComparesAgainstPriorAttempts) {
     play::Snapshot view{play::Screen::Result};
     auto submit = [&](int ex, int bp) {
-        play::ScoreSaves(path).submit(view, make(ex, bp, scoring::Lamp::Failed),
-                                      0);
+        play::ScoreSaves(path).submit(view, make(ex, bp, scoring::Lamp::Failed), 0);
         EXPECT_EQ(view.scores.ex, ex);
         EXPECT_EQ(view.scores.bp, bp);
     };
@@ -283,8 +269,7 @@ TEST_F(History, SelectionRecords) {
     records.poll(row, path);
     records.poll(std::nullopt, path);
     EXPECT_EQ(records.current.ex, -1);
-    for (auto until =
-             std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    for (auto until = std::chrono::steady_clock::now() + std::chrono::seconds(3);
          records.current.ex < 0 && std::chrono::steady_clock::now() < until;) {
         records.poll(row, path);
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -302,10 +287,8 @@ TEST_F(History, SelectionRecords) {
     auto better = make(35, 0, scoring::Lamp::Hard);
     better.chart = identity("abc", row.digest);
     save(path, better);
-    for (auto until =
-             std::chrono::steady_clock::now() + std::chrono::seconds(3);
-         (!records.totals || records.current.ex < 0) &&
-         std::chrono::steady_clock::now() < until;) {
+    for (auto until = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+         (!records.totals || records.current.ex < 0) && std::chrono::steady_clock::now() < until;) {
         records.poll(row, path);
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
@@ -317,12 +300,11 @@ TEST_F(History, SelectionRecords) {
 
 TEST_F(History, SelectionTimingAndIndependentCombo) {
     scoring::Result result;
-    result.trace = {
-        {.offset = 0, .grade = scoring::Grade::PG, .combo = 1, .ex = 2},
-        {.offset = 12, .grade = scoring::Grade::Great, .combo = 2, .ex = 3},
-        {.time = 4000008, .offset = -8, .grade = scoring::Grade::Bad, .ex = 3}};
-    auto r = finish("chart", 42, 0, bms::layout(bms::Mode::Normal, 0), false,
-                    result, bms::ChartRules{.rank = 100, .total = 300});
+    result.trace = {{.offset = 0, .grade = scoring::Grade::PG, .combo = 1, .ex = 2},
+                    {.offset = 12, .grade = scoring::Grade::Great, .combo = 2, .ex = 3},
+                    {.time = 4000008, .offset = -8, .grade = scoring::Grade::Bad, .ex = 3}};
+    auto r = finish("chart", 42, 0, bms::layout(bms::Mode::Normal, 0), false, result,
+                    bms::ChartRules{.rank = 100, .total = 300});
     save(path, r);
     save(path, r);
     auto best = read(path, "chart");
@@ -368,16 +350,15 @@ TEST_F(History, RejectsChangedSchemaWithoutWriting) {
         std::ifstream file(path);
         return std::string(std::istreambuf_iterator<char>(file), {});
     };
-    for (
-        auto sql :
-        {"PRAGMA application_id=1", "PRAGMA user_version=1",
-         "CREATE TABLE attempt_timing(id TEXT PRIMARY KEY)",
-         "DROP INDEX chart_history; CREATE INDEX chart_history ON attempts(chart)",
-         "CREATE TABLE attempts(id TEXT PRIMARY KEY, payload TEXT NOT NULL)"}) {
+    for (auto sql : {"PRAGMA application_id=1", "PRAGMA user_version=1",
+                     "CREATE TABLE attempt_timing(id TEXT PRIMARY KEY)",
+                     "DROP INDEX chart_history; CREATE INDEX chart_history ON attempts(chart)",
+                     "CREATE TABLE attempts(id TEXT PRIMARY KEY, payload TEXT NOT NULL)"}) {
         SCOPED_TRACE(sql);
         std::filesystem::remove(path);
-        if (!std::string_view(sql).starts_with("CREATE TABLE attempts("))
+        if (!std::string_view(sql).starts_with("CREATE TABLE attempts(")) {
             save(path, record);
+        }
         sqlite3 *db = nullptr;
         ASSERT_EQ(sqlite3_open(path.c_str(), &db), SQLITE_OK);
         ASSERT_EQ(sqlite3_exec(db, sql, nullptr, nullptr, nullptr), SQLITE_OK);
@@ -393,12 +374,11 @@ TEST_F(History, RejectsChangedSchemaWithoutWriting) {
 TEST_F(History, StoppedRunCannotImproveBPWithUnjudgedHeads) {
     auto completed = make(6, 2, scoring::Lamp::Normal);
     save(path, completed);
-    scoring::Result stopped{.trace = {{.grade = scoring::Grade::Empty},
-                                      {.grade = scoring::Grade::Miss}},
-                            .stopped = true};
-    auto record = finish(
-        "chart", 42, 0, bms::layout(bms::Mode::Normal, 0), false, stopped,
-        bms::ChartRules{.rank = 100, .total = 300}, 2, 0, false, 8);
+    scoring::Result stopped{
+        .trace = {{.grade = scoring::Grade::Empty}, {.grade = scoring::Grade::Miss}},
+        .stopped = true};
+    auto record = finish("chart", 42, 0, bms::layout(bms::Mode::Normal, 0), false, stopped,
+                         bms::ChartRules{.rank = 100, .total = 300}, 2, 0, false, 8);
     EXPECT_EQ(record.bp, 9);
     EXPECT_EQ(record.counts[4], 8);
     EXPECT_EQ(stopped.trace.size(), 2u);
@@ -411,13 +391,12 @@ TEST_F(History, StoppedRunCannotImproveBPWithUnjudgedHeads) {
 }
 
 TEST_F(History, StoppedSummaryHasSeparateEventCountsAndRecordBP) {
-    scoring::Result stopped{.trace = {{.grade = scoring::Grade::Empty},
-                                      {.grade = scoring::Grade::Miss}},
-                            .stopped = true};
+    scoring::Result stopped{
+        .trace = {{.grade = scoring::Grade::Empty}, {.grade = scoring::Grade::Miss}},
+        .stopped = true};
     auto makeStopped = [&]() {
-        return finish("chart", 42, 0, bms::layout(bms::Mode::Normal, 0), false,
-                      stopped, bms::ChartRules{.rank = 100, .total = 300}, 3, 0,
-                      false, 8);
+        return finish("chart", 42, 0, bms::layout(bms::Mode::Normal, 0), false, stopped,
+                      bms::ChartRules{.rank = 100, .total = 300}, 3, 0, false, 8);
     };
     play::Snapshot s{play::Screen::Result};
     play::ScoreSaves saves(path);
@@ -439,37 +418,33 @@ draw=function() return s.number(177)==9 and s.number(176)==9 and s.number(84)==1
 }
 
 TEST_F(History, ChargeConditions) {
-    for (bool cn : {true, false})
+    for (bool cn : {true, false}) {
         for (bool hcn : {true, false}) {
-            bms::ChartRules rules{
-                .rank = 100, .total = 300, .cn = cn, .hcn = hcn};
-            auto record =
-                finish("same", 0, 0, bms::layout(bms::Mode::Normal, 0), false,
-                       {}, rules);
+            bms::ChartRules rules{.rank = 100, .total = 300, .cn = cn, .hcn = hcn};
+            auto record = finish("same", 0, 0, bms::layout(bms::Mode::Normal, 0), false, {}, rules);
             EXPECT_FALSE(save(path, record).previous);
-            EXPECT_TRUE(
-                read(path, "same").heading().contains(conditions(rules)));
+            EXPECT_TRUE(read(path, "same").heading().contains(conditions(rules)));
         }
+    }
 }
 
 TEST_F(History, OutcomeRestart) {
-    auto chart =
-        bms::load(std::filesystem::path(REFERENCE_DIR) / "taps.bms", 0, true);
+    auto chart = bms::load(std::filesystem::path(REFERENCE_DIR) / "taps.bms", 0, true);
     play::Timeline timeline(chart);
     auto mapping = bms::layout(bms::Mode::Normal, 0);
     auto playTaps = [&](int assist, int early) {
         audio::Song song;
-        play::Attempt attempt(timeline, song, mapping,
-                              {.assist = assist, .gauge = 4, .shift = 1});
+        play::Attempt attempt(timeline, song, mapping, {.assist = assist, .gauge = 4, .shift = 1});
         std::array<float, 2> samples{};
         attempt.engine.mix(samples, 0);
-        for (auto &note : timeline.notes)
-            if (early >= 0 || note.start == 500000)
+        for (auto &note : timeline.notes) {
+            if (early >= 0 || note.start == 500000) {
                 attempt.input(note.lane, true, note.start - std::max(early, 0));
+            }
+        }
         attempt.tick(timeline.finish + 30000);
-        return finish("chart", 0, 0, mapping, false, attempt.result(),
-                      timeline.rules, 4, 1, timeline.assisted(0, assist),
-                      timeline.judgments);
+        return finish("chart", 0, 0, mapping, false, attempt.result(), timeline.rules, 4, 1,
+                      timeline.assisted(0, assist), timeline.judgments);
     };
     auto perfect = playTaps(0, 0);
     auto worse = playTaps(0, 50000);
@@ -486,8 +461,7 @@ TEST_F(History, OutcomeRestart) {
     EXPECT_EQ(skinLamp(widened.lamp), 2);
     EXPECT_EQ(worse.lamp, scoring::Lamp::Perfect);
     EXPECT_EQ(failed.lamp, scoring::Lamp::Failed);
-    auto chords = bms::load(
-        std::filesystem::path(REFERENCE_DIR) / "outcomes.bms", 0, true);
+    auto chords = bms::load(std::filesystem::path(REFERENCE_DIR) / "outcomes.bms", 0, true);
     play::Timeline holds(chords);
     audio::Song song;
     play::Attempt hazard(holds, song, mapping, {.gauge = 5});
@@ -497,8 +471,8 @@ TEST_F(History, OutcomeRestart) {
     hazard.input(6, true, 1160000);
     hazard.tick(1180000);
     ASSERT_TRUE(hazard.result().stopped);
-    auto stopped = finish("chord", 0, 0, mapping, false, hazard.result(),
-                          holds.rules, 5, 0, false, holds.judgments);
+    auto stopped = finish("chord", 0, 0, mapping, false, hazard.result(), holds.rules, 5, 0, false,
+                          holds.judgments);
     EXPECT_EQ(stopped.counts[3], 2);
     EXPECT_EQ(stopped.counts[4], 4);
     EXPECT_EQ(stopped.bp, 6);
@@ -511,9 +485,8 @@ TEST_F(History, OutcomeRestart) {
         attempt.engine.mix(samples, 0);
         attempt.input(1, true, 1000000);
         attempt.tick(modified.finish + 30000);
-        return finish("hold", 0, 0, mapping, false, attempt.result(),
-                      modified.rules, 2, 0, modified.assisted(0, mask),
-                      modified.judgments);
+        return finish("hold", 0, 0, mapping, false, attempt.result(), modified.rules, 2, 0,
+                      modified.assisted(0, mask), modified.judgments);
     };
     auto legacy = assistedHold(8);
     auto wide = assistedHold(1);

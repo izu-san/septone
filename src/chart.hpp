@@ -114,13 +114,11 @@ Chart parseBmson(std::string_view text, Hold fallback = Hold::LN);
 struct Source {
     std::string bytes;
     bool bmson;
-    Chart decode(uint32_t branchSeed, bool playback,
-                 Hold fallback = Hold::LN) const;
+    Chart decode(uint32_t branchSeed, bool playback, Hold fallback = Hold::LN) const;
 };
 
 Source source(const std::filesystem::path &);
-Chart load(const std::filesystem::path &path, uint32_t branchSeed,
-           bool playback = false);
+Chart load(const std::filesystem::path &path, uint32_t branchSeed, bool playback = false);
 Mapping layout(Mode mode, uint32_t laneSeed);
 // Retain chronological order and source order within chords.
 std::vector<Note> place(const Chart &chart, const Mapping &mapping);

@@ -37,9 +37,8 @@ struct Set {
     std::array<std::string, 3> paths;
     Profile profile;
     std::string entry(int) const;
-    std::unique_ptr<Selection> load(int, const std::filesystem::path &,
-                                    ResultScores, SelectionStart,
-                                    Header *draft = nullptr) const;
+    std::unique_ptr<Selection> load(int, const std::filesystem::path &, ResultScores,
+                                    SelectionStart, Header *draft = nullptr) const;
     std::string read(const std::filesystem::path &);
 };
 

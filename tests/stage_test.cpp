@@ -23,12 +23,14 @@ namespace fs = std::filesystem;
 using namespace std::chrono_literals;
 
 namespace {
-Image waitFor(Video &video, Cue cue, const Timeline &t, const fs::path &dir,
-              bool layer, int64_t delta = 0, Image previous = {}) {
+Image waitFor(Video &video, Cue cue, const Timeline &t, const fs::path &dir, bool layer,
+              int64_t delta = 0, Image previous = {}) {
     for (int i = 0; i < 300; i++) {
         auto im = video.sample(cue, cue.time + delta, t, dir, layer);
-        if (im && im != previous && im->timeUs >= delta - 60000)
+        if (im && im != previous && im->timeUs >= delta - 60000) {
             return im;
+        }
+
         std::this_thread::sleep_for(5ms);
     }
     return {};
@@ -50,13 +52,11 @@ TEST(Stage, DecodeAndReset) {
     std::ofstream(dir / "test.bmp", std::ios::binary)
         .write(reinterpret_cast<char *>(bmp), sizeof bmp);
     std::ofstream(dir / "bad.bmp") << "broken";
-    Timeline t(bms::parse(
-        "#BPM 120\n#BMP01 test.bmp\n#BMP02 bad.bmp\n#00019:01\n", 0, true));
+    Timeline t(bms::parse("#BPM 120\n#BMP01 test.bmp\n#BMP02 bad.bmp\n#00019:01\n", 0, true));
     Video video;
     fs::create_directory_symlink(dir, dir / "alias");
     auto im =
-        waitFor(video, {0, 1}, t,
-                (dir / "alias").lexically_relative(fs::current_path()), true);
+        waitFor(video, {0, 1}, t, (dir / "alias").lexically_relative(fs::current_path()), true);
     ASSERT_TRUE(im);
     EXPECT_EQ(im->data[0], 0u);
     EXPECT_EQ(im->data[1], 0xffff0000);
@@ -71,10 +71,10 @@ TEST(Stage, DecodeAndReset) {
 }
 
 TEST(Stage, LocalDecide) {
-    auto path = std::getenv("SEPTONE_PLAY_CHART"),
-         root = std::getenv("SEPTONE_PLAY_ROOT");
-    if (!path || !root)
+    auto path = std::getenv("SEPTONE_PLAY_CHART"), root = std::getenv("SEPTONE_PLAY_ROOT");
+    if (!path || !root) {
         GTEST_SKIP();
+    }
     auto chart = bms::source(path).decode(0, true);
     auto dir = fs::path(path).parent_path();
     Timeline timeline(chart);
@@ -88,36 +88,33 @@ TEST(Stage, LocalDecide) {
     std::stop_source stop;
     stage.state.skin = {.us = 2000000, .inputStart = 701000};
     int count = 0;
-    stage.draw(
-        stop.get_token(), 0, root, dir, timeline,
-        bms::layout(bms::Mode::Normal, 0), 0,
-        [&](auto, const Selection &skin) {
-            auto check = [&](std::string id, const std::string &expected) {
-                auto it = std::ranges::find(skin.items(), id, &Element::id);
-                EXPECT_EQ(it != skin.items().end(), !expected.empty());
-                if (it != skin.items().end())
-                    EXPECT_TRUE(it->text == expected);
-            };
-            check("title",
-                  song.title +
-                      (song.subtitle.empty() ? "" : " " + song.subtitle));
-            check("genre", song.genre);
-            check("artist", song.artist);
-            check("tablename&tablelevel", song.tableLabel);
-            EXPECT_EQ(skin.visible("-100"), bool(song.stage));
-            ++count;
-            stop.request_stop();
-        },
-        {2560, 1440});
+    stage.draw(stop.get_token(), 0, root, dir, timeline, bms::layout(bms::Mode::Normal, 0), 0,
+               [&](auto, const Selection &skin) {
+                   auto check = [&](std::string id, const std::string &expected) {
+                       auto it = std::ranges::find(skin.items(), id, &Element::id);
+                       EXPECT_EQ(it != skin.items().end(), !expected.empty());
+                       if (it != skin.items().end()) {
+                           EXPECT_TRUE(it->text == expected);
+                       }
+                   };
+                   check("title", song.title + (song.subtitle.empty() ? "" : " " + song.subtitle));
+                   check("genre", song.genre);
+                   check("artist", song.artist);
+                   check("tablename&tablelevel", song.tableLabel);
+                   EXPECT_EQ(skin.visible("-100"), bool(song.stage));
+                   ++count;
+                   stop.request_stop();
+               },
+               {2560, 1440});
     EXPECT_FALSE(stage.failed);
     EXPECT_EQ(count, 1);
 }
 
 TEST(Stage, LocalPlayback) {
-    auto path = std::getenv("SEPTONE_PLAY_CHART"),
-         root = std::getenv("SEPTONE_PLAY_ROOT");
-    if (!path || !root)
+    auto path = std::getenv("SEPTONE_PLAY_CHART"), root = std::getenv("SEPTONE_PLAY_ROOT");
+    if (!path || !root) {
         GTEST_SKIP();
+    }
     auto dir = fs::path(path).parent_path();
     auto digest = std::getenv("SEPTONE_PLAY_DIGEST");
     std::optional<history::Match> opponent, firstRival;
@@ -127,12 +124,11 @@ TEST(Stage, LocalPlayback) {
         ASSERT_TRUE(mkdtemp(temp));
         auto tables = fs::path(temp) / "tables.tsv";
         std::string encoded;
-        for (unsigned char ch : std::string(path))
+        for (unsigned char ch : std::string(path)) {
             encoded += std::format("{:02x}", ch);
-        std::ofstream(tables)
-            << "Table\t1\tChart\t" << digest << "\t" << encoded << "\n";
-        Selection selection(fs::path(root) / "Luxe_Flat/music_select.luaskin",
-                            tables);
+        }
+        std::ofstream(tables) << "Table\t1\tChart\t" << digest << "\t" << encoded << "\n";
+        Selection selection(fs::path(root) / "Luxe_Flat/music_select.luaskin", tables);
         selection.open();
         selection.open();
         selection.open();
@@ -147,8 +143,10 @@ TEST(Stage, LocalPlayback) {
         rivals::Menu rivals(fs::path(temp) / "scores", tables);
         for (int i = 0; i < 500; i++) {
             rivals.update(selection, {});
-            if (selection.rivalsAvailable)
+            if (selection.rivalsAvailable) {
                 break;
+            }
+
             std::this_thread::sleep_for(2ms);
         }
         ASSERT_TRUE(selection.rivalsAvailable);
@@ -184,17 +182,17 @@ TEST(Stage, LocalPlayback) {
         rivals.press(7, false);
         for (int i = 0; i < 500; i++) {
             rivals.update(selection, {});
-            if (selection.rival)
+            if (selection.rival) {
                 break;
+            }
+
             std::this_thread::sleep_for(2ms);
         }
         selection.sample({.us = 1100000}, 1);
         EXPECT_FALSE(selection.visible("default_optionpanel_target_10"));
         auto label = [&](int n) {
-            auto it = std::ranges::find(selection.items(),
-                                        "default_optionpanel_target_" +
-                                            std::to_string(n),
-                                        &Element::id);
+            auto it = std::ranges::find(
+                selection.items(), "default_optionpanel_target_" + std::to_string(n), &Element::id);
             return it == selection.items().end() ? std::string{} : it->text;
         };
         selection.sample({.us = 1400000}, 1);
@@ -202,8 +200,9 @@ TEST(Stage, LocalPlayback) {
         selection.target.turn(-1, true);
         selection.sample({.us = 1410000}, 1);
         EXPECT_EQ(label(10), "RANK MAX-");
-        for (int i = 0; i < 3; i++)
+        for (int i = 0; i < 3; i++) {
             selection.target.turn(1, true);
+        }
         selection.sample({.us = 1420000}, 1);
         EXPECT_EQ(label(9), "NEXT RANK");
         EXPECT_EQ(label(10), "RIVAL Spin");
@@ -215,11 +214,9 @@ TEST(Stage, LocalPlayback) {
         EXPECT_EQ(label(10), "RIVAL Spin");
         selection.sample({.us = 1950000});
         selection.sample({.us = 2500000});
-        for (SDL_Point size : {SDL_Point{960, 540}, SDL_Point{2560, 1440},
-                               SDL_Point{1024, 768}}) {
-            settings::Frame frame(
-                SDL_CreateSurface(size.x, size.y, SDL_PIXELFORMAT_XRGB8888),
-                SDL_DestroySurface);
+        for (SDL_Point size : {SDL_Point{960, 540}, SDL_Point{2560, 1440}, SDL_Point{1024, 768}}) {
+            settings::Frame frame(SDL_CreateSurface(size.x, size.y, SDL_PIXELFORMAT_XRGB8888),
+                                  SDL_DestroySurface);
             ASSERT_TRUE(frame);
             PreviewRenderer renderer(*frame);
             std::string title;
@@ -240,8 +237,7 @@ TEST(Stage, LocalPlayback) {
             rivals.press(7, false);
         }
         auto fixed =
-            rivals.confirm(selection.target,
-                           history::identity(bms::source(path).bytes, digest),
+            rivals.confirm(selection.target, history::identity(bms::source(path).bytes, digest),
                            bms::source(path).decode(0, true), {});
         ASSERT_TRUE(selection.rival);
         ASSERT_EQ(fixed.size(), 1);
@@ -262,8 +258,7 @@ TEST(Stage, LocalPlayback) {
         selection.sample({.us = 3000000}, 1);
         EXPECT_EQ(label(10), "RIVAL ROTATE");
         auto rotation =
-            rivals.confirm(selection.target,
-                           history::identity(bms::source(path).bytes, digest),
+            rivals.confirm(selection.target, history::identity(bms::source(path).bytes, digest),
                            bms::source(path).decode(0, true), {});
         ASSERT_EQ(rotation.size(), 3);
         firstRival = rotation.front();
@@ -274,8 +269,7 @@ TEST(Stage, LocalPlayback) {
         fs::remove_all(temp);
     }
     const auto source = bms::source(selected.path);
-    const auto id = digest ? history::identity(source.bytes, selected.digest)
-                           : std::string{};
+    const auto id = digest ? history::identity(source.bytes, selected.digest) : std::string{};
     auto chart = source.decode(0, true);
     Timeline t(chart);
     auto song = audio::prepare(chart, dir);
@@ -294,23 +288,24 @@ TEST(Stage, LocalPlayback) {
         live.tick(us);
         audible += std::ranges::any_of(samples, [](float f) { return f != 0; });
     }
-    std::fprintf(stderr, "blocks=%zu warnings=%zu\n", audible,
-                 song.warnings.size());
+    std::fprintf(stderr, "blocks=%zu warnings=%zu\n", audible, song.warnings.size());
     live.tick(t.finish + 30000);
     ASSERT_EQ(live.view.screen, Screen::Result);
     EXPECT_EQ(live.result().trace.size(), t.judgments);
     for (int i = 0; i < 3; i++) {
-        if (t.tracks[i].empty())
+        if (t.tracks[i].empty()) {
             continue;
+        }
+
         Video video;
         auto cue = t.tracks[i].front();
         auto im = waitFor(video, cue, t, dir, i == 1);
-        std::fprintf(stderr, "track %d cues %zu decoded %d\n", i,
-                     t.tracks[i].size(), bool(im));
-        if (std::getenv("SEPTONE_MISSING"))
+        std::fprintf(stderr, "track %d cues %zu decoded %d\n", i, t.tracks[i].size(), bool(im));
+        if (std::getenv("SEPTONE_MISSING")) {
             EXPECT_FALSE(im);
-        else
+        } else {
             EXPECT_TRUE(im);
+        }
         if (i == 0 && std::getenv("SEPTONE_MOVIE")) {
             ASSERT_TRUE(im);
             auto next = waitFor(video, cue, t, dir, false, 5000000, im);
@@ -321,8 +316,7 @@ TEST(Stage, LocalPlayback) {
     history::Lines records{};
     ResultScores scores;
     if (digest) {
-        auto attempt =
-            history::finish(id, 0, 2, mapping, false, live.result(), t.rules);
+        auto attempt = history::finish(id, 0, 2, mapping, false, live.result(), t.rules);
         char name[] = "/tmp/septone-XXXXXX";
         ASSERT_TRUE(mkdtemp(name));
         auto db = fs::path(name) / "history";
@@ -344,13 +338,10 @@ TEST(Stage, LocalPlayback) {
         EXPECT_FALSE(first.visible("best_miss"));
         play::Snapshot replay{Screen::Result};
         ScoreSaves saves(db);
-        auto second =
-            history::finish(id, 0, 2, mapping, false, live.result(), t.rules);
+        auto second = history::finish(id, 0, 2, mapping, false, live.result(), t.rules);
         sqlite3 *lock;
         ASSERT_EQ(sqlite3_open(db.c_str(), &lock), SQLITE_OK);
-        ASSERT_EQ(
-            sqlite3_exec(lock, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr),
-            SQLITE_OK);
+        ASSERT_EQ(sqlite3_exec(lock, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr), SQLITE_OK);
         saves.submit(replay, second, 0);
         sqlite3_close(lock);
         ASSERT_TRUE(replay.unsaved);
@@ -361,21 +352,21 @@ TEST(Stage, LocalPlayback) {
         EXPECT_EQ(history::read(db, id).plays, 2);
         records = replay.records;
         scores = replay.scores;
-        Selection result(fs::path(root) / "WMII_FHD/result/result.luaskin", {},
-                         scores);
+        Selection result(fs::path(root) / "WMII_FHD/result/result.luaskin", {}, scores);
         result.sample({.us = 2000000});
         EXPECT_FALSE(result.visible("whiteBar"));
-        for (auto field :
-             {"now_exscore", "best_exscore", "best_miss", "now_miss"})
+        for (auto field : {"now_exscore", "best_exscore", "best_miss", "now_miss"}) {
             EXPECT_TRUE(result.visible(field)) << field;
+        }
         fs::remove_all(name);
     }
     for (auto screen : {Screen::Decide, Screen::Game, Screen::Result}) {
         Stage stage;
         skins::Set daily{{"", "", root}};
         stage.configured = &daily;
-        if (screen == Screen::Result)
+        if (screen == Screen::Result) {
             stage.state = live.view;
+        }
         stage.state.options = options;
         stage.state.mode = 2;
         if (screen != Screen::Result) {
@@ -383,85 +374,85 @@ TEST(Stage, LocalPlayback) {
             stage.decided.emplace(chart, false);
             stage.decided->loadStage(chart, dir);
             stage.state.skin.us = 2000000;
-            if (screen == Screen::Decide)
+            if (screen == Screen::Decide) {
                 stage.state.skin.inputStart = 701000;
+            }
         }
         stage.state.screen = screen;
         stage.state.rival = screen == Screen::Game ? firstRival : opponent;
         stage.state.records = records;
         stage.state.scores = scores;
-        if (screen == Screen::Game && opponent)
+        if (screen == Screen::Game && opponent) {
             stage.state.skin.counts[4] = t.judgments / 2;
-        if (screen == Screen::Result)
+        }
+        if (screen == Screen::Result) {
             stage.state.skin.us = 2000000;
+        }
         stage.state.bp = t.judgments;
-        stage.state.now =
-            t.tracks[0].empty() ? 0 : t.tracks[0].front().time + 100000;
+        stage.state.now = t.tracks[0].empty() ? 0 : t.tracks[0].front().time + 100000;
         stage.state.miss = stage.state.now;
         std::stop_source stop;
         int count = 0;
-        stage.draw(
-            stop.get_token(), 0, root, dir, t, mapping, song.warnings.size(),
-            [&](auto pixels, const Selection &skin) {
-                EXPECT_EQ(pixels.size(), 2560 * 1440);
-                if (screen != Screen::Decide)
-                    EXPECT_NE(pixels[100 * 2560 + 2555] & 0xffffff,
-                              prism::panel);
-                if (!count && screen == Screen::Game && firstRival) {
-                    EXPECT_EQ(skin.rival.value_or(history::Match{}).name,
-                              firstRival->name);
-                    stage.state.rival = opponent;
-                }
-                if (count == 1 && opponent && screen != Screen::Decide) {
-                    const bool play = screen == Screen::Game;
-                    auto field = [&](const char *id, std::string expected) {
-                        auto it = std::ranges::find(*skin.trace, id,
-                                                    &Selection::Dispatch::id);
-                        ASSERT_NE(it, skin.trace->end()) << id;
-                        EXPECT_EQ(it->value, expected) << id;
-                        EXPECT_EQ(it->rgba[3], 255) << id;
-                    };
-                    const int target = opponent->target;
-                    field(play ? "rival" : "targetName", opponent->name);
-                    field(play ? "score-target" : "target_exscore",
-                          std::to_string(target));
-                    if (play) {
-                        ASSERT_GT(t.judgments, 0);
-                        int pace =
-                            int(target * (t.judgments / 2) / t.judgments);
-                        field("graphvalue-targetdiff", std::to_string(-pace));
-                        auto height = [&](const char *id, int ex) {
-                            auto it = std::ranges::find(skin.items(), id,
-                                                        &Element::id);
-                            if (!ex) {
-                                EXPECT_EQ(it, skin.items().end());
-                                return;
-                            }
-                            ASSERT_NE(it, skin.items().end()) << id;
-                            EXPECT_NEAR(it->h, 561. * ex / (2 * t.judgments),
-                                        .01);
-                        };
-                        height("graph-target", pace);
-                        height("graph-target-final", target);
-                    } else {
-                        field("diff_target",
-                              std::to_string(scores.ex - target));
-                    }
-                }
-                EXPECT_TRUE(std::ranges::any_of(
-                    pixels, [](auto v) { return (v & 0xffffff) != 0; }));
-                if (++count == 12)
-                    stop.request_stop();
-            },
-            {2560, 1440});
+        stage.draw(stop.get_token(), 0, root, dir, t, mapping, song.warnings.size(),
+                   [&](auto pixels, const Selection &skin) {
+                       EXPECT_EQ(pixels.size(), 2560 * 1440);
+                       if (screen != Screen::Decide) {
+                           EXPECT_NE(pixels[100 * 2560 + 2555] & 0xffffff, prism::panel);
+                       }
+                       if (!count && screen == Screen::Game && firstRival) {
+                           EXPECT_EQ(skin.rival.value_or(history::Match{}).name, firstRival->name);
+                           stage.state.rival = opponent;
+                       }
+                       if (count == 1 && opponent && screen != Screen::Decide) {
+                           const bool play = screen == Screen::Game;
+                           auto field = [&](const char *id, std::string expected) {
+                               auto it =
+                                   std::ranges::find(*skin.trace, id, &Selection::Dispatch::id);
+                               ASSERT_NE(it, skin.trace->end()) << id;
+                               EXPECT_EQ(it->value, expected) << id;
+                               EXPECT_EQ(it->rgba[3], 255) << id;
+                           };
+                           const int target = opponent->target;
+                           field(play ? "rival" : "targetName", opponent->name);
+                           field(play ? "score-target" : "target_exscore", std::to_string(target));
+                           if (play) {
+                               ASSERT_GT(t.judgments, 0);
+                               int pace = int(target * (t.judgments / 2) / t.judgments);
+                               field("graphvalue-targetdiff", std::to_string(-pace));
+                               auto height = [&](const char *id, int ex) {
+                                   auto it = std::ranges::find(skin.items(), id, &Element::id);
+                                   if (!ex) {
+                                       EXPECT_EQ(it, skin.items().end());
+                                       return;
+                                   }
+
+                                   ASSERT_NE(it, skin.items().end()) << id;
+                                   EXPECT_NEAR(it->h, 561. * ex / (2 * t.judgments), .01);
+                               };
+                               height("graph-target", pace);
+                               height("graph-target-final", target);
+                           } else {
+                               field("diff_target", std::to_string(scores.ex - target));
+                           }
+                       }
+                       EXPECT_TRUE(
+                           std::ranges::any_of(pixels, [](auto v) { return (v & 0xffffff) != 0; }));
+                       if (++count == 12) {
+                           stop.request_stop();
+                       }
+                   },
+                   {2560, 1440});
         EXPECT_FALSE(stage.failed);
         EXPECT_EQ(count, 12);
-        if (screen == Screen::Decide)
+        if (screen == Screen::Decide) {
             EXPECT_EQ(stage.timing.scene, 3000000);
-        if (screen == Screen::Game)
+        }
+        if (screen == Screen::Game) {
             EXPECT_EQ(stage.timing.load, 3500000);
-        if (screen == Screen::Result)
+        }
+        if (screen == Screen::Result) {
             EXPECT_EQ(stage.timing.scene, 3600000000LL);
+        }
     }
 }
 } // namespace
@@ -541,7 +532,7 @@ TEST(Stage, SceneAndResultTiming) {
     flow.begin(0);
     view = Snapshot{Screen::Result};
     EXPECT_EQ(flow.advance(view, 5000001), Command::Leave);
-    for (int mode : {0, 1, 2})
+    for (int mode : {0, 1, 2}) {
         for (int key : {Key1, Key5, Key7}) {
             view = Snapshot{Screen::Result, mode};
             flow.begin(0);
@@ -550,13 +541,13 @@ TEST(Stage, SceneAndResultTiming) {
             flow.edge(view, key, false, false, 500000);
             flow.edge(view, key, true, false, 600000);
             EXPECT_EQ(flow.advance(view, 1599999), Command::None);
-            EXPECT_EQ(flow.advance(view, 1600001), key == Key5 ? Command::Reroll
-                                                   : key == Key7
-                                                       ? Command::Retry
-                                                       : Command::Leave);
+            EXPECT_EQ(flow.advance(view, 1600001), key == Key5   ? Command::Reroll
+                                                   : key == Key7 ? Command::Retry
+                                                                 : Command::Leave);
             flow.edge(view, key, false, false, 1600001);
             EXPECT_EQ(flow.advance(view, 1600002), Command::Leave);
         }
+    }
 }
 
 TEST(Stage, AudioOverflowKeepsScoreEdges) {
@@ -643,8 +634,9 @@ TEST(Stage, StalledRendererPreservesMixAndJudgment) {
             EXPECT_EQ(attempt.view.last->time, 21);
             EXPECT_EQ(attempt.view.last->ex, 2);
         }
-        if (lock)
+        if (lock) {
             stage.state = attempt.view;
+        }
     }
     stop.request_stop();
     resume.release();
@@ -672,8 +664,7 @@ TEST(Stage, Composition) {
         auto c = cairo_create(surface);
         cairo_set_source_rgb(c, r, g, b);
         cairo_paint(c);
-        EXPECT_EQ(cairo_surface_write_to_png(surface, (dir / file).c_str()),
-                  CAIRO_STATUS_SUCCESS);
+        EXPECT_EQ(cairo_surface_write_to_png(surface, (dir / file).c_str()), CAIRO_STATUS_SUCCESS);
         cairo_destroy(c);
         cairo_surface_destroy(surface);
     };
@@ -691,28 +682,30 @@ TEST(Stage, Composition) {
     std::stop_source stop;
     int frames = 0;
     bool main = false, poor = false;
-    stage.draw(
-        stop.get_token(), 0, root, dir, t, bms::layout(bms::Mode::Normal, 0), 0,
-        [&](auto pixels, const Selection &) {
-            if (pixels.size() != 2560 * 1440) {
-                stop.request_stop();
-                FAIL() << "wrong surface size";
-            }
-            EXPECT_EQ(pixels[100 * 2560 + 2555] & 0xffffff, 0);
-            auto color = pixels[907 * 2560 + 1867] & 0xffffff;
-            EXPECT_EQ(pixels[1160 * 2560 + 800] & 0xffffff, 0xff00ff);
-            if (!frames)
-                EXPECT_EQ(pixels[1160 * 2560 + 160] & 0xffffff, 0xff3030);
-            if (color == 0xff0000) {
-                main = true;
-                stage.state.miss = 0;
-            }
-            if (color == 0x00ff00)
-                poor = true;
-            if (++frames >= 100 || poor)
-                stop.request_stop();
-        },
-        {2560, 1440});
+    stage.draw(stop.get_token(), 0, root, dir, t, bms::layout(bms::Mode::Normal, 0), 0,
+               [&](auto pixels, const Selection &) {
+                   if (pixels.size() != 2560 * 1440) {
+                       stop.request_stop();
+                       FAIL() << "wrong surface size";
+                   }
+                   EXPECT_EQ(pixels[100 * 2560 + 2555] & 0xffffff, 0);
+                   auto color = pixels[907 * 2560 + 1867] & 0xffffff;
+                   EXPECT_EQ(pixels[1160 * 2560 + 800] & 0xffffff, 0xff00ff);
+                   if (!frames) {
+                       EXPECT_EQ(pixels[1160 * 2560 + 160] & 0xffffff, 0xff3030);
+                   }
+                   if (color == 0xff0000) {
+                       main = true;
+                       stage.state.miss = 0;
+                   }
+                   if (color == 0x00ff00) {
+                       poor = true;
+                   }
+                   if (++frames >= 100 || poor) {
+                       stop.request_stop();
+                   }
+               },
+               {2560, 1440});
     EXPECT_FALSE(stage.failed);
     EXPECT_TRUE(main);
     EXPECT_TRUE(poor);
@@ -720,18 +713,17 @@ TEST(Stage, Composition) {
     std::stop_source again;
     testing::internal::CaptureStderr();
     frames = 0;
-    stage.draw(again.get_token(), 0, root, dir, t,
-               bms::layout(bms::Mode::Normal, 0), 0,
+    stage.draw(again.get_token(), 0, root, dir, t, bms::layout(bms::Mode::Normal, 0), 0,
                [&](auto pixels, const Selection &) {
                    EXPECT_EQ(pixels[1160 * 2560 + 800] & 0xffffff, 0);
-                   if (++frames == 2)
+                   if (++frames == 2) {
                        again.request_stop();
+                   }
                },
                {2560, 1440});
     auto errors = testing::internal::GetCapturedStderr();
     EXPECT_NE(errors.find("Missing lane sheet"), std::string::npos);
-    EXPECT_EQ(errors.find("Missing lane sheet"),
-              errors.rfind("Missing lane sheet"));
+    EXPECT_EQ(errors.find("Missing lane sheet"), errors.rfind("Missing lane sheet"));
     EXPECT_FALSE(stage.failed);
     fs::remove_all(root);
 }
@@ -749,8 +741,7 @@ TEST(Stage, LiveChartRules) {
         return attempt.result();
     };
     auto chart = [](std::string headers) {
-        return Timeline(
-            bms::parse(headers + "\n#BPM 120\n#00019:0101", 0, true));
+        return Timeline(bms::parse(headers + "\n#BPM 120\n#00019:0101", 0, true));
     };
     auto narrow = chart("#RANK 2\n#TOTAL 132");
     auto wide = chart("#RANK 3\n#TOTAL 132");
@@ -759,8 +750,9 @@ TEST(Stage, LiveChartRules) {
     std::mt19937 rng(35);
     auto mapping = bms::layout(bms::Mode::Random, 42);
     for (int i = 0; i < 2; i++) {
-        if (i)
+        if (i) {
             mapping = bms::layout(bms::Mode::Random, rng());
+        }
         auto at = run(narrow, mapping, 15000);
         auto beyond = run(narrow, mapping, 15001);
         auto clear = run(wide, mapping, 15001);
@@ -775,14 +767,14 @@ TEST(Stage, LiveChartRules) {
         EXPECT_EQ(fail.trace.at(0).levels[2], 85);
         EXPECT_EQ(fail.trace.at(1).levels[2], 79);
         EXPECT_EQ(fail.lamp, scoring::Lamp::Failed);
-        EXPECT_EQ(run(chart("#RANK 4"), mapping, 350000).trace.at(0).grade,
-                  scoring::Grade::Bad);
+        EXPECT_EQ(run(chart("#RANK 4"), mapping, 350000).trace.at(0).grade, scoring::Grade::Bad);
     }
 }
 
 TEST(Stage, BmsonRulesAndBounds) {
     auto c = bms::parseBmson(
-        R"({"version":"1.0.0","info":{"init_bpm":120,"judge_rank":125,"total":50},"sound_channels":[{"name":"a.wav","notes":[{"x":1,"y":0,"l":240}]}]})");
+        R"({"version":"1.0.0","info":{"init_bpm":120,"judge_rank":125,)"
+        R"("total":50},"sound_channels":[{"name":"a.wav","notes":[{"x":1,"y":0,"l":240}]}]})");
     Timeline t(c);
     EXPECT_EQ(t.rules.label(), "Rank 125%   TOTAL 130");
     audio::Song song;
@@ -803,8 +795,8 @@ TEST(Stage, BmsonRulesAndBounds) {
         }
     }
     c.rules.rank = 100;
-    for (double total : {0., -1., std::nextafter(1000000., 2000000.),
-                         double(INFINITY), double(NAN)}) {
+    for (double total :
+         {0., -1., std::nextafter(1000000., 2000000.), double(INFINITY), double(NAN)}) {
         c.rules.total = total;
         EXPECT_THROW((void)Timeline(c), play::UnsupportedRules);
     }
@@ -1017,9 +1009,7 @@ TEST(Stage, MenuActions) {
     }
     LaneView v{.mode = 9, .gauge = 5, .shift = 4, .fix = 4};
     bool bga = true;
-    auto press = [&](unsigned panel, int lane) {
-        optionEvent(v, bga, panelEvent(panel, lane));
-    };
+    auto press = [&](unsigned panel, int lane) { optionEvent(v, bga, panelEvent(panel, lane)); };
     press(1, Key1);
     EXPECT_EQ(v.mode, 0);
     press(1, Key2);
@@ -1073,8 +1063,9 @@ TEST(Stage, DigitalRepeat) {
     EXPECT_EQ(repeat.poll(2001, false), 0);
     repeat.press(-1, 1, 2100);
     repeat.release(1);
-    for (int i = 0; i < 50; ++i)
+    for (int i = 0; i < 50; ++i) {
         EXPECT_EQ(repeat.poll(2401 + i * 51, true), 1);
+    }
     EXPECT_EQ(repeat.poll(4951, true), 10);
     repeat.release(-1);
     EXPECT_EQ(repeat.poll(6000, true), 0);
@@ -1208,8 +1199,7 @@ clip_x=0,clip_y=0,clip_w=300,clip_h=300},{time=1,a=128},{time=2,a=255}}}}}
     stage.state.levels = std::make_shared<Snapshot::Graph>();
     std::stop_source stop;
     int i = 0;
-    stage.draw(stop.get_token(), 0, root, dir, t,
-               bms::layout(bms::Mode::Normal, 0), 0,
+    stage.draw(stop.get_token(), 0, root, dir, t, bms::layout(bms::Mode::Normal, 0), 0,
                [&](auto pixels, const Selection &) {
                    EXPECT_EQ(pixels[1200 * 2560 + 500] & 0xffffff, 0);
                    auto color = pixels[1200 * 2560 + 100] & 0xffffff;
@@ -1217,8 +1207,9 @@ clip_x=0,clip_y=0,clip_w=300,clip_h=300},{time=1,a=128},{time=2,a=255}}}}}
                    // quads.
                    EXPECT_EQ(color, i == 0 ? 0 : i == 1 ? 0x8181 : 0xffff);
                    stage.state.skin.us = ++i * 1000;
-                   if (i == 3)
+                   if (i == 3) {
                        stop.request_stop();
+                   }
                },
                {2560, 1440});
     EXPECT_EQ(i, 3);
@@ -1350,17 +1341,16 @@ TEST(Stage, EqualSizedResultGraphsRespectEachPalette) {
     Snapshot s{Screen::Result};
     s.levels = std::make_shared<Snapshot::Graph>(2);
     std::vector<uint32_t> pixels(2560 * 1440);
-    skin::Target target{pixels.data(), 2560,         1440, 2560,
-                        2560. / 1920,  1440. / 1080, true};
+    skin::Target target{pixels.data(), 2560, 1440, 2560, 2560. / 1920, 1440. / 1080, true};
     ResultGraphs graphs;
     Element e{.id = "@gaugegraph", .w = 200, .h = 120, .sw = -1, .sh = -1};
     for (auto color : {"ff0000", "00ff00"}) {
         e.text.clear();
-        for (int i = 0; i < 24; ++i)
+        for (int i = 0; i < 24; ++i) {
             e.text += std::string(color) + ",";
+        }
         graphs.gauge(target, e, s);
-        EXPECT_EQ(pixels[1400 * 2560 + 50] & 0xffffff,
-                  std::stoul(color, nullptr, 16));
+        EXPECT_EQ(pixels[1400 * 2560 + 50] & 0xffffff, std::stoul(color, nullptr, 16));
     }
 }
 
@@ -1403,8 +1393,9 @@ TEST(Stage, ReferenceCueBoundaries) {
         sample(0);
         flow.begin(0);
         s = Snapshot{Screen::Result};
-        if (key != Key5)
+        if (key != Key5) {
             s.lamp = scoring::Lamp::Normal;
+        }
         flow.prepared(s);
         flow.timing = {500000, 4000000, 1000000};
         sample(key == Key5 ? -.125 : .125);
@@ -1435,25 +1426,22 @@ TEST(Stage, FailureRetryButtons) {
 
 TEST(Stage, AssistTiming) {
     auto chart = bms::parse("#BPM 120\n#00019:0001", 0, true);
-    for (int flags : {0, 1, 2, 8, 32, 64})
-        for (int mode : {0, 5})
+    for (int flags : {0, 1, 2, 8, 32, 64}) {
+        for (int mode : {0, 5}) {
             for (int early : {-15000, 14999, 15000}) {
                 Timeline t(chart, flags);
                 audio::Song song;
                 Attempt a(t, song, bms::layout(bms::Mode::Normal, 0),
-                          {.mode = mode,
-                           .assist = flags,
-                           .autoTiming = true,
-                           .gauge = 2});
+                          {.mode = mode, .assist = flags, .autoTiming = true, .gauge = 2});
                 std::array<float, 2> out{};
                 a.engine.mix(out, 0);
                 a.input(6, true, 1000000 - early);
                 a.tick(t.finish + 30000);
                 EXPECT_EQ(a.view.options.view.offset, -early / 15000);
-                EXPECT_EQ(skinLamp(a.view.lamp), flags == 1 ? 2
-                                                 : mode     ? 3
-                                                            : 10);
+                EXPECT_EQ(skinLamp(a.view.lamp), flags == 1 ? 2 : mode ? 3 : 10);
             }
+        }
+    }
 }
 
 TEST(Stage, SpeedLimits) {
@@ -1476,10 +1464,8 @@ TEST(Stage, SpeedLimits) {
 
 TEST(Stage, LaneRendererTrace) {
     using namespace settings;
-    auto source =
-        bms::source(std::filesystem::path(REFERENCE_DIR) / "taps.bms");
-    auto chart = bms::parse(
-        source.bytes + "\n#STOP01 96\n#00009:0001\n#00103:F0\n", 0, true);
+    auto source = bms::source(std::filesystem::path(REFERENCE_DIR) / "taps.bms");
+    auto chart = bms::parse(source.bytes + "\n#STOP01 96\n#00009:0001\n#00103:F0\n", 0, true);
     Timeline t(chart);
     ASSERT_EQ(t.base[3], 240);
     Snapshot s{Screen::Game};
@@ -1491,22 +1477,26 @@ TEST(Stage, LaneRendererTrace) {
         EXPECT_FLOAT_EQ(speed, expectedSpeed);
         EXPECT_EQ(t.durationAt((ms - 5202) * 1000, speed, .2), duration) << ms;
     };
-    for (int ms : {5202, 6201, 6202})
+    for (int ms : {5202, 6201, 6202}) {
         sample(ms, 1.6f, 1000);
+    }
     flow.edge(s, Start, true, false, 6202000);
     flow.edge(s, Key2, true, false, 6202000);
     flow.edge(s, Key2, false, false, 6202001);
     flow.edge(s, Start, false, false, 6202001);
-    for (int ms : {6203, 7201, 7202})
+    for (int ms : {6203, 7201, 7202}) {
         sample(ms, 2, 800);
+    }
     flow.edge(s, Select, true, false, 7202000);
     flow.adjust(s, 1);
     flow.adjust(s, -1);
     flow.edge(s, Select, false, false, 7202001);
-    for (int ms : {7203, 8201})
+    for (int ms : {7203, 8201}) {
         sample(ms, 1.6f, 1000);
-    for (int ms : {8202, 8203})
+    }
+    for (int ms : {8202, 8203}) {
         sample(ms, 1.6f, 500);
+    }
     flow.edge(s, Start, true, false, 8300000);
     flow.adjust(s, 100);
     flow.edge(s, Key2, true, false, 8300001);
@@ -1536,14 +1526,16 @@ TEST(Stage, SpeedDoesNotMoveAudioOrJudgment) {
     b.flow.edge(b.view, settings::Start, true, false, 0);
     b.flow.edge(b.view, settings::Key2, true, false, 0);
     ASSERT_GT(b.view.manualSpeed, b.flow.entrySpeed);
-    for (auto p : {&a, &b})
+    for (auto p : {&a, &b}) {
         p->input(6, true, 0);
+    }
     for (int time : {21, 42, 63}) {
         a.engine.mix(first, time);
         b.engine.mix(second, time);
         EXPECT_EQ(first, second);
-        if (time == 21)
+        if (time == 21) {
             EXPECT_EQ(first[0], .5);
+        }
     }
     a.tick(50000);
     b.tick(50000);
@@ -1565,10 +1557,9 @@ TEST(Stage, CoverToggleAndSpeed) {
             EXPECT_EQ(v.sudden, i != 1);
             float speed = t.hispeed(v);
             EXPECT_FLOAT_EQ(speed, fix ? (i == 1 ? 4.f : 2.8f) : 2.f);
-            EXPECT_EQ(t.durationAt(0, speed, v.sudden ? .3 : 0) * 3 / 5,
-                      fix      ? 300
-                      : i == 1 ? 600
-                               : 420);
+            EXPECT_EQ(t.durationAt(0, speed, v.sudden ? .3 : 0) * 3 / 5, fix      ? 300
+                                                                         : i == 1 ? 600
+                                                                                  : 420);
             for (int j : {0, 499999}) {
                 f.edge(s, Start, true, true, i * 600000 + j);
                 f.edge(s, Start, false, true, i * 600000 + j + 1);
@@ -1614,9 +1605,7 @@ TEST(Stage, CoverVisibility) {
         EXPECT_LT(height * (999 - v.effectiveCover()), 100000);
         for (double bpm : {90., 120., 180., 240.}) {
             auto speed = Timeline::fixedSpeed(v, bpm);
-            EXPECT_EQ(std::round(240000 / bpm / speed *
-                                 (1 - v.effectiveCover() / 1000.)),
-                      500);
+            EXPECT_EQ(std::round(240000 / bpm / speed * (1 - v.effectiveCover() / 1000.)), 500);
         }
     }
     Flow f;
@@ -1652,10 +1641,12 @@ TEST(Stage, CoverPairBoundaries) {
         f.edge(s, Start, true, false, 0);
         f.edge(s, Scratch, true, false, 1);
         f.edge(s, Start, false, false, 2);
-        if (mode == 1)
+        if (mode == 1) {
             f.release(true);
-        if (mode == 2)
+        }
+        if (mode == 2) {
             f.begin(10);
+        }
         if (mode == 3) {
             f.edge(s, Select, true, false, 10);
             f.edge(s, Select, false, false, 11);
@@ -1678,16 +1669,21 @@ TEST(Stage, CoverFeedbackLifetime) {
         f.edge(s, Scratch, true, true, 2);
         f.advance(s, 3);
         EXPECT_TRUE(s.showAmounts);
-        if (mode == 0)
+        if (mode == 0) {
             f.release(true);
-        if (mode == 1)
+        }
+        if (mode == 1) {
             f.release(false);
-        if (mode == 2)
+        }
+        if (mode == 2) {
             f.edge(s, Select, true, true, 4);
-        if (mode == 3)
+        }
+        if (mode == 3) {
             f.edge(s, Start, false, true, 4);
-        if (mode == 4)
+        }
+        if (mode == 4) {
             f.begin(4);
+        }
         f.advance(s, 600000);
         EXPECT_FALSE(s.showAmounts);
         EXPECT_EQ(s.options.view.cover, 201);
@@ -1701,8 +1697,7 @@ TEST(Stage, TimingKeepsAudioClock) {
     song.keys[6][0].push_back(impulse);
     song.bgm.emplace_back(144, bgm);
     for (int display : {-500, 0, 500}) {
-        Attempt a(t, song, bms::layout(bms::Mode::Normal, 0),
-                  {.offset = display});
+        Attempt a(t, song, bms::layout(bms::Mode::Normal, 0), {.offset = display});
         a.engine.mix({}, 0);
         a.input(6, true, 1000);
         std::array<float, 480> pcm{};
@@ -1719,10 +1714,10 @@ TEST(Stage, TimingKeepsAudioClock) {
 }
 
 TEST(Stage, LocalTiming) {
-    auto path = std::getenv("SEPTONE_TIMING_CHART"),
-         root = std::getenv("SEPTONE_PLAY_ROOT");
-    if (!path || !root)
+    auto path = std::getenv("SEPTONE_TIMING_CHART"), root = std::getenv("SEPTONE_PLAY_ROOT");
+    if (!path || !root) {
         GTEST_SKIP();
+    }
     auto dir = fs::path(path).parent_path();
     auto chart = bms::source(path).decode(0, true);
     Timeline t(chart);
@@ -1749,11 +1744,11 @@ TEST(Stage, LocalTiming) {
         EXPECT_EQ(s.skin.statistics.sumMs, -ms);
         for (auto screen : {Screen::Game, Screen::Result}) {
             Stage stage;
-            if (screen == Screen::Result)
+            if (screen == Screen::Result) {
                 a.tick(t.finish + 30000);
+            }
             stage.state = s;
-            stage.state.skin.us =
-                screen == Screen::Game ? s.skin.us + 50000 : 2000000;
+            stage.state.skin.us = screen == Screen::Game ? s.skin.us + 50000 : 2000000;
             std::stop_source stop;
             stage.draw(stop.get_token(), 0, root, dir, t, layout, 0,
                        [&](auto, const Selection &skin) {
@@ -1786,12 +1781,15 @@ TEST(Stage, TimingAtAnchorAndRelease) {
         a.button(settings::Key1, true, head);
         a.tick(head + 50000);
         ASSERT_TRUE(a.view.heldNotes[0]);
-        if (release == 0)
+        if (release == 0) {
             a.button(settings::Key1, false, tail);
-        if (release == 1)
+        }
+        if (release == 1) {
             a.blur(tail);
-        if (release == 2)
+        }
+        if (release == 2) {
             a.disconnect(tail);
+        }
         a.tick(tail + 50000);
         EXPECT_EQ(a.view.held, 0u);
         ASSERT_EQ(a.recording.events.size(), 2u);
@@ -1846,23 +1844,23 @@ TEST(Stage, JpegMetadata) {
     // APP1 payloads push the scan past the demuxer's probe window.
     std::string segment("\xff\xe1\xff\xff", 4);
     segment.append(65533, '\0');
-    for (int i = 0; i < 20; ++i)
+    for (int i = 0; i < 20; ++i) {
         bytes.insert(2, segment);
+    }
     for (auto name : {"cover.JpEg", "img001.jpg"}) {
         std::ofstream(dir / name, std::ios::binary) << bytes;
         EXPECT_EQ(artwork(dir / name)->pixels, original->pixels);
     }
     std::ofstream(dir / "img002.jpg", std::ios::binary) << bytes.substr(0, 3);
     EXPECT_THROW(artwork(dir / "img002.jpg"), std::runtime_error);
-    Timeline t(bms::parse(
-        "#BPM 120\n#BMP01 img001.jpg\n#BMP02 img002.jpg\n#00019:01", 0, true));
+    Timeline t(bms::parse("#BPM 120\n#BMP01 img001.jpg\n#BMP02 img002.jpg\n#00019:01", 0, true));
     Video video;
     for (int pass = 0; pass < 2; pass++) {
         auto frame = waitFor(video, {0, 1}, t, dir, false);
         ASSERT_TRUE(frame);
         ASSERT_GE(frame->data.size(), original->pixels.size());
-        EXPECT_TRUE(std::equal(original->pixels.begin(), original->pixels.end(),
-                               frame->data.begin()));
+        EXPECT_TRUE(
+            std::equal(original->pixels.begin(), original->pixels.end(), frame->data.begin()));
         EXPECT_EQ(video.sample(Cue{0, 1}, 3000000, t, dir, false), frame);
         EXPECT_FALSE(video.sample(Cue{4000000, 2}, 4000000, t, dir, false));
         std::this_thread::sleep_for(50ms);
@@ -1873,10 +1871,10 @@ TEST(Stage, JpegMetadata) {
 }
 
 TEST(Stage, LocalCourseFrames) {
-    auto path = std::getenv("SEPTONE_PLAY_CHART"),
-         root = std::getenv("SEPTONE_PLAY_ROOT");
-    if (!path || !root)
+    auto path = std::getenv("SEPTONE_PLAY_CHART"), root = std::getenv("SEPTONE_PLAY_ROOT");
+    if (!path || !root) {
         GTEST_SKIP();
+    }
     auto chart = bms::source(path).decode(0, true);
     play::Timeline timeline(chart);
     for (int scene = 0; scene < 3; ++scene) {
@@ -1899,12 +1897,11 @@ TEST(Stage, LocalCourseFrames) {
         s.now = 0;
         int frames = 0;
         std::stop_source stop;
-        stage.draw(stop.get_token(), 0, root,
-                   std::filesystem::path(path).parent_path(), timeline,
+        stage.draw(stop.get_token(), 0, root, std::filesystem::path(path).parent_path(), timeline,
                    bms::layout(bms::Mode::Normal, 0), 0,
                    [&](auto pixels, const Selection &skin) {
-                       EXPECT_TRUE(std::ranges::any_of(
-                           pixels, [](auto v) { return (v & 0xffffff) != 0; }));
+                       EXPECT_TRUE(
+                           std::ranges::any_of(pixels, [](auto v) { return (v & 0xffffff) != 0; }));
                        if (s.courseNotes) {
                            EXPECT_TRUE(skin.visible("now_exscore"));
                            EXPECT_TRUE(skin.visible("now_miss"));
@@ -1935,20 +1932,17 @@ TEST(Stage, RivalResultNotices) {
         stage.state.unsaved = stage.state.replayError = true;
         std::stop_source stop;
         int frame = 0;
-        stage.draw(stop.get_token(), 0, root, dir, t,
-                   bms::layout(bms::Mode::Normal, 0), 0,
+        stage.draw(stop.get_token(), 0, root, dir, t, bms::layout(bms::Mode::Normal, 0), 0,
                    [&](auto pixels, const Selection &) {
-                       auto pixel = [&](int x, int y) {
-                           return pixels[y * 960 + x] & 0xffffff;
-                       };
+                       auto pixel = [&](int x, int y) { return pixels[y * 960 + x] & 0xffffff; };
                        EXPECT_EQ(pixel(950, 40), 0);
-                       EXPECT_EQ(pixel(440, 80) == prism::panel,
-                                 early || stage.state.matchPending);
+                       EXPECT_EQ(pixel(440, 80) == prism::panel, early || stage.state.matchPending);
                        EXPECT_EQ(pixel(410, early ? 104 : 80) == prism::panel,
                                  stage.state.matchPending);
                        stage.state.matchPending = ++frame == 1;
-                       if (frame == 3)
+                       if (frame == 3) {
                            stop.request_stop();
+                       }
                    },
                    {960, 540});
         EXPECT_EQ(frame, 3);
@@ -1977,12 +1971,15 @@ TEST(Stage, RivalPace) {
     skin.target.rank = 24;
     skin.sample({.us = 900000, .notes = 10, .counts = {5}});
     for (const auto &item : skin.items()) {
-        if (item.id == "name")
+        if (item.id == "name") {
             EXPECT_EQ(item.text, "RANK AAA");
-        if (item.id == "pace")
+        }
+        if (item.id == "pace") {
             EXPECT_FLOAT_EQ(item.w, 90);
-        if (item.id == "target")
+        }
+        if (item.id == "target") {
             EXPECT_FLOAT_EQ(item.w, 180);
+        }
     }
     skin.rival = history::Match{"Nova", 13};
     auto find = [&](std::string id) {
@@ -1990,8 +1987,7 @@ TEST(Stage, RivalPace) {
         return it != skin.items().end() ? *it : Element{};
     };
     for (int n = 0; n <= 10; n++) {
-        skin.sample(
-            {.us = 1000000 + n, .notes = 10, .counts = {0, 0, 0, 0, n, 3}});
+        skin.sample({.us = 1000000 + n, .notes = 10, .counts = {0, 0, 0, 0, n, 3}});
         EXPECT_EQ(find("name").text, "Nova");
         EXPECT_FLOAT_EQ(find("target").w, 130);
         EXPECT_FLOAT_EQ(find("pace").w, 10 * (13 * n / 10));
@@ -2024,8 +2020,7 @@ TEST(Stage, StoppedRivalResultUsesFullTarget) {
         result.rival = history::Match{"Nova", 1600, "", ex == 450};
         result.sample({.us = 2000000,
                        .notes = 1000,
-                       .counts = {ex / 2, ex % 2, 0, 0,
-                                  ex == 450 ? 25 : 1000 - (ex + 1) / 2}});
+                       .counts = {ex / 2, ex % 2, 0, 0, ex == 450 ? 25 : 1000 - (ex + 1) / 2}});
         ASSERT_FALSE(result.trace->empty());
         EXPECT_EQ(result.trace->front().value, std::to_string(ex - 1600));
     }
@@ -2046,8 +2041,7 @@ TEST(Stage, RivalSettlement) {
     auto excluded = [&](Attempt &&a) {
         a.view.rival = frozen;
         a.view.skin.play = 0;
-        auto record = history::finish("excluded", 0, 0, mapping, false,
-                                      a.result(), timeline.rules);
+        auto record = history::finish("excluded", 0, 0, mapping, false, a.result(), timeline.rules);
         a.settleMatch(writes, db, record, true);
         EXPECT_FALSE(writes.pending());
         EXPECT_TRUE(history::lastMatch(db, "excluded").empty());
@@ -2060,8 +2054,7 @@ TEST(Stage, RivalSettlement) {
         a.view.rival = frozen;
         auto id = std::to_string(gauge);
         auto record = [&] {
-            return history::finish(id, 0, 0, mapping, false, a.result(),
-                                   timeline.rules, gauge);
+            return history::finish(id, 0, 0, mapping, false, a.result(), timeline.rules, gauge);
         };
         a.settleMatch(writes, db, record(), false);
         EXPECT_TRUE(history::lastMatch(db, id).empty());
@@ -2078,15 +2071,14 @@ TEST(Stage, RivalSettlement) {
         retry.tick(timeline.finish + 30000);
         ASSERT_EQ(retry.view.screen, Screen::Result);
         EXPECT_EQ(retry.result().stopped, gauge == 5);
-        auto result = history::finish(id, 0, 0, mapping, false, retry.result(),
-                                      timeline.rules, gauge);
+        auto result =
+            history::finish(id, 0, 0, mapping, false, retry.result(), timeline.rules, gauge);
         // Interleave another match to distinguish the stopped retry from the exit.
         auto other = record();
         writes.submit(db, other, {"Other", 1});
         retry.settleMatch(writes, db, result, true);
-        EXPECT_EQ(history::lastMatch(db, id), gauge == 5
-                                                  ? "Pulse 0 EX   Early exit +0"
-                                                  : "Pulse 0 EX   Tie +0");
+        EXPECT_EQ(history::lastMatch(db, id),
+                  gauge == 5 ? "Pulse 0 EX   Early exit +0" : "Pulse 0 EX   Tie +0");
     }
     fs::remove_all(dir);
 }
@@ -2099,8 +2091,7 @@ TEST(Stage, RivalRotation) {
     audio::Song song;
     history::Matches writes;
     auto mapping = bms::layout(bms::Mode::Normal, 0);
-    const std::vector<history::Match> lineup{
-        {"A", 0}, {"B", 1}, {"C", 2}, {"D", 2}};
+    const std::vector<history::Match> lineup{{"A", 0}, {"B", 1}, {"C", 2}, {"D", 2}};
     Attempt fixed(t, song, mapping);
     fixed.startMatch({});
     EXPECT_FALSE(fixed.view.rival);
@@ -2128,8 +2119,7 @@ TEST(Stage, RivalRotation) {
             EXPECT_EQ(a.view.screen, Screen::Result);
             EXPECT_EQ(a.view.rival->name, "D");
         }
-        auto record =
-            history::finish("a", 0, 0, mapping, false, a.result(), t.rules);
+        auto record = history::finish("a", 0, 0, mapping, false, a.result(), t.rules);
         EXPECT_EQ(record.ex, 4);
         a.settleMatch(writes, finish ? db : fs::path(dir), record, finish);
         if (!finish) {

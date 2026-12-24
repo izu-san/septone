@@ -19,10 +19,10 @@ For UI changes, provide both kinds of evidence in PR Verification.
 - Use deterministic fixtures with simulated input and explicit time. Assert the intended state change and rendered values, plus the absence of duplicate controls, handlers and overlays. Cover hidden, delayed and settled states, dismissal and relevant failure and recovery paths. Check persistence on reload where applicable.
 - Repeat the interaction with the original skins under [desktop isolation](../../AGENTS.md#mandatory-desktop-protection). For a standalone page, exercise the page in isolation and check any adjacent skin offering the same task. If no skin applies, record why. Inspect the combined skin and native output where present for duplicates and obstruction at the same transitions. Record layouts, inputs, timings, observations and limitations. Distinguish source inspection, state traces and visible output. If isolation cannot be verified, skip the affected check and report the gap.
 
-## Tooling plan
+## Local tooling
 
-The repository is in design. These checks become applicable as the corresponding targets and configurations land.
+Follow the [local formatting and lint procedure](coding-standards.md#local-c-formatting). Both checks run at commit time. Keep the judgment of responsibility and logical grouping in review.
 
-- Establish CMake presets with Clang and Ninja, CTest and a selected C++ test framework. Add GitHub Actions for configure, build and tests with the first buildable target. Require working checks on main through branch protection.
-- Add clang-format and clang-tidy checks. Run ASan with UBSan for memory and undefined behavior checks and use a separate TSan build for concurrency. Exercise affected paths under the relevant sanitizers.
+- Run `cmake --preset linux`, `cmake --build --preset linux` and `ctest --preset linux` in isolation. Verify build-specific diagnostics with `run-clang-tidy -p build/linux` when changing build flags.
+- Run ASan with UBSan for memory and undefined behavior checks and use a separate TSan build for concurrency. Exercise affected paths under the relevant sanitizers.
 - Report commands, environment, outcomes and gaps in the PR. Distinguish CI results from device checks. Do not claim a manual check passed based on a simulated test.

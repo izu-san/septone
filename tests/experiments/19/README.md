@@ -199,14 +199,12 @@ any process in the test tree.
 
 ## Controls
 
-Build [control.cpp](control.cpp) with the same sanitizer flags. Extract
-only the Canvas code through `present` from the measured revision.
-These commands assume the measured revision as the working directory,
-`experiment` pointing here and `out` pointing to a disposable build directory.
+Build [control.cpp](control.cpp) with the same sanitizer flags. The local
+[canvas.hpp](canvas.hpp) retains the Canvas code through `present` from
+the measured revision above, with explicit includes and current formatting.
+Set `experiment` to this directory and `out` to a disposable build directory.
 
 ```sh
-sed -n '/^using Surface =/,/^  void box/{ /namespace fs/d; /void box/d; p; }' src/stage.cpp > "$out/canvas.inc"
-echo '};' >> "$out/canvas.inc"
 clang++ -std=c++23 -O1 -gline-tables-only -fsanitize=address,undefined -fno-omit-frame-pointer \
   -I"$out" "$experiment/control.cpp" -o "$out/control" $(pkg-config --cflags --libs sdl3 cairo-xcb xcb)
 ```

@@ -19,21 +19,31 @@ Follow the [native architecture](../native-architecture.md). Keep library depend
 
 Keep entry points such as `run_window`, `play::run` and `Stage::draw` focused on calls and their order. Give a new feature's state, decisions and error handling to a dedicated type or function.
 
-Use 100 physical lines per function and 500 per file as initial guides. For Lua and tests apply only the file guide. Reconsider responsibility when crossing a guide and reduce existing excess as you touch it. Before adding to an oversized function or file, extract the related code so the feature leaves it no larger than before extraction (link that baseline in the feature PR). Submit the behavior-preserving extraction in its own PR before the feature PR.
+Give each function one responsibility. Name operations and values so readers can follow the code without comments. Use early returns for guards. Extract complex conditions into named predicates or local constants. Separate logical steps with one blank line. Use comments to explain constraints and decisions.
+
+Review a function for extraction above 50 physical lines or three nested control structures. Count nested conditionals, loops, switches and exception handlers. Count an else-if chain at one level. Use 500 physical lines per file as an initial guide. For Lua and tests apply only the file guide. Reconsider responsibility when crossing a guide and reduce existing excess as you touch it. Before adding to an oversized function or file, extract the related code so the feature leaves it no larger than before extraction (link that baseline in the feature PR). Submit the behavior-preserving extraction in its own PR before the feature PR.
 
 A cohesive unit may cross a guide or grow further only with a one-line explanation of its single responsibility in the PR. Revisit the numbers with experience. Keep this judgment out of hooks and CI.
 
+## Choosing C++23 facilities
+
+- Prefer `const` for values that stay fixed and `constexpr` for compile-time constants. Name domain values such as lane indices, units and protocol limits. Keep obvious arithmetic literals local.
+- Use RAII and value types first. Prefer `std::unique_ptr` for exclusive dynamic ownership. Use `std::shared_ptr` only for shared lifetime. Borrow contiguous data through `std::span` and text through `std::string_view` when the lifetime and termination requirements allow it. Own data crossing an asynchronous boundary unless a longer lifetime is guaranteed.
+- Prefer `std::expected<T, E>` for recoverable failures. Use `[[nodiscard]]` when ignoring a result risks losing an error or a required value. Preserve the exception boundaries above.
+- Prefer `std::chrono` for clocks and durations. Keep named integer units at chart, device and skin boundaries with explicit conversions and rounding.
+- Use `std::ranges` algorithms when they express the operation clearly. Keep explicit loops when order, bounded work or lifetime is clearer. The real-time constraints above apply to every abstraction.
+
 ## Local C++ formatting
 
-Use clang-format 23.1.7 (provided locally by the Arch Linux clang package) with the root `.clang-format`. Indent blocks with four spaces. Separate function definitions with a blank line. The formatter also separates other definition blocks such as classes and enums. Keep LLVM continuation alignment. Use blank lines within functions to group related steps during review. Do not reformat unrelated files.
+Use clang-format and clang-tidy 23.1.7. Follow the root configurations. Use four spaces for indentation, no tabs, at most 100 characters per line, attached K&R braces and braces even for single-statement conditionals and loops. Use four spaces for continuation indentation with LLVM alignment. Leave namespace contents unindented. Write pointers and references as `T *value` and `T &value`. Write function definitions on multiple lines, including empty bodies. Short lambdas may stay inline. Separate definitions with one blank line and never stack blank lines. Review logical spacing by hand.
 
-Install the hooks once per clone with Python 3 and Git 2.36 or newer available. Check `git config --get core.hooksPath` and the active hooks directory first. If you have custom hooks, chain the checks from them instead of replacing them. Otherwise run:
+Install the hooks once per clone with Git 2.36+, Python 3, pkg-config, both LLVM tools and the Linux build dependencies available. Check `git config --show-origin --get core.hooksPath` and the active hooks directory first. Chain existing custom hooks instead of replacing them. Otherwise run from the repository root:
 
 ```sh
 git config --local core.hooksPath .githooks
 git hook run pre-commit -- --all
 ```
 
-After staging, the commit and automatic merge hooks check whole staged C++ files against the staged configuration. A style change checks all tracked C++ files. The checks never rewrite files. Run `clang-format -i -- path/to/file.cpp` on the working copy, review the result and stage only intended edits. Run `python3 tests/format_hook_test.py` to verify the hooks in a temporary repository.
+Normal commits and automatic merge commits check formatting and lint on entire staged C++ files. Header, configuration, hook or preview generator input changes trigger a full check. The checker reads the index into a temporary tree and leaves both staged and unstaged edits untouched. It treats each header as a standalone translation unit. The Linux syntax check uses explicit C++23 flags and dependency headers, with test fixture definitions available to tests. It cannot verify inactive preprocessor branches or replace a build with the actual target flags. Keep these inputs in sync with CMake.
 
-Do not bypass checks. Git can skip hooks during rebases, cherry-picks and fast-forward updates or with `--no-verify`, and branches without executable hooks have no protection. After such a checkout or history rewrite, verify the full index from the repository root with `git hook run pre-commit -- --all`. Run the full check when upgrading clang-format too.
+Run `clang-format -i -- path/to/file.cpp` on the working copy. Inspect brace placement, macros, comments and conditional compilation. Review each lint finding and fix its cause. Explain any necessary named suppression locally. Stage only intended edits and run `git hook run pre-commit`. Do not bypass the hooks. Rebases, cherry-picks, fast-forward updates, branches missing the hooks and explicit bypasses can skip checks. Run the full check above before pushing and after tool upgrades. Verify hook behavior with `python3 tests/format_hook_test.py` in isolation.

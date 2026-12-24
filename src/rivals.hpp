@@ -49,14 +49,12 @@ class Generation {
     std::vector<Bot> bots;
 
 public:
-    Generation(const std::filesystem::path &, std::vector<Level>, double,
-               std::vector<Bot>);
-    std::vector<history::Match> rotation(const std::string &,
-                                         const bms::Chart &, int gauge = 2,
+    Generation(const std::filesystem::path &, std::vector<Level>, double, std::vector<Bot>);
+    std::vector<history::Match> rotation(const std::string &, const bms::Chart &, int gauge = 2,
                                          int shift = 0, int bottom = 0) const;
-    history::Match match(const std::string &, const bms::Chart &, size_t,
-                         int gauge = 2, int shift = 0, int bottom = 0) const;
-    Estimate targets(const std::string &hash, const bms::Chart &, int gauge = 2,
-                     int shift = 0, int bottom = 0) const;
+    history::Match match(const std::string &, const bms::Chart &, size_t, int gauge = 2,
+                         int shift = 0, int bottom = 0) const;
+    Estimate targets(const std::string &hash, const bms::Chart &, int gauge = 2, int shift = 0,
+                     int bottom = 0) const;
 };
 } // namespace rivals

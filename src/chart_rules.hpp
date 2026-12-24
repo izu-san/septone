@@ -26,13 +26,16 @@ struct ChartRules {
             hcn |= note.type == Hold::HCN;
             totalNotes += note.type != Hold::LN;
         }
+
         return totalNotes;
     }
 
     void resolve(std::size_t heads, std::size_t rankLine = 0);
     std::string label() const;
 
-    bool supported() const { return supportedRules(rank, total); }
+    bool supported() const {
+        return supportedRules(rank, total);
+    }
 
     bool operator==(const ChartRules &) const = default;
 };

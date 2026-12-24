@@ -11,6 +11,5 @@ class GraphicsEnvironment : public testing::Environment {
     }
 };
 
-auto *const environment =
-    testing::AddGlobalTestEnvironment(new GraphicsEnvironment);
+auto *const environment = testing::AddGlobalTestEnvironment(new GraphicsEnvironment);
 } // namespace

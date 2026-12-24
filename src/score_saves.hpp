@@ -18,8 +18,8 @@ class ScoreSaves {
     void retry(Snapshot *current = nullptr) noexcept;
 
 public:
-    explicit ScoreSaves(std::filesystem::path file = {})
-        : path(std::move(file)) {}
+    explicit ScoreSaves(std::filesystem::path file = {}) : path(std::move(file)) {
+    }
 
     ScoreSaves(const ScoreSaves &) = delete;
     ScoreSaves &operator=(const ScoreSaves &) = delete;
@@ -28,7 +28,9 @@ public:
     void submit(Snapshot &, history::Record, uint64_t now);
     void poll(Snapshot &, uint64_t now);
 
-    void leave() { retry(); }
+    void leave() {
+        retry();
+    }
 };
 
 // One guard per stage generation. Only a scoring Result retries on exit,

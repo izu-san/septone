@@ -6,9 +6,7 @@
 
 namespace replay {
 constexpr int button(int action) {
-    return action == 19                     ? 0
-           : action >= 316 && action <= 318 ? action - 315
-                                            : -1;
+    return action == 19 ? 0 : action >= 316 && action <= 318 ? action - 315 : -1;
 }
 
 constexpr size_t limit = 1000000;

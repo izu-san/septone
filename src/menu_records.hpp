@@ -12,8 +12,7 @@ class MenuRecords {
     std::optional<ConfirmedChart> requested;
     bool dirty = false;
     unsigned cycles{};
-    static SongRecord load(const ConfirmedChart &,
-                           const std::filesystem::path &, bool full);
+    static SongRecord load(const ConfirmedChart &, const std::filesystem::path &, bool full);
     // At most one additional read for the visible neighbors. Never cache
     // images or full records for these rows.
     std::future<BarSummary> nearby;
@@ -29,27 +28,32 @@ class MenuRecords {
 public:
     std::optional<history::Totals> totals;
     SongRecord current;
-    void updateBars(Selection &skin,
-                    const std::filesystem::path &database = {});
+    void updateBars(Selection &skin, const std::filesystem::path &database = {});
 
     // A launch can beat the asynchronous metadata read.
     int selectedReplay(unsigned mask) const {
-        if (current.selectedSlot >= 0)
+        if (current.selectedSlot >= 0) {
             return current.selectedSlot;
+        }
+
         int slot = replay::next(mask, -1);
-        for (unsigned i = 0; i < cycles; ++i)
+        for (unsigned i = 0; i < cycles; ++i) {
             slot = replay::next(mask, slot);
+        }
+
         return slot;
     }
 
     void cycleReplay() {
-        if (!requested)
+        if (!requested) {
             return;
-        if (dirty || pending.valid())
+        }
+
+        if (dirty || pending.valid()) {
             ++cycles;
-        else
-            current.selectedSlot =
-                replay::next(current.slots, current.selectedSlot);
+        } else {
+            current.selectedSlot = replay::next(current.slots, current.selectedSlot);
+        }
     }
 
     void reset() {
@@ -66,21 +70,21 @@ public:
 
     void poll(const std::optional<ConfirmedChart> &row,
               const std::filesystem::path &database = {}) {
-        if (summary.valid() && summary.wait_for(std::chrono::seconds(0)) ==
-                                   std::future_status::ready) {
+        if (summary.valid() &&
+            summary.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
             auto result = summary.get();
-            if (!refresh)
+            if (!refresh) {
                 totals = result;
+            }
         }
+
         if (refresh && !summary.valid()) {
             try {
-                summary = std::async(
-                    std::launch::async,
-                    [database]() -> std::optional<history::Totals> {
+                summary =
+                    std::async(std::launch::async, [database]() -> std::optional<history::Totals> {
                         try {
-                            return history::totals(database.empty()
-                                                       ? history::database()
-                                                       : database);
+                            return history::totals(database.empty() ? history::database()
+                                                                    : database);
                         } catch (const std::exception &) {
                             return std::nullopt;
                         }
@@ -89,16 +93,19 @@ public:
             } catch (const std::system_error &) {
             }
         }
+
         if (row != requested) {
             requested = row;
             cycles = 0;
             current = {};
             dirty = true;
         }
+
         if (pending.valid()) {
-            if (pending.wait_for(std::chrono::seconds(0)) !=
-                std::future_status::ready)
+            if (pending.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
                 return;
+            }
+
             auto data = pending.get();
             if (!dirty) {
                 current = std::move(data);
@@ -106,12 +113,14 @@ public:
                 cycles = 0;
             }
         }
-        if (!dirty || !row)
+
+        if (!dirty || !row) {
             return;
+        }
+
         try {
-            pending = std::async(std::launch::async, [chart = *row, database] {
-                return load(chart, database, true);
-            });
+            pending = std::async(std::launch::async,
+                                 [chart = *row, database] { return load(chart, database, true); });
             dirty = false;
         } catch (const std::system_error &) {
         }

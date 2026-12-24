@@ -14,8 +14,9 @@ TEST(Frame, ConfiguredLimit) {
 TEST(Frame, CapDoesNotAccumulateWakeDelay) {
     for (int cap : {60, 144}) {
         auto start = 0ns;
-        for (int i = 0; i < cap; ++i)
+        for (int i = 0; i < cap; ++i) {
             start = nextFrame(start, start + 1ms, cap * 1000) + 100us;
+        }
         EXPECT_EQ(start, 1s + 100us);
     }
 }
@@ -44,15 +45,17 @@ TEST(Frame, NoDriftOrCatchUp) {
     }
     EXPECT_EQ(start, 1s);
     EXPECT_EQ(nextFrame(12h, 12h + 1ms, 144000), 12h + 6944445ns);
-    for (int i = 0; i < 100; ++i)
+    for (int i = 0; i < 100; ++i) {
         start = nextFrame(start, start + 7500us, 144000);
+    }
     EXPECT_EQ(start, 1750ms);
 }
 
 TEST(Frame, SwapPacingOnlyGuardsSustainedRunaway) {
     SwapGuard guard;
-    for (int i = 0; i < 31; ++i)
+    for (int i = 0; i < 31; ++i) {
         EXPECT_FALSE(guard.needsTimer(1ms, 144000));
+    }
     EXPECT_TRUE(guard.needsTimer(1ms, 144000));
     EXPECT_TRUE(guard.needsTimer(2ms, 144000));
     EXPECT_TRUE(guard.needsTimer(6ms, 144000));
@@ -68,37 +71,46 @@ TEST(Frame, SwapPacingOnlyGuardsSustainedRunaway) {
     }
     EXPECT_FALSE(guard.needsTimer(1ms, 144000));
     EXPECT_FALSE(guard.needsTimer(30ms, 144000));
-    for (int i = 0; i < 1000; ++i)
+    for (int i = 0; i < 1000; ++i) {
         EXPECT_FALSE(guard.needsTimer(6944us, 143970));
+    }
 }
 
 TEST(Frame, RechecksSwapBlockingAfterTimerFallback) {
     SwapGuard guard;
-    for (int i = 0; i < 100; ++i)
+    for (int i = 0; i < 100; ++i) {
         EXPECT_FALSE(guard.needsTimer(1ms, 0));
-    for (int i = 0; i < 32; ++i)
+    }
+    for (int i = 0; i < 32; ++i) {
         guard.needsTimer(1ms, 144000);
+    }
     ASSERT_TRUE(guard.needsTimer(1ms, 144000));
     int timed = 0;
-    while (timed < 300 && guard.needsTimer(1ms, 144000))
+    while (timed < 300 && guard.needsTimer(1ms, 144000)) {
         ++timed;
+    }
     ASSERT_LT(timed, 256);
-    for (int i = 0; i < 100; ++i)
+    for (int i = 0; i < 100; ++i) {
         EXPECT_FALSE(guard.needsTimer(i < 4 ? 1ms : 7ms, 144000));
+    }
 }
 
 TEST(Frame, PersistentNonblockingSwapsBackOff) {
     SwapGuard guard;
     for (int expected : {256, 512, 1024, 2048, 2048}) {
-        for (int i = 0; i < 31; ++i)
+        for (int i = 0; i < 31; ++i) {
             ASSERT_FALSE(guard.needsTimer(1ms, 144000));
-        for (int i = 0; i < expected; ++i)
+        }
+        for (int i = 0; i < expected; ++i) {
             ASSERT_TRUE(guard.needsTimer(1ms, 144000)) << expected << " " << i;
+        }
     }
-    for (int i = 0; i < 31; ++i)
+    for (int i = 0; i < 31; ++i) {
         ASSERT_FALSE(guard.needsTimer(1ms, 60000));
-    for (int i = 0; i < 256; ++i)
+    }
+    for (int i = 0; i < 256; ++i) {
         ASSERT_TRUE(guard.needsTimer(1ms, 60000));
+    }
     EXPECT_FALSE(guard.needsTimer(1ms, 60000));
 }
 
@@ -108,8 +120,9 @@ TEST(Frame, UnknownRefreshHasACeilingWithoutThrottlingFastDisplays) {
     EXPECT_EQ(displayRate(0), 0);
     EXPECT_EQ(displayRate(1001), 0);
     EXPECT_EQ(displayRate(std::numeric_limits<float>::quiet_NaN()), 0);
-    for (int i = 0; i < 50; ++i)
+    for (int i = 0; i < 50; ++i) {
         guard.wake(0ns, 1ms, 60000);
+    }
     EXPECT_EQ(guard.wake(2ms, 2100us, 0), 3ms);
     EXPECT_EQ(guard.wake(2ms, 4ms, 0), 4ms);
     EXPECT_EQ(guard.wake(2ms, 32ms, 0), 32ms);
@@ -119,38 +132,41 @@ TEST(Frame, UnknownRefreshHasACeilingWithoutThrottlingFastDisplays) {
 
 TEST(Frame, StallDoesNotCancelGuardAndProbesAreBounded) {
     SwapGuard guard;
-    for (int i = 0; i < 32; ++i)
+    for (int i = 0; i < 32; ++i) {
         guard.needsTimer(300us, 144000);
+    }
     ASSERT_TRUE(guard.needsTimer(200ms, 144000));
-    for (int i = 2; i < 256; ++i)
+    for (int i = 2; i < 256; ++i) {
         ASSERT_TRUE(guard.needsTimer(300us, 144000));
-    for (int i = 0; i < 31; ++i)
+    }
+    for (int i = 0; i < 31; ++i) {
         EXPECT_EQ(guard.wake(0ns, 300us, 144000), 1736111ns);
+    }
     EXPECT_EQ(guard.wake(0ns, 300us, 144000), 6944445ns);
 }
 
 TEST(Frame, RestoredVsyncRefillsQueueDuringProbe) {
-    for (int depth = 2; depth <= 4; ++depth)
-        for (auto work : {100us, 300us, 1000us})
+    for (int depth = 2; depth <= 4; ++depth) {
+        for (auto work : {100us, 300us, 1000us}) {
             for (int phase = 0; phase <= 16; ++phase) {
-                SCOPED_TRACE(::testing::Message()
-                             << depth << " " << work.count() << " " << phase);
+                SCOPED_TRACE(::testing::Message() << depth << " " << work.count() << " " << phase);
                 SwapGuard guard;
                 auto now = 0ns;
-                for (int i = 0; i < 31 + 256; ++i)
+                for (int i = 0; i < 31 + 256; ++i) {
                     now = guard.wake(now, now + work, 144000);
+                }
                 auto first = now + std::max(1ns, phase * 6944445ns / 16);
                 for (int i = 0; i < 100; ++i) {
-                    auto finish =
-                        std::max(now + work, first + (i - depth) * 6944445ns);
-                    if (i < 31)
+                    auto finish = std::max(now + work, first + (i - depth) * 6944445ns);
+                    if (i < 31) {
                         now = guard.wake(now, finish, 144000);
-                    else {
-                        ASSERT_FALSE(guard.needsTimer(finish - now, 144000))
-                            << i;
+                    } else {
+                        ASSERT_FALSE(guard.needsTimer(finish - now, 144000)) << i;
                         now = finish;
                     }
                 }
             }
+        }
+    }
 }
 } // namespace play

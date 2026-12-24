@@ -32,13 +32,16 @@ class TempoOrder {
             auto *upper = lower->child[side];
             auto *middle = upper->child[!side];
             lower->child[side] = middle;
-            if (middle)
+            if (middle) {
                 middle->parent = lower;
+            }
+
             auto *parent = lower->parent;
-            if (parent)
+            if (parent) {
                 parent->child[parent->child[1] == lower] = upper;
-            else
+            } else {
                 root = upper;
+            }
             upper->parent = parent;
             upper->child[!side] = lower;
             lower->parent = upper;
@@ -50,9 +53,8 @@ class TempoOrder {
             Entry **link = &root;
             while (*link) {
                 parent = *link;
-                bool right = node->hash == parent->hash
-                                 ? node->bpm > parent->bpm
-                                 : node->hash > parent->hash;
+                bool right = node->hash == parent->hash ? node->bpm > parent->bpm
+                                                        : node->hash > parent->hash;
                 link = &parent->child[right];
             }
             *link = node;
@@ -70,21 +72,25 @@ class TempoOrder {
                     node = g;
                     continue;
                 }
-                if (p->child[!side] == node)
+
+                if (p->child[!side] == node) {
                     rotate(p, !side);
+                }
                 g->red = true;
                 g->child[side]->red = false;
                 rotate(g, side);
                 break;
             }
+
             root->red = false;
             return parent;
         }
 
         void build() {
             root = nullptr;
-            for (auto &e : entries)
+            for (auto &e : entries) {
                 insert(&e);
+            }
             entries.splice(entries.begin(), entries, root->position);
         }
 
@@ -95,11 +101,11 @@ class TempoOrder {
             e.position = std::prev(entries.end());
             if (root) {
                 auto *parent = insert(&e);
-                entries.splice(std::next(parent->position), entries,
-                               e.position);
+                entries.splice(std::next(parent->position), entries, e.position);
                 entries.splice(entries.begin(), entries, root->position);
-            } else if (capacity >= 64 && entries.size() > 8)
+            } else if (capacity >= 64 && entries.size() > 8) {
                 build();
+            }
         }
     };
 
@@ -113,22 +119,29 @@ class TempoOrder {
             auto &low = bins[i], &high = bins[i + count];
             for (auto it = low.entries.begin(); it != low.entries.end();) {
                 auto current = it++;
-                if (current->hash & count)
-                    high.entries.splice(high.entries.end(), low.entries,
-                                        current);
+                if (current->hash & count) {
+                    high.entries.splice(high.entries.end(), low.entries, current);
+                }
             }
-            if (!low.root || high.entries.empty())
+
+            if (!low.root || high.entries.empty()) {
                 continue;
+            }
+
             if (low.entries.empty()) {
                 high.root = low.root;
                 low.root = nullptr;
                 continue;
             }
+
             low.root = nullptr;
-            if (low.entries.size() > 6)
+            if (low.entries.size() > 6) {
                 low.build();
-            if (high.entries.size() > 6)
+            }
+
+            if (high.entries.size() > 6) {
                 high.build();
+            }
         }
     }
 
@@ -140,16 +153,19 @@ public:
         auto &bin = bins[hash & (bins.size() - 1)];
         bin.add(bpm, std::bit_cast<int32_t>(hash), bins.size());
         ++size;
-        if (size > bins.size() * 3 / 4 ||
-            (bins.size() < 64 && bin.entries.size() > 8))
+        if (size > bins.size() * 3 / 4 || (bins.size() < 64 && bin.entries.size() > 8)) {
             grow();
+        }
     }
 
     double first(const std::map<double, int> &counts, int maximum) const {
-        for (auto &bin : bins)
-            for (auto &e : bin.entries)
-                if (counts.at(e.bpm) == maximum)
+        for (auto &bin : bins) {
+            for (auto &e : bin.entries) {
+                if (counts.at(e.bpm) == maximum) {
                     return e.bpm;
+                }
+            }
+        }
         throw std::logic_error("Missing main tempo");
     }
 };

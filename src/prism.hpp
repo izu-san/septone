@@ -18,7 +18,7 @@ inline constexpr Color section = 0x282344;
 inline constexpr Color keycap = 0x222233;
 inline constexpr Color lightKey = 0xd9d7ee;
 inline constexpr Color darkKey = 0x403f57;
-inline constexpr std::array<Color, 7> spectrum{
-    0x65ecda, 0x5edcff, 0x629bff, 0x9989ff, 0xc586ff, 0xf08dca, 0xffab97};
+inline constexpr std::array<Color, 7> spectrum{0x65ecda, 0x5edcff, 0x629bff, 0x9989ff,
+                                               0xc586ff, 0xf08dca, 0xffab97};
 inline constexpr Color warning = spectrum.back();
 } // namespace prism

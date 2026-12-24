@@ -10,8 +10,10 @@ struct LibraryTimer {
     Uint64 lastProgress = 0;
 
     bool expired(Uint64 now, bool progress) {
-        if (progress)
+        if (progress) {
             lastProgress = now;
+        }
+
         return now - lastProgress > 600000;
     }
 };
@@ -28,7 +30,9 @@ struct Library {
     ~Library();
     bool handle(const SDL_Event &);
 
-    bool busy() const { return process; }
+    bool busy() const {
+        return process;
+    }
 
     void poll();
 

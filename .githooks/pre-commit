@@ -1,24 +1,38 @@
 #!/usr/bin/env python3
-"""Check staged C++ blobs without changing either the index or the worktree."""
+"""Check the proposed Git tree, including partially staged headers and configuration."""
 
 import os
+import re
+import shlex
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 VERSION = "23.1.7"
 STYLE = ".clang-format"
-EXTENSIONS = (".cpp", ".cc", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".ipp", ".inl", ".cppm")
+LINT = ".clang-tidy"
+SOURCES = (".cpp", ".cc", ".cxx", ".cppm")
+HEADERS = (".h", ".hh", ".hpp", ".hxx", ".ipp", ".inl")
+INPUTS = {STYLE, LINT, "CMakeLists.txt", "src/preview.lua", "src/preview.hpp.in",
+          ".githooks/pre-commit", ".githooks/pre-merge-commit"}
+REQUIRED = {
+    "bugprone-suspicious-semicolon", "bugprone-unused-raii", "bugprone-use-after-move",
+    "modernize-use-nullptr", "performance-for-range-copy", "performance-move-const-arg",
+    "readability-braces-around-statements", "readability-misleading-indentation",
+}
+PACKAGES = ("sdl3 lua libpipewire-0.3 cairo-xcb sndfile harfbuzz xcb egl glesv2 x11 "
+            "libavformat libavcodec libavutil libswscale freetype2 fontconfig sqlite3")
 
 
 def git(*args):
     return subprocess.check_output(["git", *args])
 
 
-def check(all_files):
-    changed = set(os.fsdecode(git("diff", "--cached", "--no-renames", "--name-only", "-z")).split("\0"))
+def index():
     files = {}
+    settings = {STYLE, LINT, "_clang-format", ".clang-format-ignore"}
     for entry in git("ls-files", "--stage", "-z").split(b"\0"):
         if not entry:
             continue
@@ -26,46 +40,123 @@ def check(all_files):
         mode, oid, stage = metadata.split()
         path = os.fsdecode(name)
         if stage != b"0":
-            sys.exit("Resolve index conflicts before checking formatting.")
-        if path.endswith(("/.clang-format", "/_clang-format")) or path == "_clang-format":
-            sys.exit(f"Use only the root {STYLE} configuration: {path}")
+            sys.exit("Resolve index conflicts before checking C++.")
+        if Path(path).name in settings and path not in {STYLE, LINT}:
+            sys.exit(f"Use only root C++ settings: {path}")
         if mode.startswith(b"100"):
             files[path] = oid
+        elif path == ".githooks/pre-merge-commit":
+            continue
+        elif path in INPUTS or path.lower().endswith(SOURCES + HEADERS) or path.startswith(("src/", "tests/")):
+            sys.exit(f"Cannot check non-regular index entry: {path}")
+    for name in (STYLE, LINT):
+        if name not in files:
+            sys.exit(f"Missing staged {name}")
+    return files
 
-    if STYLE not in files:
-        sys.exit(f"Missing staged {STYLE}")
-    sources = [path for path in files if path.lower().endswith(EXTENSIONS)
-               and (all_files or STYLE in changed or path in changed)]
-    if not sources:
-        return 0
 
-    version = subprocess.check_output(["clang-format", "--version"], text=True)
+def require(tool):
+    version = subprocess.check_output([tool, "--version"], text=True)
     if VERSION not in version.split():
-        sys.exit(f"Expected clang-format {VERSION}, found {version.strip()}")
+        sys.exit(f"Expected {tool} {VERSION}, found {version.strip()}")
 
-    failed = False
+
+def format_source(root, path):
+    data = (root / path).read_bytes()
+    for number, line in enumerate(data.split(b"\n"), 1):
+        if b"NOLINT" in line and not re.search(rb"NOLINT(?:NEXTLINE)?\([a-z-]+\) +\S", line):
+            print(f"{path}:{number}: name the suppressed check and give a reason", file=sys.stderr)
+            return False
+        try:
+            width = len(line.decode())
+        except UnicodeDecodeError:
+            print(f"{path}:{number}: expected UTF-8 source", file=sys.stderr)
+            return False
+        if b"\t" in line or width > 100 or b"clang-format off" in line:
+            print(f"{path}:{number}: use spaces, at most 100 columns and no format overrides", file=sys.stderr)
+            return False
+    result = subprocess.run(
+        ["clang-format", f"--style=file:{root / STYLE}", f"--assume-filename={path}",
+         "--dry-run", "--Werror", "--ferror-limit=3"], cwd=root, input=data,
+    )
+    if result.returncode:
+        print(f"Formatting failed: {path}", file=sys.stderr)
+    return result.returncode == 0
+
+
+def compiler_flags(root):
+    # Explicit syntax-only environment, never execute a build script from the index.
+    flags = ["-x", "c++", "-std=c++23", f"-I{root / 'src'}", f"-I{root}",
+             "-Wno-pragma-once-outside-header"]
+    output = subprocess.check_output(["pkg-config", "--cflags", *PACKAGES.split()], text=True)
+    for flag in shlex.split(output):
+        if flag.startswith("-I"):
+            flags.extend(["-isystem", flag[2:]])
+        else:
+            flags.append(flag)
+    return flags
+
+
+def lint(root, paths):
+    require("clang-tidy")
+    options = ["clang-tidy", "--quiet", f"--config-file={root / LINT}", "--warnings-as-errors=*"]
+    subprocess.run([*options, "--verify-config"], cwd=root, check=True, stdout=subprocess.DEVNULL)
+    enabled = subprocess.check_output([*options, "--list-checks"], cwd=root, text=True)
+    missing = REQUIRED.difference(enabled.split())
+    if missing:
+        sys.exit(f"Missing required checks: {', '.join(sorted(missing))}")
+    flags = compiler_flags(root)
+
+    template = root / "src/preview.hpp.in"
+    if template.exists():
+        lua = (root / "src/preview.lua").read_bytes()
+        (root / "preview.hpp").write_bytes(template.read_bytes().replace(b"@PREVIEW@", lua))
+
+    def analyze(path):
+        args = flags.copy()
+        if path == "src/library.cpp":
+            args.append(f'-DTABLE_SCRIPT="{root}/tools/tables.py"')
+        if path.startswith("tests/"):
+            args.extend([f'-DREFERENCE_DIR="{root}/tests/reference"',
+                         f'-DBMSON_FIXTURE="{root}/tests/fixtures/seven.bmson"'])
+        result = subprocess.run([*options, root / path, "--", *args], cwd=root,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        if result.returncode:
+            sys.stderr.buffer.write(result.stdout)
+            print(f"Lint failed: {path}", file=sys.stderr)
+        return result.returncode == 0
+
+    with ThreadPoolExecutor(max_workers=min(10, os.cpu_count() or 1)) as pool:
+        return all(list(pool.map(analyze, paths)))
+
+
+def check(all_files):
+    changed = set(os.fsdecode(git("diff", "--cached", "--no-renames", "--name-only", "-z")).split("\0"))
+    files = index()
+    full = all_files or bool(changed & INPUTS) or any(p.lower().endswith(HEADERS) for p in changed)
+    paths = [p for p in files if p.lower().endswith(SOURCES + HEADERS) and (full or p in changed)]
+    if not paths:
+        return
+
+    require("clang-format")
     with TemporaryDirectory() as directory:
-        config = Path(directory) / STYLE
-        config.write_bytes(git("cat-file", "blob", files[STYLE]))
-        for path in sources:
-            result = subprocess.run(
-                ["clang-format", f"--style=file:{config}", f"--assume-filename={path}",
-                 "--dry-run", "--Werror", "--ferror-limit=3"],
-                cwd=directory,
-                input=git("cat-file", "blob", files[path]),
-            )
-            if result.returncode:
-                failed = True
-                print(f"Formatting failed: {path}", file=sys.stderr)
-    if failed:
-        sys.exit("Run clang-format -i on the affected files, then review and stage your edits.")
-    return 0
+        root = Path(directory).resolve()
+        for path, oid in files.items():
+            target = root / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(git("cat-file", "blob", oid))
+
+        results = [format_source(root, path) for path in paths]
+        if not all(results):
+            sys.exit("Run clang-format -i on the affected files, then review and stage your edits.")
+        if not lint(root, paths):
+            sys.exit("Resolve clang-tidy diagnostics before committing.")
 
 
 if __name__ == "__main__":
     if sys.argv[1:] not in ([], ["--all"]):
         sys.exit("Usage: pre-commit [--all]")
     try:
-        sys.exit(check(all_files=sys.argv[1:] == ["--all"]))
-    except (OSError, subprocess.CalledProcessError) as error:
-        sys.exit(f"Cannot verify C++ formatting: {error}")
+        check(all_files=sys.argv[1:] == ["--all"])
+    except (OSError, UnicodeError, subprocess.CalledProcessError) as error:
+        sys.exit(f"Cannot verify C++: {error}")

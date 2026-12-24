@@ -15,20 +15,26 @@ namespace fs = std::filesystem;
 
 namespace {
 std::string_view rulePrefix(const bms::ChartRules &rules) {
-    if (rules.cn)
+    if (rules.cn) {
         return rules.hcn ? "normal-cn-hcn-r" : "normal-cn-r";
+    }
+
     return rules.hcn ? "normal-hcn-r" : "normal-ln-r";
 }
 
 std::string holdLabel(const bms::ChartRules &rules) {
-    if (rules.cn)
+    if (rules.cn) {
         return rules.hcn ? "CN/HCN" : "CN";
+    }
+
     return rules.hcn ? "HCN" : "LN";
 }
 
 std::string ruleKey(const bms::ChartRules &rules) {
-    if (!rules.supported())
+    if (!rules.supported()) {
         throw std::runtime_error("Unsupported history rules");
+    }
+
     return std::format("{}{}-t{}", rulePrefix(rules), rules.rank, rules.total);
 }
 
@@ -38,10 +44,13 @@ std::string describe(std::string_view key) {
         key.remove_prefix(7);
         label = "Assist ";
     }
+
     if (key.starts_with("g")) {
-        if (key.size() < 5 || key[1] < '0' || key[1] > '5' || key[2] < '0' ||
-            key[2] > '4' || key[3] != '-')
+        if (key.size() < 5 || key[1] < '0' || key[1] > '5' || key[2] < '0' || key[2] > '4' ||
+            key[3] != '-') {
             throw std::runtime_error("Unknown gauge");
+        }
+
         label += std::format("Gauge {} / Shift {} ", key[1], key[2]);
         bool adaptive = key[2] >= '3';
         key.remove_prefix(4);
@@ -57,27 +66,28 @@ std::string describe(std::string_view key) {
         return result.ec == std::errc{} && result.ptr == end;
     };
     rules.cn = key.starts_with("normal-cn-");
-    rules.hcn =
-        key.starts_with("normal-hcn-") || key.starts_with("normal-cn-hcn-");
+    rules.hcn = key.starts_with("normal-hcn-") || key.starts_with("normal-cn-hcn-");
     auto prefix = rulePrefix(rules);
     auto split = key.find("-t", prefix.size());
     if (!key.starts_with(prefix) || split == key.npos ||
         !parse(key.substr(prefix.size(), split - prefix.size()), rules.rank) ||
-        !parse(key.substr(split + 2), rules.total) || ruleKey(rules) != key)
+        !parse(key.substr(split + 2), rules.total) || ruleKey(rules) != key) {
         throw std::runtime_error("Unknown score rules");
+    }
+
     return label.empty()
                ? conditions(rules)
-               : label + (rules.cn || rules.hcn ? holdLabel(rules) + " " : "") +
-                     rules.label();
+               : label + (rules.cn || rules.hcn ? holdLabel(rules) + " " : "") + rules.label();
 }
 
 std::string digest(std::string_view data, const char *algorithm) {
     AVHashContext *ctx = nullptr;
-    if (av_hash_alloc(&ctx, algorithm) < 0)
+    if (av_hash_alloc(&ctx, algorithm) < 0) {
         throw std::runtime_error("Chart hash unavailable");
+    }
+
     av_hash_init(ctx);
-    av_hash_update(ctx, reinterpret_cast<const uint8_t *>(data.data()),
-                   data.size());
+    av_hash_update(ctx, reinterpret_cast<const uint8_t *>(data.data()), data.size());
     uint8_t hex[65];
     av_hash_final_hex(ctx, hex, sizeof hex);
     av_hash_freep(&ctx);
@@ -85,21 +95,19 @@ std::string digest(std::string_view data, const char *algorithm) {
 }
 
 struct Database {
-    std::unique_ptr<sqlite3, decltype(&sqlite3_close)> handle{nullptr,
-                                                              sqlite3_close};
+    std::unique_ptr<sqlite3, decltype(&sqlite3_close)> handle{nullptr, sqlite3_close};
 
     void check(int status) {
-        if (status != SQLITE_OK)
+        if (status != SQLITE_OK) {
             throw std::runtime_error(sqlite3_errmsg(handle.get()));
+        }
     }
 
     Database(const fs::path &path, bool write) {
         sqlite3 *db = nullptr;
-        int rc =
-            sqlite3_open_v2(path.c_str(), &db,
-                            write ? SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE
-                                  : SQLITE_OPEN_READONLY,
-                            nullptr);
+        int rc = sqlite3_open_v2(
+            path.c_str(), &db,
+            write ? SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE : SQLITE_OPEN_READONLY, nullptr);
         handle.reset(db);
         check(rc);
     }
@@ -111,8 +119,7 @@ struct Database {
 
 struct Statement {
     Database &db;
-    std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> stmt{
-        nullptr, sqlite3_finalize};
+    std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> stmt{nullptr, sqlite3_finalize};
 
     Statement(Database &db, const char *sql) : db(db) {
         sqlite3_stmt *p = nullptr;
@@ -121,8 +128,7 @@ struct Statement {
     }
 
     void bind(int i, const std::string &s) {
-        db.check(sqlite3_bind_text(stmt.get(), i, s.data(), s.size(),
-                                   SQLITE_TRANSIENT));
+        db.check(sqlite3_bind_text(stmt.get(), i, s.data(), s.size(), SQLITE_TRANSIENT));
     }
 
     void bind(int i, int64_t n) {
@@ -131,25 +137,32 @@ struct Statement {
 
     bool next() {
         int rc = sqlite3_step(stmt.get());
-        if (rc == SQLITE_ROW)
+        if (rc == SQLITE_ROW) {
             return true;
-        if (rc != SQLITE_DONE)
+        }
+
+        if (rc != SQLITE_DONE) {
             db.check(rc);
+        }
+
         return false;
     }
 
     int64_t number(int i) {
-        if (sqlite3_column_type(stmt.get(), i) != SQLITE_INTEGER)
+        if (sqlite3_column_type(stmt.get(), i) != SQLITE_INTEGER) {
             throw std::runtime_error("Invalid score integer");
+        }
+
         return sqlite3_column_int64(stmt.get(), i);
     }
 
     std::string text(int i) {
         auto p = sqlite3_column_text(stmt.get(), i);
-        if (!p || sqlite3_column_bytes(stmt.get(), i) > 128)
+        if (!p || sqlite3_column_bytes(stmt.get(), i) > 128) {
             throw std::runtime_error("Invalid score history");
-        return {reinterpret_cast<const char *>(p),
-                size_t(sqlite3_column_bytes(stmt.get(), i))};
+        }
+
+        return {reinterpret_cast<const char *>(p), size_t(sqlite3_column_bytes(stmt.get(), i))};
     }
 
     Record record() {
@@ -165,32 +178,41 @@ struct Statement {
                  scoring::Lamp(number(10)),
                  {},
                  text(17)};
-        for (int i = 0; i < 6; i++)
+        for (int i = 0; i < 6; i++) {
             r.counts[i] = number(11 + i);
+        }
         r.timing = Timing{number(19), number(20), number(21), number(22)};
-        for (int i = 19; i <= 22; ++i)
-            if (number(i) < 0 || number(i) > INT32_MAX)
+        for (int i = 19; i <= 22; ++i) {
+            if (number(i) < 0 || number(i) > INT32_MAX) {
                 throw std::runtime_error("Invalid attempt timing");
+            }
+        }
+
         auto lanes = r.mapping;
         std::ranges::sort(lanes);
-        for (auto count : r.counts)
-            if (count < 0 || count > INT32_MAX)
+        for (auto count : r.counts) {
+            if (count < 0 || count > INT32_MAX) {
                 throw std::runtime_error("Invalid judgment count");
-        if (number(4) < 0 || number(4) > UINT32_MAX || number(7) < 0 ||
-            number(7) > 1 || number(8) != 2 * r.counts[0] + r.counts[1] ||
-            number(8) > 2000000 ||
-            r.bp != r.counts[3] + r.counts[4] + r.counts[5] || number(5) < 0 ||
-            number(5) > 9 || number(10) < 0 || number(10) > 9 ||
-            lanes != "01234567" || r.mapping.back() != '7')
+            }
+        }
+
+        if (number(4) < 0 || number(4) > UINT32_MAX || number(7) < 0 || number(7) > 1 ||
+            number(8) != 2 * r.counts[0] + r.counts[1] || number(8) > 2000000 ||
+            r.bp != r.counts[3] + r.counts[4] + r.counts[5] || number(5) < 0 || number(5) > 9 ||
+            number(10) < 0 || number(10) > 9 || lanes != "01234567" || r.mapping.back() != '7') {
             throw std::runtime_error("Invalid record");
+        }
+
         return r;
     }
 };
 
 int64_t scalar(Database &db, const char *sql) {
     Statement q(db, sql);
-    if (!q.next())
+    if (!q.next()) {
         throw std::runtime_error("Missing database metadata");
+    }
+
     return q.number(0);
 }
 
@@ -214,38 +236,43 @@ constexpr const char *historySchema[] = {
 constexpr const char *courseSchema[] = {
     "CREATE TABLE attempts(id TEXT PRIMARY KEY NOT NULL, payload TEXT NOT NULL)"};
 
-bool initialized(Database &db,
-                 std::span<const char *const> definitions = historySchema) {
-    if (scalar(db, "PRAGMA application_id") ||
-        scalar(db, "PRAGMA user_version"))
+bool initialized(Database &db, std::span<const char *const> definitions = historySchema) {
+    if (scalar(db, "PRAGMA application_id") || scalar(db, "PRAGMA user_version")) {
         throw std::runtime_error("Unsupported database metadata");
-    if (!scalar(db, "SELECT count(*) FROM sqlite_master"))
+    }
+
+    if (!scalar(db, "SELECT count(*) FROM sqlite_master")) {
         return false;
-    if (scalar(db,
-               "SELECT count(*) FROM sqlite_master WHERE sql IS NOT NULL") !=
-        int64_t(definitions.size()))
+    }
+
+    if (scalar(db, "SELECT count(*) FROM sqlite_master WHERE sql IS NOT NULL") !=
+        int64_t(definitions.size())) {
         throw std::runtime_error("Unsupported history schema");
+    }
+
     for (auto sql : definitions) {
         Statement match(db, "SELECT 1 FROM sqlite_master WHERE sql=?");
         match.bind(1, sql);
-        if (!match.next())
+        if (!match.next()) {
             throw std::runtime_error("Unsupported history schema");
+        }
     }
+
     return true;
 }
 
-void schema(Database &db,
-            std::span<const char *const> definitions = historySchema) {
-    if (!initialized(db, definitions))
-        for (auto sql : definitions)
+void schema(Database &db, std::span<const char *const> definitions = historySchema) {
+    if (!initialized(db, definitions)) {
+        for (auto sql : definitions) {
             db.exec(sql);
+        }
+    }
 }
 
-Summary summarize(Database &db, const std::string &chart,
-                  const std::string &rules, int64_t before) {
-    Statement q(
-        db, "SELECT * FROM attempts WHERE chart=? AND rules=? AND completed=1 "
-            "AND seq<? ORDER BY seq");
+Summary summarize(Database &db, const std::string &chart, const std::string &rules,
+                  int64_t before) {
+    Statement q(db, "SELECT * FROM attempts WHERE chart=? AND rules=? AND completed=1 "
+                    "AND seq<? ORDER BY seq");
     q.bind(1, chart);
     q.bind(2, rules);
     q.bind(3, before);
@@ -253,21 +280,30 @@ Summary summarize(Database &db, const std::string &chart,
     while (q.next()) {
         auto r = q.record();
         ++s.plays;
-        if (r.lamp != scoring::Lamp::Failed)
+        if (r.lamp != scoring::Lamp::Failed) {
             ++s.clears;
+        }
         s.previous = r;
-        if (!s.combo || *s.combo < r.timing.combo)
+        if (!s.combo || *s.combo < r.timing.combo) {
             s.combo = r.timing.combo;
-        if (!s.ex || s.ex->ex < r.ex)
+        }
+
+        if (!s.ex || s.ex->ex < r.ex) {
             s.ex = r;
-        if (!s.bp || s.bp->bp > r.bp)
+        }
+
+        if (!s.bp || s.bp->bp > r.bp) {
             s.bp = r;
+        }
+
         auto rank = [](scoring::Lamp lamp) {
             return lamp == scoring::Lamp::AssistEasy ? 1 : 2 * int(lamp);
         };
-        if (!s.lamp || rank(s.lamp->lamp) < rank(r.lamp))
+        if (!s.lamp || rank(s.lamp->lamp) < rank(r.lamp)) {
             s.lamp = r;
+        }
     }
+
     return s;
 }
 } // namespace
@@ -276,24 +312,23 @@ std::string conditions(const bms::ChartRules &rules) {
     return "Normal " + holdLabel(rules) + "   " + rules.label();
 }
 
-std::string competitiveKey(const bms::ChartRules &rules, int gauge, int shift,
-                           int bottom) {
-    return (gauge == 2 && !shift ? std::string{}
-                                 : std::format("g{}{}-", gauge, shift)) +
-           (shift >= 3 && bottom ? std::format("b{}-", bottom)
-                                 : std::string{}) +
-           ruleKey(rules);
+std::string competitiveKey(const bms::ChartRules &rules, int gauge, int shift, int bottom) {
+    return (gauge == 2 && !shift ? std::string{} : std::format("g{}{}-", gauge, shift)) +
+           (shift >= 3 && bottom ? std::format("b{}-", bottom) : std::string{}) + ruleKey(rules);
 }
 
-void visitCompetitive(
-    const fs::path &path,
-    const std::function<void(int64_t, const Record &)> &visit) {
-    if (!fs::exists(path))
+void visitCompetitive(const fs::path &path,
+                      const std::function<void(int64_t, const Record &)> &visit) {
+    if (!fs::exists(path)) {
         return;
+    }
+
     Database db(path, false);
     db.exec("BEGIN");
-    if (!initialized(db))
+    if (!initialized(db)) {
         return;
+    }
+
     Statement rows(db, "SELECT * FROM attempts WHERE completed=1 AND "
                        "rules NOT LIKE 'assist-%' ORDER BY seq DESC");
     while (rows.next()) {
@@ -304,34 +339,45 @@ void visitCompetitive(
 }
 
 Totals totals(const fs::path &path) {
-    if (!fs::exists(path))
+    if (!fs::exists(path)) {
         return {};
+    }
+
     Database db(path, false);
-    if (!initialized(db))
+    if (!initialized(db)) {
         return {};
-    Statement q(db,
-                "SELECT count(*),coalesce(sum(lamp>0),0),"
-                "coalesce(sum(pg+great+good+bad),0),coalesce(sum(seconds),0) "
-                "FROM attempts WHERE completed=1");
-    if (!q.next())
+    }
+
+    Statement q(db, "SELECT count(*),coalesce(sum(lamp>0),0),"
+                    "coalesce(sum(pg+great+good+bad),0),coalesce(sum(seconds),0) "
+                    "FROM attempts WHERE completed=1");
+    if (!q.next()) {
         throw std::runtime_error("Missing play totals");
+    }
+
     return {q.number(0), q.number(1), q.number(2), q.number(3)};
 }
 
 Summary read(const fs::path &path, const std::string &chart, bool competitive) {
-    if (!fs::exists(path))
+    if (!fs::exists(path)) {
         return {};
+    }
+
     Database db(path, false);
     db.exec("BEGIN");
-    if (!initialized(db))
+    if (!initialized(db)) {
         return {};
+    }
+
     Statement latest(db, "SELECT rules FROM attempts WHERE chart=? AND "
                          "completed=1 AND (?=0 OR rules NOT LIKE 'assist-%') "
                          "ORDER BY seq DESC LIMIT 1");
     latest.bind(2, competitive);
     latest.bind(1, chart);
-    if (!latest.next())
+    if (!latest.next()) {
         return {};
+    }
+
     auto rules = latest.text(0);
     describe(rules);
     return summarize(db, chart, rules, INT64_MAX);
@@ -339,16 +385,16 @@ Summary read(const fs::path &path, const std::string &chart, bool competitive) {
 
 Summary save(const fs::path &path, const Record &r) {
     describe(r.rules);
-    if (path.has_parent_path())
+    if (path.has_parent_path()) {
         fs::create_directories(path.parent_path());
+    }
     Database db(path, true);
     // Closing the connection rolls back any unfinished transaction.
     db.exec("PRAGMA synchronous=FULL; BEGIN IMMEDIATE");
     schema(db);
-    Statement insert(
-        db, "INSERT INTO attempts "
-            "VALUES(NULL,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?) ON "
-            "CONFLICT(id) DO NOTHING");
+    Statement insert(db, "INSERT INTO attempts "
+                         "VALUES(NULL,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?) ON "
+                         "CONFLICT(id) DO NOTHING");
     insert.bind(1, r.id);
     insert.bind(2, r.chart);
     insert.bind(3, r.utc);
@@ -359,8 +405,9 @@ Summary save(const fs::path &path, const Record &r) {
     insert.bind(8, r.ex);
     insert.bind(9, r.bp);
     insert.bind(10, int(r.lamp));
-    for (int i = 0; i < 6; i++)
+    for (int i = 0; i < 6; i++) {
         insert.bind(11 + i, r.counts[i]);
+    }
     insert.bind(17, r.rules);
     insert.bind(18, r.timing.combo);
     insert.bind(19, r.timing.early);
@@ -369,70 +416,79 @@ Summary save(const fs::path &path, const Record &r) {
     insert.next();
     Statement find(db, "SELECT * FROM attempts WHERE id=? AND completed=1");
     find.bind(1, r.id);
-    if (!find.next() || find.record() != r)
+    if (!find.next() || find.record() != r) {
         throw AttemptConflict("Conflicting attempt ID");
+    }
+
     auto s = summarize(db, r.chart, r.rules, find.number(0));
     db.exec("COMMIT");
     return s;
 }
 
-void saveCourse(const fs::path &path, const std::string &id,
-                const std::string &payload) {
+void saveCourse(const fs::path &path, const std::string &id, const std::string &payload) {
     fs::create_directories(path.parent_path());
     Database db(path, true);
     db.exec("BEGIN IMMEDIATE");
     schema(db, courseSchema);
-    Statement insert(
-        db, "INSERT INTO attempts VALUES(?,?) ON CONFLICT(id) DO UPDATE SET "
-            "payload=excluded.payload WHERE attempts.payload=excluded.payload");
+    Statement insert(db, "INSERT INTO attempts VALUES(?,?) ON CONFLICT(id) DO UPDATE SET "
+                         "payload=excluded.payload WHERE attempts.payload=excluded.payload");
     insert.bind(1, id);
     insert.bind(2, payload);
     insert.next();
-    if (sqlite3_changes(db.handle.get()) != 1)
+    if (sqlite3_changes(db.handle.get()) != 1) {
         throw std::runtime_error("Conflicting course attempt");
+    }
+
     db.exec("COMMIT");
 }
 
 fs::path database() {
     auto base = std::getenv("XDG_DATA_HOME");
-    if (base && fs::path(base).is_absolute())
+    if (base && fs::path(base).is_absolute()) {
         return fs::path(base) / "septone/history.sqlite3";
+    }
+
     auto home = std::getenv("HOME");
-    if (!home || !fs::path(home).is_absolute())
+    if (!home || !fs::path(home).is_absolute()) {
         throw std::runtime_error("Missing history directory");
+    }
+
     return fs::path(home) / ".local/share/septone/history.sqlite3";
 }
 
-std::string sha256(std::string_view data) { return digest(data, "sha256"); }
+std::string sha256(std::string_view data) {
+    return digest(data, "sha256");
+}
 
 std::string identity(std::string_view bytes, const std::string &expected) {
     auto sha = digest(bytes, "sha256");
-    if ((expected.size() == 32 ? digest(bytes, "md5") : sha) != expected)
+    if ((expected.size() == 32 ? digest(bytes, "md5") : sha) != expected) {
         throw std::runtime_error("Chart changed. Rescan tables.");
+    }
+
     return sha;
 }
 
-Record finish(std::string chart, uint32_t seed, int mode, bms::Mapping mapping,
-              bool loss, const scoring::Result &result,
-              const bms::ChartRules &rules, int gauge, int shift, bool assisted,
-              size_t heads, int bottom) {
+Record finish(std::string chart, uint32_t seed, int mode, bms::Mapping mapping, bool loss,
+              const scoring::Result &result, const bms::ChartRules &rules, int gauge, int shift,
+              bool assisted, size_t heads, int bottom) {
     std::random_device rng;
-    Record r{
-        std::format("{:08x}{:08x}{:08x}{:08x}", rng(), rng(), rng(), rng()),
-        chart,
-        std::time(nullptr),
-        seed,
-        mode,
-        {},
-        loss,
-        result.trace.empty() ? 0 : result.trace.back().ex,
-        0,
-        result.lamp,
-        {},
-        std::string(assisted ? "assist-" : "") +
-            competitiveKey(rules, gauge, shift, bottom)};
-    for (int lane : mapping)
+    Record r{std::format("{:08x}{:08x}{:08x}{:08x}", rng(), rng(), rng(), rng()),
+             chart,
+             std::time(nullptr),
+             seed,
+             mode,
+             {},
+             loss,
+             result.trace.empty() ? 0 : result.trace.back().ex,
+             0,
+             result.lamp,
+             {},
+             std::string(assisted ? "assist-" : "") + competitiveKey(rules, gauge, shift, bottom)};
+    for (int lane : mapping) {
         r.mapping += char('0' + lane);
+    }
+
     auto &timing = r.timing;
     for (auto &o : result.trace) {
         ++r.counts.at(int(o.grade));
@@ -440,52 +496,58 @@ Record finish(std::string chart, uint32_t seed, int mode, bms::Mapping mapping,
         // Offset is scheduled note time minus event time in microseconds.
         int64_t scheduled;
         if (o.grade != scoring::Grade::Empty &&
-            !__builtin_add_overflow(o.time, o.offset, &scheduled))
+            !__builtin_add_overflow(o.time, o.offset, &scheduled)) {
             timing.seconds = std::max(timing.seconds, scheduled / 1000000);
-        if (o.grade != scoring::Grade::PG)
+        }
+
+        if (o.grade != scoring::Grade::PG) {
             ++(o.offset >= 0 ? timing.early : timing.late);
+        }
     }
     // Survival failure stops the judge. The remaining heads count toward
     // result BP without adding synthetic outcomes or timing samples.
     if (result.stopped) {
         size_t judged = result.trace.size() - r.counts[5];
-        if (heads > judged)
+        if (heads > judged) {
             r.counts[4] += heads - judged;
+        }
     }
     r.bp = r.counts[3] + r.counts[4] + r.counts[5];
     return r;
 }
 
 std::string Summary::heading() const {
-    return previous ? "SCORE HISTORY   /   " + describe(previous->rules)
-                    : "SCORE HISTORY";
+    return previous ? "SCORE HISTORY   /   " + describe(previous->rules) : "SCORE HISTORY";
 }
 
 Lines Summary::lines() const {
-    if (!previous)
+    if (!previous) {
         return {"Unplayed"};
-    static constexpr const char *lamps[] = {
-        "FAILED",  "ASSIST", "EASY",    "CLEAR", "HARD",
-        "EX HARD", "FC",     "PERFECT", "MAX",   "ASSIST EASY"};
+    }
+
+    static constexpr const char *lamps[] = {"FAILED",  "ASSIST", "EASY",    "CLEAR", "HARD",
+                                            "EX HARD", "FC",     "PERFECT", "MAX",   "ASSIST EASY"};
     auto info = [](const Record &r) {
         auto lanes = r.mapping.substr(0, 7);
-        for (auto &lane : lanes)
+        for (auto &lane : lanes) {
             ++lane;
+        }
+
         std::time_t t = r.utc;
         std::tm tm{};
         char date[32]{};
-        if (gmtime_r(&t, &tm))
+        if (gmtime_r(&t, &tm)) {
             std::strftime(date, sizeof date, "%Y-%m-%d", &tm);
-        static constexpr const char *names[] = {
-            "Normal", "Mirror",   "Random",  "R-Random", "S-Random",
-            "Spiral", "H-Random", "All-Scr", "Random+",  "S-Random+"};
+        }
+        static constexpr const char *names[] = {"Normal",   "Mirror",   "Random",   "R-Random",
+                                                "S-Random", "Spiral",   "H-Random", "All-Scr",
+                                                "Random+",  "S-Random+"};
         auto name = r.mode >= 0 && r.mode < 10 ? names[r.mode] : "Unknown";
-        return std::format("  {} UTC  {} {}  seed {}{}", date, name,
-                           r.mode < 4 ? lanes : "", r.seed,
-                           r.loss ? " LOSS" : "");
+        return std::format("  {} UTC  {} {}  seed {}{}", date, name, r.mode < 4 ? lanes : "",
+                           r.seed, r.loss ? " LOSS" : "");
     };
-    return {std::format("Previous   EX {}  BP {}  {}", previous->ex,
-                        previous->bp, lamps[int(previous->lamp)]) +
+    return {std::format("Previous   EX {}  BP {}  {}", previous->ex, previous->bp,
+                        lamps[int(previous->lamp)]) +
                 info(*previous),
             std::format("Best EX    {}", ex->ex) + info(*ex),
             std::format("Best BP    {}", bp->bp) + info(*bp),
@@ -493,12 +555,8 @@ Lines Summary::lines() const {
 }
 
 std::string Match::report(int ex) const {
-    auto outcome = early         ? "Early exit"
-                   : ex > target ? "Win"
-                   : ex < target ? "Loss"
-                                 : "Tie";
-    return std::format("{} {} EX   {} {:+}", name, target, outcome,
-                       ex - target);
+    auto outcome = early ? "Early exit" : ex > target ? "Win" : ex < target ? "Loss" : "Tie";
+    return std::format("{} {} EX   {} {:+}", name, target, outcome, ex - target);
 }
 
 struct MatchConflict : std::runtime_error {
@@ -506,8 +564,9 @@ struct MatchConflict : std::runtime_error {
 };
 
 void saveMatch(const fs::path &path, const Record &r, const Match &m) {
-    if (path.has_parent_path())
+    if (path.has_parent_path()) {
         fs::create_directories(path.parent_path());
+    }
     Database db(path, true);
     db.exec("PRAGMA synchronous=FULL; BEGIN IMMEDIATE");
     schema(db);
@@ -527,40 +586,49 @@ void saveMatch(const fs::path &path, const Record &r, const Match &m) {
     insert.bind(9, m.early);
     insert.bind(10, m.report(r.ex));
     insert.next();
-    if (!sqlite3_changes(db.handle.get()))
+    if (!sqlite3_changes(db.handle.get())) {
         throw MatchConflict("Conflicting match ID");
+    }
+
     db.exec("COMMIT");
 }
 
 std::string lastMatch(const fs::path &path, const std::string &chart) {
-    if (!fs::exists(path))
+    if (!fs::exists(path)) {
         return {};
+    }
+
     Database db(path, false);
-    if (!initialized(db))
+    if (!initialized(db)) {
         return {};
-    Statement q(
-        db,
-        "SELECT report FROM matches WHERE chart=? ORDER BY seq DESC LIMIT 1");
+    }
+
+    Statement q(db, "SELECT report FROM matches WHERE chart=? ORDER BY seq DESC LIMIT 1");
     q.bind(1, chart);
     return q.next() ? q.text(0) : std::string{};
 }
 
 std::optional<int> bestFor(const fs::path &path, const std::string &chart,
                            const std::string &rules) {
-    if (!fs::exists(path))
+    if (!fs::exists(path)) {
         return {};
+    }
+
     Database db(path, false);
     db.exec("BEGIN");
-    if (!initialized(db))
+    if (!initialized(db)) {
         return {};
+    }
+
     auto best = summarize(db, chart, rules, INT64_MAX).ex;
-    if (best)
+    if (best) {
         return best->ex;
+    }
+
     return {};
 }
 
-void Matches::submit(const fs::path &path, const Record &record,
-                     const Match &match) {
+void Matches::submit(const fs::path &path, const Record &record, const Match &match) {
     queue.emplace_back(record, match);
     retry(path);
 }
@@ -576,6 +644,7 @@ void Matches::retry(const fs::path &path) {
             std::fprintf(stderr, "Match not saved: %s\n", e.what());
             return;
         }
+
         queue.pop_front();
     }
 }

@@ -13,13 +13,17 @@ struct ScoreTarget {
     }
 
     int64_t score(int64_t ex) const {
-        if (rank == rival)
+        if (rank == rival) {
             return ex;
+        }
+
         for (int i = rank == next ? 15 : rank; i < maximum; ++i) {
             auto threshold = (ex * i + 26) / 27;
-            if (rank != next || threshold > best)
+            if (rank != next || threshold > best) {
                 return threshold;
+            }
         }
+
         return ex;
     }
 };

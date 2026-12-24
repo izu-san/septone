@@ -17,7 +17,9 @@ protected:
         ASSERT_TRUE(SDL_Init(SDL_INIT_VIDEO)) << SDL_GetError();
     }
 
-    void TearDown() override { SDL_Quit(); }
+    void TearDown() override {
+        SDL_Quit();
+    }
 
     void expect_success(SDL_EventType type) {
         SDL_Event event{};
@@ -25,8 +27,9 @@ protected:
         ASSERT_TRUE(SDL_PushEvent(&event)) << SDL_GetError();
         bool shown = false;
         auto watch = [](void *data, SDL_Event *event) {
-            if (event->type == SDL_EVENT_WINDOW_SHOWN)
+            if (event->type == SDL_EVENT_WINDOW_SHOWN) {
                 *static_cast<bool *>(data) = true;
+            }
             return true;
         };
         ASSERT_TRUE(SDL_AddEventWatch(watch, &shown));
@@ -41,9 +44,13 @@ protected:
     }
 };
 
-TEST_F(Window, Quit) { expect_success(SDL_EVENT_QUIT); }
+TEST_F(Window, Quit) {
+    expect_success(SDL_EVENT_QUIT);
+}
 
-TEST_F(Window, Close) { expect_success(SDL_EVENT_WINDOW_CLOSE_REQUESTED); }
+TEST_F(Window, Close) {
+    expect_success(SDL_EVENT_WINDOW_CLOSE_REQUESTED);
+}
 } // namespace
 
 TEST_F(Window, UnsupportedRulesKeepSelectionVisible) {
@@ -52,10 +59,8 @@ TEST_F(Window, UnsupportedRulesKeepSelectionVisible) {
     auto selection = SDL_CreateWindow("Selection", 960, 540, 0);
     ASSERT_NE(selection, nullptr);
     for (auto header : {"#DEFEXRANK 200", "#TOTAL 1000001"}) {
-        bms::Source source{std::string(header) + "\n#BPM 120\n#00119:01",
-                           false};
-        EXPECT_THROW(play::run(scores, selection, "example.bms", ".", source,
-                               "unused", {}, 0),
+        bms::Source source{std::string(header) + "\n#BPM 120\n#00119:01", false};
+        EXPECT_THROW(play::run(scores, selection, "example.bms", ".", source, "unused", {}, 0),
                      play::UnsupportedRules);
         EXPECT_EQ(SDL_GetWindowFlags(selection) & SDL_WINDOW_HIDDEN, 0u);
     }
@@ -82,8 +87,9 @@ TEST_F(Window, SelectionEvents) {
     std::filesystem::path root = dir;
     auto data = std::getenv("XDG_DATA_HOME");
     std::optional<std::string> old;
-    if (data)
+    if (data) {
         old = data;
+    }
     setenv("XDG_DATA_HOME", dir, 1);
     settings::save(root / "settings", options);
     auto entry = root / "music_select.luaskin";
@@ -96,9 +102,9 @@ destination={{id="title",dst=row.dst},{id="button",op={51},dst=row.dst}}}
     Selection skin(entry);
     std::atomic<SDL_WindowID> id{};
     auto watch = [](void *p, SDL_Event *event) {
-        if (event->type == SDL_EVENT_WINDOW_SHOWN)
-            *static_cast<std::atomic<SDL_WindowID> *>(p) =
-                event->window.windowID;
+        if (event->type == SDL_EVENT_WINDOW_SHOWN) {
+            *static_cast<std::atomic<SDL_WindowID> *>(p) = event->window.windowID;
+        }
         return true;
     };
     ASSERT_TRUE(SDL_AddEventWatch(watch, &id));
@@ -106,9 +112,9 @@ destination={{id="title",dst=row.dst},{id="button",op={51},dst=row.dst}}}
         // Let the window consume the attachment before the 100 ms initial-state
         // guard.
         auto deadline = SDL_GetTicks() + 5000;
-        while ((!id || SDL_HasEvent(SDL_EVENT_JOYSTICK_ADDED)) &&
-               SDL_GetTicks() < deadline)
+        while ((!id || SDL_HasEvent(SDL_EVENT_JOYSTICK_ADDED)) && SDL_GetTicks() < deadline) {
             SDL_Delay(5);
+        }
         SDL_Delay(150);
         SDL_Event event{};
         event.type = SDL_EVENT_WINDOW_FOCUS_GAINED;
@@ -123,8 +129,7 @@ destination={{id="title",dst=row.dst},{id="button",op={51},dst=row.dst}}}
         SDL_PushEvent(&event);
         auto start = [&](bool down) {
             SDL_Event e{};
-            e.type = down ? SDL_EVENT_JOYSTICK_BUTTON_DOWN
-                          : SDL_EVENT_JOYSTICK_BUTTON_UP;
+            e.type = down ? SDL_EVENT_JOYSTICK_BUTTON_DOWN : SDL_EVENT_JOYSTICK_BUTTON_UP;
             e.jbutton.which = deck;
             SDL_PushEvent(&e);
         };
@@ -136,8 +141,9 @@ destination={{id="title",dst=row.dst},{id="button",op={51},dst=row.dst}}}
             SDL_PushEvent(&e);
         };
         start(true);
-        for (int n : {0, 600, 0, 600})
+        for (int n : {0, 600, 0, 600}) {
             axis(n);
+        }
         start(false);
         start(true);
         axis(1200);
@@ -157,10 +163,11 @@ destination={{id="title",dst=row.dst},{id="button",op={51},dst=row.dst}}}
     EXPECT_EQ(skin.rivalName, "Pulse");
     EXPECT_EQ(skin.target.rank, ScoreTarget::rival);
     SDL_DetachVirtualJoystick(deck);
-    if (old)
+    if (old) {
         setenv("XDG_DATA_HOME", old->c_str(), 1);
-    else
+    } else {
         unsetenv("XDG_DATA_HOME");
+    }
     std::filesystem::remove_all(root);
 }
 
@@ -259,8 +266,9 @@ TEST_F(Window, DisplayTrial) {
     EXPECT_FALSE(m.apply(bad));
     EXPECT_EQ(m.live.mode, Windowed);
     ASSERT_FALSE(m.outputs.empty());
-    if (std::string_view(SDL_GetCurrentVideoDriver()) == "x11")
+    if (std::string_view(SDL_GetCurrentVideoDriver()) == "x11") {
         ASSERT_FALSE(m.outputs.front().modes.empty());
+    }
     if (!m.outputs.front().modes.empty()) {
         bad.size = m.outputs.front().modes.front();
         EXPECT_TRUE(m.apply(bad)) << SDL_GetError();
@@ -284,9 +292,8 @@ TEST_F(Window, ScoreBacklogOutlivesSelectionWindows) {
     ASSERT_TRUE(mkdtemp(dir));
     auto db = std::filesystem::path(dir) / "scores";
     std::filesystem::create_directory(db);
-    auto record =
-        history::finish("song", 0, 0, bms::layout(bms::Mode::Normal, 0), false,
-                        {}, bms::ChartRules{.rank = 100, .total = 300});
+    auto record = history::finish("song", 0, 0, bms::layout(bms::Mode::Normal, 0), false, {},
+                                  bms::ChartRules{.rank = 100, .total = 300});
     {
         play::ScoreSaves saves(db);
         play::Snapshot view{play::Screen::Result};
@@ -297,8 +304,7 @@ TEST_F(Window, ScoreBacklogOutlivesSelectionWindows) {
             event.type = SDL_EVENT_QUIT;
             ASSERT_TRUE(SDL_PushEvent(&event));
             Manage manage = Manage::None;
-            EXPECT_EQ(run_window(saves, nullptr, nullptr, {}, &manage, nullptr),
-                      0);
+            EXPECT_EQ(run_window(saves, nullptr, nullptr, {}, &manage, nullptr), 0);
         }
         std::filesystem::remove(db);
     }

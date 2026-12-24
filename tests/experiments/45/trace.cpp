@@ -35,8 +35,9 @@ TEST(Latency, QueueLossAndTraceSaturationAreIndependent) {
     audio::Engine engine(song, false, trace.get());
     float block[2]{};
     engine.mix(block, 0);
-    for (unsigned i = 0; i < 257; ++i)
+    for (unsigned i = 0; i < 257; ++i) {
         engine.edge(0, false, 0, 0);
+    }
     EXPECT_TRUE(engine.lost);
     EXPECT_FALSE(trace->events[256].accepted);
     EXPECT_EQ(trace->rejected, 1u);
@@ -46,8 +47,9 @@ TEST(Latency, QueueLossAndTraceSaturationAreIndependent) {
     EXPECT_FALSE(trace->mixed[256].complete);
     engine.retry();
     engine.mix(block, 42);
-    for (unsigned i = trace->count; i < trace->capacity; ++i)
+    for (unsigned i = trace->count; i < trace->capacity; ++i) {
         engine.edge(1, false, 42, 0);
+    }
     engine.edge(0, false, 42, 0);
     engine.mix(block, 63);
     EXPECT_EQ(block[0], 1);
@@ -60,8 +62,9 @@ TEST(Latency, QueueLossAndTraceSaturationAreIndependent) {
 TEST(Latency, ThousandChordsAndScratchAttacksPreserveAudio) {
     audio::Song song;
     float pulse[]{0.125f, 0};
-    for (int lane = 0; lane < 8; ++lane)
+    for (int lane = 0; lane < 8; ++lane) {
         song.keys[lane][0].push_back(pulse);
+    }
     auto trace = std::make_unique<audio::LatencyTrace>();
     audio::Engine measured(song, false, trace.get()), baseline(song);
     std::array<float, 512> a{}, b{};
@@ -83,8 +86,7 @@ TEST(Latency, ThousandChordsAndScratchAttacksPreserveAudio) {
             ASSERT_TRUE(trace->events[index].accepted);
             ASSERT_TRUE(trace->mixed[index].complete);
             ASSERT_EQ(trace->mixed[index].graphDelayUs, 3000);
-            ASSERT_EQ(trace->mixed[index].block,
-                      trace->mixed[index - lane].block);
+            ASSERT_EQ(trace->mixed[index].block, trace->mixed[index - lane].block);
         }
     }
     EXPECT_EQ(trace->count, 8000u);
@@ -94,8 +96,9 @@ TEST(Latency, ThousandChordsAndScratchAttacksPreserveAudio) {
 TEST(Latency, OnlyMatchingAttackIsTagged) {
     audio::Song song;
     float pulse[]{1, 0};
-    for (int key : {0, 1, 8})
+    for (int key : {0, 1, 8}) {
         song.keys[key][key].push_back(pulse);
+    }
     auto trace = std::make_unique<audio::LatencyTrace>();
     audio::Engine engine(song, false, trace.get());
     float block[2]{};
@@ -130,8 +133,9 @@ TEST(Latency, VoiceExhaustionSurvivesRetry) {
     auto trace = std::make_unique<audio::LatencyTrace>();
     audio::Engine engine(song, false, trace.get());
     float block[2]{};
-    for (int i = 0; i < 3; ++i)
+    for (int i = 0; i < 3; ++i) {
         engine.mix(block, i * 21);
+    }
     engine.retry();
     engine.mix(block, 63);
     EXPECT_EQ(trace->voiceLoss, 1u);
@@ -164,8 +168,9 @@ TEST(Latency, GraphChangesPreserveBlockBoundaries) {
 
 TEST(Latency, ResamplingDoesNotExhaustHistory) {
     auto trace = std::make_unique<audio::LatencyTrace>();
-    for (int i = 0; i < 2000; ++i)
+    for (int i = 0; i < 2000; ++i) {
         trace->format(1, 44100, 278 + i % 2, 48000);
+    }
     ASSERT_EQ(trace->formats, 1u);
     EXPECT_EQ(trace->history[0].frames, 278u);
     EXPECT_EQ(trace->history[0].maxFrames, 279u);
@@ -181,17 +186,18 @@ TEST(Latency, LargeFrameChangeAtConstantRateStartsNewEntry) {
 }
 
 TEST(Latency, PollDelayOnlyDuringManualPlay) {
-    for (unsigned flags = 0; flags < 8; ++flags)
-        EXPECT_EQ(audio::pollDelayMs(flags & 1, flags & 2, flags & 4),
-                  flags == 1 ? 1 : 2);
+    for (unsigned flags = 0; flags < 8; ++flags) {
+        EXPECT_EQ(audio::pollDelayMs(flags & 1, flags & 2, flags & 4), flags == 1 ? 1 : 2);
+    }
 }
 
 TEST(Latency, LateAndDeferredAreDistinct) {
     audio::Song song;
     float pulse[]{.001f, 0};
     song.keys[0][0] = {pulse};
-    for (int i = 0; i < 513; ++i)
+    for (int i = 0; i < 513; ++i) {
         song.bgm.emplace_back(0, pulse);
+    }
     auto trace = std::make_unique<audio::LatencyTrace>();
     audio::Engine engine(song, false, trace.get());
     float block[2]{};

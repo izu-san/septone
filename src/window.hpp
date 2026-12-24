@@ -14,5 +14,5 @@ struct Set;
 enum class Manage { None, Library, Skins };
 int run_window(Selection *skin = nullptr, const char *root = nullptr,
                const std::filesystem::path &file = settings::profile());
-int run_window(play::ScoreSaves &, Selection *, const char *,
-               const std::filesystem::path &, Manage *, const skins::Set *);
+int run_window(play::ScoreSaves &, Selection *, const char *, const std::filesystem::path &,
+               Manage *, const skins::Set *);

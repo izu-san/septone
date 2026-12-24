@@ -33,7 +33,7 @@ class Video {
 
 public:
     ~Video();
-    Image sample(std::optional<Cue>, int64_t, const Timeline &,
-                 const std::filesystem::path &, bool);
+    Image sample(std::optional<Cue>, int64_t, const Timeline &, const std::filesystem::path &,
+                 bool);
 };
 } // namespace play

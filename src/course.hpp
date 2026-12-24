@@ -36,14 +36,19 @@ struct Run {
     std::string reason;
     size_t activeStage = 1;
 
-    void beginStage() { activeStage = stages.size() + 1; }
-
-    void withdraw() {
-        if (outcome == "running")
-            outcome = "withdrawn";
+    void beginStage() {
+        activeStage = stages.size() + 1;
     }
 
-    int confirmation(int action) const { return stages.empty() ? action : -1; }
+    void withdraw() {
+        if (outcome == "running") {
+            outcome = "withdrawn";
+        }
+    }
+
+    int confirmation(int action) const {
+        return stages.empty() ? action : -1;
+    }
 
     void interrupt(std::string_view);
     Run(Plan, std::string);
@@ -52,8 +57,7 @@ struct Run {
 };
 
 using Result = std::expected<Plan, std::string>;
-Result check(const std::string &payload, int mode, int gauge,
-             std::stop_token stop = {});
+Result check(const std::string &payload, int mode, int gauge, std::stop_token stop = {});
 
 // The menu thread owns the running request and one replacement. Navigation
 // cancels between songs. The future joins before the menu is destroyed.
@@ -71,7 +75,9 @@ class Entry {
 public:
     history::Lines lines{};
 
-    ~Entry() { clear(); }
+    ~Entry() {
+        clear();
+    }
 
     void clear();
 

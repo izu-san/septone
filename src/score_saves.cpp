@@ -2,12 +2,31 @@
 #include "stage.hpp"
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <string_view>
 #include <cstdio>
 #include <stdexcept>
 
 namespace play {
 namespace {
+constexpr std::chrono::milliseconds retryInterval = std::chrono::seconds{2};
+
+void applyBestScores(ResultScores &scores, const history::Summary &prior) {
+    scores.bestCombo = prior.combo.value_or(-1);
+
+    if (prior.ex) {
+        scores.bestEx = prior.ex->ex;
+    }
+
+    if (prior.lamp) {
+        scores.bestLamp = skinLamp(prior.lamp->lamp);
+    }
+
+    if (prior.bp) {
+        scores.bestBp = prior.bp->bp;
+    }
+}
+
 void unavailable(Snapshot &view, const history::Record &record) {
     view.scores = {record.ex, record.bp};
     view.unsaved = true;
@@ -19,20 +38,14 @@ enum class Status { Saved, Failed, Conflict };
 Status writeScore(Snapshot *view, const history::Record &record,
                   const std::filesystem::path &path) {
     try {
-        auto prior =
-            history::save(path.empty() ? history::database() : path, record);
+        const auto prior = history::save(path.empty() ? history::database() : path, record);
         if (view) {
             view->scores = {record.ex, record.bp};
             view->records = prior.lines();
-            view->scores.bestCombo = prior.combo.value_or(-1);
-            if (prior.ex)
-                view->scores.bestEx = prior.ex->ex;
-            if (prior.lamp)
-                view->scores.bestLamp = skinLamp(prior.lamp->lamp);
-            if (prior.bp)
-                view->scores.bestBp = prior.bp->bp;
+            applyBestScores(view->scores, prior);
             view->unsaved = false;
         }
+
         return Status::Saved;
     } catch (const history::AttemptConflict &e) {
         std::fprintf(stderr, "Score save conflict: %s\n", e.what());
@@ -46,33 +59,41 @@ Status writeScore(Snapshot *view, const history::Record &record,
 
 ScoreSaves::~ScoreSaves() {
     retry();
-    if (!pending.empty())
-        std::fprintf(stderr, "Exiting with %zu unsaved scores\n",
-                     pending.size());
+    if (!pending.empty()) {
+        std::fprintf(stderr, "Exiting with %zu unsaved scores\n", pending.size());
+    }
 }
 
 bool ScoreSaves::available() {
-    if (pending.size() == capacity)
+    if (pending.size() == capacity) {
         retry();
+    }
+
     return pending.size() < capacity;
 }
 
 void ScoreSaves::submit(Snapshot &view, history::Record record, uint64_t now) {
-    if (view.skin.autoplay || view.skin.playback || view.course)
+    if (view.skin.autoplay || view.skin.playback || view.course) {
         return;
-    if (pending.size() == capacity)
+    }
+
+    if (pending.size() == capacity) {
         throw std::logic_error("Score submitted without a free slot");
+    }
+
     pending.push_back(std::move(record));
     unavailable(view, pending.back());
     retry(&view);
-    next = now + 2000;
+    next = now + retryInterval.count();
 }
 
 void ScoreSaves::poll(Snapshot &view, uint64_t now) {
-    if (pending.empty() || now < next)
+    if (pending.empty() || now < next) {
         return;
+    }
+
     retry(view.unsaved ? &view : nullptr);
-    next = now + 2000;
+    next = now + retryInterval.count();
 }
 
 void ScoreSaves::retry(Snapshot *current) noexcept {
@@ -82,27 +103,28 @@ void ScoreSaves::retry(Snapshot *current) noexcept {
     for (auto it = pending.begin(); it != pending.end();) {
         const auto end = blocked.begin() + count;
         if (std::find(blocked.begin(), end, it->chart) == end) {
-            auto status = writeScore(
-                &*it == &pending.back() ? current : nullptr, *it, path);
+            auto status = writeScore(&*it == &pending.back() ? current : nullptr, *it, path);
             if (status == Status::Saved) {
                 it = pending.erase(it);
                 continue;
             }
-            if (status == Status::Failed)
+
+            if (status == Status::Failed) {
                 blocked[count++] = it->chart;
+            }
         }
         ++it;
     }
 }
 
-ScoreStage::ScoreStage(ScoreSaves &owner, Screen stage, bool course,
-                       bool autoplay, bool playback)
+ScoreStage::ScoreStage(ScoreSaves &owner, Screen stage, bool course, bool autoplay, bool playback)
     : scores(owner), scoring(!course && !autoplay && !playback), screen(stage) {
 }
 
 ScoreStage::~ScoreStage() {
-    if (scoring && screen == Screen::Result)
+    if (scoring && screen == Screen::Result) {
         scores.leave();
+    }
 }
 
 bool ScoreStage::allowed() {
@@ -110,7 +132,8 @@ bool ScoreStage::allowed() {
 }
 
 void ScoreStage::poll(Snapshot &view, uint64_t now) {
-    if (scoring && screen == Screen::Result)
+    if (scoring && screen == Screen::Result) {
         scores.poll(view, now);
+    }
 }
 } // namespace play

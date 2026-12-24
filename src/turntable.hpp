@@ -17,8 +17,10 @@ struct Turntable {
     int64_t deadline = 0;
 
     bool expire(int64_t us) {
-        if (!direction || us < deadline)
+        if (!direction || us < deadline) {
             return false;
+        }
+
         direction = partial = 0;
         return true;
     }
@@ -29,32 +31,46 @@ struct Turntable {
             position = value;
             return 0;
         }
+
         int delta = value - *position;
-        if (delta > 32767)
+        if (delta > 32767) {
             delta -= 65536;
-        if (delta < -32768)
+        }
+
+        if (delta < -32768) {
             delta += 65536;
-        if (std::abs(delta) <= c.noise)
+        }
+
+        if (std::abs(delta) <= c.noise) {
             return 0;
+        }
+
         position = value;
         if (std::abs(delta) > 16384) {
             partial = 0;
             return 0;
         }
-        if (c.inverted)
+
+        if (c.inverted) {
             delta = -delta;
+        }
+
         if (!partial || us >= windowEnd || (partial < 0) != (delta < 0)) {
             partial = 0;
             windowEnd = us + c.stopMs * 1000;
         }
         partial += delta;
-        if (std::abs(partial) < c.travel)
+        if (std::abs(partial) < c.travel) {
             return 0;
+        }
+
         partial = 0;
         deadline = us + c.stopMs * 1000;
         int next = delta > 0 ? 1 : -1;
-        if (next == direction)
+        if (next == direction) {
             return 0;
+        }
+
         return direction = next;
     }
 

@@ -10,8 +10,7 @@ namespace rivals {
 class Menu {
     struct Config {
         int fallback = 65;
-        std::vector<Bot> bots{
-            {"Pulse", 1}, {"Spin", 1, 4, -2}, {"Hold", 1, -2, 4}};
+        std::vector<Bot> bots{{"Pulse", 1}, {"Spin", 1, 4, -2}, {"Hold", 1, -2, 4}};
         bool operator==(const Config &) const = default;
     } active, draft;
 
@@ -25,9 +24,8 @@ class Menu {
         std::string targets, gap, previous;
     };
 
-    static Comparison compare(std::shared_ptr<const Generation>,
-                              std::filesystem::path, ConfirmedChart,
-                              settings::LaneView, int);
+    static Comparison compare(std::shared_ptr<const Generation>, std::filesystem::path,
+                              ConfirmedChart, settings::LaneView, int);
     std::future<Comparison> lookup;
     bool requested = false, stale = false, retryAfterRead = false;
     std::stop_source stop;
@@ -37,7 +35,9 @@ class Menu {
     int choice = -1, field{};
 
     // Slot count is fixed for the lifetime of the menu.
-    bool rotating() const { return choice == int(active.bots.size()); }
+    bool rotating() const {
+        return choice == int(active.bots.size());
+    }
 
     bool editing = false, invalidFile = false;
     std::optional<ConfirmedChart> row;
@@ -52,23 +52,30 @@ public:
     std::string heading;
     explicit Menu(std::filesystem::path, std::filesystem::path);
 
-    ~Menu() { stop.request_stop(); }
+    ~Menu() {
+        stop.request_stop();
+    }
 
     void select(int direction);
     bool overlay(std::string &, history::Lines &) const;
 
-    bool editorOpen() const { return editing; }
+    bool editorOpen() const {
+        return editing;
+    }
 
-    void dismiss() { editing = false; }
+    void dismiss() {
+        editing = false;
+    }
 
     void press(int key, bool reverse);
     void update(Selection &, const settings::LaneView &);
 
-    bool enabled() const { return choice >= 0; }
+    bool enabled() const {
+        return choice >= 0;
+    }
 
     void resume();
-    std::vector<history::Match> confirm(ScoreTarget, const std::string &,
-                                        const bms::Chart &,
+    std::vector<history::Match> confirm(ScoreTarget, const std::string &, const bms::Chart &,
                                         const settings::LaneView &) const;
 };
 } // namespace rivals

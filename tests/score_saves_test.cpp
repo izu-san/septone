@@ -16,7 +16,9 @@ struct ScoreRetry : testing::Test {
         db = std::filesystem::path(dir) / "scores";
     }
 
-    void TearDown() override { std::filesystem::remove_all(dir); }
+    void TearDown() override {
+        std::filesystem::remove_all(dir);
+    }
 
     void render(const std::filesystem::path &root, bool breakSkin = false) {
         Timeline t(bms::parse("#BPM 120\n#00019:01\n", 0, true));
@@ -31,39 +33,39 @@ struct ScoreRetry : testing::Test {
         ASSERT_TRUE(s.unsaved);
         std::stop_source stop;
         int frame = 0;
-        stage.draw(
-            stop.get_token(), 0, root, dir, t,
-            bms::layout(bms::Mode::Normal, 0), 0,
-            [&](auto pixels, const Selection &skin) {
-                if (root == dir) {
-                    bool notice = false;
-                    for (int y = 28; y < 48; ++y)
-                        for (int x = 10; x < 180; ++x)
-                            notice |= (pixels[y * 960 + x] & 0xffffff) != 0;
-                    EXPECT_EQ(notice, frame == 0);
-                }
-                EXPECT_EQ(skin.visible("whiteBar"), frame == 0 || breakSkin);
-                EXPECT_EQ(skin.visible("best_miss"), frame != 0 && !breakSkin);
-                if (++frame == 1) {
-                    if (breakSkin)
-                        std::filesystem::remove(
-                            root / "WMII_FHD/result/result.luaskin");
-                    std::filesystem::remove(db);
-                    history::save(db, song());
-                    saves.poll(s, 2000);
-                    EXPECT_FALSE(s.unsaved);
-                    s.skin.us += 2000000;
-                } else
-                    stop.request_stop();
-            },
-            {960, 540});
+        stage.draw(stop.get_token(), 0, root, dir, t, bms::layout(bms::Mode::Normal, 0), 0,
+                   [&](auto pixels, const Selection &skin) {
+                       if (root == dir) {
+                           bool notice = false;
+                           for (int y = 28; y < 48; ++y) {
+                               for (int x = 10; x < 180; ++x) {
+                                   notice |= (pixels[y * 960 + x] & 0xffffff) != 0;
+                               }
+                           }
+                           EXPECT_EQ(notice, frame == 0);
+                       }
+                       EXPECT_EQ(skin.visible("whiteBar"), frame == 0 || breakSkin);
+                       EXPECT_EQ(skin.visible("best_miss"), frame != 0 && !breakSkin);
+                       if (++frame == 1) {
+                           if (breakSkin) {
+                               std::filesystem::remove(root / "WMII_FHD/result/result.luaskin");
+                           }
+                           std::filesystem::remove(db);
+                           history::save(db, song());
+                           saves.poll(s, 2000);
+                           EXPECT_FALSE(s.unsaved);
+                           s.skin.us += 2000000;
+                       } else {
+                           stop.request_stop();
+                       }
+                   },
+                   {960, 540});
         EXPECT_FALSE(stage.failed);
         EXPECT_EQ(frame, 2);
     }
 
     history::Record song() {
-        return history::finish("song", 42, 0, bms::layout(bms::Mode::Normal, 0),
-                               false, {},
+        return history::finish("song", 42, 0, bms::layout(bms::Mode::Normal, 0), false, {},
                                bms::ChartRules{.rank = 100, .total = 300});
     }
 };
@@ -84,8 +86,9 @@ return {w=1920,h=1080,destination={{id=id,dst={{x=0,y=0,w=1,h=1}}}}}
 
 TEST_F(ScoreRetry, LocalResult) {
     auto root = std::getenv("SEPTONE_PLAY_ROOT");
-    if (!root)
+    if (!root) {
         GTEST_SKIP();
+    }
     render(root);
 }
 
@@ -94,8 +97,7 @@ TEST_F(ScoreRetry, RecoveryOnResult) {
     history::save(db, first);
     sqlite3 *lock;
     ASSERT_EQ(sqlite3_open(db.c_str(), &lock), SQLITE_OK);
-    ASSERT_EQ(sqlite3_exec(lock, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr),
-              SQLITE_OK);
+    ASSERT_EQ(sqlite3_exec(lock, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr), SQLITE_OK);
     ScoreSaves saves(db);
     view.matchPending = view.replayError = true;
     saves.submit(view, current, 100);
@@ -141,8 +143,7 @@ TEST_F(ScoreRetry, CapacityAndDuplicate) {
         saves.submit(view, i ? song() : a, 0);
         saves.leave();
     }
-    EXPECT_FALSE(
-        ScoreStage(saves, Screen::Game, false, false, false).allowed());
+    EXPECT_FALSE(ScoreStage(saves, Screen::Game, false, false, false).allowed());
     EXPECT_TRUE(ScoreStage(saves, Screen::Game, true, false, false).allowed());
     EXPECT_TRUE(ScoreStage(saves, Screen::Game, false, true, false).allowed());
     EXPECT_TRUE(ScoreStage(saves, Screen::Game, false, false, true).allowed());
@@ -208,8 +209,7 @@ TEST_F(ScoreRetry, RestartPreservesFailedScore) {
             flow.edge(view, key, true, false, 101);
             EXPECT_EQ(flow.advance(view, 301), Command::None);
             auto command = flow.advance(view, 302);
-            ASSERT_EQ(command,
-                      key == settings::Key5 ? Command::Reroll : Command::Retry);
+            ASSERT_EQ(command, key == settings::Key5 ? Command::Reroll : Command::Retry);
             RetrySeeds seeds{42, {}, false};
             std::mt19937 rng(42);
             restart(view, seeds, command, false, false, rng);

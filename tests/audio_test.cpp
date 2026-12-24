@@ -8,21 +8,19 @@
 using namespace audio;
 
 TEST(Audio, TextTiming) {
-    auto c =
-        bms::parse("#BPM 120\n#BPM01 60\n#STOP01 "
-                   "48\n#00002:0.5\n#00008:0001\n#00009:0001\n#00001:0002\n#"
-                   "00159:0102\n#00103:78",
-                   0, true);
+    auto c = bms::parse("#BPM 120\n#BPM01 60\n#STOP01 "
+                        "48\n#00002:0.5\n#00008:0001\n#00009:0001\n#00001:0002\n#"
+                        "00159:0102\n#00103:78",
+                        0, true);
     ASSERT_EQ(c.timed.size(), 3);
     EXPECT_EQ(c.timed[0].timeUs, 500000);
     EXPECT_EQ(c.timed[1].timeUs, 2500000);
     EXPECT_EQ(c.timed[2].timeUs, 3500000);
     EXPECT_TRUE(c.timed[2].release);
-    for (auto s : {"#00008:01", "#00009:01", "#00002:0", "#BPM nan",
-                   "#STOP01 -1", "#00003:ffx"})
-        EXPECT_THROW(
-            bms::parse(std::string("#BPM 120\n#00019:01\n") + s, 0, true),
-            std::runtime_error);
+    for (auto s : {"#00008:01", "#00009:01", "#00002:0", "#BPM nan", "#STOP01 -1", "#00003:ffx"}) {
+        EXPECT_THROW(bms::parse(std::string("#BPM 120\n#00019:01\n") + s, 0, true),
+                     std::runtime_error);
+    }
     EXPECT_NO_THROW(prepare(c, "."));
 }
 
@@ -55,8 +53,9 @@ TEST(Audio, Playback) {
     float next[10];
     e.mix(next, 1000);
     EXPECT_EQ(next[8], .75);
-    for (int i = 0; i < 257; i++)
+    for (int i = 0; i < 257; i++) {
         e.edge(0, false, 2000, 0);
+    }
     EXPECT_TRUE(e.lost);
     e.retry();
     EXPECT_FALSE(e.edge(0, false, 2000, 0));
@@ -70,8 +69,9 @@ TEST(Audio, Playback) {
 TEST(Audio, OverloadAndConcurrentRetry) {
     Song song;
     float sample[]{.001f, .001f};
-    for (int i = 0; i < 1000; ++i)
+    for (int i = 0; i < 1000; ++i) {
         song.bgm.emplace_back(0, sample);
+    }
     song.keys[0][0] = {sample};
     Engine engine(song);
     float out[2];
@@ -82,15 +82,18 @@ TEST(Audio, OverloadAndConcurrentRetry) {
     EXPECT_NEAR(out[0], .256, .00001);
     std::jthread callback([&](std::stop_token stop) {
         float buffer[64];
-        while (!stop.stop_requested())
+        while (!stop.stop_requested()) {
             engine.mix(buffer, 10000);
+        }
     });
     for (int i = 0; i < 100; i++) {
         engine.retry();
-        while (!engine.active())
+        while (!engine.active()) {
             std::this_thread::yield();
-        for (int j = 0; j < 300; j++)
+        }
+        for (int j = 0; j < 300; j++) {
             engine.edge(0, false, 10000 + j, 0);
+        }
     }
 }
 
@@ -101,12 +104,10 @@ TEST(Audio, ValidateSlices) {
     auto &event = chart.pulses->sounds.front();
     event.durationUs = -1;
     try {
-        auto song =
-            prepare(chart, std::filesystem::path(BMSON_FIXTURE).parent_path());
+        auto song = prepare(chart, std::filesystem::path(BMSON_FIXTURE).parent_path());
         FAIL();
     } catch (const std::runtime_error &error) {
-        EXPECT_NE(std::string(error.what()).find("invalid slice"),
-                  std::string::npos);
+        EXPECT_NE(std::string(error.what()).find("invalid slice"), std::string::npos);
     }
 }
 
@@ -130,8 +131,7 @@ TEST(Audio, ResampleAndSlice) {
         info.channels = 1;
         info.format = SF_FORMAT_WAV | SF_FORMAT_FLOAT;
         std::unique_ptr<SNDFILE, decltype(&sf_close)> f(
-            sf_open((temp.dir / "key.wav").c_str(), SFM_WRITE, &info),
-            sf_close);
+            sf_open((temp.dir / "key.wav").c_str(), SFM_WRITE, &info), sf_close);
         ASSERT_TRUE(f);
         float values[] = {0, .5, 1};
         ASSERT_EQ(sf_writef_float(f.get(), values, 3), 3);
@@ -142,16 +142,14 @@ TEST(Audio, ResampleAndSlice) {
         EXPECT_FLOAT_EQ(clip[2], rate == 44100 ? .459375f : 1.f);
         EXPECT_EQ(clip.back(), 1);
     }
-    auto layered =
-        bms::parseBmson(R"({"version":"1.0.0","info":{"init_bpm":120},
+    auto layered = bms::parseBmson(R"({"version":"1.0.0","info":{"init_bpm":120},
      "sound_channels":[{"name":"missing.wav","notes":[{"x":7,"y":0}]},
                        {"name":"key.wav","notes":[{"x":7,"y":0}]}]})");
     auto layers = prepare(layered, temp.dir);
     ASSERT_EQ(layers.warnings.size(), 1);
     ASSERT_EQ(layers.keys[6].at(0).size(), 1);
     EXPECT_EQ(layers.keys[6].at(0)[0].back(), 1);
-    auto continued =
-        bms::parseBmson(R"({"version":"1.0.0","info":{"init_bpm":120},
+    auto continued = bms::parseBmson(R"({"version":"1.0.0","info":{"init_bpm":120},
      "sound_channels":[{"name":"key.wav","notes":[{"x":7,"y":0},
        {"x":7,"y":240,"c":true},{"x":7,"y":480,"c":true},
        {"x":0,"y":720,"c":true},{"x":7,"y":960,"c":true}]},
@@ -171,8 +169,7 @@ TEST(Audio, ResampleAndSlice) {
     EXPECT_TRUE(prepare(continued, temp.dir).keys[6].at(500000).empty());
     slice.durationUs = -1;
     EXPECT_THROW(prepare(continued, temp.dir), std::runtime_error);
-    auto mixed =
-        bms::parse("#BPM 120\n#WAV01 Samples/KEY.ogg\n#00019:0102", 0, true);
+    auto mixed = bms::parse("#BPM 120\n#WAV01 Samples/KEY.ogg\n#00019:0102", 0, true);
     auto samples = temp.dir / "samples";
     std::filesystem::create_directory(samples);
     std::filesystem::copy_file(temp.dir / "key.wav", samples / "Key.WAV");
@@ -199,16 +196,18 @@ TEST(Audio, SilentPositionsAndWarnings) {
     float out[2];
     engine.mix(out, 0);
     engine.edge(6, false, 1000000, -50000);
-    for (int i = 1; i <= 45600; i++)
+    for (int i = 1; i <= 45600; i++) {
         engine.mix(out, i * 1000000LL / 48000);
+    }
     EXPECT_EQ(out[0], 0);
 }
 
 TEST(Audio, PreallocatedVoices) {
     Song s;
     float sample[] = {.001, .001, .001, .001, .001, .001};
-    for (int i = 0; i < 513; i++)
+    for (int i = 0; i < 513; i++) {
         s.bgm.emplace_back(i / 256, sample);
+    }
     Engine engine(s);
     float out[2];
     engine.mix(out, 0);
@@ -240,8 +239,9 @@ TEST(SceneSounds, InterruptAndRetry) {
     s.master = 50;
     check(.125, .125);
     s.master = 100;
-    for (int i = 0; i < 500; i++)
+    for (int i = 0; i < 500; i++) {
         s.play(Scratch);
+    }
     s.play(Silence);
     s.play(Decide);
     check(.5, 0);
@@ -282,10 +282,10 @@ TEST(SceneSounds, BankAndConcurrentBursts) {
     info.samplerate = 48000;
     info.channels = 1;
     info.format = SF_FORMAT_WAV | SF_FORMAT_FLOAT;
-    for (auto path : {music / "select.wav", set / "clear.wav",
-                      set / "scratch.wav", set / "playstop.wav"}) {
-        std::unique_ptr<SNDFILE, decltype(&sf_close)> file(
-            sf_open(path.c_str(), SFM_WRITE, &info), sf_close);
+    for (const auto &path :
+         {music / "select.wav", set / "clear.wav", set / "scratch.wav", set / "playstop.wav"}) {
+        std::unique_ptr<SNDFILE, decltype(&sf_close)> file(sf_open(path.c_str(), SFM_WRITE, &info),
+                                                           sf_close);
         ASSERT_TRUE(file);
         float samples[] = {1, .5};
         ASSERT_EQ(sf_writef_float(file.get(), samples, 2), 2);
@@ -301,14 +301,16 @@ TEST(SceneSounds, BankAndConcurrentBursts) {
     s.mix(block, 0);
     EXPECT_EQ(block, (std::array<float, 6>{.5, .5, .25, .25, 0, 0}));
     s.play(Select);
-    for (int i = 0; i < 500; i++)
+    for (int i = 0; i < 500; i++) {
         s.play(Scratch);
+    }
     s.mix(block, 0);
     EXPECT_EQ(block, (std::array<float, 6>{1, 1, 1, 1, .5, .5}));
     {
         std::jthread worker([&](std::stop_token token) {
-            while (!token.stop_requested())
+            while (!token.stop_requested()) {
                 s.mix(block, 0);
+            }
         });
         for (int i = 0; i < 10000; i++) {
             s.play(Scratch);
@@ -345,8 +347,10 @@ TEST(SceneSounds, StopSpansLiveBankReplacement) {
         s.replace(next, true);
         s.play(Select);
         for (float expected : {1.f, .5f, .25f, 0.f}) {
-            if (started && expected == 1)
+            if (started && expected == 1) {
                 continue;
+            }
+
             s.mix(block, 0);
             EXPECT_EQ(block.front(), .5 * (expected + .125));
         }
@@ -360,8 +364,7 @@ TEST(Audio, AutoplayRateAndOverflow) {
     std::array<float, 8> clip{.25f, 0, .5f, 0, .75f, 0, 1, 0};
     Song song;
     song.bgm.emplace_back(1, clip);
-    for (auto [held, step] :
-         {std::pair{1u, 1}, {2u, 2}, {0u, 4}, {4u, 8}, {8u, 12}}) {
+    for (auto [held, step] : {std::pair{1u, 1}, {2u, 2}, {0u, 4}, {4u, 8}, {8u, 12}}) {
         Engine engine(song, true);
         engine.speed(held);
         std::array<float, 48> out{};
@@ -369,8 +372,7 @@ TEST(Audio, AutoplayRateAndOverflow) {
         int first = (4 + step - 1) / step;
         for (int i = 0; i < 24; ++i) {
             int index = (i - first) * step / 4;
-            EXPECT_EQ(out[2 * i],
-                      i < first || index >= 4 ? 0.f : clip[2 * index]);
+            EXPECT_EQ(out[2 * i], i < first || index >= 4 ? 0.f : clip[2 * index]);
         }
     }
     Engine changing(song, true);
@@ -413,11 +415,9 @@ TEST(Audio, PcmBudget) {
     pulse.charge(1024 * frames, none);
     EXPECT_THROW(pulse.charge(1, none), PcmError);
     EXPECT_THROW(
-        pulse.charge(1023 * frames,
-                     []() -> uint64_t { return 2111 * PcmBudget::mib - 1; }),
+        pulse.charge(1023 * frames, []() -> uint64_t { return 2111 * PcmBudget::mib - 1; }),
         PcmError);
-    pulse.charge(1023 * frames,
-                 []() -> uint64_t { return 2111 * PcmBudget::mib; });
+    pulse.charge(1023 * frames, []() -> uint64_t { return 2111 * PcmBudget::mib; });
     pulse.charge(frames, plenty);
     pulse.charge(157 * frames, plenty);
     pulse.charge(355 * frames, plenty);
@@ -428,15 +428,13 @@ TEST(Audio, MemoryHeadroom) {
     char path[] = "/tmp/septone-memory-XXXXXX";
     ASSERT_NE(mkdtemp(path), nullptr);
     namespace fs = std::filesystem;
-    fs::path proc = path, groups = proc / "groups",
-             leaf = groups / "parent/child";
+    fs::path proc = path, groups = proc / "groups", leaf = groups / "parent/child";
     fs::create_directories(proc / "self");
     auto available = [&] { return availableMemory(proc, groups); };
     EXPECT_EQ(available(), 0);
     std::ofstream(proc / "meminfo") << "MemAvailable: -2 kB\n";
     EXPECT_EQ(available(), 0);
-    std::ofstream(proc / "meminfo")
-        << "MemTotal: 1000 kB\nMemAvailable: 500 kB\n";
+    std::ofstream(proc / "meminfo") << "MemTotal: 1000 kB\nMemAvailable: 500 kB\n";
     std::ofstream(proc / "self/cgroup") << "0::/parent/child\n";
     EXPECT_EQ(available(), 512000);
     fs::create_directories(leaf);

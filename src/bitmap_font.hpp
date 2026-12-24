@@ -10,8 +10,7 @@ namespace skin {
 class BitmapFont {
 public:
     explicit BitmapFont(const std::filesystem::path &);
-    std::optional<TextMetrics> draw(const std::string &, const TextStyle &,
-                                    Target, SDL_FRect);
+    std::optional<TextMetrics> draw(const std::string &, const TextStyle &, Target, SDL_FRect);
 
 private:
     struct Letter {

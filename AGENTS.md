@@ -10,6 +10,8 @@ Follow [CONTRIBUTING.md](CONTRIBUTING.md) for every change, including documentat
 
 Use the [development workflow](docs/development/workflow.md) before implementation. Apply the [C++ standards](docs/development/coding-standards.md), [testing policy](docs/development/testing.md) and [review procedure](docs/development/review.md). Leave the PR open for explicit owner approval.
 
+For C++ changes, follow the formatting, responsibility and C++23 rules while editing. Review logical spacing and extraction opportunities. Verify the active hooks path, stage intended files and run `git hook run pre-commit -- --all` before pushing. Fix formatting and lint failures locally. Never bypass the hooks.
+
 For native UI changes, follow the [Prism design guide](docs/development/prism.md). Preserve external skin appearance and behavior.
 
 # Mandatory desktop protection
