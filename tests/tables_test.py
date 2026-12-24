@@ -57,7 +57,7 @@ class Tables(unittest.TestCase):
                 publish(path, *args, **kwargs)
 
             with patch.object(tables, "publish", interrupted), patch.object(
-                    tables, "refresh", return_value=data), self.assertRaises(OSError):
+                    tables, "refresh", return_value=dict(rows=data, course=[])), self.assertRaises(OSError):
                 tables.apply(root, [], [url], False)
             self.assertTrue(tables.apply(root, [], [url], True))
 
@@ -76,7 +76,7 @@ class Tables(unittest.TestCase):
             snapshot.unlink()
             with tables.writer(root), self.assertRaises(BlockingIOError):
                 tables.register(root, None, [])
-            with patch.object(tables, "refresh", return_value=entries):
+            with patch.object(tables, "refresh", return_value=dict(rows=entries, course=[])):
                 tables.apply(root, [], urls, False)
             original = (snapshot.read_bytes(), config.read_bytes())
             with self.assertRaises(ValueError):
@@ -89,6 +89,7 @@ class Tables(unittest.TestCase):
             self.assertEqual(original, (snapshot.read_bytes(), config.read_bytes()))
             tables.apply(root, [], [], True)
             self.assertIn("Empty", snapshot.read_text())
+            self.assertEqual(len(snapshot.read_text().split("\t")), 5)
             tables.apply(root, [], [], True)
 
     def test_client_library(self):
@@ -106,7 +107,7 @@ class Tables(unittest.TestCase):
             urls = ["https://example.org/a", "https://example.org/b"]
             digest = hashlib.md5(b"one").hexdigest()
             entries = [dict(level="1", title="Chart", md5=digest)]
-            with patch.object(tables, "refresh", return_value=entries):
+            with patch.object(tables, "refresh", return_value=dict(rows=entries, course=[])):
                 tables.apply(root, [str(b), str(a)], urls, False)
             initial = snapshot.read_text()
             self.assertEqual(initial.count("Local songs\t"), 2)
@@ -128,6 +129,16 @@ class Tables(unittest.TestCase):
             self.assertNotIn(ids[1], snapshot.read_text())
             tables.apply(root, [], [], True)
             self.assertIn("Empty", snapshot.read_text())
+            self.assertEqual(len(snapshot.read_text().split("\t")), 5)
+
+    def test_current_cache(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cache = Path(directory) / "table.json"
+            rows = [dict(level="1", title="A", md5="a" * 32)]
+            for data in (rows, {"rows": rows}, {"rows": rows, "course": []}):
+                cache.write_text(json.dumps(data))
+                _, success = tables.load_table("", cache, False, True)
+                self.assertEqual(success, "course" in data)
 
     def test_course_snapshot(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -148,6 +159,11 @@ class Tables(unittest.TestCase):
             self.assertEqual(len(lines), 3)
             self.assertEqual(lines[1].split("\t")[1:3], ["Courses", "Grade"])
             payload = json.loads(lines[1].split("course:")[1])
+            self.assertNotIn("version", payload)
+            identity = hashlib.sha256(json.dumps(grade, sort_keys=True).encode()).hexdigest()
+            self.assertEqual(lines[1].split("\t")[3], identity)
+            with self.assertRaises(ValueError):
+                tables.recover([lines[1].replace("course:{", 'course:{"version":1,')])
             self.assertEqual(payload["songs"], [[digest, bytes(path).hex()]]*2 +
                              [["f"*32, "-"]])
             self.assertEqual(payload["constraint"], grade["constraint"])
@@ -212,7 +228,7 @@ class Tables(unittest.TestCase):
             (root / "chart.bml").write_bytes(b"song")
             (root / "loop").symlink_to(root)
             row = dict(title="Found", level=0, sha256=hashlib.sha256(b"song").hexdigest())
-            with patch.object(tables, "refresh", side_effect=[OSError("offline"), [row]]):
+            with patch.object(tables, "refresh", side_effect=[OSError("offline"), dict(rows=[row], course=[])]):
                 self.assertFalse(tables.prepare(root, {"Bad": "", "Good": ""}, root))
             self.assertEqual((root / "tables.tsv").read_text(), f"Good\t0\tFound\t{row['sha256']}\t{bytes(root / 'chart.bml').hex()}\n")
             with self.assertRaises(OSError):
@@ -229,7 +245,7 @@ class Tables(unittest.TestCase):
             url = "https://example.org/header.json"
             row = dict(title="First", level="1", md5=hashlib.md5(b"first").hexdigest())
             with patch.dict(tables.SOURCES, {}, clear=True):
-                with patch.object(tables, "refresh", return_value=[row]):
+                with patch.object(tables, "refresh", return_value=dict(rows=[row], course=[])):
                     self.assertTrue(tables.register(output, songs, [("Local", url)]))
                 snapshot = output / "tables.tsv"
                 original = snapshot.read_bytes()

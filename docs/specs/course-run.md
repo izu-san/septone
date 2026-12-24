@@ -14,4 +14,4 @@ Navigation or settings invalidate confirmation. Only a matching second normal co
 
 Advance directly to the next decide on survival. Save before showing course results on pass or fail. Withdrawal returns to selection. Sum EX, judgments and BP over observed events only. Keep incomplete slots distinct and include placement seed, chart identity, start/end gauge, stage status and counts. Compare all ordinary history and replay state across outcomes.
 
-Use a separate SQLite file with versioned JSON payload and random attempt key. Reject conflicting retries. Retain the frozen pending write in menu memory on failure and offer retry before another course. Warn that exit discards unsaved data. Skin errors cannot undo saves. Test write failure and reopen.
+Use a separate SQLite file with a JSON payload without a format counter (version is the normalized course ID) and random attempt key. Reject conflicting retries. Retain the frozen pending write in menu memory on failure and offer retry before another course. Warn that exit discards unsaved data. Skin errors cannot undo saves. Test write failure and reopen.

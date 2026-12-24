@@ -341,15 +341,13 @@ def load_table(url, cache, legacy, offline):
         if len(data) > LIMIT:
             raise ValueError("oversized cache")
         cached = json.loads(data)
-        if isinstance(cached, dict):
-            rows = {"rows": normalize(cached["rows"], []),
-                    "course": courses(cached["course"])}
-        else:
-            print(f"{cache.name}: refresh to import courses", file=sys.stderr)
-            rows = normalize(cached, [])
+        if not isinstance(cached, dict):
+            raise ValueError("invalid table cache")
+        rows = {"rows": normalize(cached["rows"], []),
+                "course": courses(cached["course"])}
     except (OSError, ValueError, KeyError, RecursionError) as error:
         print(f"{cache.name}: no valid cache ({error})", file=sys.stderr)
-        return [], False
+        return None, False
     print(f"{cache.name}: using cached rows", file=sys.stderr)
     return rows, offline
 
@@ -361,6 +359,8 @@ def recover(lines):
         _, level, title, digest, path = line.split("\t")
         if path.startswith("course:"):
             data = json.loads(path[7:])
+            if not isinstance(data, dict) or set(data) != {"constraint", "songs"}:
+                raise ValueError("Invalid course payload")
             slots = [slot[0] for slot in data["songs"]]
             key = "md5" if len(slots[0]) == 32 else "sha256"
             grade = {"name": title, "constraint": data["constraint"], key: slots}
@@ -393,7 +393,7 @@ def prepare(output, sources, folder, legacy=False, offline=False, settings=None)
             raise ValueError("Oversized snapshot")
         for line in snapshot.read_text(encoding="utf8").split("\n"):
             if line:
-                if line.count("\t") != 4 and line != "Empty library\tNo charts\tF6 to manage library":
+                if line.count("\t") != 4:
                     raise ValueError("Unrecognized snapshot. Choose a private library directory.")
                 name = line.split("\t", 1)[0]
                 if name in sources:
@@ -429,8 +429,10 @@ def prepare(output, sources, folder, legacy=False, offline=False, settings=None)
                     raise ValueError(f"No cache for {name}. Refresh online or remove source.")
                 rows = recover(visible[name])
         grades = []
-        if isinstance(rows, dict):
+        if rows is not None:
             grades, rows = rows["course"], rows["rows"]
+        else:
+            rows = []
         matched = 0
         for row in rows:
             digest = row.get("sha256") or row["md5"]
@@ -444,7 +446,7 @@ def prepare(output, sources, folder, legacy=False, offline=False, settings=None)
         for grade in grades:
             identity = hashlib.sha256(json.dumps(grade, sort_keys=True).encode()).hexdigest()
             songs = grade.get("sha256") or grade["md5"]
-            payload = json.dumps({"version": 1, "constraint": grade["constraint"],
+            payload = json.dumps({"constraint": grade["constraint"],
                                   "songs": [[h, hashes.get(h, "-")] for h in songs]},
                                  separators=(",", ":"))
             append(f"{name}\t{level}\t{grade['name']}\t{identity}\tcourse:{payload}\n")
@@ -458,7 +460,7 @@ def prepare(output, sources, folder, legacy=False, offline=False, settings=None)
             group += " " + hashlib.sha256(parent).hexdigest()[:12]
             append(f"Local songs\t{group}\t{local_label(filename, 502)}\t{digest}\t{key}\n")
         if not lines:
-            append("Empty library\tNo charts\tF6 to manage library\n")
+            append("Empty library\tNo charts\tF6 to manage library\t" + "0" * 64 + "\t-\n")
     data = "".join(lines).encode()
     if len(data) > limit:
         raise ValueError("snapshot too large")

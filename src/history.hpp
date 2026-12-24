@@ -25,7 +25,7 @@ struct Record {
     scoring::Lamp lamp;
     std::array<int64_t, 6> counts{};
     std::string rules;
-    std::optional<Timing> timing;
+    Timing timing{};
     bool operator==(const Record &) const = default;
 };
 

@@ -142,10 +142,7 @@ selection at exit too. The #84 implementation is present in this base.
 | 140 | Start on play, advance with BPM and restart on a measure boundary | Fresh play |
 | 143 | Start on the first tick strictly after the last note | Fresh play |
 
-The stopped-run correction applies only to newly written BP summaries.
-Keep grading unchanged. Existing rows remain authoritative as saved.
-Schema 1 cannot reliably recover the original branch note count.
-Include a legacy row in the comparison tests. The first successful BP
+Keep grading unchanged and compare stored BP summaries. The first successful BP
 lights 332 even with blank previous digits and delta.
 
 Translate input timestamps by adding the frozen scene offset sampled at
@@ -170,7 +167,7 @@ the explicit failure retry shortcut bypasses it.
 
 A stopped attempt shows actual observed counts for 84, 114, 425 and
 426. Field 177 also charges the remaining heads. The saved summary
-includes those heads in its miss column so the schema 1 BP sum stays
+includes those heads in its miss column so the stored BP sum stays
 consistent. No new events enter the timing distribution. Saving happens
 once on transition. The open stage never retries a failed transaction.
 

@@ -112,7 +112,8 @@ TEST_F(Launch, BrokenAssetsNeverCommitAndRetryKeepsDraft) {
         std::ofstream(dir / name) << "stage";
     }
     std::ofstream(page.paths[0]) << "error('broken')";
-    std::ofstream(page.paths[1]) << "Songs\t1\tExample\n";
+    std::ofstream(page.paths[1])
+        << "Songs\t1\tExample\t0123456789abcdef0123456789abcdef\t-\n";
     auto draft = page.paths;
     EXPECT_FALSE(page.prepare(file, {}, true));
     EXPECT_FALSE(page.error.empty());
@@ -302,7 +303,8 @@ TEST(LaunchInput, LibraryTimeoutRequiresInactivity) {
 TEST_F(Launch, SkinEditorCancelAndRestart) {
     launch::Setup page;
     page.paths = {dir / "select.luaskin", dir / "tables.tsv", dir};
-    std::ofstream(page.paths[1]) << "Songs\t1\tExample\n";
+    std::ofstream(page.paths[1])
+        << "Songs\t1\tExample\t0123456789abcdef0123456789abcdef\t-\n";
     std::array types{5, 6, 0, 7, 15};
     for (int i = 0; i < 5; ++i) {
         auto entry = dir / (i == 0 ? "select.luaskin"
@@ -377,7 +379,8 @@ return h
 
 void Launch::checkSkinFiles(bool legacy) {
     paths = {dir / "selection.luaskin", dir / "songs", dir};
-    std::ofstream(paths[1]) << "Songs\t1\tExample\n";
+    std::ofstream(paths[1])
+        << "Songs\t1\tExample\t0123456789abcdef0123456789abcdef\t-\n";
     std::array types{5, 6, 0, 7, 15};
     skins::Set set{paths};
     auto profile = dir / "skins.json";

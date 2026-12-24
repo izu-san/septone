@@ -1,5 +1,5 @@
 -- Host privileges stay in this chunk. Skin chunks share a separate environment.
-local entry, resolve, emit, snapshot, regular, ex, bp, bestEx, bestBp, depthAtStart, barMovedUs, breaks, randomDecoration,bestCombo,expected,configure,inspect = ...
+local entry, resolve, emit, snapshot, regular, ex, bp, bestEx, bestBp, depthAtStart, barMovedUs, breaks, randomDecoration,bestCombo,expected,configure,inspect,catalogued = ...
 local songs = {"First Light \u{671d}", "Afterglow \u{5915}", "Favorites \u{661f}"}
 local current = 1
 local parents = {}
@@ -61,9 +61,9 @@ local function restore()
     end
 end
 
-local modern
+local live = snapshot ~= "" and not catalogued
 local function position()
-    if not modern then return end
+    if not live then return end
     local fields = {"", "", "", "0"}
     for i, parent in ipairs(parents) do fields[i] = parent[1][parent[2]] end
     if #parents < 2 then
@@ -86,36 +86,30 @@ if snapshot ~= "" then
         count = count + 1
         local name, level, title, digest, path =
             line:match("^([^%c]+)\t([^%c]+)\t([^%c]+)\t([^%c]+)\t([^%c]+)$")
-        if not digest then
-            name, level, title = line:match("^([^%c]+)\t([^%c]+)\t([^%c]+)$")
-        end
-        if count == 1 then modern = digest ~= nil end
-        assert(count <= 200000 and name and #name <= 512 and #level <= 512 and #title <= 512
-               and modern == (digest ~= nil), "invalid table row " .. count)
+        assert(count <= 200000 and name and #name <= 512 and #level <= 512,
+               "invalid table row " .. count)
         local tracks = append(append(songs, name), level)
-        if modern then
-            assert(validDigest(digest) and #title <= 502, "invalid chart row " .. count)
-            tracks.charts = tracks.charts or {}
-            tracks.counts = tracks.counts or {}
-            local n = (tracks.counts[digest] or 0) + 1
-            tracks.counts[digest] = n
-            local row = {digest=digest, occurrence=n}
-            if path:sub(1,7) == "course:" then
-                assert(#path > 7 and #path <= 600007, "invalid course row")
-                row.course = path:sub(8)
-                row.missing = row.course:find('"-"', 1, true) ~= nil
-            else
-                row.path = decodePath(path)
-            end
-            tracks.charts[#tracks + 1] = row
+        assert(validDigest(digest) and #title <= 502, "invalid chart row " .. count)
+        tracks.charts = tracks.charts or {}
+        tracks.counts = tracks.counts or {}
+        local n = (tracks.counts[digest] or 0) + 1
+        tracks.counts[digest] = n
+        local row = {digest=digest, occurrence=n}
+        if path:sub(1,7) == "course:" then
+            assert(#path > 7 and #path <= 600007, "invalid course row")
+            row.course = path:sub(8)
+            row.missing = row.course:find('"-"', 1, true) ~= nil
+        else
+            row.path = decodePath(path)
         end
+        tracks.charts[#tracks + 1] = row
         tracks[#tracks + 1] = title
-        if not modern then
+        if catalogued then
             tracks.ordinals=tracks.ordinals or {}
             tracks.ordinals[#tracks]=count
         end
     end
-    if modern then restore() end
+    if live then restore() end
     for i=1,depthAtStart do
         assert(#parents<2 and songs[songs[current]], "invalid initial folder depth")
         descend()
@@ -299,7 +293,7 @@ local function settings(f)
         local exists=f.slots & (1<<slot) ~= 0
         local saved=f.saved & (1<<slot) ~= 0
         local selectable=result or (not playing and not deciding and not folder(current) and
-            not (modern and songs.charts[current].course))
+            not (live and songs.charts[current].course))
         flags[base]=selectable and not exists
         flags[base+1],flags[base+2]=selectable and exists and not saved,result and saved
         flags[1205+slot]=f.selectedSlot==slot
@@ -1446,11 +1440,11 @@ local function paintRows(display,f)
         local indexed=songs.ordinals and f.catalog[songs.ordinals[n]]
         local kind=1
         if folder(n) then kind=container(f,n) and 6 or snapshot=="" and 2 or 3
-        elseif modern and songs.charts[n].course then
+        elseif live and songs.charts[n].course then
             kind=songs.charts[n].missing and 5 or 4
         elseif indexed and indexed.missing then kind=5
-        elseif modern and (not songs.charts[n].path or (n==current and f.missing)) then kind=5 end
-        local neighbor=modern and kind==1 and n~=current and songs.charts[n]
+        elseif live and (not songs.charts[n].path or (n==current and f.missing)) then kind=5 end
+        local neighbor=live and kind==1 and n~=current and songs.charts[n]
         local summary=neighbor and f.bars[neighbor.path]
         if summary and summary.digest~=neighbor.digest then summary=nil end
         if summary and not summary.available then kind=5 end
@@ -1543,7 +1537,7 @@ return function(f,step,action,x,y,direction)
     local selected, prefix = nil, ""
     if snapshot ~= "" and action == "open" and folder(current) then
         descend()
-    elseif modern and action == "open" then
+    elseif live and action == "open" then
         local chart = songs.charts[current]
         if chart.course then
             selected = chart
@@ -1556,7 +1550,7 @@ return function(f,step,action,x,y,direction)
         songs, current = table.unpack(table.remove(parents))
     end
     current = (current - 1 + step) % #songs + 1
-    local row = modern and not folder(current) and songs.charts[current] or nil
+    local row = live and not folder(current) and songs.charts[current] or nil
     local path = row and row.path
     local available=path and regular(path) and path
     f.missing=row and not available and (not row.course or row.missing)
@@ -1584,7 +1578,7 @@ return function(f,step,action,x,y,direction)
         local x,y=f.mouseX-item.x-(rect.x or 0),f.mouseY-item.y-(rect.y or 0)
         return x>=0 and x<(rect.w or 0) and y>=0 and y<(rect.h or 0)
     end
-    if modern and not folder(current) and not f.chart and songs.loaded then
+    if live and not folder(current) and not f.chart and songs.loaded then
         songs.loaded[current]=nil
     end
     if not folder(current) and f.chart and elapsed(11,1000)>350 then

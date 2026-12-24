@@ -85,7 +85,7 @@ Result check(const std::string &payload, int mode, int gauge,
             return true;
         },
         false);
-    if (!data.is_object() || data["version"] != 1 ||
+    if (!data.is_object() || data.size() != 2 ||
         !data["constraint"].is_array() || data["constraint"].size() > 32 ||
         !data["songs"].is_array() || data["songs"].empty() ||
         data["songs"].size() > 64)
@@ -263,10 +263,9 @@ bool Run::save(const std::filesystem::path &path) {
     if (outcome == "running")
         return false;
     try {
-        Json data = {{"schema", 1},        {"utc", utc},
-                     {"version", version}, {"rules", plan.rules},
-                     {"mode", plan.mode},  {"gauge", plan.gauge},
-                     {"outcome", outcome}};
+        Json data = {{"utc", utc},          {"version", version},
+                     {"rules", plan.rules}, {"mode", plan.mode},
+                     {"gauge", plan.gauge}, {"outcome", outcome}};
         for (auto &song : plan.songs)
             data["slots"].push_back(song.digest);
         data["results"] = Json::array();

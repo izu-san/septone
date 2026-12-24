@@ -1040,8 +1040,14 @@ return {type=5,w=100,h=100,songlist={center=0,liston={row},listoff={row}},
 text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
 )";
     auto file = root / "tables";
+    std::string path;
+    for (unsigned char c : entry().string())
+        path += std::format("{:02x}", c);
     std::ofstream(file)
-        << "Old\t0\tOne\nNew\t0\tTwo\nNew\t0\t[Missing] Three\n";
+        << "Old\t0\tOne\t0123456789abcdef0123456789abcdef\t" << path
+        << "\nNew\t0\tTwo\t0123456789abcdef0123456789abcdef\t" << path
+        << "\nNew\t0\t[Missing] Three\t0123456789abcdef0123456789abcdef\t"
+        << path << "\n";
     Selection skin(entry(), file);
     EXPECT_EQ(skin.title(), "Old");
     skin.move(-1);
@@ -1055,9 +1061,9 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
     skin.back();
     skin.back();
     EXPECT_EQ(skin.title(), "New");
-    for (const auto &bad :
-         std::vector<std::string>{"invalid", "A\tB\tC\r\n", "A\tB\t\xff\n",
-                                  "A\tB\t" + std::string(513, 'c') + "\n"}) {
+    for (const auto &bad : std::vector<std::string>{
+             "invalid", "A\tB\tC\n", "A\tB\tC\r\n", "A\tB\t\xff\n",
+             "A\tB\t" + std::string(513, 'c') + "\n"}) {
         std::ofstream(file) << bad;
         EXPECT_THROW(Selection(entry(), file), std::runtime_error);
     }
@@ -1294,7 +1300,13 @@ destination={{id="list",dst=row.dst},{id="title",dst=row.dst},
 {id="path",dst=row.dst},{id="target",op={21},dst=row.dst}}}
 )";
     auto file = root / "table";
-    std::ofstream(file) << "Pack\tLevel\tOne\nPack\tLevel\tTwo\n";
+    std::string path;
+    for (unsigned char c : entry().string())
+        path += std::format("{:02x}", c);
+    std::ofstream(file)
+        << "Pack\tLevel\tOne\t0123456789abcdef0123456789abcdef\t" << path
+        << "\nPack\tLevel\tTwo\t0123456789abcdef0123456789abcdef\t" << path
+        << "\n";
     Selection skin(entry(), file);
     EXPECT_TRUE(skin.visible("table"));
     skin.open();
@@ -1447,7 +1459,7 @@ text={{id="title",ref=10},{id="artist",ref=16},{id="old"},{id="fresh"}},
 destination={{id="list",dst=row.dst},{id="title",dst=row.dst},{id="artist",dst=row.dst}}}
 )";
     std::ofstream(root / "songs")
-        << "Group\tLevel\tOne\nGroup\tLevel\tTwo\nTable\tSolo\tSingle\n";
+        << "Group\tLevel\tOne\t0123456789abcdef0123456789abcdef\t-\nGroup\tLevel\tTwo\t0123456789abcdef0123456789abcdef\t-\nTable\tSolo\tSingle\t0123456789abcdef0123456789abcdef\t-\n";
     auto details = [](std::string fields) {
         return SongDetails(
             bms::parse("#BPM 120\n#00019:01\n" + fields, 0, true));
@@ -1616,7 +1628,7 @@ return skin
     blank(skin);
     auto file = root / "catalog";
     std::ofstream(file)
-        << "Pack\tLevel\tRated\nPack\tLevel\tUnplayed\nPack\tLevel\tAbsent\n";
+        << "Pack\tLevel\tRated\t0123456789abcdef0123456789abcdef\t-\nPack\tLevel\tUnplayed\t0123456789abcdef0123456789abcdef\t-\nPack\tLevel\tAbsent\t0123456789abcdef0123456789abcdef\t-\n";
     Selection indexed(
         entry(), file, {},
         {.folderDepth = 2,
