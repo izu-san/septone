@@ -12,6 +12,13 @@ For deterministic logic, write a test first. Run it and check that it fails for 
 
 Compare upstream behavior using self-authored fixtures. Do not copy or port upstream code without verifying license compatibility. Record the origin of reference cases, including upstream revisions and relevant file paths, and verify redistribution rights before committing third-party material. Use local assets read-only. Keep private assets out of commits and review submissions. For prototypes, capture a reproducible experiment and apply test-first development to extracted logic before production use. Measure latency or throughput for performance-sensitive changes under comparable conditions. Prioritize uncovered behaviors over a global coverage percentage.
 
+## UI regression evidence
+
+For UI changes, provide both kinds of evidence in PR Verification.
+
+- Use deterministic fixtures with simulated input and explicit time. Assert the intended state change and rendered values, plus the absence of duplicate controls, handlers and overlays. Cover hidden, delayed and settled states, dismissal and relevant failure and recovery paths. Check persistence on reload where applicable.
+- Repeat the interaction with the original skins under [desktop isolation](../../AGENTS.md#mandatory-desktop-protection). Inspect the combined skin and native output for duplicates and obstruction at the same transitions. Record layouts, inputs, timings, observations and limitations. Distinguish source inspection, state traces and visible output. If isolation cannot be verified, skip the affected check and report the gap.
+
 ## Tooling plan
 
 The repository is in design. These checks become applicable as the corresponding targets and configurations land.

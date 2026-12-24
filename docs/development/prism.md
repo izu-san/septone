@@ -11,7 +11,7 @@ Apply Prism when adding a native surface or changing its appearance or layout. L
 | Client overlay on a skin | The smallest readable panel containing the missing information or action | Skin artwork, text, colors, geometry, input conventions and animation |
 | Gameplay | Client-owned prompts and status messages outside the reading area | Notes, lanes, judgment line, gauge semantics, BGA and timing cues |
 
-Check the [client design](../client-design.md) and feature specification first. A field supplied through a skin contract stays under the skin's control, even when C++ draws it. For example, a history view can populate an existing history field when available. If it is missing, it can use a dismissible native history panel that leaves the selected song identifiable. Keep original assets read-only. Never recolor a skin or require authors to add Prism assets.
+Check the [client design](../client-design.md) and feature specification first. Complete the [skin inventory and client trace](skin-ownership.md) before choosing any native region in this table. A field supplied through a skin contract stays under the skin's control, even when C++ draws it. For example, a history view can populate an existing history field when available. If it is missing, it can use a dismissible native history panel that leaves the selected song identifiable. Keep original assets read-only. Never recolor a skin or require authors to add Prism assets.
 
 The settings page establishes the style. Existing surfaces can adopt it as they change. This guide does not change game rules, add controls or require a new skin or rendering backend.
 

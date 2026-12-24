@@ -29,6 +29,12 @@ Validate findings against the specification, source and reproducible evidence. R
 
 Record the reviewer, scope, revision, findings, dispositions and remaining gaps in the PR. Resolve review threads and ensure required checks pass. Keep the PR open without auto-merge until the owner explicitly approves that revision in chat. Append the approved SHA and date under Review without quoting private chat. Wait for the resulting policy run to pass before merging. Recheck the head, issue links, checks and threads before merging. Obtain fresh approval if the head changes. Follow [CONTRIBUTING](../../CONTRIBUTING.md) for squash merge.
 
+## Reviewing UI changes
+
+During specification review, check the [ownership record](skin-ownership.md) against the original skin and client paths. During PR review, compare it with the diff and [regression evidence](testing.md#ui-regression-evidence). Challenge each native element separately. Flag duplicate actions or values, missing wiring presented as a skin limitation, and stale specifications or tests. Require evidence for hidden and delayed states before accepting a fallback. Check that necessary error and recovery paths remain available.
+
+Record the ownership decision and any unresolved gaps in Review. These checks apply only to UI changes and do not change the review matrix.
+
 ## GitHub check
 
 Use the four [template](../../.github/pull_request_template.md) headings in order. Put each issue reference on its own line. The check accepts existing local issues, including closed ones for follow-up work. In Review, start with the two fields below, using the actual model ID and full PR head SHA. For a Codex review, add `Role swap: YYYY-MM-DD <scope>` on the next line. Follow with the review summary.

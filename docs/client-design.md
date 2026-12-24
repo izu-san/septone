@@ -90,7 +90,7 @@ Example with a maximum score of 2,000, an estimated EX rate of 80%, scratch prev
 
 A bot tracks recent skill and may fall below the personal best. Beating a bot and setting a personal best are independent achievements.
 
-**Proposed skin integration** — Share match data across selection, gameplay and results. Supply upstream-compatible rival names, scores and differences to skins. Keep the selected rival and in-game target consistent. Offer an optional overlay when fields are missing. Leave clear lamps and BP unset for rivals without actual records and never submit bot results to IR.
+**Proposed skin integration** — Share match data across selection, gameplay and results. Supply upstream-compatible rival names, scores and differences to skins. Keep the selected rival and in-game target consistent. Follow the [skin ownership procedure](development/skin-ownership.md) before proposing an overlay. Limit it to information the skin cannot convey. Leave clear lamps and BP unset for rivals without actual records and never submit bot results to IR.
 
 **Rival rotation** — In [#118](https://github.com/izu-san/septone/issues/118), freeze the candidate list at confirmation. Start at the lowest final EX on each attempt and advance only when the player exceeds the current target. Stop at the highest target and record the final opponent.
 

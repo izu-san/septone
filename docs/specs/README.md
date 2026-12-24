@@ -4,6 +4,8 @@ Use a descriptive filename such as `judgment-boundaries.md`. Maintain one curren
 
 Include the goal and exclusions, inputs and units, observable outputs, boundaries, failure behavior and acceptance checks. For compatibility, identify the upstream revision and reference cases. Mark unresolved questions explicitly.
 
+For UI changes, include or link the [skin inventory, client trace and ownership decisions](../development/skin-ownership.md). Specify both the intended interaction and which duplicate controls or readouts must be absent, including during transitions.
+
 Example acceptance scenario for retry:
 
 - **Given** a song started with a randomized lane layout,
