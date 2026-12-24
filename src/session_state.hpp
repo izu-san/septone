@@ -77,5 +77,6 @@ struct Generation {
     void leave();
     void settleSong();
     std::optional<Destination> settle();
+    std::optional<Destination> handoff(Transition, Uint64 cutoff);
 };
 } // namespace play

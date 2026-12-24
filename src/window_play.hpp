@@ -1,6 +1,10 @@
 #pragma once
 #include "course.hpp"
 #include "failure.hpp"
+#include "selection.hpp"
+#include <filesystem>
+#include <span>
+#include <string>
 #include "session.hpp"
 #include "settings.hpp"
 #include <SDL3/SDL_timer.h>

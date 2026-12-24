@@ -124,12 +124,15 @@ TEST_F(Lifecycle, ReplayCandidateSurvivesUntilResult) {
         finish(game);
         game.end = 1;
         EXPECT_EQ(game.closing(60000000), LoopResult(Transition::Settle));
-        EXPECT_FALSE(game.settle());
+        game.attempt.flow.lastStart = 789;
+        EXPECT_FALSE(game.handoff(Transition::Settle, 123456));
         ASSERT_TRUE(session.candidate);
-        session.next = game.s;
+        EXPECT_EQ(session.flow.lastStart, 789);
     }
 
     Generation result(session);
+    EXPECT_EQ(result.start, 123456u);
+    EXPECT_EQ(result.s.screen, Screen::Result);
     result.attempt.saveSlot = 1;
     result.saveReplay();
     ASSERT_FALSE(result.s.replayError);
@@ -242,12 +245,18 @@ TEST_F(Lifecycle, RendererJoinsOnReturnAndException) {
         bool joined = false;
         auto exercise = [&] {
             Generation game(session);
-            game.stage.buttons.push_back({{}, 42});
+            // C++23 orders nonzero members by declaration. Teardown reverses that order.
+            ASSERT_LT(static_cast<const void *>(&game.attempt),
+                      static_cast<const void *>(&game.device));
+            ASSERT_LT(static_cast<const void *>(&game.device),
+                      static_cast<const void *>(&game.renderer));
+            game.device.emplace(game.attempt.engine);
+            game.attempt.recording.choices.push_back(42);
             game.renderer = std::jthread([&](std::stop_token stop) {
                 while (!stop.stop_requested()) {
                     std::this_thread::yield();
                 }
-                joined = game.stage.buttons.front().action == 42;
+                joined = game.device.has_value() && game.attempt.recording.choices.front() == 42;
             });
             if (fail) {
                 throw std::runtime_error("simulated output failure");
@@ -260,6 +269,63 @@ TEST_F(Lifecycle, RendererJoinsOnReturnAndException) {
         }
         EXPECT_TRUE(joined);
     }
+}
+
+TEST_F(Lifecycle, FinalCourseSettlement) {
+    ScoreSaves scores;
+    const std::array lamps{scoring::Lamp::Normal, scoring::Lamp::Hard, scoring::Lamp::ExHard};
+    for (int index = 0; index < 3; ++index) {
+        for (bool failed : {false, true}) {
+            course::Run run({.songs = {{path, id}}, .gauge = 6 + index}, "test");
+            auto input = request(scores);
+            input.run = &run;
+            Session session(input);
+            session.next.options.view = run.plan.apply(options.view);
+            session.next.screen = Screen::Game;
+            session.reload();
+            Generation game(session);
+            finish(game);
+            game.recordCourse(true);
+            if (failed) {
+                run.outcome = "failed";
+            }
+            run.aggregate.maxCombo = 25;
+            run.total.bp = 4;
+            EXPECT_FALSE(game.settle());
+            EXPECT_FALSE(game.s.unsaved);
+            EXPECT_TRUE(run.saved);
+            EXPECT_EQ(game.s.skin.maxCombo, 25);
+            EXPECT_EQ(game.s.skin.counts, run.counts);
+            EXPECT_EQ(game.s.lamp, failed ? scoring::Lamp::Failed : lamps[index]);
+            EXPECT_EQ(game.s.scores.ex, run.total.ex);
+            EXPECT_EQ(game.s.bp, 4);
+            EXPECT_EQ(game.s.courseNotes, 1);
+        }
+    }
+}
+
+TEST_F(Lifecycle, LoopHandlesLeaveAndQuitBeforeRendererReady) {
+    ASSERT_TRUE(SDL_Init(SDL_INIT_EVENTS));
+    ScoreSaves scores;
+    Session session(request(scores));
+    session.next.screen = Screen::Game;
+    session.focus = {1, true};
+    session.reload();
+    for (bool quit : {false, true}) {
+        Generation game(session);
+        ScoreStage stage(scores, Screen::Game, false, false, false);
+        SDL_Event event{};
+        event.type = SDL_EVENT_QUIT;
+        if (!quit) {
+            event.type = SDL_EVENT_KEY_DOWN;
+            event.key.windowID = 1;
+            event.key.down = true;
+            event.key.scancode = game.s.options.keys[settings::Leave];
+        }
+        ASSERT_TRUE(SDL_PushEvent(&event));
+        EXPECT_EQ(game.loop(stage), LoopResult(quit ? Destination::Quit : Destination::Selection));
+    }
+    SDL_QuitSubSystem(SDL_INIT_EVENTS);
 }
 
 TEST_F(Lifecycle, LocalReload) {

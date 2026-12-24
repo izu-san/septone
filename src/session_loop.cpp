@@ -288,15 +288,19 @@ std::optional<Destination> Session::advance() {
     }
 
     // Input received during settlement belongs to the next generation.
-    transition = SDL_GetTicksNS();
-    if (std::get<Transition>(result) == Transition::Settle) {
-        if (auto exit = current.settle()) {
+    return current.handoff(std::get<Transition>(result), SDL_GetTicksNS());
+}
+
+std::optional<Destination> Generation::handoff(Transition action, Uint64 cutoff) {
+    session.transition = cutoff;
+    if (action == Transition::Settle) {
+        if (auto exit = settle()) {
             return exit;
         }
     }
 
-    flow = current.attempt.flow;
-    next = current.s;
+    session.flow = attempt.flow;
+    session.next = s;
     return std::nullopt;
 }
 
