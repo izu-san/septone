@@ -1,6 +1,6 @@
 # Player output (#46)
 
-F2 opens one settings screen. A persistent clickable sidebar lists all eight categories. Left and Right cycle the entire sidebar. Up and Down traverse rows within keyboard and playback, audio or controller respectively. Keep F3 as a legacy in-editor controller shortcut. Preserve drafts and capture priority. Enter cycles System default and discovered
+F2 opens one settings screen. A persistent clickable sidebar lists all eight categories. Left and Right cycle the entire sidebar. Up and Down traverse rows within keyboard and playback, audio or controller respectively. Keep F3 as an in-editor controller shortcut. Preserve drafts and capture priority. Enter cycles System default and discovered
 PipeWire Audio/Sink nodes, or 256 (default), 512, 64 and 128 requested
 frames at 48000 Hz. Save through the existing profile transaction. Preserve
 missing node names across restart. Reject ambiguous names. Retry refreshes
@@ -17,7 +17,7 @@ estimated delay separately from requests. Mark missing or stale data
 unavailable and flag negotiated differences. No physical latency claim.
 Publish bounded callback telemetry without locks or allocations.
 
-Test profile migration, invalid values, cycling and health transitions.
+Test profile round trips, invalid values, cycling and health transitions.
 Inspect settings at 960x540, 2560x1440 and 4:3. Exercise real assets,
 routing, restart, rejection, removal, stalls and retry on a private graph.
 Compare two stable quanta with identical seeded #45 software stimuli,

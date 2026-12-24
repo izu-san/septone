@@ -16,9 +16,8 @@ Attempt::Attempt(const Timeline &t, const audio::Song &song,
             {t.rules.total, t.rules.rank, scoring::Gauge(v.gauge),
              scoring::Shift(v.shift), scoring::Gauge(v.bottom),
              bool(v.assist & 1), t.assistLevel(v.mode, v.assist), gauge}),
-      playback(data),
-      replayOffsetUs(data && !t.autoplay ? 1000LL * data->inputMs : 0),
-      destination(mapping), engine(song, t.autoplay || data, trace) {
+      playback(data), destination(mapping),
+      engine(song, t.autoplay || data, trace) {
   view.skin.autoplay = t.autoplay;
   view.skin.playback = bool(data);
   flow.configureSpeed(t, v);
@@ -78,20 +77,20 @@ void Attempt::advanceJudge(int64_t time) {
       break;
     if (pressure & (1u << mine.lane)) {
       judge.mine(mine.time, mine.damage);
-      engine.extra(mine.lane, true, mine.time, mine.time - replayOffsetUs);
+      engine.extra(mine.lane, true, mine.time, mine.time);
       if (judge.result().stopped)
         break;
     }
   }
   judge.advance(time);
 }
-void Attempt::emptyKey(int lane, int64_t at, int64_t time) {
+void Attempt::emptyKey(int lane, int64_t time) {
   auto &sounds = timeline.assignments.at(lane);
   if (sounds.empty()) {
     engine.auditionKey(lane, false, time, time);
     return;
   }
-  auto it = sounds.lower_bound(at);
+  auto it = sounds.lower_bound(time);
   if (it != sounds.begin())
     --it;
   else
@@ -128,9 +127,7 @@ void Attempt::edge(int lane, bool down, int64_t captureUs, bool focus,
 }
 void Attempt::apply(replay::Event event) {
   // The replay timestamp already includes the live late-delivery clamp.
-  // Replay transport, key animation and sound submission stay on the raw clock.
-  auto [raw, lane, down, direction, focus, otherHeld] = event;
-  auto at = raw + replayOffsetUs;
+  auto [at, lane, down, direction, focus, otherHeld] = event;
   unsigned bit = 1u << lane;
   int src = source[lane];
   advanceJudge(at - 1);
@@ -156,37 +153,36 @@ void Attempt::apply(replay::Event event) {
       early = event.note;
     if (event.tail && !down && event.grade >= scoring::Grade::Bad &&
         event.offset > 0 && !(otherHeld && note.type == bms::Hold::HCN))
-      engine.endpoint(src, false, note.start, raw, true);
+      engine.endpoint(src, false, note.start, at, true);
     if (!focus)
-      engine.endpoint(src, event.tail, event.tail ? *note.end : note.start,
-                      raw);
+      engine.endpoint(src, event.tail, event.tail ? *note.end : note.start, at);
   } else if (down && !focus && !held && !early && !judge.passing(src)) {
     if (trace.size() > before)
       engine.auditionKey(src, false, timeline.notes[trace.back().note].start,
-                         raw);
+                         at);
     else if (auto head = judge.heldNote(src))
-      engine.auditionKey(src, false, timeline.notes[*head].start, raw);
+      engine.auditionKey(src, false, timeline.notes[*head].start, at);
     else
-      emptyKey(src, at, raw);
+      emptyKey(src, at);
   } else if (!charge && !focus && !(down && held) &&
              ((!early && !judge.passing(src)) || hit) &&
              (down || held || !(timeline.rules.cn || timeline.rules.hcn)))
-    engine.auditionKey(src, !down, at, raw);
+    engine.auditionKey(src, !down, at, at);
   if (early && (!hit || trace.back().note != *early))
-    engine.endpoint(src, false, timeline.notes[*early].start, raw,
+    engine.endpoint(src, false, timeline.notes[*early].start, at,
                     !(down || otherHeld));
   if (auto body = judge.passing(src);
       body && body != judge.heldNote(src) &&
       (!hit || trace.back().note != *body ||
        trace.back().grade >= scoring::Grade::Bad))
-    engine.endpoint(src, false, timeline.notes[*body].start, raw,
+    engine.endpoint(src, false, timeline.notes[*body].start, at,
                     !judge.gaining(src));
   if (down || otherHeld)
     view.held |= bit;
   else
     view.held &= ~bit;
   (down ? view.skin.presses : view.skin.releases)[lane] =
-      (playback ? view.skin.us : raw) + 1;
+      (playback ? view.skin.us : at) + 1;
 }
 
 namespace {
@@ -204,7 +200,7 @@ void Attempt::scratch(int attack, int64_t us, bool silent) {
   // A second direction cannot take ownership of an ordinary long note.
   if (judge.holdingScratch()) {
     if (auto time = engine.edge(7, false, us, 0, false))
-      advanceJudge(std::max(*time, watermark + 1) + replayOffsetUs - 1);
+      advanceJudge(std::max(*time, watermark + 1) - 1);
   }
   if (auto index = judge.heldNote(7);
       index && timeline.notes[*index].type != bms::Hold::LN) {
@@ -411,12 +407,7 @@ void Attempt::tick(int64_t nowUs) {
         apply(playback->events[cursor++]);
     }
     watermark = std::max(watermark, view.now - 20000);
-    // The same offset applies to deadlines and edges. Flush through the end
-    // of the chart without changing the audio or presentation clock.
-    auto through = watermark + replayOffsetUs;
-    if (watermark >= timeline.finish)
-      through = std::max(through, timeline.finish);
-    advanceJudge(through);
+    advanceJudge(watermark);
   }
   auto &result = judge.result();
   if (!seen && view.initial == 100 && view.options.view.gauge >= 3)
@@ -433,7 +424,7 @@ void Attempt::tick(int64_t nowUs) {
           -500, 500);
     if (view.last->grade == scoring::Grade::Bad ||
         view.last->grade == scoring::Grade::Miss)
-      view.miss = view.last->time - replayOffsetUs;
+      view.miss = view.last->time;
   }
   if (timeline.hasHolds)
     for (int lane = 0; lane < 8; ++lane) {

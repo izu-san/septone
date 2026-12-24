@@ -233,10 +233,10 @@ counts and checks the first maximum at each recorded prefix.
 
 ### Signed timing (#44)
 
-Use Replay.SignedTiming with the charge fixture above. Keep the same
-anchor and shift the raw presses and releases by the negative of Input.
-Require the four original perfect judgments and compare full traces
-between current live input and legacy playback at each offset. Replay.TimingWatermark
+Use Replay.DisplayTiming with the charge fixture above. Require the four
+original perfect judgments and compare live and replay traces across
+display offsets. ReplayInput.EventClocks checks mine and key audio, press
+animation and miss timing on their respective clocks. Replay.TimingWatermark
 covers one microsecond before, at and after the last accepted deadline.
 Stage.TimingKeepsAudioClock puts the key impulse on the left at frame
 48 and BGM on the right at frame 144 at 48 kHz. Sweep negative, zero and positive display offsets. Sample the installed lane separately with

@@ -30,7 +30,7 @@ The [M5 verification matrix](m5-verification.md) records the integrated results 
 | Speed fix button 55, values 0–4 off/start/max/main/min BPM, numbers 310/311, green number, STOP | PlayConfig, LaneRenderer | Play.TempoAndStop. Compare scroll positions and displayed speed | #42 |
 | Cover button 330, lift and white number, START double tap | ControlInputProcessor, LaneRenderer | Profile.PersistPlayOptions. Compare adjustment steps and clamping | #43 |
 | Timing button 74, panel 3 keys 3/5/7 auto/down/up, duration 4/6, BGA button 72 | MusicSelectKeyProperty, EventFactory, BMSPlayer | Stage.LiveChartRules. Check auto adjustment, display offset and BGA separately | #44, #64 |
-| Gauge button 40, values 0–5 Assist Easy/Easy/Normal/Hard/Ex Hard/Hazard, shift button 78 | AbstractGrooveGauge, PlayerConfig | Profile.FreshAndLegacyGauge, Scoring.Shift. Check retained values on retry | #41, #69 |
+| Gauge button 40, values 0–5 Assist Easy/Easy/Normal/Hard/Ex Hard/Hazard, shift button 78 | AbstractGrooveGauge, PlayerConfig | Profile.FreshGauge, Scoring.Shift. Check retained values on retry | #41, #69 |
 | Layout button 42, values 0–9 identity/mirror/random/rotate/S-random/spiral/H-random/all scratch/random EX/S-random EX | Random.OPTION_GENERAL, LaneShuffleModifier, Randomizer | Reference.SevenKeyTaps, Play.PlacementModes. Reference.Layouts compares all ten modes across branches | #70 |
 | Panel 2 buttons 301–307 expanded judge, constant, judge area, legacy, mark, BPM guide, no mine | EventFactory, PatternModifier, BMSPlayer | Stage.CustomJudgeAndLegacy, Play.AssistedPlacement. Check actual effects and visibility | #70 |
 | Lua/JSON timers, events, text, option visibility and animation | SkinProperty, EventFactory, BooleanPropertyFactory, IntegerPropertyFactory | SelectionTest.SeparatePassesAndDefaultOptions. Compare timer start, interpolation and hidden objects | #63 |
@@ -149,8 +149,7 @@ Display timing ranges from −500 to +500 ms. Positive values advance
 the lane clock, including scroll and duration. Automatic adjustment
 changes only this value. Preserve audio, BGA, judgments and scoring.
 
-Only full playback of historical replays applies the recorded input
-offset. Apply it once to judgment edges and deadlines, including mines
-and holds. Use raw time for transport, keysounds and key animation.
-Convert judgment timestamps back for miss effects. Flush through chart
-end on the original clock. Verify trace equality at both offset limits.
+Replay events use their recorded song timestamps directly for judgment
+and sound. Advance deadlines through W, including mines and holds. Use
+the judgment timestamp for miss effects. Verify trace equality under
+different display offsets and pump schedules.

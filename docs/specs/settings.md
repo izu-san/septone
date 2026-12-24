@@ -29,9 +29,20 @@ See [single-song navigation](play.md) for screen transitions. Keep the original 
 
 Use `$XDG_CONFIG_HOME/septone/settings.conf` with an absolute base, falling back to `$HOME/.config` with an absolute home. Missing files use defaults without writing. Invalid, unreadable or symlink files and unresolved paths use defaults with a visible warning to repair settings.conf and restart. F10 refuses to write or apply and keeps the draft and warning visible and Escape remains available.
 
-Use at most 2048 ASCII bytes. Write version 8 for default audio. For a custom [audio request](audio-settings.md), write version 9 with the same fields followed by the buffer size in frames and a 00 prefix plus the lowercase hex bytes of the UTF-8 node name. The prefix alone selects System default. After the version store 17 scancodes (Up, Down, Open, Parent, reserved, START, SELECT, Leave, seven keys, Scratch, reserved), reserved zero, BGA flag, volume and map flag. A map contains its GUID and 17 button slots in keyboard order plus Scratch 2 (18 total). Only START, SELECT, play keys and scratch buttons can be bound. Append calibration count and records, then mode (0–9), duration (1–10000 ms), cover and lift (0–1000 each), SUD+ and LIFT flags. Append gauge, shift, HS-FIX, unlocked speed in hundredths, assist flags, display timing plus 500, auto timing, automatic BGA, gauge floor (0–2) and a reserved legacy input field. Validate the field (0–1000) in versions 8 and 9 and discard it. Write 500 (neutral) on the next normal save. Loading alone never rewrites a profile. Older versions omit the field.
+Use one layout of at most 2048 ASCII bytes. Start with `settings` and a space.
+Store 15 scancodes (Up, Down, Open, Parent, START, SELECT, Leave, seven
+keys and Scratch), BGA visibility, volume and the map flag. A map contains
+its GUID and 16 button slots in keyboard order plus Scratch 2. Only START,
+SELECT, play keys and scratch buttons can be bound. Append calibration
+count and records, mode, duration, cover, lift, SUDDEN+ and LIFT flags,
+gauge, shift, HS-FIX, speed, assist flags, display timing plus 500,
+auto timing, automatic BGA and gauge floor. Always include the requested
+audio buffer size and a 00 prefix followed by the lowercase hex bytes of
+the UTF-8 node name. The prefix alone means system default.
 
-Read versions 1–7 in their original field order. Retain device choice, lane bindings, digital scratch, keyboard navigation, media and calibration. Discard obsolete command slots. Avoid guessing system buttons on a controller. Prompt for binding in selection. Pick unused keyboard bindings if defaults conflict. F10 or changing play options migrates the file. Older clients reject version 8.
+Reject other formats. Use defaults and warn that changes cannot be saved
+until the file is moved aside and the client restarted. Selection options
+can still change for the session. Preserve the existing file.
 
 Create missing directories with the process umask. Check existing file writability with access(W_OK) before creating the temporary file. Refuse to save on that failure or a read-only directory. Write a private sibling with mkstemp, check write, sync and close, then atomically rename before publishing. On failure remove the temporary file and retain the old profile and active settings. Replacement publishes a new private inode (0600 subject to umask). Existing hard links keep the old contents. Use a trusted directory. Parent symlinks and concurrent path substitution are outside the protection provided here. Concurrent writers are unsupported and the last save may win. No crash durability guarantee.
 
@@ -39,7 +50,7 @@ Create missing directories with the process umask. Check existing file writabili
 
 Exercise temporary profile round trips and failures, modal transitions and conflicts, selection row preservation, restored controls and prompts, held keys, retries and focus loss. Exercise real assets only in isolation.
 
-Check category navigation and legacy slot compatibility. Capture each category, pending edits, capture, conflicts and failure states with isolated SDL dummy output and a temporary home. Never access the active desktop.
+Check category navigation and binding persistence. Capture each category, pending edits, capture, conflicts and failure states with isolated SDL dummy output and a temporary home. Never access the active desktop.
 
 ## Prism visual design
 
@@ -133,7 +144,7 @@ the floor. Courses are outside single-song play.
 Verify all floors with misses, gauge changes and failure, profile restart,
 replay and both retries. Preserve the chosen floor as a score condition for
 Best and Under even when the effective lower bounds coincide. Retain other
-keys. Old profiles and replays default to Assist Easy. Unlike upstream
+keys. Unlike upstream
 configuration clamping, reject missing or invalid new fields through the
 existing profile warning and replay error paths. Never overwrite invalid
 profiles or save invalid options.

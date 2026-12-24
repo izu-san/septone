@@ -26,9 +26,6 @@ TEST_F(Replay, Slots) {
   bad.events.push_back({299, 2, false, 1, false, false});
   EXPECT_THROW(replay::save(root, id, 1, bad), std::exception);
   bad = data;
-  bad.inputMs = 501;
-  EXPECT_THROW(replay::save(root, id, 1, bad), std::exception);
-  bad = data;
   bad.view.mode = 10;
   EXPECT_THROW(replay::save(root, id, 1, bad), std::exception);
   EXPECT_EQ(replay::load(root, id, 1).events, data.events);
@@ -87,7 +84,7 @@ TEST_F(Replay, Restart) {
   EXPECT_TRUE(player.recording.events.empty());
 }
 
-TEST_F(Replay, IntegrityAndCompatibility) {
+TEST_F(Replay, IntegrityAndFormat) {
   replay::Data data;
   data.utc = 1;
   data.placement = 16777215;
@@ -100,21 +97,11 @@ TEST_F(Replay, IntegrityAndCompatibility) {
   EXPECT_THROW(replay::load(root, wrong, 0), std::exception);
   std::ifstream in(file);
   std::string bytes(std::istreambuf_iterator<char>(in), {});
-  auto old = bytes.substr(65);
-  old.replace(0, 9, "septone-2");
-  old.erase(old.find('\n', old.find('\n') + 1) - 2, 2);
-  std::ofstream(file) << history::sha256(old) << '\n' << old;
-  EXPECT_EQ(replay::load(root, id, 0).inputMs, 0);
-  old.replace(0, 9, "septone-1");
-  old.erase(old.find('\n', old.find('\n') + 1) - 2, 2);
-  std::ofstream(file) << history::sha256(old) << '\n' << old;
-  EXPECT_EQ(replay::load(root, id, 0).view.bottom, 0);
-  for (auto token : {"seven-1", "septone-3"}) {
-    auto body = bytes.substr(65);
-    body.at(body.find(token)) = 'X';
-    std::ofstream(file) << history::sha256(body) << '\n' << body;
-    EXPECT_THROW(replay::load(root, id, 0), std::exception);
-  }
+  auto body = bytes.substr(65);
+  ASSERT_TRUE(body.starts_with("septone-replay "));
+  body.replace(0, 14, "septone-3 seven-1");
+  std::ofstream(file) << history::sha256(body) << '\n' << body;
+  EXPECT_THROW(replay::load(root, id, 0), std::exception);
   std::ofstream(file) << bytes << "x";
   EXPECT_THROW(replay::load(root, id, 0), std::exception);
   replay::save(root, id, 0, data);
@@ -242,14 +229,13 @@ TEST(ReplayInput, PresentedButtons) {
   EXPECT_EQ(stage.replayButton(.25f, .25f), -1);
 }
 
-TEST_F(Replay, SignedTiming) {
+TEST_F(Replay, DisplayTiming) {
   auto chart =
       bms::source(fs::path(REFERENCE_DIR) / "charge.bms").decode(0, true);
   play::Timeline t(chart);
   audio::Song song;
   auto layout = bms::layout(bms::Mode::Normal, 0);
   for (int ms : {-500, -30, 0, 30, 500}) {
-    auto raw = [&](int time) { return time - ms * 1000; };
     play::Attempt a(t, song, layout, {.offset = -ms});
     a.engine.mix({}, 0);
     a.tick(500000);
@@ -263,17 +249,10 @@ TEST_F(Replay, SignedTiming) {
       EXPECT_EQ(a.result().trace[i].offset, 0);
       EXPECT_EQ(a.result().trace[i].grade, scoring::Grade::PG);
     }
-    EXPECT_EQ(a.recording.inputMs, 0);
-    // Legacy recordings stored uncorrected event times and a signed offset.
-    auto legacy = a.recording;
-    legacy.utc = 1;
-    legacy.inputMs = ms;
-    for (auto &event : legacy.events)
-      event.time -= ms * 1000;
-    replay::save(root, id, 0, legacy);
+    a.recording.utc = 1;
+    replay::save(root, id, 0, a.recording);
     auto saved = replay::load(root, id, 0);
-    ASSERT_EQ(saved.inputMs, ms);
-    EXPECT_EQ(saved.events.front().time, raw(500000));
+    EXPECT_EQ(saved.events.front().time, 500000);
     play::Attempt b(t, song, layout, saved.view, &saved);
     b.engine.mix({}, 0);
     for (int us = 0; us < t.finish + 100000; us += 37000)
@@ -302,35 +281,49 @@ TEST_F(Replay, TimingWatermark) {
   }
 }
 
-TEST(ReplayInput, LegacyOffsetClocks) {
+TEST(ReplayInput, EventClocks) {
   play::Timeline timeline(
       bms::parse("#BPM 120\n#00011:00010000\n#000D1:0001\n#00119:01", 0, true));
   audio::Song song;
   std::array<float, 2> key{.5f, 0}, mine{0, .25f};
   song.keys[0][500000].push_back(key);
   song.mines[0][1000000].push_back(mine);
-  for (int ms : {-500, -30, 30, 500}) {
-    replay::Data legacy;
-    legacy.inputMs = ms;
-    auto raw = [ms](int us) { return us - ms * 1000; };
-    legacy.events.push_back({raw(500001), 0, true, 1});
-    play::Attempt a(timeline, song, bms::layout(bms::Mode::Normal, 0), {},
-                    &legacy);
-    a.engine.mix({}, 0);
-    a.tick(raw(500000));
-    EXPECT_EQ(a.view.held, 0u);
-    a.view.skin.us = 3000000;
-    a.tick(raw(500001));
-    EXPECT_EQ(a.view.skin.presses[0], 3000001);
-    a.tick(raw(1020000));
-    ASSERT_EQ(a.result().trace.size(), 1u);
-    EXPECT_EQ(a.result().trace.front().offset, -1);
-    a.tick(timeline.finish + 30000);
-    ASSERT_EQ(a.result().trace.size(), 2u);
-    EXPECT_EQ(a.view.miss, a.result().trace.back().time - ms * 1000);
-    std::vector<float> pcm(2 * 48000 * 2);
-    a.engine.mix(pcm, 0);
-    EXPECT_EQ(pcm[2 * audio::frame(raw(500001))], .5f);
-    EXPECT_EQ(pcm[2 * audio::frame(raw(1000000)) + 1], .25f);
-  }
+  replay::Data data;
+  data.events.push_back({500001, 0, true, 1});
+  play::Attempt a(timeline, song, bms::layout(bms::Mode::Normal, 0), {}, &data);
+  a.engine.mix({}, 0);
+  a.tick(500000);
+  EXPECT_EQ(a.view.held, 0u);
+  a.view.skin.us = 3000000;
+  a.tick(500001);
+  EXPECT_EQ(a.view.skin.presses[0], 3000001);
+  a.tick(1020000);
+  ASSERT_EQ(a.result().trace.size(), 1u);
+  EXPECT_EQ(a.result().trace.front().offset, -1);
+  a.tick(timeline.finish + 30000);
+  ASSERT_EQ(a.result().trace.size(), 2u);
+  EXPECT_EQ(a.view.miss, a.result().trace.back().time);
+  std::vector<float> pcm(2 * 48000 * 2);
+  a.engine.mix(pcm, 0);
+  EXPECT_EQ(pcm[2 * audio::frame(500001)], .5f);
+  EXPECT_EQ(pcm[2 * audio::frame(1000000) + 1], .25f);
+}
+
+TEST_F(Replay, CurrentLayout) {
+  replay::Data data;
+  data.utc = 1234;
+  data.placement = 51;
+  data.branch = 123;
+  data.view.bottom = 2;
+  replay::save(root, id, 0, data);
+  std::ifstream file(replay::path(root, id, 0));
+  std::string line;
+  std::getline(file, line);
+  std::getline(file, line);
+  EXPECT_EQ(line, "septone-replay " + id + " 1234 51 123");
+  auto loaded = replay::load(root, id, 0);
+  EXPECT_EQ(loaded.utc, data.utc);
+  EXPECT_EQ(loaded.placement, data.placement);
+  EXPECT_EQ(loaded.branch, data.branch);
+  EXPECT_EQ(loaded.view, data.view);
 }

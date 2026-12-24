@@ -19,7 +19,6 @@ enum Action {
   Down,
   Open,
   Parent,
-  History,
   Start,
   Select,
   Leave,
@@ -31,7 +30,6 @@ enum Action {
   Key6,
   Key7,
   Scratch,
-  Save,
   Count
 };
 SDL_Scancode normalize(SDL_Scancode);
@@ -82,12 +80,11 @@ struct Options {
     return it == calibrations.end() ? Calibration{} : it->second;
   }
   std::array<SDL_Scancode, Count> keys{
-      SDL_SCANCODE_UP,        SDL_SCANCODE_DOWN,   SDL_SCANCODE_RETURN,
-      SDL_SCANCODE_BACKSPACE, SDL_SCANCODE_H,      SDL_SCANCODE_Q,
-      SDL_SCANCODE_W,         SDL_SCANCODE_ESCAPE, SDL_SCANCODE_Z,
-      SDL_SCANCODE_S,         SDL_SCANCODE_X,      SDL_SCANCODE_D,
-      SDL_SCANCODE_C,         SDL_SCANCODE_F,      SDL_SCANCODE_V,
-      SDL_SCANCODE_A,         SDL_SCANCODE_0};
+      SDL_SCANCODE_UP,        SDL_SCANCODE_DOWN, SDL_SCANCODE_RETURN,
+      SDL_SCANCODE_BACKSPACE, SDL_SCANCODE_Q,    SDL_SCANCODE_W,
+      SDL_SCANCODE_ESCAPE,    SDL_SCANCODE_Z,    SDL_SCANCODE_S,
+      SDL_SCANCODE_X,         SDL_SCANCODE_D,    SDL_SCANCODE_C,
+      SDL_SCANCODE_F,         SDL_SCANCODE_V,    SDL_SCANCODE_A};
   bool operator==(const Options &) const = default;
   bool visible = true;
   std::string sink;
@@ -100,7 +97,7 @@ struct Options {
 };
 std::filesystem::path profile();
 void save(const std::filesystem::path &, const Options &);
-// Display order is independent of the v1 binding slots.
+// Display order is independent of the binding slots.
 enum Media {
   Volume = SecondScratch + 1,
   Sink,

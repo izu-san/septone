@@ -1631,17 +1631,16 @@ TEST(Stage, TimingAtChartStart) {
     auto chart = bms::parse("#BPM 120\n#00019:01", 0, true);
     chart.times.front().first = start;
     Timeline t(chart);
-    for (int ms : {-500, 500}) {
-      replay::Data legacy;
-      legacy.inputMs = ms;
-      legacy.events.push_back({std::max(0, start - ms * 1000), 6, true, 1});
-      Attempt a(t, song, layout, {}, &legacy);
-      a.engine.mix({}, 0);
-      a.tick(t.finish + 30000);
-      ASSERT_FALSE(a.result().trace.empty());
-      EXPECT_EQ(a.result().trace.front().grade == scoring::Grade::PG,
-                start >= ms * 1000);
-    }
+    Attempt a(t, song, layout);
+    a.engine.mix({}, 0);
+    a.input(6, true, start);
+    a.tick(t.finish + 30000);
+    ASSERT_FALSE(a.result().trace.empty());
+    EXPECT_EQ(a.result().trace.front().grade, scoring::Grade::PG);
+    Attempt replay(t, song, layout, {}, &a.recording);
+    replay.engine.mix({}, 0);
+    replay.tick(t.finish + 30000);
+    EXPECT_EQ(replay.result().trace, a.result().trace);
   }
 }
 
