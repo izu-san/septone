@@ -1,7 +1,7 @@
 local host = ...
-local cell, container, copy = host.cell, host.container, host.copy
+local cell, copy = host.cell, host.copy
 local cycleIndex, descend, digits = host.cycleIndex, host.descend, host.digits
-local dispatch, distribution, elapsed = host.dispatch, host.distribution, host.elapsed
+local dispatch, elapsed = host.dispatch, host.elapsed
 local events, flags, folder = host.events, host.flags, host.folder
 local grid, imagePath, images = host.grid, host.imagePath, host.images
 local index, invoke, label = host.index, host.invoke, host.label
@@ -13,6 +13,114 @@ local settings, skin, sliders = host.settings, host.skin, host.sliders
 local snapshot, sources, texts = host.snapshot, host.sources, host.texts
 local tick, values, visible = host.tick, host.values, host.visible
 local widget = host.widget
+
+local function container(f,n)
+    if not folder(n) then return false end
+    local name=host.songs[n]
+    if parents[1] then name=parents[1][1][parents[1][2]].."\t"..name end
+    return f.containers[name]
+end
+-- Consume completed neighbor summaries in bounded batches. A level stays
+-- empty until its last chart has been checked. Changing the history
+-- generation invalidates both completed and in-flight distributions.
+local distributions={}
+local generation
+local function distribution(f,n)
+    if #parents~=1 or not folder(n) or container(f,n) then return end
+    local level=host.songs[host.songs[n]]
+    if not level then return end
+    if generation~=f.generation then generation,distributions=f.generation,{} end
+    local stats=distributions[level]
+    if not stats then
+        stats={next=1,count=0,lamps={}}
+        distributions[level]=stats
+    end
+    local function add(lamp)
+        stats.count=stats.count+1
+        stats.lamps[lamp]=(stats.lamps[lamp] or 0)+1
+    end
+    while stats.next<=#level do
+        local i=stats.next
+        if level.ordinals then
+            local entry=f.catalog[level.ordinals[i]]
+            if entry and not entry.missing then add(entry.lamp) end
+        else
+            local chart=level.charts[i]
+            if chart.path and chart.digest then
+                local bar=f.bars[chart.path]
+                if not bar or bar.digest~=chart.digest then
+                    if not f.seen[chart.path] and #f.requests<128 then
+                        f.seen[chart.path]=true
+                        table.insert(f.requests,chart.path)
+                        table.insert(f.requests,chart.digest)
+                    end
+                    return
+                end
+                if bar.available then add(bar.lamp) end
+            end
+        end
+        stats.next=i+1
+    end
+    return stats
+end
+
+local selection = {}
+function selection.selectable()
+    return not folder(host.current) and not (live and host.songs.charts[host.current].course)
+end
+
+function selection.target(f)
+    local goal=host.rankTarget==29 and f.target or nil
+    refs[121],refs[151]=goal,goal
+    refs[153]=goal and f.comparison>=0 and f.comparison-goal or nil
+end
+
+function selection.metadata(f)
+    if folder(host.current) and not f.retained then host.indices[89],host.indices[90],host.indices[55]=-1,-1,-1 end
+    flags[50],flags[51],flags[192]=true,false,true
+    flags[624],flags[625]=not host.opponent,host.opponent~=nil
+    host.indices[371]=-1
+    for id=21,29 do refs[id]=f[id] end
+    local indexed=host.songs.ordinals and f.catalog[host.songs.ordinals[host.current]]
+    if indexed then
+        f.chart=not indexed.missing and indexed
+        f.lamp=indexed.lamp
+    end
+    local score=indexed or f
+    -- Direct entry can return to a container while the player resource
+    -- still exposes the chart. Indexed rows keep their own metadata.
+    local resource=f.retained and folder(host.current) and f.chart
+    local data=resource or (not folder(host.current) and f.chart)
+    host.metadata=data
+    flags[191]=data and data.stage or false
+    flags[190]=not flags[191]
+    flags[160]=not not data
+    for rank=0,4 do flags[180+rank]=data and data.rank==rank or false end
+    for _,id in ipairs{74,90,91,1163,1164} do
+        refs[id]=data and data[id] or nil
+    end
+    local analyzed=resource or data and host.songs.loaded and host.songs.loaded[host.current]
+    for _,id in ipairs{92,350,351,352,353,360,362,364,368} do
+        refs[id]=analyzed and data[id] or nil
+    end
+    refs[30],refs[31],refs[333]=f.totalPlays,f.totalClears,f.totalNotes
+    refs[17]=f.playtime and f.playtime//3600
+    refs[18]=f.playtime and f.playtime//60%60
+    refs[19]=f.playtime and f.playtime%60
+    refs[300]=nil
+    refs[77],refs[78],refs[79]=score.plays,score.clears,score.plays-score.clears
+    host.indices[370],refs[370]=score.best>=0 and f.lamp or -1,f.lamp
+    refs[71],refs[101],refs[76],refs[177]=score.best,score.best,score.minimum,score.minimum
+    for id=80,84 do refs[id]=score.best>=0 and score[id] or -1 end
+    refs[75]=score.recordCombo
+    refs[420]=score.best>=0 and score.empty or nil
+    refs[423],refs[424]=score.early,score.late
+    refs[425]=score.best>=0 and score[83]+score[84] or nil
+    local rated=score.best>=0 and data and score.scoreRank
+    for i=0,7 do flags[200+i]=rated==i end
+    refs[102]=rated and score.rateWhole or nil
+    refs[103]=rated and score.rateFraction or nil
+end
 
 assert(skin.type == 5 and skin.w > 0 and skin.h > 0, "invalid selection canvas")
 local list = assert(skin.songlist, "missing song list")
@@ -197,7 +305,7 @@ return function(f,step,action,x,y,direction)
         host.timers,host.panel={[11]=0},0
         for _,event in pairs(events) do event.last=nil end
     end
-    settings(f)
+    settings(f,selection)
     local pending
     local now,activePanel=host.clock,f.panel
     if action=="click" then
@@ -262,7 +370,7 @@ return function(f,step,action,x,y,direction)
         f.lamp,f.best,f.minimum,f.plays,f.clears=0,-1,-1,0,0
         f.recordCombo,f.early,f.late=-1,-1,-1
         f.chart=nil
-        settings(f)
+        settings(f,selection)
     end
     if folder(host.current) then
         local stats=distribution(f,host.current)

@@ -1,8 +1,8 @@
 local host = ...
 local barMovedUs, bestBp, bestEx = host.barMovedUs, host.bestBp, host.bestEx
 local bp, breaks, entry = host.bp, host.breaks, host.entry
-local ex, flags, folder = host.ex, host.flags, host.folder
-local live, option, parents = host.live, host.option, host.parents
+local ex, flags = host.ex, host.flags
+local option = host.option
 local randomDecoration, resolve, scene = host.randomDecoration, host.resolve, host.scene
 local selectionText = host.selectionText
 
@@ -75,71 +75,17 @@ local deciding = scene==6
 if result then refs = {[425]=breaks,[71]=ex,[101]=ex,[177]=bp,[170]=bestEx,[176]=bestBp}
 elseif not playing and not deciding then host.timers[11] = barMovedUs end
 
-local function container(f,n)
-    if not folder(n) then return false end
-    local name=host.songs[n]
-    if parents[1] then name=parents[1][1][parents[1][2]].."\t"..name end
-    return f.containers[name]
-end
--- Consume completed neighbor summaries in bounded batches. A level stays
--- empty until its last chart has been checked. Changing the history
--- generation invalidates both completed and in-flight distributions.
-local distributions={}
-local generation
-local function distribution(f,n)
-    if #parents~=1 or not folder(n) or container(f,n) then return end
-    local level=host.songs[host.songs[n]]
-    if not level then return end
-    if generation~=f.generation then generation,distributions=f.generation,{} end
-    local stats=distributions[level]
-    if not stats then
-        stats={next=1,count=0,lamps={}}
-        distributions[level]=stats
-    end
-    local function add(lamp)
-        stats.count=stats.count+1
-        stats.lamps[lamp]=(stats.lamps[lamp] or 0)+1
-    end
-    while stats.next<=#level do
-        local i=stats.next
-        if level.ordinals then
-            local entry=f.catalog[level.ordinals[i]]
-            if entry and not entry.missing then add(entry.lamp) end
-        else
-            local chart=level.charts[i]
-            if chart.path and chart.digest then
-                local bar=f.bars[chart.path]
-                if not bar or bar.digest~=chart.digest then
-                    if not f.seen[chart.path] and #f.requests<128 then
-                        f.seen[chart.path]=true
-                        table.insert(f.requests,chart.path)
-                        table.insert(f.requests,chart.digest)
-                    end
-                    return
-                end
-                if bar.available then add(bar.lamp) end
-            end
-        end
-        stats.next=i+1
-    end
-    return stats
-end
-local function settings(f)
+local function settings(f,selection)
     host.opponent=f.selectedRival or f.opponent
     host.localRivals,host.rankTarget=f.rivalsAvailable,f.rankTarget
     refs[271]=f.target
-    if not (playing or result or deciding) then
-        local goal=host.rankTarget==29 and f.target or nil
-        refs[121],refs[151]=goal,goal
-        refs[153]=goal and f.comparison>=0 and f.comparison-goal or nil
-    end
+    if selection then selection.target(f) end
     host.clock=f.us
     for slot=0,3 do
         local base=slot==0 and 196 or 1193+3*slot
         local exists=f.slots & (1<<slot) ~= 0
         local saved=f.saved & (1<<slot) ~= 0
-        local selectable=result or (not playing and not deciding and not folder(host.current) and
-            not (live and host.songs.charts[host.current].course))
+        local selectable=result or (selection~=nil and selection.selectable())
         flags[base]=selectable and not exists
         flags[base+1],flags[base+2]=selectable and exists and not saved,result and saved
         flags[1205+slot]=f.selectedSlot==slot
@@ -150,52 +96,7 @@ local function settings(f)
     host.indices = {[42]=f.mode,[40]=f.gauge,[55]=f.fix,[78]=f.shift,[341]=f.bottom,
                [330]=f.sudden and 1 or 0,[331]=f.lifted and 1 or 0,
                [72]=f.autoBga and 1 or f.bga and 0 or 2,[75]=f.autoTiming and 1 or 0}
-    if not (playing or result or deciding) then
-        if folder(host.current) and not f.retained then host.indices[89],host.indices[90],host.indices[55]=-1,-1,-1 end
-        flags[50],flags[51],flags[192]=true,false,true
-        flags[624],flags[625]=not host.opponent,host.opponent~=nil
-        host.indices[371]=-1
-        for id=21,29 do refs[id]=f[id] end
-        local indexed=host.songs.ordinals and f.catalog[host.songs.ordinals[host.current]]
-        if indexed then
-            f.chart=not indexed.missing and indexed
-            f.lamp=indexed.lamp
-        end
-        local score=indexed or f
-        -- Direct entry can return to a container while the player resource
-        -- still exposes the chart. Indexed rows keep their own metadata.
-        local resource=f.retained and folder(host.current) and f.chart
-        local data=resource or (not folder(host.current) and f.chart)
-        host.metadata=data
-        flags[191]=data and data.stage or false
-        flags[190]=not flags[191]
-        flags[160]=not not data
-        for rank=0,4 do flags[180+rank]=data and data.rank==rank or false end
-        for _,id in ipairs{74,90,91,1163,1164} do
-            refs[id]=data and data[id] or nil
-        end
-        local analyzed=resource or data and host.songs.loaded and host.songs.loaded[host.current]
-        for _,id in ipairs{92,350,351,352,353,360,362,364,368} do
-            refs[id]=analyzed and data[id] or nil
-        end
-        refs[30],refs[31],refs[333]=f.totalPlays,f.totalClears,f.totalNotes
-        refs[17]=f.playtime and f.playtime//3600
-        refs[18]=f.playtime and f.playtime//60%60
-        refs[19]=f.playtime and f.playtime%60
-        refs[300]=nil
-        refs[77],refs[78],refs[79]=score.plays,score.clears,score.plays-score.clears
-        host.indices[370],refs[370]=score.best>=0 and f.lamp or -1,f.lamp
-        refs[71],refs[101],refs[76],refs[177]=score.best,score.best,score.minimum,score.minimum
-        for id=80,84 do refs[id]=score.best>=0 and score[id] or -1 end
-        refs[75]=score.recordCombo
-        refs[420]=score.best>=0 and score.empty or nil
-        refs[423],refs[424]=score.early,score.late
-        refs[425]=score.best>=0 and score[83]+score[84] or nil
-        local rated=score.best>=0 and data and score.scoreRank
-        for i=0,7 do flags[200+i]=rated==i end
-        refs[102]=rated and score.rateWhole or nil
-        refs[103]=rated and score.rateFraction or nil
-    end
+    if selection then selection.metadata(f) end
     for i=1,7 do host.indices[300+i]=(f.assist >> (i-1)) & 1 end
     refs[12],refs[310],refs[311]=f.offset,f.speed//100,f.speed%100
     refs[312],refs[313]=f.duration,f.duration*3//5
@@ -311,9 +212,9 @@ local function run(config)
     return execute(entry)
 end
 
-host.active, host.api, host.container = active, api, container
+host.active, host.api = active, api
 host.copy, host.deciding, host.dispatch = copy, deciding, dispatch
-host.distribution, host.elapsed, host.events = distribution, elapsed, events
+host.elapsed, host.events = elapsed, events
 host.invoke, host.off, host.offset = invoke, off, offset
 host.playing, host.refs, host.report = playing, refs, report
 host.result, host.run, host.settings = result, run, settings
