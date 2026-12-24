@@ -692,7 +692,7 @@ void Selection::update(int step, const char *action, int panel, float x, float y
         pushScore(skin.record, skin.record.details);
         integer("generation", skin.generation);
         integer("panel", skin.activePanel);
-        integer("mode", v.mode);
+        integer("mode", std::to_underlying(v.mode));
         integer("duration", f.laneDuration >= 0 ? f.laneDuration : v.duration);
         flag("sudden", v.sudden);
         flag("lifted", v.lifted);
@@ -701,7 +701,11 @@ void Selection::update(int step, const char *action, int panel, float x, float y
         integer("shift", v.shift);
         integer("bottom", v.bottom);
         integer("fix", v.fix);
-        integer("assist", v.assist);
+        lua_newtable(L);
+        for (const auto &[id, option] : play::assistActions) {
+            indexed(id, enabled(v.assist, option));
+        }
+        lua_setfield(L, -2, "assistIndices");
         integer("offset", v.offset);
         flag("autoTiming", v.autoTiming);
         flag("autoBga", v.autoBga);

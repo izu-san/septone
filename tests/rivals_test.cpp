@@ -30,8 +30,8 @@ struct Rivals : testing::Test {
     void play(std::string id, int ex, int maximum = 1000, bms::ChartRules rules = normal,
               int gauge = 2, int shift = 0, bool assist = false,
               scoring::Lamp lamp = scoring::Lamp::Normal) {
-        auto r = history::finish(id, 0, 0, bms::layout(bms::Mode::Normal, 0), false, {.lamp = lamp},
-                                 rules, gauge, shift, assist);
+        auto r = history::finish(id, 0, bms::Mode::Normal, bms::layout(bms::Mode::Normal, 0), false,
+                                 {.lamp = lamp}, rules, gauge, shift, assist);
         r.ex = ex;
         r.counts = {ex / 2, ex % 2, maximum / 2 - ex / 2 - ex % 2, 0, 0, 7};
         r.bp = 7;
@@ -218,7 +218,8 @@ TEST_F(Rivals, FrozenMatch) {
     match.early = true;
     EXPECT_EQ(match.report(711), "Ahead 710 EX   Early exit +1");
     match.early = false;
-    auto r = history::finish("a", 0, 0, bms::layout(bms::Mode::Normal, 0), false, {}, normal);
+    auto r = history::finish("a", 0, bms::Mode::Normal, bms::layout(bms::Mode::Normal, 0), false,
+                             {}, normal);
     r.counts[2] = 500;
     history::save(path, r);
     history::saveMatch(path, r, match);
@@ -242,7 +243,8 @@ TEST_F(Rivals, LockedExits) {
     Menu menu(path, {});
     auto &queue = menu.writes;
     for (int i = 0; i < 4; i++) {
-        auto r = history::finish("a", 0, 0, bms::layout(bms::Mode::Normal, 0), false, {}, normal);
+        auto r = history::finish("a", 0, bms::Mode::Normal, bms::layout(bms::Mode::Normal, 0),
+                                 false, {}, normal);
         r.ex = i;
         queue.submit(path, r, {"Bot", 2, "params", i < 3});
     }
@@ -270,7 +272,8 @@ TEST_F(Rivals, LockedExits) {
 TEST_F(Rivals, FirstExitAndConflict) {
     history::Matches queue;
     history::Match match{"Bot", 2, "params", true};
-    auto r = history::finish("a", 0, 0, bms::layout(bms::Mode::Normal, 0), false, {}, normal);
+    auto r = history::finish("a", 0, bms::Mode::Normal, bms::layout(bms::Mode::Normal, 0), false,
+                             {}, normal);
     queue.submit(path, r, match);
     EXPECT_EQ(history::lastMatch(path, "a"), "Bot 2 EX   Early exit -2");
     EXPECT_EQ(history::read(path, "a").plays, 0);
@@ -363,7 +366,8 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
     auto chartData = bms::source(root / "Main.bms").decode(0, true);
     EXPECT_TRUE(menu.confirm({}, id, chartData, {}).empty());
     ScoreTarget selected{ScoreTarget::rival};
-    EXPECT_TRUE(menu.confirm(selected, id, chartData, {.assist = 1}).empty());
+    EXPECT_TRUE(
+        menu.confirm(selected, id, chartData, {.assist = play::Assist::WidenJudgment}).empty());
     auto confirmed = menu.confirm(selected, id, chartData, {});
     ASSERT_EQ(confirmed.size(), 1);
     EXPECT_EQ(confirmed.front().target, frozen.target);
@@ -374,7 +378,8 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
     auto rotation = menu.confirm(selected, id, chartData, {});
     ASSERT_EQ(rotation.size(), 3);
     EXPECT_TRUE(menu.confirm({}, id, chartData, {}).empty());
-    EXPECT_TRUE(menu.confirm(selected, id, chartData, {.assist = 1}).empty());
+    EXPECT_TRUE(
+        menu.confirm(selected, id, chartData, {.assist = play::Assist::WidenJudgment}).empty());
     menu.select(1);
     EXPECT_FALSE(menu.enabled());
     menu.select(1);
@@ -400,7 +405,8 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
     EXPECT_EQ(confirmed.front().target, 142);
     EXPECT_EQ(confirmed.front().name, "Pulse");
     EXPECT_EQ(rotation.front().target, 142);
-    auto r = history::finish(id, 0, 0, bms::layout(bms::Mode::Normal, 0), false, {}, normal);
+    auto r = history::finish(id, 0, bms::Mode::Normal, bms::layout(bms::Mode::Normal, 0), false, {},
+                             normal);
     history::saveMatch(path, r, frozen);
     Menu restart(path, table);
     choose(restart);

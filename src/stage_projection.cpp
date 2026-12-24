@@ -58,7 +58,7 @@ Projection projectFrame(const Snapshot &s, const Timeline &t, Screen initial, bm
     frame.notes = s.courseNotes ? s.courseNotes : t.judgments;
     frame.lamp = skinLamp(s.lamp);
     frame.bestLamp = s.scores.bestLamp;
-    if (s.mode < 4) {
+    if (bms::hasLaneMapping(s.mode)) {
         for (int i = 0; i < 7; ++i) {
             frame.layout[mapping[i]] = i + 1;
         }

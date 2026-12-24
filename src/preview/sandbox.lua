@@ -97,7 +97,7 @@ local function settings(f,selection)
                [330]=f.sudden and 1 or 0,[331]=f.lifted and 1 or 0,
                [72]=f.autoBga and 1 or f.bga and 0 or 2,[75]=f.autoTiming and 1 or 0}
     if selection then selection.metadata(f) end
-    for i=1,7 do host.indices[300+i]=(f.assist >> (i-1)) & 1 end
+    for id,value in pairs(f.assistIndices) do host.indices[id]=value end
     refs[12],refs[310],refs[311]=f.offset,f.speed//100,f.speed%100
     refs[312],refs[313]=f.duration,f.duration*3//5
 end

@@ -26,11 +26,11 @@ TEST(Reference, SevenKeyTaps) {
     for (auto file : {"taps.bms", "taps.bmson"}) {
         SCOPED_TRACE(file);
         auto chart = bms::load(directory / file, 0, true);
-        auto mapping = play::arrange(chart, 2, 42);
+        auto mapping = play::arrange(chart, bms::Mode::Random, 42);
         play::Timeline timeline(chart);
         ASSERT_EQ(timeline.notes.size(), presses.size());
         audio::Song silence;
-        play::Attempt attempt(timeline, silence, mapping, {.mode = 2, .gauge = 2});
+        play::Attempt attempt(timeline, silence, mapping, {.mode = bms::Mode::Random, .gauge = 2});
         std::array<float, 2> output{};
         attempt.engine.mix(output, 0);
         for (const auto &press : presses) {
@@ -40,8 +40,9 @@ TEST(Reference, SevenKeyTaps) {
         const auto &result = attempt.result();
         ASSERT_EQ(result.trace.size(), presses.size());
         EXPECT_DOUBLE_EQ(timeline.rules.total, 104.0);
-        auto actual = std::format("{} {:.1f} {}\n", timeline.rules.rank, timeline.rules.total,
-                                  timeline.assisted(2, 0) ? "ASSIST" : "NONE");
+        auto actual = std::format(
+            "{} {:.1f} {}\n", timeline.rules.rank, timeline.rules.total,
+            timeline.assisted(bms::Mode::Random, play::Assist::None) ? "ASSIST" : "NONE");
         for (const auto &event : result.trace) {
             EXPECT_EQ(event.active, scoring::Gauge::Normal);
             actual += std::format(
@@ -98,7 +99,8 @@ TEST(Reference, ChargeEndpoints) {
                                               std::lround(e.levels[2] * 100));
                     }
                     actual += "\n";
-                    auto record = history::finish("charge", 0, 0, mapping, false, r, t.rules);
+                    auto record =
+                        history::finish("charge", 0, bms::Mode::Normal, mapping, false, r, t.rules);
                     EXPECT_EQ(record.bp, bp);
                     EXPECT_EQ(r.lamp, r.trace.back().levels[2] < 80 ? Lamp::Failed
                                       : bp                          ? Lamp::Normal
@@ -361,10 +363,10 @@ TEST(Reference, LaneEvents) {
         EXPECT_EQ(t.notes[0].start, 1750000);
         EXPECT_DOUBLE_EQ(t.distance(1750000), 1.5);
         EXPECT_DOUBLE_EQ(t.distance(1250000), .5);
-        play::Timeline constant(chart, 66);
+        play::Timeline constant(chart, play::Assist::Constant | play::Assist::RemoveMines);
         EXPECT_DOUBLE_EQ(constant.distance(1750000), .875);
         EXPECT_EQ(constant.notes[0].start, 1750000);
-        EXPECT_TRUE(constant.assisted(0, 64));
+        EXPECT_TRUE(constant.assisted(bms::Mode::Normal, play::Assist::RemoveMines));
         audio::Song song;
         for (int start : {1000000, 800000, -1, 900000}) {
             for (auto timeline : {&t, &constant}) {
@@ -472,7 +474,7 @@ TEST(Reference, LocalMineFrames) {
     for (auto file : {"events.bms", "events.bmson"}) {
         auto chart = bms::load(directory / file, 0, true);
         for (int assist : {0, 64}) {
-            play::Timeline t(chart, assist);
+            play::Timeline t(chart, play::Assist(assist));
             play::Stage stage;
             auto &s = stage.state;
             s.screen = play::Screen::Game;
@@ -507,16 +509,18 @@ TEST(Reference, EventOrdering) {
     ASSERT_EQ(chart.events.size(), 2u);
     EXPECT_EQ(chart.events[0].sound, 36 * 62 + 36);
     EXPECT_EQ(chart.events[1].damage, 10);
-    play::Timeline t(chart), constant(chart, 2);
+    play::Timeline t(chart), constant(chart, play::Assist::Constant);
     EXPECT_TRUE(t.variableSpeed);
     EXPECT_DOUBLE_EQ(t.distance(1000000), 0);
     EXPECT_DOUBLE_EQ(t.distance(2000000), 1);
     EXPECT_DOUBLE_EQ(constant.distance(2000000), 0);
     EXPECT_DOUBLE_EQ(t.musicalDistance(2000000), 1);
-    EXPECT_NO_THROW(play::arrange(chart, 5, 0));
-    EXPECT_NO_THROW(play::arrange(chart, 8, 0));
+    EXPECT_NO_THROW(play::arrange(chart, bms::Mode::Spiral, 0));
+    EXPECT_NO_THROW(play::arrange(chart, bms::Mode::RandomEx, 0));
     auto flat = bms::parse("#BPM 120\n#00019:01", 0, true);
-    EXPECT_FALSE(play::Timeline(flat, 66).assisted(0, 66));
+    EXPECT_FALSE(
+        play::Timeline(flat, play::Assist::Constant | play::Assist::RemoveMines)
+            .assisted(bms::Mode::Normal, play::Assist::Constant | play::Assist::RemoveMines));
     for (auto data : {"01000000", "00010000", "00000100"}) {
         EXPECT_THROW(bms::parse(std::string("#BPM 120\n#00059:0101\n#000D9:") + data, 0, true),
                      std::runtime_error);
@@ -536,7 +540,7 @@ TEST(Reference, EmptyKeyPrecedence) {
                                         {1400000, 0, 0.f},
                                         {1400000, 64, .5f},
                                         {1900000, 0, .5f}}) {
-        play::Timeline t(chart, assist);
+        play::Timeline t(chart, play::Assist(assist));
         play::Attempt a(t, song, bms::layout(bms::Mode::Normal, 0));
         std::array<float, 2> out{};
         a.engine.mix(out, 0);
@@ -579,7 +583,8 @@ TEST(Reference, ScrollLeadInAndRests) {
         auto chart = bms::parse("#BPM 120\n#00019:01\n#000SC:01\n#SCROLL01 " + std::to_string(rate),
                                 0, true);
         for (int assist : {0, 2}) {
-            EXPECT_DOUBLE_EQ(play::Timeline(chart, assist).distance(-500000), -.25 * rate);
+            EXPECT_DOUBLE_EQ(play::Timeline(chart, play::Assist(assist)).distance(-500000),
+                             -.25 * rate);
         }
     }
     EXPECT_NO_THROW(bms::parse("#BPM 120\n#00019:01\n#00037:00\n#000D7:0000\n#000SP:00", 0, true));
@@ -602,9 +607,9 @@ TEST(Reference, Layouts) {
             SCOPED_TRACE(row);
             auto chart = source.decode(branch, true);
             ASSERT_EQ(chart.choices.at(0), branch + 1);
-            auto mapping = play::arrange(chart, mode, seed, flags);
-            play::Timeline t(chart, flags);
-            EXPECT_EQ(t.assistLevel(mode, flags), assist);
+            auto mapping = play::arrange(chart, bms::Mode(mode), seed, play::Assist(flags));
+            play::Timeline t(chart, play::Assist(flags));
+            EXPECT_EQ(t.assistLevel(bms::Mode(mode), play::Assist(flags)), assist);
             std::array<int, 13> lanes;
             lanes.fill(-1);
             for (auto e : chart.events) {
@@ -651,15 +656,16 @@ TEST(Reference, RetryRoutes) {
                     std::mt19937 rng(lanes);
                     RetrySeeds seeds{uint32_t(rng() % 16777216), {}, false};
                     auto chart = src.decode(launch, true), placed = chart;
-                    auto map = arrange(placed, mode, seeds.placement, flags);
-                    Timeline t(placed, flags);
+                    auto map =
+                        arrange(placed, bms::Mode(mode), seeds.placement, play::Assist(flags));
+                    Timeline t(placed, play::Assist(flags));
                     Flow f;
                     f.begin(0);
                     f.timing = {100, 5000, 200};
-                    Snapshot s{Screen::Result, mode};
+                    Snapshot s{Screen::Result, bms::Mode(mode)};
                     s.held = 1;
                     s.loss = true;
-                    s.options.view = {.mode = mode, .assist = flags};
+                    s.options.view = {.mode = bms::Mode(mode), .assist = play::Assist(flags)};
                     f.closing = key == Start || key == Select;
                     f.edge(s, key, true, false, 101);
                     if (!f.closing) {
@@ -668,7 +674,8 @@ TEST(Reference, RetryRoutes) {
                     auto command = f.closing ? f.failureRetry() : f.advance(s, 302);
                     ASSERT_EQ(command,
                               (key == Key5 || key == Start) ? Command::Reroll : Command::Retry);
-                    restart(s, seeds, command, t.assisted(mode, flags), true, rng);
+                    restart(s, seeds, command, t.assisted(bms::Mode(mode), play::Assist(flags)),
+                            true, rng);
                     EXPECT_EQ(s.screen, Screen::Game);
                     EXPECT_FALSE(s.loss);
                     EXPECT_EQ(s.held, 0u);
@@ -676,12 +683,13 @@ TEST(Reference, RetryRoutes) {
                     ASSERT_EQ(seeds.reload, !reuse);
                     ASSERT_EQ(seeds.branch.has_value(), !reuse);
                     auto fresh = seeds.branch ? src.decode(*seeds.branch, true) : chart;
-                    auto nextMap = arrange(fresh, mode, seeds.placement, flags);
+                    auto nextMap =
+                        arrange(fresh, bms::Mode(mode), seeds.placement, play::Assist(flags));
                     if (reuse) {
                         EXPECT_EQ(placed, fresh);
                         EXPECT_EQ(map, nextMap);
                     }
-                    Timeline after(fresh, flags);
+                    Timeline after(fresh, play::Assist(flags));
                     for (auto pair : {std::pair{&t, map}, std::pair{&after, nextMap}}) {
                         audio::Song song;
                         auto &n = pair.first->notes.front();
@@ -709,7 +717,7 @@ TEST(Autoplay, ChargeAndScratch) {
     for (auto file : {"charge.bms", "charge.bmson", "cn.bms", "cn.bmson"}) {
         SCOPED_TRACE(file);
         auto chart = bms::load(directory / file, 0, true);
-        play::Timeline t(chart, 0, true);
+        play::Timeline t(chart, play::Assist::None, true);
         auto mapping = bms::layout(bms::Mode::Mirror, 0);
         audio::Song song;
         std::array<float, 2> clip{.5f, .5f};
@@ -761,7 +769,7 @@ TEST(Autoplay, TrailingMusicAndReset) {
     auto chart = bms::parse("#BPM 120\n#LNMODE 1\n#WAV01 head.wav\n#WAV02 "
                             "end.wav\n#00051:00010002\n#00156:00010002\n#00219:01\n#00401:01\n",
                             0, true);
-    play::Timeline t(chart, 0, true), manual(chart);
+    play::Timeline t(chart, play::Assist::None, true), manual(chart);
     EXPECT_EQ(t.finish, 13000000);
     EXPECT_EQ(manual.finish, 9000000);
     auto map = bms::layout(bms::Mode::Normal, 0);
@@ -791,7 +799,7 @@ TEST(Autoplay, TrailingMusicAndReset) {
 
 TEST(Autoplay, SpeedAndCancel) {
     auto chart = bms::load(directory / "taps.bms", 0, true);
-    play::Timeline t(chart, 0, true);
+    play::Timeline t(chart, play::Assist::None, true);
     audio::Song song;
     play::Attempt a(t, song, bms::layout(bms::Mode::Normal, 0));
     std::array<float, 96> out{};
@@ -831,7 +839,7 @@ TEST(Autoplay, SpeedAndCancel) {
 TEST(Autoplay, BackgroundAndMine) {
     auto chart =
         bms::parse("#BPM 120\n#00019:01\n#001D1:01\n#00204:01\n#00307:02\n#00406:03\n", 0, true);
-    play::Timeline t(chart, 0, true);
+    play::Timeline t(chart, play::Assist::None, true);
     EXPECT_EQ(t.finish, 11000000);
     audio::Song song;
     play::Attempt a(t, song, bms::layout(bms::Mode::Normal, 0));
@@ -860,7 +868,7 @@ TEST(Autoplay, BackgroundAndMine) {
 
 TEST(Autoplay, PlayTimerTracksSongAcrossNegativeOrigins) {
     auto chart = bms::parse("#BPM 120\n#00019:01\n#004D1:ZZ", 0, true);
-    play::Timeline t(chart, 0, true);
+    play::Timeline t(chart, play::Assist::None, true);
     EXPECT_EQ(t.finish, 13000000);
     play::Snapshot s{play::Screen::Game};
     s.skin.autoplay = true;

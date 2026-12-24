@@ -264,7 +264,7 @@ TEST(Stage, LocalPlayback) {
         firstRival = rotation.front();
         EXPECT_EQ(firstRival->target, selection.rival->target);
         opponent = rotation.back();
-        rivals.update(selection, {.assist = 1});
+        rivals.update(selection, {.assist = play::Assist::WidenJudgment});
         EXPECT_FALSE(selection.rival);
         fs::remove_all(temp);
     }
@@ -280,7 +280,7 @@ TEST(Stage, LocalPlayback) {
     applyVolume(song, options.volume);
     auto mapping = bms::layout(bms::Mode::Random, 42);
     Attempt live(t, song, mapping);
-    live.view.mode = 2;
+    live.view.mode = bms::Mode::Random;
     std::array<float, 960> samples;
     size_t audible = 0;
     for (int64_t us = 0; us < t.finish; us += 10000) {
@@ -316,7 +316,8 @@ TEST(Stage, LocalPlayback) {
     history::Lines records{};
     ResultScores scores;
     if (digest) {
-        auto attempt = history::finish(id, 0, 2, mapping, false, live.result(), t.rules);
+        auto attempt =
+            history::finish(id, 0, bms::Mode::Random, mapping, false, live.result(), t.rules);
         char name[] = "/tmp/septone-XXXXXX";
         ASSERT_TRUE(mkdtemp(name));
         auto db = fs::path(name) / "history";
@@ -338,7 +339,8 @@ TEST(Stage, LocalPlayback) {
         EXPECT_FALSE(first.visible("best_miss"));
         play::Snapshot replay{Screen::Result};
         ScoreSaves saves(db);
-        auto second = history::finish(id, 0, 2, mapping, false, live.result(), t.rules);
+        auto second =
+            history::finish(id, 0, bms::Mode::Random, mapping, false, live.result(), t.rules);
         sqlite3 *lock;
         ASSERT_EQ(sqlite3_open(db.c_str(), &lock), SQLITE_OK);
         ASSERT_EQ(sqlite3_exec(lock, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr), SQLITE_OK);
@@ -368,7 +370,7 @@ TEST(Stage, LocalPlayback) {
             stage.state = live.view;
         }
         stage.state.options = options;
-        stage.state.mode = 2;
+        stage.state.mode = bms::Mode::Random;
         if (screen != Screen::Result) {
             // Check visible content after the incoming black fade at time zero.
             stage.decided.emplace(chart, false);
@@ -534,7 +536,7 @@ TEST(Stage, SceneAndResultTiming) {
     EXPECT_EQ(flow.advance(view, 5000001), Command::Leave);
     for (int mode : {0, 1, 2}) {
         for (int key : {Key1, Key5, Key7}) {
-            view = Snapshot{Screen::Result, mode};
+            view = Snapshot{Screen::Result, bms::Mode(mode)};
             flow.begin(0);
             flow.edge(view, key, true, false, 499999);
             EXPECT_EQ(flow.advance(view, 500000), Command::None);
@@ -817,7 +819,7 @@ TEST(Stage, NoManualTransitions) {
     };
     a.view.screen = Screen::Decide;
     press(SDL_SCANCODE_RIGHT);
-    EXPECT_EQ(a.view.mode, 0);
+    EXPECT_EQ(a.view.mode, bms::Mode::Normal);
     EXPECT_EQ(press(SDL_SCANCODE_RETURN), Command::None);
     a.view.screen = Screen::Game;
     EXPECT_EQ(press(SDL_SCANCODE_R), Command::None);
@@ -890,7 +892,7 @@ TEST(Stage, GaugeAndGraph) {
 TEST(Stage, CustomJudgeAndLegacy) {
     auto chart = bms::parse("#BPM 120\n#00059:0101", 0, true);
     settings::LaneView v;
-    v.assist = 9;
+    v.assist = play::Assist::WidenJudgment | play::Assist::Legacy;
     Timeline t(chart, v.assist);
     EXPECT_FALSE(t.notes.front().end);
     audio::Song song;
@@ -1007,22 +1009,22 @@ TEST(Stage, MenuActions) {
         EXPECT_EQ(navigation(Scratch, folder), Down);
         EXPECT_EQ(navigation(SecondScratch, folder), Up);
     }
-    LaneView v{.mode = 9, .gauge = 5, .shift = 4, .fix = 4};
+    LaneView v{.mode = bms::Mode::SRandomEx, .gauge = 5, .shift = 4, .fix = 4};
     bool bga = true;
     auto press = [&](unsigned panel, int lane) { optionEvent(v, bga, panelEvent(panel, lane)); };
     press(1, Key1);
-    EXPECT_EQ(v.mode, 0);
+    EXPECT_EQ(v.mode, bms::Mode::Normal);
     press(1, Key2);
-    EXPECT_EQ(v.mode, 9);
+    EXPECT_EQ(v.mode, bms::Mode::SRandomEx);
     press(1, Key3);
     EXPECT_EQ(v.gauge, 0);
     press(1, Key5);
     EXPECT_EQ(v.fix, 0);
     for (int i = 0; i < 7; ++i) {
         press(2, Key1 + i);
-        EXPECT_EQ(v.assist, 1 << i);
+        EXPECT_EQ(std::to_underlying(v.assist), 1 << i);
         optionEvent(v, bga, -301 - i);
-        EXPECT_EQ(v.assist, 0);
+        EXPECT_EQ(v.assist, play::Assist::None);
     }
     press(3, Key1);
     EXPECT_TRUE(v.autoBga);
@@ -1429,10 +1431,13 @@ TEST(Stage, AssistTiming) {
     for (int flags : {0, 1, 2, 8, 32, 64}) {
         for (int mode : {0, 5}) {
             for (int early : {-15000, 14999, 15000}) {
-                Timeline t(chart, flags);
+                Timeline t(chart, play::Assist(flags));
                 audio::Song song;
                 Attempt a(t, song, bms::layout(bms::Mode::Normal, 0),
-                          {.mode = mode, .assist = flags, .autoTiming = true, .gauge = 2});
+                          {.mode = bms::Mode(mode),
+                           .assist = play::Assist(flags),
+                           .autoTiming = true,
+                           .gauge = 2});
                 std::array<float, 2> out{};
                 a.engine.mix(out, 0);
                 a.input(6, true, 1000000 - early);
@@ -2037,24 +2042,26 @@ TEST(Stage, RivalSettlement) {
     auto mapping = bms::layout(bms::Mode::Normal, 0);
     history::Match frozen{"Pulse", 0};
     replay::Data replay;
-    Timeline autoplay(bms::parse("#BPM 120\n#00019:01\n", 0, true), 0, true);
+    Timeline autoplay(bms::parse("#BPM 120\n#00019:01\n", 0, true), play::Assist::None, true);
     auto excluded = [&](Attempt &&a) {
         a.view.rival = frozen;
         a.view.skin.play = 0;
-        auto record = history::finish("excluded", 0, 0, mapping, false, a.result(), timeline.rules);
+        auto record = history::finish("excluded", 0, bms::Mode::Normal, mapping, false, a.result(),
+                                      timeline.rules);
         a.settleMatch(writes, db, record, true);
         EXPECT_FALSE(writes.pending());
         EXPECT_TRUE(history::lastMatch(db, "excluded").empty());
     };
     excluded(Attempt(autoplay, song, mapping));
     excluded(Attempt(timeline, song, mapping, {}, &replay));
-    excluded(Attempt(timeline, song, mapping, {.assist = 1}));
+    excluded(Attempt(timeline, song, mapping, {.assist = play::Assist::WidenJudgment}));
     for (int gauge : {2, 5}) {
         Attempt a(timeline, song, mapping, {.gauge = gauge});
         a.view.rival = frozen;
         auto id = std::to_string(gauge);
         auto record = [&] {
-            return history::finish(id, 0, 0, mapping, false, a.result(), timeline.rules, gauge);
+            return history::finish(id, 0, bms::Mode::Normal, mapping, false, a.result(),
+                                   timeline.rules, gauge);
         };
         a.settleMatch(writes, db, record(), false);
         EXPECT_TRUE(history::lastMatch(db, id).empty());
@@ -2071,8 +2078,8 @@ TEST(Stage, RivalSettlement) {
         retry.tick(timeline.finish + 30000);
         ASSERT_EQ(retry.view.screen, Screen::Result);
         EXPECT_EQ(retry.result().stopped, gauge == 5);
-        auto result =
-            history::finish(id, 0, 0, mapping, false, retry.result(), timeline.rules, gauge);
+        auto result = history::finish(id, 0, bms::Mode::Normal, mapping, false, retry.result(),
+                                      timeline.rules, gauge);
         // Interleave another match to distinguish the stopped retry from the exit.
         auto other = record();
         writes.submit(db, other, {"Other", 1});
@@ -2119,7 +2126,8 @@ TEST(Stage, RivalRotation) {
             EXPECT_EQ(a.view.screen, Screen::Result);
             EXPECT_EQ(a.view.rival->name, "D");
         }
-        auto record = history::finish("a", 0, 0, mapping, false, a.result(), t.rules);
+        auto record =
+            history::finish("a", 0, bms::Mode::Normal, mapping, false, a.result(), t.rules);
         EXPECT_EQ(record.ex, 4);
         a.settleMatch(writes, finish ? db : fs::path(dir), record, finish);
         if (!finish) {

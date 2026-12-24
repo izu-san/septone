@@ -20,7 +20,7 @@ enum class Screen { Decide, Game, Result };
 
 struct Snapshot {
     Screen screen = Screen::Decide;
-    int mode = 0;
+    bms::Mode mode{};
     settings::Options options;
     int64_t now = -1;
     // Freeze the clock relationship even when audio stops during close.

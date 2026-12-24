@@ -54,7 +54,7 @@ int Timeline::durationAt(int64_t visualUs, float speed, double cover) const {
     return int(std::round(std::min(ms, double(std::numeric_limits<int>::max()))));
 }
 
-Timeline::Timeline(const bms::Chart &chart, int assist, bool automatic)
+Timeline::Timeline(const bms::Chart &chart, Assist assist, bool automatic)
     : rules(chart.rules), autoplay(automatic), images(chart.images) {
     if (!rules.supported()) {
         throw UnsupportedRules("Unsupported " + rules.label() +
@@ -167,7 +167,7 @@ Timeline::Timeline(const bms::Chart &chart, int assist, bool automatic)
     for (auto &e : chart.events) {
         if (e.damage) {
             hasMines = true;
-            if (assist & 64) {
+            if (enabled(assist, Assist::RemoveMines)) {
                 continue;
             }
 
@@ -181,7 +181,7 @@ Timeline::Timeline(const bms::Chart &chart, int assist, bool automatic)
         assignments.at(n.lane)[n.start] = Sound::Head;
     }
 
-    if (assist & 8) {
+    if (enabled(assist, Assist::Legacy)) {
         for (auto &n : notes) {
             n.end.reset();
             n.type = bms::Hold::LN;
@@ -192,7 +192,7 @@ Timeline::Timeline(const bms::Chart &chart, int assist, bool automatic)
         judgments += 1 + (n.type != bms::Hold::LN);
     }
 
-    if ((assist & 2) && !scroll.empty()) {
+    if (enabled(assist, Assist::Constant) && !scroll.empty()) {
         double bpm = segment(0).running;
         scroll = {{0, bpm, 0, bpm}};
         base.fill(bpm);
@@ -263,13 +263,14 @@ Timeline::Timeline(const bms::Chart &chart, int assist, bool automatic)
     finish += 5000000;
 }
 
-int Timeline::assistLevel(int mode, int flags) const {
-    if ((flags & 1) || ((flags & 8) && hasHolds)) {
+int Timeline::assistLevel(bms::Mode mode, Assist flags) const {
+    if (enabled(flags, Assist::WidenJudgment) || (enabled(flags, Assist::Legacy) && hasHolds)) {
         return 2;
     }
 
-    return mode >= 5 || ((flags & 64) && hasMines) || ((flags & 2) && variableSpeed) ||
-           ((flags & 32) && variableBpm);
+    return mode >= bms::Mode::Spiral || (enabled(flags, Assist::RemoveMines) && hasMines) ||
+           (enabled(flags, Assist::Constant) && variableSpeed) ||
+           (enabled(flags, Assist::BpmGuide) && variableBpm);
 }
 
 Frame Timeline::at(int64_t now, std::optional<int64_t> miss) const {
@@ -308,36 +309,17 @@ RetrySeeds retrySeeds(uint32_t placement, bool reroll, bool assisted, bool branc
     return next;
 }
 
-bms::Mapping arrange(bms::Chart &chart, int mode, uint32_t seed, int flags) {
-    if (mode < 0 || mode > 9) {
+bms::Mapping arrange(bms::Chart &chart, bms::Mode mode, uint32_t seed, Assist flags) {
+    if (!bms::valid(mode)) {
         throw UnsupportedRules("Invalid layout");
     }
 
-    if (mode <= 2) {
-        return bms::layout(bms::Mode(mode), seed);
+    if (bms::hasLaneMapping(mode)) {
+        return bms::layout(mode, seed);
     }
 
-    bms::LaneRandom random(seed);
-    auto mapping = bms::layout(bms::Mode::Normal, 0);
-    if (mode == 3) {
-        int step = random.pick(2) ? 1 : 6;
-        int from = random.pick(6) + (step == 1);
-        for (int i = 0; i < 7; ++i) {
-            mapping[(from + i * step) % 7] = i;
-        }
-
-        return mapping;
-    }
-
-    if (mode == 8) {
-        int count = 8;
-        auto available = mapping;
-        for (int i = 0; i < count; ++i) {
-            int index = random.pick(count - i);
-            mapping[available[index]] = i;
-            std::move(available.begin() + index + 1, available.begin() + count - i,
-                      available.begin() + index);
-        }
+    if (mode == bms::Mode::RandomEx) {
+        const auto mapping = bms::layout(mode, seed);
 
         for (auto &n : chart.notes) {
             n.lane = mapping.at(n.lane);
@@ -357,6 +339,8 @@ bms::Mapping arrange(bms::Chart &chart, int mode, uint32_t seed, int flags) {
         std::vector<int> tails;
     };
 
+    bms::LaneRandom random(seed);
+    const auto mapping = bms::layout(bms::Mode::Normal, 0);
     Timeline t(chart, flags);
     std::map<int64_t, Row> rows;
     for (size_t i = 0; i < t.notes.size(); ++i) {
@@ -369,12 +353,14 @@ bms::Mapping arrange(bms::Chart &chart, int mode, uint32_t seed, int flags) {
 
     for (size_t i = 0; i < chart.events.size(); ++i) {
         auto &e = chart.events[i];
-        if (!e.damage || !(flags & 64)) {
+        if (!e.damage || !enabled(flags, Assist::RemoveMines)) {
             rows[e.time].events.push_back(i);
         }
     }
-    int count = mode >= 7 ? 8 : 7;
-    int step = mode == 5 ? random.pick(6) + 1 : 0, rotation = 0;
+    const int count = mode >= bms::Mode::AllScratch ? 8 : 7;
+    const int repeatDelayMs =
+        mode == bms::Mode::HRandom || mode == bms::Mode::AllScratch ? 125 : 40;
+    int step = mode == bms::Mode::Spiral ? random.pick(6) + 1 : 0, rotation = 0;
     auto dest = mapping;
     std::vector<int> sources(mapping.begin(), mapping.begin() + count), free = sources;
     std::array<int64_t, 8> last;
@@ -390,7 +376,7 @@ bms::Mapping arrange(bms::Chart &chart, int mode, uint32_t seed, int flags) {
             hits.at(t.notes[i].lane) = true;
         }
 
-        if (mode == 5) {
+        if (mode == bms::Mode::Spiral) {
             if (sources.size() == 7) {
                 rotation = (rotation + step) % 7;
             }
@@ -401,8 +387,7 @@ bms::Mapping arrange(bms::Chart &chart, int mode, uint32_t seed, int flags) {
         } else {
             std::vector<int> ready, recent;
             for (int lane : free) {
-                (ms - last[lane] > (mode == 6 || mode == 7 ? 125 : 40) ? ready : recent)
-                    .push_back(lane);
+                (ms - last[lane] > repeatDelayMs ? ready : recent).push_back(lane);
             }
 
             auto draw = [&](std::vector<int> &pool) {
@@ -416,7 +401,8 @@ bms::Mapping arrange(bms::Chart &chart, int mode, uint32_t seed, int flags) {
                     continue;
                 }
 
-                if (mode == 7 && ms - last[7] > 40 && std::ranges::find(free, 7) != free.end()) {
+                if (mode == bms::Mode::AllScratch && ms - last[7] > 40 &&
+                    std::ranges::find(free, 7) != free.end()) {
                     dest[lane] = 7;
                     std::erase(ready, 7);
                     std::erase(recent, 7);

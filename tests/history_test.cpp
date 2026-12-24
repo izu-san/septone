@@ -31,8 +31,8 @@ struct History : testing::Test {
         for (int i = 0; i < bp; i++) {
             result.trace.push_back({.grade = scoring::Grade(3 + i % 3), .ex = ex});
         }
-        return finish("chart", 42, 0, bms::layout(bms::Mode::Normal, 0), false, result,
-                      bms::ChartRules{.rank = 100, .total = 300});
+        return finish("chart", 42, bms::Mode::Normal, bms::layout(bms::Mode::Normal, 0), false,
+                      result, bms::ChartRules{.rank = 100, .total = 300});
     }
 };
 
@@ -161,7 +161,8 @@ TEST_F(History, ExactConditions) {
         if (total == 1000000.) {
             EXPECT_EQ(rules.label(), "Rank 75%   TOTAL 1e+06");
         }
-        auto row = finish("x", 1, 0, bms::layout(bms::Mode::Normal, 0), false, {}, rules);
+        auto row =
+            finish("x", 1, bms::Mode::Normal, bms::layout(bms::Mode::Normal, 0), false, {}, rules);
         EXPECT_FALSE(save(path, row).previous);
         auto latest = read(path, "x");
         EXPECT_EQ(latest.previous, row);
@@ -218,7 +219,7 @@ TEST_F(History, LatestCompletedConditions) {
 
 TEST_F(History, GaugeAndAssistPartitions) {
     auto record = [](int gauge, int shift, bool assist, int bottom = 0) {
-        return finish("chart", 42, 2, bms::layout(bms::Mode::Random, 42), false, {},
+        return finish("chart", 42, bms::Mode::Random, bms::layout(bms::Mode::Random, 42), false, {},
                       bms::ChartRules{.rank = 100, .total = 300}, gauge, shift, assist, 0, bottom);
     };
     for (int shift : {3, 4}) {
@@ -260,9 +261,9 @@ TEST_F(History, SelectionRecords) {
     for (int mode = 0; mode < 10; ++mode) {
         auto r = make(20 + mode, mode, scoring::Lamp::Normal);
         r.chart = identity("abc", row.digest);
-        r.mode = mode;
+        r.mode = bms::Mode(mode);
         save(path, r);
-        ASSERT_EQ(read(path, r.chart).ex->mode, mode);
+        ASSERT_EQ(read(path, r.chart).ex->mode, bms::Mode(mode));
     }
 
     MenuRecords records;
@@ -303,8 +304,8 @@ TEST_F(History, SelectionTimingAndIndependentCombo) {
     result.trace = {{.offset = 0, .grade = scoring::Grade::PG, .combo = 1, .ex = 2},
                     {.offset = 12, .grade = scoring::Grade::Great, .combo = 2, .ex = 3},
                     {.time = 4000008, .offset = -8, .grade = scoring::Grade::Bad, .ex = 3}};
-    auto r = finish("chart", 42, 0, bms::layout(bms::Mode::Normal, 0), false, result,
-                    bms::ChartRules{.rank = 100, .total = 300});
+    auto r = finish("chart", 42, bms::Mode::Normal, bms::layout(bms::Mode::Normal, 0), false,
+                    result, bms::ChartRules{.rank = 100, .total = 300});
     save(path, r);
     save(path, r);
     auto best = read(path, "chart");
@@ -377,8 +378,8 @@ TEST_F(History, StoppedRunCannotImproveBPWithUnjudgedHeads) {
     scoring::Result stopped{
         .trace = {{.grade = scoring::Grade::Empty}, {.grade = scoring::Grade::Miss}},
         .stopped = true};
-    auto record = finish("chart", 42, 0, bms::layout(bms::Mode::Normal, 0), false, stopped,
-                         bms::ChartRules{.rank = 100, .total = 300}, 2, 0, false, 8);
+    auto record = finish("chart", 42, bms::Mode::Normal, bms::layout(bms::Mode::Normal, 0), false,
+                         stopped, bms::ChartRules{.rank = 100, .total = 300}, 2, 0, false, 8);
     EXPECT_EQ(record.bp, 9);
     EXPECT_EQ(record.counts[4], 8);
     EXPECT_EQ(stopped.trace.size(), 2u);
@@ -395,8 +396,8 @@ TEST_F(History, StoppedSummaryHasSeparateEventCountsAndRecordBP) {
         .trace = {{.grade = scoring::Grade::Empty}, {.grade = scoring::Grade::Miss}},
         .stopped = true};
     auto makeStopped = [&]() {
-        return finish("chart", 42, 0, bms::layout(bms::Mode::Normal, 0), false, stopped,
-                      bms::ChartRules{.rank = 100, .total = 300}, 3, 0, false, 8);
+        return finish("chart", 42, bms::Mode::Normal, bms::layout(bms::Mode::Normal, 0), false,
+                      stopped, bms::ChartRules{.rank = 100, .total = 300}, 3, 0, false, 8);
     };
     play::Snapshot s{play::Screen::Result};
     play::ScoreSaves saves(path);
@@ -421,7 +422,8 @@ TEST_F(History, ChargeConditions) {
     for (bool cn : {true, false}) {
         for (bool hcn : {true, false}) {
             bms::ChartRules rules{.rank = 100, .total = 300, .cn = cn, .hcn = hcn};
-            auto record = finish("same", 0, 0, bms::layout(bms::Mode::Normal, 0), false, {}, rules);
+            auto record = finish("same", 0, bms::Mode::Normal, bms::layout(bms::Mode::Normal, 0),
+                                 false, {}, rules);
             EXPECT_FALSE(save(path, record).previous);
             EXPECT_TRUE(read(path, "same").heading().contains(conditions(rules)));
         }
@@ -432,7 +434,7 @@ TEST_F(History, OutcomeRestart) {
     auto chart = bms::load(std::filesystem::path(REFERENCE_DIR) / "taps.bms", 0, true);
     play::Timeline timeline(chart);
     auto mapping = bms::layout(bms::Mode::Normal, 0);
-    auto playTaps = [&](int assist, int early) {
+    auto playTaps = [&](play::Assist assist, int early) {
         audio::Song song;
         play::Attempt attempt(timeline, song, mapping, {.assist = assist, .gauge = 4, .shift = 1});
         std::array<float, 2> samples{};
@@ -443,13 +445,14 @@ TEST_F(History, OutcomeRestart) {
             }
         }
         attempt.tick(timeline.finish + 30000);
-        return finish("chart", 0, 0, mapping, false, attempt.result(), timeline.rules, 4, 1,
-                      timeline.assisted(0, assist), timeline.judgments);
+        return finish("chart", 0, bms::Mode::Normal, mapping, false, attempt.result(),
+                      timeline.rules, 4, 1, timeline.assisted(bms::Mode::Normal, assist),
+                      timeline.judgments);
     };
-    auto perfect = playTaps(0, 0);
-    auto worse = playTaps(0, 50000);
-    auto widened = playTaps(1, 50000);
-    auto failed = playTaps(0, -1);
+    auto perfect = playTaps(play::Assist::None, 0);
+    auto worse = playTaps(play::Assist::None, 50000);
+    auto widened = playTaps(play::Assist::WidenJudgment, 50000);
+    auto failed = playTaps(play::Assist::None, -1);
     EXPECT_EQ(perfect.rules, "g41-normal-ln-r125-t104");
     EXPECT_EQ(widened.rules, "assist-" + perfect.rules);
     EXPECT_EQ(perfect.ex, 16);
@@ -471,25 +474,26 @@ TEST_F(History, OutcomeRestart) {
     hazard.input(6, true, 1160000);
     hazard.tick(1180000);
     ASSERT_TRUE(hazard.result().stopped);
-    auto stopped = finish("chord", 0, 0, mapping, false, hazard.result(), holds.rules, 5, 0, false,
-                          holds.judgments);
+    auto stopped = finish("chord", 0, bms::Mode::Normal, mapping, false, hazard.result(),
+                          holds.rules, 5, 0, false, holds.judgments);
     EXPECT_EQ(stopped.counts[3], 2);
     EXPECT_EQ(stopped.counts[4], 4);
     EXPECT_EQ(stopped.bp, 6);
     EXPECT_EQ(stopped.lamp, scoring::Lamp::Failed);
 
     // #70: two effective assists on this LN chart share one rules key.
-    auto assistedHold = [&](int mask) {
+    auto assistedHold = [&](play::Assist mask) {
         play::Timeline modified(chords, mask);
         play::Attempt attempt(modified, song, mapping, {.assist = mask});
         attempt.engine.mix(samples, 0);
         attempt.input(1, true, 1000000);
         attempt.tick(modified.finish + 30000);
-        return finish("hold", 0, 0, mapping, false, attempt.result(), modified.rules, 2, 0,
-                      modified.assisted(0, mask), modified.judgments);
+        return finish("hold", 0, bms::Mode::Normal, mapping, false, attempt.result(),
+                      modified.rules, 2, 0, modified.assisted(bms::Mode::Normal, mask),
+                      modified.judgments);
     };
-    auto legacy = assistedHold(8);
-    auto wide = assistedHold(1);
+    auto legacy = assistedHold(play::Assist::Legacy);
+    auto wide = assistedHold(play::Assist::WidenJudgment);
     EXPECT_TRUE(legacy.rules.starts_with("assist-"));
     EXPECT_EQ(legacy.rules, wide.rules);
 
@@ -516,7 +520,7 @@ TEST_F(History, OutcomeRestart) {
     EXPECT_EQ(assisted.ex, widened);
     EXPECT_EQ(read(path, "chart", true).lamp, perfect);
     EXPECT_EQ(read(path, "chart", true).previous, perfect);
-    EXPECT_EQ(playTaps(1, -1).lamp, scoring::Lamp::Failed);
+    EXPECT_EQ(playTaps(play::Assist::WidenJudgment, -1).lamp, scoring::Lamp::Failed);
     auto prior = save(path, failed);
     EXPECT_EQ(prior.previous, perfect);
     EXPECT_EQ(prior.plays, 2);

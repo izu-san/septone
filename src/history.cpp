@@ -172,7 +172,7 @@ struct Statement {
                  text(2),
                  number(3),
                  uint32_t(number(4)),
-                 int(number(5)),
+                 bms::Mode(number(5)),
                  text(6),
                  bool(number(7)),
                  int(number(8)),
@@ -200,8 +200,9 @@ struct Statement {
 
         if (number(4) < 0 || number(4) > UINT32_MAX || number(7) < 0 || number(7) > 1 ||
             number(8) != 2 * r.counts[0] + r.counts[1] || number(8) > 2000000 ||
-            r.bp != r.counts[3] + r.counts[4] + r.counts[5] || number(5) < 0 || number(5) > 9 ||
-            number(10) < 0 || number(10) > 9 || lanes != "01234567" || r.mapping.back() != '7') {
+            r.bp != r.counts[3] + r.counts[4] + r.counts[5] || number(5) < 0 ||
+            number(5) >= bms::modeCount || number(10) < 0 || number(10) > 9 ||
+            lanes != "01234567" || r.mapping.back() != '7') {
             throw std::runtime_error("Invalid record");
         }
 
@@ -401,7 +402,7 @@ Summary save(const fs::path &path, const Record &r) {
     insert.bind(2, r.chart);
     insert.bind(3, r.utc);
     insert.bind(4, r.seed);
-    insert.bind(5, r.mode);
+    insert.bind(5, std::to_underlying(r.mode));
     insert.bind(6, r.mapping);
     insert.bind(7, r.loss);
     insert.bind(8, r.ex);
@@ -466,7 +467,7 @@ std::string identity(std::string_view bytes, const std::string &expected) {
     return sha;
 }
 
-Record finish(std::string chart, uint32_t seed, int mode, bms::Mapping mapping, bool loss,
+Record finish(std::string chart, uint32_t seed, bms::Mode mode, bms::Mapping mapping, bool loss,
               const scoring::Result &result, const bms::ChartRules &rules, int gauge, int shift,
               bool assisted, size_t heads, int bottom) {
     std::random_device rng;
@@ -539,9 +540,9 @@ Lines Summary::lines() const {
         static constexpr const char *names[] = {"Normal",   "Mirror",   "Random",   "R-Random",
                                                 "S-Random", "Spiral",   "H-Random", "All-Scr",
                                                 "Random+",  "S-Random+"};
-        auto name = r.mode >= 0 && r.mode < 10 ? names[r.mode] : "Unknown";
-        return std::format("  {} UTC  {} {}  seed {}{}", date, name, r.mode < 4 ? lanes : "",
-                           r.seed, r.loss ? " LOSS" : "");
+        auto name = bms::valid(r.mode) ? names[std::to_underlying(r.mode)] : "Unknown";
+        return std::format("  {} UTC  {} {}  seed {}{}", date, name,
+                           bms::hasLaneMapping(r.mode) ? lanes : "", r.seed, r.loss ? " LOSS" : "");
     };
     return {std::format("Previous   EX {}  BP {}  {}", previous->ex, previous->bp,
                         lamps[int(previous->lamp)]) +

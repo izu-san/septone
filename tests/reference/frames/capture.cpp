@@ -120,7 +120,8 @@ void selection(const fs::path &root, SDL_Point size, const Json &frames) {
         auto nav = f.value("nav", "");
         using Nav = Selection::Navigation;
         skin.sample({.us = f.at("ms").get<int64_t>() * 1000, .retained = f.contains("returning")},
-                    f.value("panel", 0), {.mode = 2, .offset = f.value("offset", 0)}, true,
+                    f.value("panel", 0),
+                    {.mode = bms::Mode::Random, .offset = f.value("offset", 0)}, true,
                     f.value("step", 0),
                     nav == "open"   ? Nav::Open
                     : nav == "back" ? Nav::Back
@@ -165,10 +166,10 @@ void selection(const fs::path &root, SDL_Point size, const Json &frames) {
 
 void stageCapture(const fs::path &root, SDL_Point size, const Json &frames, play::Screen screen) {
     auto chart = bms::load(fs::path(REFERENCE_DIR) / "taps.bms", 0, true);
-    auto mapping = play::arrange(chart, 2, frames.front().value("seed", 42));
+    auto mapping = play::arrange(chart, bms::Mode::Random, frames.front().value("seed", 42));
     play::Timeline timeline(chart);
     audio::Song silence;
-    play::Attempt attempt(timeline, silence, mapping, {.mode = 2, .gauge = 2});
+    play::Attempt attempt(timeline, silence, mapping, {.mode = bms::Mode::Random, .gauge = 2});
     std::array<float, 2> output{};
     attempt.engine.mix(output, 0);
     {
@@ -197,7 +198,7 @@ void stageCapture(const fs::path &root, SDL_Point size, const Json &frames, play
     auto &s = stage.state;
     stage.decided.emplace(chart, false);
     s.screen = screen;
-    s.mode = s.options.view.mode = 2;
+    s.mode = s.options.view.mode = bms::Mode::Random;
     s.options.view.gauge = 2;
     if (screen == play::Screen::Result) {
         s.levels = attempt.view.levels;

@@ -18,6 +18,8 @@ struct Replay : testing::Test {
 TEST_F(Replay, Slots) {
     replay::Data data;
     data.utc = 1700000000;
+    data.view.mode = bms::Mode::RandomEx;
+    data.view.assist = play::Assist::Legacy | play::Assist::RemoveMines;
     data.events.push_back({300, 2, true, 1, false, false});
     EXPECT_THROW(replay::load(root, id, 0), std::exception);
     replay::save(root, id, 1, data);
@@ -30,8 +32,18 @@ TEST_F(Replay, Slots) {
     bad.events.push_back({299, 2, false, 1, false, false});
     EXPECT_THROW(replay::save(root, id, 1, bad), std::exception);
     bad = data;
-    bad.view.mode = 10;
+    bad.view.mode = bms::Mode(10);
     EXPECT_THROW(replay::save(root, id, 1, bad), std::exception);
+    bad = data;
+    bad.view.assist = play::Assist(128);
+    EXPECT_THROW(replay::save(root, id, 1, bad), std::exception);
+    EXPECT_EQ(replay::load(root, id, 1).view, data.view);
+    std::ifstream stored(replay::path(root, id, 1));
+    std::string line;
+    for (int i = 0; i < 3; ++i) {
+        ASSERT_TRUE(std::getline(stored, line));
+    }
+    EXPECT_TRUE(line.starts_with("8 500 200 100 1 0 72 "));
     EXPECT_EQ(replay::load(root, id, 1).events, data.events);
     std::ofstream(replay::path(root, id, 1)) << "broken";
     EXPECT_THROW(replay::load(root, id, 1), std::exception);
@@ -44,11 +56,11 @@ TEST_F(Replay, Restart) {
     data.utc = 1700000000;
     data.placement = 123;
     data.branch = 44;
-    data.view.mode = 2;
+    data.view.mode = bms::Mode::Random;
     data.view.bottom = 2;
     data.view.shift = 3;
     auto chart = source.decode(data.branch, true);
-    auto mapping = play::arrange(chart, 2, data.placement);
+    auto mapping = play::arrange(chart, bms::Mode::Random, data.placement);
     play::Timeline timeline(chart);
     audio::Song song;
     play::Attempt manual(timeline, song, mapping, data.view);
@@ -124,7 +136,7 @@ TEST_F(Replay, IntegrityAndFormat) {
 TEST_F(Replay, DecideAndResult) {
     using namespace settings;
     using namespace play;
-    LaneView saved{.mode = 2, .duration = 345, .gauge = 3};
+    LaneView saved{.mode = bms::Mode::Random, .duration = 345, .gauge = 3};
     Snapshot s;
     Flow f;
     for (int key : {Key4, Key6}) {
@@ -135,7 +147,7 @@ TEST_F(Replay, DecideAndResult) {
     s.options.view = {};
     f.edge(s, Key3, true, false, 1);
     EXPECT_EQ(f.replayOptions(s.options.view, saved), ReplayMode::Fresh);
-    EXPECT_EQ(s.options.view.mode, 2);
+    EXPECT_EQ(s.options.view.mode, bms::Mode::Random);
     EXPECT_NE(s.options.view.duration, 345);
     for (int key : {Key2, Key5}) {
         f.edge(s, key, true, false, 2);

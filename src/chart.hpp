@@ -1,4 +1,5 @@
 #pragma once
+#include "play_options.hpp"
 #include "chart_rules.hpp"
 #include <array>
 #include <cstdint>
@@ -104,7 +105,6 @@ struct Chart {
     bool operator==(const Chart &) const = default;
 };
 
-enum class Mode { Normal, Mirror, Random };
 // Destination indexed by source. Lane 7 is scratch.
 using Mapping = std::array<int, 8>;
 Chart parse(std::string_view text, uint32_t branchSeed, bool playback = false,

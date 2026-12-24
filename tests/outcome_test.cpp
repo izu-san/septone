@@ -169,7 +169,7 @@ void buttons(std::istream &in) {
         auto chart = bms::load(root / (custom ? "widened.bms" : "outcomes.bms"), 0, true);
         play::Timeline timeline(chart);
         play::Attempt attempt(timeline, silence, bms::layout(bms::Mode::Normal, 0),
-                              {.assist = custom, .gauge = gauge});
+                              {.assist = play::Assist(custom), .gauge = gauge});
         std::array<float, 2> output{};
         attempt.engine.mix(output, 0);
         std::vector<Edge> edges;

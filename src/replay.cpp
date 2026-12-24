@@ -43,10 +43,10 @@ std::string encode(const std::string &id, const Data &d) {
     std::ostringstream o;
     auto &v = d.view;
     o << "septone-replay " << id << ' ' << d.utc << ' ' << d.placement << ' ' << d.branch << '\n'
-      << v.mode << ' ' << v.duration << ' ' << v.cover << ' ' << v.lift << ' ' << v.sudden << ' '
-      << v.lifted << ' ' << v.assist << ' ' << v.offset << ' ' << v.autoTiming << ' ' << v.autoBga
-      << ' ' << v.gauge << ' ' << v.shift << ' ' << v.fix << ' ' << v.speed << ' ' << v.bottom
-      << '\n';
+      << std::to_underlying(v.mode) << ' ' << v.duration << ' ' << v.cover << ' ' << v.lift << ' '
+      << v.sudden << ' ' << v.lifted << ' ' << std::to_underlying(v.assist) << ' ' << v.offset
+      << ' ' << v.autoTiming << ' ' << v.autoBga << ' ' << v.gauge << ' ' << v.shift << ' ' << v.fix
+      << ' ' << v.speed << ' ' << v.bottom << '\n';
     for (auto n : d.counts) {
         o << n << ' ';
     }
@@ -108,9 +108,12 @@ Data load(const Path &root, const std::string &id, int slot) {
     check((in >> format >> chart) && format == "septone-replay" && chart == id);
     Data d;
     auto &v = d.view;
-    in >> d.utc >> d.placement >> d.branch >> v.mode >> v.duration >> v.cover >> v.lift >>
-        v.sudden >> v.lifted >> v.assist >> v.offset >> v.autoTiming >> v.autoBga >> v.gauge >>
-        v.shift >> v.fix >> v.speed >> v.bottom;
+    int mode{}, assist{};
+    in >> d.utc >> d.placement >> d.branch >> mode >> v.duration >> v.cover >> v.lift >> v.sudden >>
+        v.lifted >> assist >> v.offset >> v.autoTiming >> v.autoBga >> v.gauge >> v.shift >>
+        v.fix >> v.speed >> v.bottom;
+    v.mode = bms::Mode(mode);
+    v.assist = play::Assist(assist);
     for (auto &n : d.counts) {
         in >> n;
     }

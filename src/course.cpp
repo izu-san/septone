@@ -65,7 +65,8 @@ settings::LaneView Plan::apply(settings::LaneView view) const {
     view.mode = mode;
     // The hard slot carries the active survival value in the six-channel trace.
     view.gauge = 3;
-    view.shift = view.assist = 0;
+    view.shift = 0;
+    view.assist = play::Assist::None;
     if (!rules[1].empty()) {
         view.speed = 100;
         view.fix = view.cover = view.lift = 0;
@@ -83,16 +84,16 @@ history::Lines Plan::summary() const {
         }
     }
 
-    return {std::format("{} songs   Layout: {}", songs.size(), layouts[mode]),
+    return {std::format("{} songs   Layout: {}", songs.size(), layouts[std::to_underlying(mode)]),
             std::format("Gauge: {}   Profile: {}", gauges[gauge - 6],
                         rules[3].empty() ? "7K" : rules[3]),
             constraints, "Confirm again to start the course."};
 }
 
-Result check(const std::string &payload, int mode, int gauge, std::stop_token stop) {
+Result check(const std::string &payload, bms::Mode mode, int gauge, std::stop_token stop) {
     using Json = nlohmann::json;
     const auto invalid = std::unexpected(std::string("Invalid course data. Refresh tables."));
-    if (payload.size() > 600000 || mode < 0 || mode > 9 || gauge < 0 || gauge > 5) {
+    if (payload.size() > 600000 || !bms::valid(mode) || gauge < 0 || gauge > 5) {
         return invalid;
     }
 
@@ -130,9 +131,9 @@ Result check(const std::string &payload, int mode, int gauge, std::stop_token st
     }
 
     const auto &layout = plan.rules[0];
-    plan.mode = (layout == "grade" || (layout == "grade_mirror" && mode != 1) ||
-                 (layout == "grade_random" && mode > 5))
-                    ? 0
+    plan.mode = (layout == "grade" || (layout == "grade_mirror" && mode != bms::Mode::Mirror) ||
+                 (layout == "grade_random" && mode > bms::Mode::Spiral))
+                    ? bms::Mode::Normal
                     : mode;
     plan.gauge = gauge <= 2 ? 6 : gauge == 3 ? 7 : 8;
 
@@ -330,8 +331,9 @@ bool Run::save(const std::filesystem::path &path) {
     }
 
     try {
-        Json data = {{"utc", utc},        {"version", version},  {"rules", plan.rules},
-                     {"mode", plan.mode}, {"gauge", plan.gauge}, {"outcome", outcome}};
+        Json data = {{"utc", utc},          {"version", version},
+                     {"rules", plan.rules}, {"mode", std::to_underlying(plan.mode)},
+                     {"gauge", plan.gauge}, {"outcome", outcome}};
         for (auto &song : plan.songs) {
             data["slots"].push_back(song.digest);
         }

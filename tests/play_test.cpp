@@ -79,11 +79,11 @@ TEST(Play, TempoAndStop) {
 TEST(Play, PlacementModes) {
     auto chart =
         bms::parse("#BPM 120\n#00051:0101\n#00019:01010101\n#00016:01010101\n#00111:0101", 0, true);
-    EXPECT_EQ(play::arrange(chart, 2, 5489), bms::layout(bms::Mode::Random, 5489));
+    EXPECT_EQ(play::arrange(chart, bms::Mode::Random, 5489), bms::layout(bms::Mode::Random, 5489));
     for (int mode = 0; mode < 10; ++mode) {
         auto a = chart, b = chart;
-        auto m = play::arrange(a, mode, 10);
-        EXPECT_EQ(m, play::arrange(b, mode, 10));
+        auto m = play::arrange(a, bms::Mode(mode), 10);
+        EXPECT_EQ(m, play::arrange(b, bms::Mode(mode), 10));
         EXPECT_EQ(a, b);
         play::Timeline t(a);
         std::array<int64_t, 8> until;
@@ -101,19 +101,20 @@ TEST(Play, PlacementModes) {
 TEST(Play, AssistedPlacement) {
     play::Timeline plain(bms::parse("#BPM 120\n#00019:01", 0, true));
     for (int mode = 0; mode < 10; ++mode) {
-        EXPECT_EQ(plain.assisted(mode, 0), mode >= 5);
+        EXPECT_EQ(plain.assisted(bms::Mode(mode), play::Assist::None), mode >= 5);
     }
-    EXPECT_FALSE(plain.assisted(2, 2 | 8));
-    EXPECT_TRUE(plain.assisted(2, 1));
-    play::Timeline holds(bms::parse("#BPM 120\n#00059:0101", 0, true), 8);
-    EXPECT_TRUE(holds.assisted(2, 8));
-    play::Timeline stop(bms::parse("#BPM 120\n#STOP01 96\n#00009:0001\n#00019:01", 0, true), 2);
-    EXPECT_TRUE(stop.assisted(2, 2));
+    EXPECT_FALSE(plain.assisted(bms::Mode::Random, play::Assist::Constant | play::Assist::Legacy));
+    EXPECT_TRUE(plain.assisted(bms::Mode::Random, play::Assist::WidenJudgment));
+    play::Timeline holds(bms::parse("#BPM 120\n#00059:0101", 0, true), play::Assist::Legacy);
+    EXPECT_TRUE(holds.assisted(bms::Mode::Random, play::Assist::Legacy));
+    play::Timeline stop(bms::parse("#BPM 120\n#STOP01 96\n#00009:0001\n#00019:01", 0, true),
+                        play::Assist::Constant);
+    EXPECT_TRUE(stop.assisted(bms::Mode::Random, play::Assist::Constant));
 }
 
 TEST(Play, HeaderReplacedAtZero) {
-    play::Timeline t(bms::parse("#BPM 120\n#00003:F0\n#00019:01", 0, true), 2);
-    EXPECT_FALSE(t.assisted(2, 2));
+    play::Timeline t(bms::parse("#BPM 120\n#00003:F0\n#00019:01", 0, true), play::Assist::Constant);
+    EXPECT_FALSE(t.assisted(bms::Mode::Random, play::Assist::Constant));
 }
 
 TEST(Play, RetrySeeds) {
@@ -135,10 +136,15 @@ TEST(Play, RetrySeeds) {
 }
 
 TEST(Play, EffectiveAssist) {
-    play::Timeline speed(bms::parse("#BPM 120\n#00003:00F0\n#00019:01", 0, true), 34);
-    EXPECT_EQ(speed.assistLevel(0, 32), 1);
-    EXPECT_EQ(speed.assistLevel(0, 4 | 16), 0);
-    EXPECT_EQ(speed.assistLevel(5, 33), 2);
+    play::Timeline speed(bms::parse("#BPM 120\n#00003:00F0\n#00019:01", 0, true),
+                         play::Assist::Constant | play::Assist::BpmGuide);
+    EXPECT_EQ(speed.assistLevel(bms::Mode::Normal, play::Assist::BpmGuide), 1);
+    EXPECT_EQ(speed.assistLevel(bms::Mode::Normal,
+                                play::Assist::JudgmentGuide | play::Assist::ShowProcessed),
+              0);
+    EXPECT_EQ(
+        speed.assistLevel(bms::Mode::Spiral, play::Assist::WidenJudgment | play::Assist::BpmGuide),
+        2);
     std::mt19937 rng(42), expected(42);
     auto seed = expected() % 16777216;
     auto again = play::retrySeeds(seed, true, false, true, rng);
@@ -236,6 +242,35 @@ TEST(Play, MainTempoTreeGrowth) {
         order.add(bpm);
         if (expected.contains(i + 1)) {
             EXPECT_DOUBLE_EQ(order.first(counts, 2), expected.at(i + 1));
+        }
+    }
+}
+
+TEST(Play, SeededLaneSequences) {
+    const auto source = bms::parse("#BPM 120\n#00051:0101\n#00019:01010101\n#00016:01010101\n"
+                                   "#00111:0101\n#00132:01",
+                                   0, true);
+    // Source order, followed by the hidden event. Includes a hold and scratch.
+    constexpr std::string_view expected[][10] = {
+        {"067676767001", "607070707665", "527272727556", "217171717223", "547374707504",
+         "107070717344", "547374707504", "754144273772", "745454545772", "521720616573"},
+        {"067676767001", "607070707665", "357575757330", "327272727334", "147370737046",
+         "327272757253", "147370737046", "714311371774", "213131313226", "560763032445"},
+        {"067676767001", "607070707665", "647474747662", "347474747332", "437572717520",
+         "437373707526", "437572717520", "743461572773", "514141414550", "162722327041"}};
+    constexpr uint32_t seeds[]{0, 42, UINT32_MAX};
+    for (size_t i = 0; i < std::size(seeds); ++i) {
+        for (int mode = 0; mode < 10; ++mode) {
+            auto chart = source;
+            const auto mapping = play::arrange(chart, bms::Mode(mode), seeds[i]);
+            std::string lanes;
+            for (const auto &note : chart.notes) {
+                lanes += '0' + mapping.at(note.lane);
+            }
+            for (const auto &event : chart.events) {
+                lanes += '0' + mapping.at(event.lane);
+            }
+            EXPECT_EQ(lanes, expected[i][mode]) << seeds[i] << " mode " << mode;
         }
     }
 }

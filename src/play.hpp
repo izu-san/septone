@@ -40,9 +40,9 @@ struct Timeline {
     bool hasMines = false;
     bool hasHolds = false, variableSpeed = false;
     bool variableBpm = false;
-    int assistLevel(int mode, int flags) const;
+    int assistLevel(bms::Mode mode, Assist flags) const;
 
-    bool assisted(int mode, int flags) const {
+    bool assisted(bms::Mode mode, Assist flags) const {
         return assistLevel(mode, flags) != 0;
     }
 
@@ -66,7 +66,7 @@ struct Timeline {
     static float fixedSpeed(const settings::LaneView &, double bpm);
     float hispeed(const settings::LaneView &) const;
     int durationAt(int64_t visualUs, float speed, double cover) const;
-    explicit Timeline(const bms::Chart &, int assist = 0, bool autoplay = false);
+    explicit Timeline(const bms::Chart &, Assist assist = Assist::None, bool autoplay = false);
     Frame at(int64_t now, std::optional<int64_t> miss) const;
 };
 
@@ -77,5 +77,5 @@ struct RetrySeeds {
 };
 
 RetrySeeds retrySeeds(uint32_t, bool reroll, bool assisted, bool branches, std::mt19937 &);
-bms::Mapping arrange(bms::Chart &, int mode, uint32_t seed, int flags = 0);
+bms::Mapping arrange(bms::Chart &, bms::Mode mode, uint32_t seed, Assist flags = Assist::None);
 } // namespace play

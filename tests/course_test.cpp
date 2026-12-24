@@ -78,14 +78,14 @@ return {type=5,w=100,h=100,songlist={center=0,liston={row},listoff={row}},
     menu.open();
     ASSERT_EQ(menu.confirmedCourse(), data);
     EXPECT_FALSE(menu.confirmed());
-    EXPECT_FALSE(course::check("{\"version\":1," + data.substr(1), 1, 3));
-    auto plan = course::check(menu.confirmedCourse(), 1, 3);
+    EXPECT_FALSE(course::check("{\"version\":1," + data.substr(1), bms::Mode::Mirror, 3));
+    auto plan = course::check(menu.confirmedCourse(), bms::Mode::Mirror, 3);
     ASSERT_TRUE(plan) << plan.error();
     ASSERT_EQ(plan->songs.size(), 3);
     EXPECT_EQ(plan->songs[0].path, root / "a.bms");
     EXPECT_EQ(plan->songs[1].path, root / "b.bme");
     EXPECT_EQ(plan->songs[2], plan->songs[0]);
-    EXPECT_EQ(plan->mode, 1);
+    EXPECT_EQ(plan->mode, bms::Mode::Mirror);
     EXPECT_EQ(plan->gauge, 7);
     EXPECT_EQ(plan->rules[3], "gauge_lr2");
     EXPECT_EQ(plan->rules[4], "ln");
@@ -97,16 +97,18 @@ return {type=5,w=100,h=100,songlist={center=0,liston={row},listoff={row}},
 TEST_F(CourseTest, RejectsWholeCourse) {
     auto a = slot("a.bms"), b = slot("b.bms", "#BPM 120\n#00111:01\n");
     auto missing = "[\"" + std::string(32, 'a') + "\",\"-\"]";
-    EXPECT_EQ(course::check(payload(a + "," + a + "," + missing), 0, 2).error(),
+    EXPECT_EQ(course::check(payload(a + "," + a + "," + missing), bms::Mode::Normal, 2).error(),
               "Song 3: missing. Rescan tables.");
-    EXPECT_EQ(course::check(payload(a + "," + b), 0, 2).error(), "Song 2: requires seven-key SP.");
+    EXPECT_EQ(course::check(payload(a + "," + b), bms::Mode::Normal, 2).error(),
+              "Song 2: requires seven-key SP.");
     std::ofstream(root / "a.bms") << "changed";
-    EXPECT_EQ(course::check(payload(a + "," + missing), 0, 2).error(),
+    EXPECT_EQ(course::check(payload(a + "," + missing), bms::Mode::Normal, 2).error(),
               "Song 1: changed. Rescan tables.");
     fs::remove(root / "a.bms");
-    EXPECT_EQ(course::check(payload(a), 0, 2).error(), "Song 1: missing. Rescan tables.");
-    EXPECT_FALSE(course::check(payload(""), 0, 0));
-    EXPECT_FALSE(course::check(payload(a, "\"other\""), 0, 0));
+    EXPECT_EQ(course::check(payload(a), bms::Mode::Normal, 2).error(),
+              "Song 1: missing. Rescan tables.");
+    EXPECT_FALSE(course::check(payload(""), bms::Mode::Normal, 0));
+    EXPECT_FALSE(course::check(payload(a, "\"other\""), bms::Mode::Normal, 0));
 }
 
 TEST_F(CourseTest, RejectsReplacedLinkAndUnsupportedModes) {
@@ -114,32 +116,35 @@ TEST_F(CourseTest, RejectsReplacedLinkAndUnsupportedModes) {
     auto link = slot("link.bms");
     fs::remove(root / "link.bms");
     fs::create_symlink(root / "original.bms", root / "link.bms");
-    EXPECT_FALSE(course::check(payload(link), 0, 0));
+    EXPECT_FALSE(course::check(payload(link), bms::Mode::Normal, 0));
     auto dp = slot("dp.bms", "#BPM 120\n#00118:01\n#00121:01\n");
     auto pms = slot("chart.pms");
     auto bmson = slot("chart.bmson", R"({"version":"1.0.0","info":{"mode_hint":"beat-14k"}})");
     for (const auto &bad : {dp, pms, bmson}) {
-        auto check = course::check(payload(original + "," + bad), 0, 0);
+        auto check = course::check(payload(original + "," + bad), bms::Mode::Normal, 0);
         ASSERT_FALSE(check);
         EXPECT_EQ(check.error(), "Song 2: requires seven-key SP.");
     }
     std::stop_source stop;
     stop.request_stop();
-    EXPECT_FALSE(course::check(payload(original), 0, 0, stop.get_token()));
+    EXPECT_FALSE(course::check(payload(original), bms::Mode::Normal, 0, stop.get_token()));
 }
 
 TEST_F(CourseTest, ReferenceConstraints) {
     auto a = slot("a.bms");
     for (int mode = 0; mode <= 9; mode++) {
-        EXPECT_EQ(course::check(payload(a, "\"grade\",\"grade_random\""), mode, 0)->mode, 0);
-        EXPECT_EQ(course::check(payload(a), mode, 0)->mode, mode == 1 ? 1 : 0);
-        EXPECT_EQ(course::check(payload(a, "\"grade_random\""), mode, 0)->mode,
-                  mode <= 5 ? mode : 0);
+        EXPECT_EQ(course::check(payload(a, "\"grade\",\"grade_random\""), bms::Mode(mode), 0)->mode,
+                  bms::Mode::Normal);
+        EXPECT_EQ(course::check(payload(a), bms::Mode(mode), 0)->mode,
+                  mode == 1 ? bms::Mode::Mirror : bms::Mode::Normal);
+        EXPECT_EQ(course::check(payload(a, "\"grade_random\""), bms::Mode(mode), 0)->mode,
+                  mode <= 5 ? bms::Mode(mode) : bms::Mode::Normal);
     }
     for (auto profile : {"gauge_lr2", "gauge_5k", "gauge_7k", "gauge_9k", "gauge_24k"}) {
         for (int g = 0; g < 6; g++) {
             auto plan = course::check(
-                payload(a, std::format("\"{}\",\"no_speed\",\"no_good\",\"cn\"", profile)), 2, g);
+                payload(a, std::format("\"{}\",\"no_speed\",\"no_good\",\"cn\"", profile)),
+                bms::Mode::Random, g);
             ASSERT_TRUE(plan);
             EXPECT_EQ(plan->gauge, g < 3 ? 6 : g == 3 ? 7 : 8);
             EXPECT_EQ(plan->rules[3], profile);
@@ -170,7 +175,7 @@ TEST_F(CourseTest, LatestConfirmationReplacesPendingResult) {
 
 TEST_F(CourseTest, RunAndRetry) {
     auto song = slot("first.bms");
-    auto plan = course::check(payload(song + "," + song), 0, 0);
+    auto plan = course::check(payload(song + "," + song), bms::Mode::Normal, 0);
     ASSERT_TRUE(plan);
     course::Run run(*plan, "version");
     history::Record rec{};
@@ -214,7 +219,7 @@ TEST_F(CourseTest, LocalCourse) {
     menu.open();
     menu.open();
     ASSERT_EQ(menu.courseVersion(), history::sha256(data));
-    auto plan = course::check(menu.confirmedCourse(), 0, 0);
+    auto plan = course::check(menu.confirmedCourse(), bms::Mode::Normal, 0);
     ASSERT_TRUE(plan) << plan.error();
     Selection result(fs::path(skins) / "WMII_FHD/result/courseResult.luaskin", {}, {100, 5});
     result.sample({.us = 2000000, .counts = {50, 0, 0, 0, 5, 0}});
@@ -223,7 +228,7 @@ TEST_F(CourseTest, LocalCourse) {
 
 TEST_F(CourseTest, RestartAndIsolation) {
     auto song = slot("stage.bms");
-    auto plan = course::check(payload(song + "," + song), 0, 0);
+    auto plan = course::check(payload(song + "," + song), bms::Mode::Normal, 0);
     ASSERT_TRUE(plan);
     auto db = root / "courses.sqlite3", regular = root / "history.sqlite3";
     history::Record rec{};
@@ -256,25 +261,26 @@ TEST_F(CourseTest, UndefinedHoldOnly) {
 }
 
 TEST_F(CourseTest, LocalOptions) {
-    auto plan = course::check(payload(slot("chart.bms"), "\"grade\",\"no_speed\""), 1, 4);
+    auto plan =
+        course::check(payload(slot("chart.bms"), "\"grade\",\"no_speed\""), bms::Mode::Mirror, 4);
     ASSERT_TRUE(plan);
     settings::LaneView original;
-    original.mode = 1;
-    original.assist = 5;
+    original.mode = bms::Mode::Mirror;
+    original.assist = play::Assist::WidenJudgment | play::Assist::JudgmentGuide;
     original.shift = 2;
     auto effective = plan->apply(original);
-    EXPECT_EQ(effective.mode, 0);
+    EXPECT_EQ(effective.mode, bms::Mode::Normal);
     EXPECT_EQ(effective.fix, 0);
     EXPECT_EQ(effective.speed, 100);
     EXPECT_FALSE(effective.sudden);
-    EXPECT_EQ(effective.assist, 0);
+    EXPECT_EQ(effective.assist, play::Assist::None);
     EXPECT_EQ(effective.shift, 0);
-    EXPECT_EQ(original.mode, 1);
+    EXPECT_EQ(original.mode, bms::Mode::Mirror);
 }
 
 TEST_F(CourseTest, ClosingErrorPreservesSettledStage) {
     auto slot1 = slot("chart.bms");
-    auto plan = course::check(payload(slot1 + "," + slot1), 0, 0);
+    auto plan = course::check(payload(slot1 + "," + slot1), bms::Mode::Normal, 0);
     ASSERT_TRUE(plan);
     history::Record record{};
     course::Run run(*plan, "v1");
@@ -307,7 +313,7 @@ TEST_F(CourseTest, SoundNamesCannotSelectFailureReasons) {
         SCOPED_TRACE(name);
         std::ofstream(root / name) << "undecodable";
         auto song = slot("song.bms", std::format("#BPM 120\n#WAV01 {}\n#00118:01\n", name));
-        auto plan = course::check(payload(song), 0, 0);
+        auto plan = course::check(payload(song), bms::Mode::Normal, 0);
         ASSERT_TRUE(plan);
         course::Run run(*plan, "version");
         try {
@@ -333,7 +339,7 @@ TEST_F(CourseTest, SoundNamesCannotSelectFailureReasons) {
 
 TEST_F(CourseTest, TypedCausesIgnoreDiagnosticText) {
     using failure::Kind;
-    auto plan = course::check(payload(slot("song.bms")), 0, 0);
+    auto plan = course::check(payload(slot("song.bms")), bms::Mode::Normal, 0);
     ASSERT_TRUE(plan);
     constexpr auto generic = "Check chart, skin and audio. See log for details.";
     constexpr auto preparation = "Chart or stage preparation failed";
@@ -382,7 +388,7 @@ TEST_F(CourseTest, UnreadableChartIsNotMissing) {
         GTEST_SKIP() << "Process can read files without permission bits";
     }
 
-    auto result = course::check(payload(song), 0, 0);
+    auto result = course::check(payload(song), bms::Mode::Normal, 0);
     ASSERT_FALSE(result);
     EXPECT_EQ(result.error(), "Song 1: unreadable or unsupported chart.");
 }
