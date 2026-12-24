@@ -1,4 +1,5 @@
 #include "window.hpp"
+#include "course.hpp"
 #include "device.hpp"
 #include "menu.hpp"
 #include "menu_records.hpp"
@@ -13,10 +14,55 @@
 #include <algorithm>
 #include <cstdio>
 #include <format>
+#include <future>
 #include <memory>
 #include <optional>
 
 namespace {
+// The menu owns one isolated check. Navigation invalidates the result and
+// requests cancellation between charts. The future joins on destruction.
+class CourseEntry {
+  std::future<course::Result> pending;
+  std::stop_source cancel;
+
+public:
+  history::Lines lines{};
+  ~CourseEntry() { clear(); }
+  void clear() {
+    cancel.request_stop();
+    lines = {};
+  }
+  void poll() {
+    if (!pending.valid() ||
+        pending.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+      return;
+    try {
+      auto result = pending.get();
+      if (!cancel.stop_requested())
+        lines = result ? result->summary() : history::Lines{result.error()};
+    } catch (const std::exception &) {
+      if (!cancel.stop_requested())
+        lines = {"Cannot check course."};
+    }
+  }
+  void start(const std::string &data, const settings::LaneView &view) {
+    poll();
+    if (pending.valid()) {
+      if (cancel.stop_requested())
+        lines = {"Previous check stopping. Confirm again."};
+      return;
+    }
+    cancel = std::stop_source{};
+    lines = {"Checking all songs..."};
+    try {
+      pending = std::async(std::launch::async, course::check, data, view.mode,
+                           view.gauge, cancel.get_token());
+    } catch (const std::exception &) {
+      lines = {"Cannot start course check."};
+    }
+  }
+};
+
 int fail(const char *operation) {
   std::fprintf(stderr, "%s: %s\n", operation, SDL_GetError());
   return 1;
@@ -85,7 +131,9 @@ int run_window(Selection *skin, const char *root,
     }
   };
   selectionMusic();
+  CourseEntry grade;
   auto move = [&](int step) {
+    grade.clear();
     sounds.play(audio::Scratch);
     skin->move(step);
   };
@@ -111,6 +159,7 @@ int run_window(Selection *skin, const char *root,
     skin->panel(panel(), v, editor.active.visible);
   };
   auto option = [&](int id, int step = 1) {
+    grade.clear();
     auto v = editor.active.view;
     bool visible = editor.active.visible;
     optionEvent(v, visible, id, step);
@@ -185,11 +234,17 @@ int run_window(Selection *skin, const char *root,
     bool inactive = monitorAudio();
     history::Lines lines{};
     std::string heading;
-    if (editor.open())
+    grade.poll();
+    if (editor.open()) {
+      grade.clear();
       return preview->settingsScreen(editor);
+    }
     if (panel())
       return preview->present(*skin);
-    if (!problem.empty()) {
+    if (!grade.lines.front().empty()) {
+      heading = "Grade course";
+      lines = grade.lines;
+    } else if (!problem.empty()) {
       heading = "Unable to play";
       lines = {problem};
     }
@@ -487,6 +542,10 @@ int run_window(Selection *skin, const char *root,
         skin->open();
         if (skin->folderDepth() > before)
           sounds.play(audio::FolderOpen);
+        if (!skin->confirmedCourse().empty())
+          grade.start(skin->confirmedCourse(), editor.active.view);
+        else
+          grade.clear();
         if (root && skin->confirmed()) {
           problem = "Chart unavailable or changed. Rescan tables.";
           try {
@@ -544,6 +603,7 @@ int run_window(Selection *skin, const char *root,
         repeat = {};
         if (skin->folderDepth())
           sounds.play(audio::FolderClose);
+        grade.clear();
         skin->back();
       } else
         break;

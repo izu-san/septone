@@ -10,7 +10,7 @@ Open a difficulty table and choose the next song based on the previous result. P
 
 **Confirmed play conditions** — Seven keys plus scratch on the 1P side only. Judgments, gauges, and LN handling follow upstream beatoraja. Double play, other key counts, switching to LR2-style or DX rules, and migration of old databases are out of scope.
 
-The [roadmap](../README.md#development-roadmap) sets the implementation order. Match beatoraja for local seven-key play first. Verify sustained daily play and complete grade courses before introducing personal bot rivals. Rival fields below describe the later M8 extension.
+The [roadmap](../README.md#development-roadmap) sets the implementation order. Match beatoraja for local seven-key play first. Complete [grade courses](specs/course-entry.md) before introducing personal bot rivals. Verify sustained daily play on hardware after both features are complete. Rival fields below describe the later M8 extension.
 
 | Feature | Initial capabilities | Lower priority |
 |---|---|---|

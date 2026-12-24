@@ -288,7 +288,7 @@ Selection::~Selection() = default;
 void Selection::move(int step) { update(step, "move"); }
 void Selection::open() {
   update(0, "open");
-  if (selectedChart)
+  if (selectedChart || !selectedCourse.empty())
     save();
 }
 
@@ -608,8 +608,8 @@ void Selection::update(int step, const char *action, int panel, float x,
     series("releases", f.releases);
     for (int i = 3; i <= 7; ++i)
       lua_pushvalue(L, i);
-    lua_call(L, 6, 20);
-    return 20;
+    lua_call(L, 6, 21);
+    return 21;
   });
   lua_pushvalue(L, 1);
   lua_pushlightuserdata(L, this);
@@ -618,7 +618,7 @@ void Selection::update(int step, const char *action, int panel, float x,
   lua_pushnumber(L, x);
   lua_pushnumber(L, y);
   lua_pushinteger(L, right ? -1 : 1);
-  script->check(lua_pcall(L, 7, 20, 0));
+  script->check(lua_pcall(L, 7, 21, 0));
   neighbors.clear();
   if (lua_istable(L, 19)) {
     auto length = lua_rawlen(L, 19);
@@ -654,6 +654,7 @@ void Selection::update(int step, const char *action, int panel, float x,
     displayed = catalog[ordinal - 1].details;
   else
     displayed = record.details;
+  selectedCourse = lua_type(L, 22) == LUA_TSTRING ? lua_tostring(L, 22) : "";
   selectedChart.reset();
   if (!lua_isnil(L, 6))
     selectedChart.emplace(lua_tostring(L, 6), lua_tostring(L, 7));

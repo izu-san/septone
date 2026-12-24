@@ -1,0 +1,131 @@
+#include "course.hpp"
+#include "play.hpp"
+#include <charconv>
+#include <format>
+#include <nlohmann/json.hpp>
+
+namespace course {
+namespace {
+constexpr std::string_view layouts[]{
+    "Normal", "Mirror",   "Random",      "Rotate",    "S-Random",
+    "Spiral", "H-Random", "All Scratch", "Random EX", "S-Random EX"};
+constexpr std::string_view gauges[]{"Class", "EX Class", "EX Hard Class"};
+
+int category(std::string_view name) {
+  if (name == "grade" || name == "grade_mirror" || name == "grade_random")
+    return 0;
+  if (name == "no_speed")
+    return 1;
+  if (name == "no_good" || name == "no_great")
+    return 2;
+  if (name == "gauge_lr2" || name == "gauge_5k" || name == "gauge_7k" ||
+      name == "gauge_9k" || name == "gauge_24k")
+    return 3;
+  if (name == "ln" || name == "cn" || name == "hcn")
+    return 4;
+  return -1;
+}
+
+std::filesystem::path pathFromHex(const std::string &hex) {
+  if (hex.size() > 8190 || hex.size() % 2 ||
+      hex.find_first_not_of("0123456789abcdef") != std::string::npos)
+    return {};
+  std::string path;
+  for (size_t i = 0; i < hex.size(); i += 2) {
+    unsigned char byte{};
+    auto first = hex.data() + i;
+    auto result = std::from_chars(first, first + 2, byte, 16);
+    if (result.ec != std::errc{} || result.ptr != first + 2 || !byte)
+      return {};
+    path.push_back(static_cast<char>(byte));
+  }
+  return path.starts_with('/') ? path : "";
+}
+} // namespace
+
+history::Lines Plan::summary() const {
+  std::string constraints;
+  for (const auto &rule : rules)
+    if (!rule.empty())
+      constraints += rule + " ";
+  return {std::format("{} songs   Layout: {}", songs.size(), layouts[mode]),
+          std::format("Gauge: {}   Profile: {}", gauges[gauge - 6],
+                      rules[3].empty() ? "7K" : rules[3]),
+          constraints, "Entry checked. Course play is not available yet."};
+}
+
+Result check(const std::string &payload, int mode, int gauge,
+             std::stop_token stop) {
+  using Json = nlohmann::json;
+  const auto invalid =
+      std::unexpected(std::string("Invalid course data. Refresh tables."));
+  if (payload.size() > 600000 || mode < 0 || mode > 9 || gauge < 0 || gauge > 5)
+    return invalid;
+  auto data = Json::parse(
+      payload,
+      [](int depth, Json::parse_event_t, Json &) {
+        if (depth > 4)
+          throw std::runtime_error("Invalid course nesting.");
+        return true;
+      },
+      false);
+  if (!data.is_object() || data["version"] != 1 ||
+      !data["constraint"].is_array() || data["constraint"].size() > 32 ||
+      !data["songs"].is_array() || data["songs"].empty() ||
+      data["songs"].size() > 64)
+    return invalid;
+  Plan plan;
+  for (const auto &rule : data["constraint"]) {
+    if (!rule.is_string())
+      return invalid;
+    const auto &name = rule.get_ref<const std::string &>();
+    int index = category(name);
+    if (index < 0)
+      return std::unexpected(std::string("Unsupported course constraint."));
+    if (plan.rules[index].empty())
+      plan.rules[index] = name;
+  }
+  const auto &layout = plan.rules[0];
+  plan.mode = (layout == "grade" || (layout == "grade_mirror" && mode != 1) ||
+               (layout == "grade_random" && mode > 5))
+                  ? 0
+                  : mode;
+  plan.gauge = gauge <= 2 ? 6 : gauge == 3 ? 7 : 8;
+
+  for (const auto &slot : data["songs"]) {
+    if (stop.stop_requested())
+      return std::unexpected(std::string("Course check cancelled."));
+    if (!slot.is_array() || slot.size() != 2 || !slot[0].is_string() ||
+        !slot[1].is_string())
+      return invalid;
+    auto digest = slot[0].get<std::string>();
+    if ((digest.size() != 32 && digest.size() != 64) ||
+        digest.find_first_not_of("0123456789abcdef") != std::string::npos)
+      return invalid;
+    auto prefix = std::format("Song {}: ", plan.songs.size() + 1);
+    auto path = pathFromHex(slot[1].get_ref<const std::string &>());
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(
+            std::filesystem::symlink_status(path, ec)))
+      return std::unexpected(prefix + "missing. Rescan tables.");
+    try {
+      auto source = bms::source(path);
+      try {
+        history::identity(source.bytes, digest);
+      } catch (const std::runtime_error &) {
+        return std::unexpected(prefix + "changed. Rescan tables.");
+      }
+      play::Timeline timeline(source.decode(0, true));
+    } catch (const std::exception &e) {
+      std::string_view reason = e.what();
+      if (reason.contains("seven-key") || reason.contains("mode_hint") ||
+          reason.contains("second player") ||
+          reason.contains("chart extension"))
+        return std::unexpected(prefix + "requires seven-key SP.");
+      return std::unexpected(prefix + "unreadable or unsupported chart.");
+    }
+    plan.songs.push_back({path, digest});
+  }
+  return plan;
+}
+} // namespace course

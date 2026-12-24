@@ -1,4 +1,5 @@
 import hashlib
+import json
 from pathlib import Path
 import sys
 import tempfile
@@ -10,6 +11,37 @@ import tables
 
 
 class Tables(unittest.TestCase):
+    def test_course_snapshot(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "one.bms"
+            path.write_bytes(b"song")
+            digest = hashlib.md5(path.read_bytes()).hexdigest()
+            row = dict(level=1, title="One", md5=digest)
+            grade = dict(name="Grade", constraint=["grade_mirror", "gauge_lr2"],
+                         md5=[digest, digest, "f"*32])
+            other = dict(name="Other", sha256=["a"*64])
+            url = {"A": "https://example.org/header"}
+            with patch.object(tables, "fetch", side_effect=[
+                    dict(data_url="data", course=[[grade], [other]]), [row]]):
+                self.assertTrue(tables.prepare(root, url, root))
+            snapshot = (root / "tables.tsv").read_text()
+            lines = snapshot.splitlines()
+            self.assertEqual(len(lines), 3)
+            self.assertEqual(lines[1].split("\t")[1:3], ["Courses", "Grade"])
+            payload = json.loads(lines[1].split("course:")[1])
+            self.assertEqual(payload["songs"], [[digest, bytes(path).hex()]]*2 +
+                             [["f"*32, "-"]])
+            self.assertEqual(payload["constraint"], grade["constraint"])
+            self.assertTrue(tables.prepare(root, url, root, offline=True))
+            self.assertEqual(snapshot, (root / "tables.tsv").read_text())
+            self.assertEqual(tables.courses([grade]), [grade])
+            padded = dict(grade, constraint=grade["constraint"] + [""])
+            self.assertEqual(tables.courses([padded]), [grade])
+            for bad in [[], ["bad"], [digest, None]]:
+                with self.assertRaises(ValueError):
+                    tables.courses([dict(grade, md5=bad)])
+
     def test_refresh_and_scan(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
