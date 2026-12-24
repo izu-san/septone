@@ -9,6 +9,7 @@ For deterministic logic, write a test first. Run it and check that it fails for 
 | Score history | Temporary database, duplicate save retries, failure recovery and reload |
 | Input and audio | Simulated clock and queue tests plus device playback while rendering stalls, including overflow and retry |
 | Rendering and skins | Compare reference screens and exercise navigation, visibility, values and results with the real skin |
+| External image, font, video and skin loading | Require self-authored valid and malformed fixtures for each affected loader. Cover truncation, malformed fields, invalid or oversized dimensions, unsupported formats and out-of-range references. Explain inapplicable cases. Check bounded allocation and specific errors or documented fallback without partial output. Run malformed fixtures under ASan with UBSan. Real-skin checks remain separate. |
 
 Compare upstream behavior using self-authored fixtures. Do not copy or port upstream code without verifying license compatibility. Record the origin of reference cases, including upstream revisions and relevant file paths, and verify redistribution rights before committing third-party material. Use local assets read-only. Keep private assets out of commits and review submissions. For prototypes, capture a reproducible experiment and apply test-first development to extracted logic before production use. Measure latency or throughput for performance-sensitive changes under comparable conditions. Prioritize uncovered behaviors over a global coverage percentage.
 
