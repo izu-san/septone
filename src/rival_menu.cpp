@@ -1,5 +1,6 @@
 #include "rival_menu.hpp"
 #include "play.hpp"
+#include "storage.hpp"
 #include <algorithm>
 #include <charconv>
 #include <cmath>
@@ -12,6 +13,7 @@ namespace rivals {
 namespace fs = std::filesystem;
 
 namespace {
+constexpr size_t rosterLimit = 4096;
 constexpr std::string_view names[]{"Pulse", "Spin", "Hold", "Nova", "Beat", "Wave", "Echo", "Flux"};
 
 struct TableRow {
@@ -106,8 +108,9 @@ std::vector<Level> scan(const fs::path &tables, const ScanGate &gate) {
 Menu::Menu(fs::path db, fs::path t)
     : database(std::move(db)), file(database.parent_path() / "rivals.conf"), tables(std::move(t)) {
     try {
-        if (fs::exists(file)) {
-            std::ifstream input(file);
+        original = storage::snapshot(file, rosterLimit);
+        if (original) {
+            std::istringstream input(*original);
             Config c;
             input >> c.fallback;
             std::set<std::string> unique;
@@ -158,6 +161,21 @@ void Menu::start(bool save) {
     }
 }
 
+void Menu::saveRoster() {
+    auto data = std::format("{}\n", building.fallback);
+    for (const auto &b : building.bots) {
+        data += std::format("{} {} {} {}\n", b.name, b.base, b.scratch, b.ln);
+    }
+
+    fs::create_directories(file.parent_path());
+    storage::replace(file, data, [&] {
+        if (storage::snapshot(file, rosterLimit) != original) {
+            throw std::runtime_error("Rival profile changed");
+        }
+    });
+    original = std::move(data);
+}
+
 void Menu::poll() {
     if (!worker.valid() || worker.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
         return;
@@ -165,24 +183,18 @@ void Menu::poll() {
 
     try {
         row.reset();
-        auto ready = worker.get();
+        auto ready = std::make_shared<Generation>(worker.get());
         if (saving) {
-            fs::create_directories(file.parent_path());
-            auto tmp = file.string() + ".tmp";
-            std::ofstream out(tmp);
-            out << building.fallback << "\n";
-            for (auto &b : building.bots) {
-                out << b.name << " " << b.base << " " << b.scratch << " " << b.ln << "\n";
+            try {
+                saveRoster();
+            } catch (const std::exception &) {
+                warning = "rivals.conf not saved. Check file, note edits and restart.";
+                return;
             }
-            out.close();
-            if (!out) {
-                throw std::runtime_error("Cannot save rivals");
-            }
-
-            fs::rename(tmp, file);
         }
-        generation = std::make_shared<Generation>(std::move(ready));
-        active = building;
+
+        generation = std::move(ready);
+        active = std::move(building);
         warning = invalidFile ? "Invalid rivals.conf. Fix it and restart. Using defaults." : "";
     } catch (const std::exception &) {
         warning = "Refresh failed. F9 retry.";

@@ -141,6 +141,7 @@ const char *caption(int item);
 class Editor {
     std::filesystem::path file;
     std::optional<Options> draft;
+    std::optional<std::string> original;
     size_t section = 0, row = 0;
     bool capture = false;
     std::string message;

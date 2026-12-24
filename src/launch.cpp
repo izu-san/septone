@@ -3,6 +3,7 @@
 #include "score_saves.hpp"
 #include "selection.hpp"
 #include "window.hpp"
+#include "storage.hpp"
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <cstdio>
@@ -38,12 +39,8 @@ bool printable(const std::string &s) {
 }
 
 Paths defaults() {
-    fs::path base;
-    if (auto data = std::getenv("XDG_DATA_HOME"); data && fs::path(data).is_absolute()) {
-        base = data;
-    } else if (auto home = std::getenv("HOME"); home && fs::path(home).is_absolute()) {
-        base = fs::path(home) / ".local/share";
-    } else {
+    auto base = storage::dataHome();
+    if (base.empty()) {
         return {};
     }
 
@@ -119,23 +116,11 @@ void save(const fs::path &file, const Profile &original, const Paths &paths) {
         data += path + "\n";
     }
     fs::create_directories(file.parent_path());
-    auto temp = file.string() + ".XXXXXX";
-    int fd = mkstemp(temp.data());
-    if (fd < 0) {
-        throw std::runtime_error("Cannot create launch profile");
-    }
-
-    bool wrote = write(fd, data.data(), data.size()) == ssize_t(data.size()) && fsync(fd) == 0;
-    try {
-        if (close(fd) != 0 || !wrote || read(file) != original ||
-            (original && access(file.c_str(), W_OK) != 0) ||
-            rename(temp.c_str(), file.c_str()) != 0) {
-            throw std::runtime_error("Cannot commit launch profile");
+    storage::replace(file, data, [&] {
+        if (read(file) != original) {
+            throw std::runtime_error("Launch profile changed");
         }
-    } catch (...) {
-        unlink(temp.c_str());
-        throw;
-    }
+    });
 }
 
 std::string missing(const Paths &paths) {

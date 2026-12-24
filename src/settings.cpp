@@ -1,11 +1,9 @@
 #include "settings.hpp"
+#include "storage.hpp"
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
-#include <cstdlib>
-#include <fstream>
 #include <sstream>
-#include <unistd.h>
 
 namespace settings {
 namespace fs = std::filesystem;
@@ -110,28 +108,9 @@ std::string name(SDL_Scancode code) {
 
 constexpr std::string_view marker = "settings ";
 
-Options read(const fs::path &file) {
-    if (file.empty()) {
-        throw std::runtime_error("No configuration directory");
-    }
+constexpr size_t profileLimit = 2048;
 
-    auto status = fs::symlink_status(file);
-    if (status.type() == fs::file_type::not_found) {
-        return {};
-    }
-
-    if (!fs::is_regular_file(status)) {
-        throw std::runtime_error("Expected a regular profile");
-    }
-
-    std::ifstream input(file);
-    char bytes[2049];
-    input.read(bytes, sizeof bytes);
-    if (!input.eof() || input.bad()) {
-        throw std::runtime_error("Cannot read settings");
-    }
-
-    auto raw = std::string_view(bytes, input.gcount());
+Options parse(std::string_view raw) {
     if (!raw.starts_with(marker)) {
         throw std::runtime_error("Unknown settings format");
     }
@@ -364,28 +343,15 @@ int Options::lane(SDL_Scancode code) const {
 }
 
 fs::path profile() {
-    if (auto base = std::getenv("XDG_CONFIG_HOME"); base && fs::path(base).is_absolute()) {
-        return fs::path(base) / "septone/settings.conf";
-    }
-
-    if (auto home = std::getenv("HOME"); home && fs::path(home).is_absolute()) {
-        return fs::path(home) / ".config/septone/settings.conf";
-    }
-
-    return {};
+    auto base = storage::configHome();
+    return base.empty() ? fs::path{} : base / "septone/settings.conf";
 }
 
-void save(const fs::path &file, const Options &o) {
+static std::string encode(const Options &o) {
     if (auto error = o.error(); !error.empty()) {
         throw std::runtime_error(error);
     }
 
-    read(file);
-    if (fs::exists(file) && access(file.c_str(), W_OK) != 0) {
-        throw std::runtime_error("Read-only settings");
-    }
-
-    fs::create_directories(file.parent_path());
     std::string data(marker);
     for (auto k : o.keys) {
         data += std::to_string(k) + " ";
@@ -428,27 +394,39 @@ void save(const fs::path &file, const Options &o) {
         }
     }
     data += "\n";
-    if (data.size() > 2048) {
+    if (data.size() > profileLimit) {
         throw std::runtime_error("Settings too large");
     }
 
-    auto temp = file.string() + ".XXXXXX";
-    int fd = mkstemp(temp.data());
-    if (fd < 0) {
-        throw std::runtime_error("Cannot create settings");
-    }
+    return data;
+}
 
-    bool wrote = write(fd, data.data(), data.size()) == ssize_t(data.size()) && fsync(fd) == 0;
-    if (close(fd) != 0 || !wrote || rename(temp.c_str(), file.c_str()) != 0) {
-        unlink(temp.c_str());
-        throw std::runtime_error("Cannot commit settings");
+static void commit(const fs::path &file, const Options &o, storage::Snapshot &original) {
+    auto data = encode(o);
+    fs::create_directories(file.parent_path());
+    storage::replace(file, data, [&] {
+        if (storage::snapshot(file, profileLimit) != original) {
+            throw std::runtime_error("Settings changed");
+        }
+    });
+    original = std::move(data);
+}
+
+void save(const fs::path &file, const Options &o) {
+    auto original = storage::snapshot(file, profileLimit);
+    if (original) {
+        parse(*original);
     }
+    commit(file, o, original);
 }
 
 Editor::Editor(fs::path path) : file(std::move(path)) {
     try {
-        active = read(file);
-        firstRun = !fs::exists(file);
+        original = storage::snapshot(file, profileLimit);
+        firstRun = !original;
+        if (original) {
+            active = parse(*original);
+        }
     } catch (const std::exception &) {
         warning = "Defaults in use. Move settings.conf aside and restart to save.";
     }
@@ -517,7 +495,7 @@ bool Editor::apply(Edit edit) {
     }
 
     try {
-        save(file, candidate);
+        commit(file, candidate, original);
         deadline = 0;
         retryAudio |=
             active.sink != candidate.sink || active.bufferFrames != candidate.bufferFrames;
@@ -530,7 +508,7 @@ bool Editor::apply(Edit edit) {
         return true;
     } catch (const std::exception &) {
         revert();
-        message = "Save failed. F10 retries. Esc drops unsaved edits.";
+        message = "Save failed. F10 retries. If settings.conf changed, restart.";
         return false;
     }
 }
@@ -792,11 +770,11 @@ void Editor::remember(LaneView view, bool bga) {
     }
 
     try {
-        save(file, active);
+        commit(file, active, original);
         message.clear();
         firstRun = false;
     } catch (const std::exception &) {
-        message = "Could not save play options.";
+        message = "Could not save play options. If settings.conf changed, restart.";
     }
 }
 
