@@ -199,15 +199,6 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
                                : std::nullopt});
     skin.rival = start.rival;
     skin.target = start.target;
-    std::string rivalLabel;
-    if (skin.rival && initial != Screen::Decide) {
-      const auto &m = *skin.rival;
-      rivalLabel = initial == Screen::Result
-                       ? m.report(start.scores.ex)
-                       : std::format("{}   Target {} EX", m.name, m.target);
-      if (start.matchPending)
-        rivalLabel += "   Match not saved";
-    }
     timing = skin.timing;
     std::map<std::string, skin::Sheet> sheets;
     std::unique_ptr<skin::Gpu> gpu;
@@ -605,10 +596,17 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
         target.draw(sheet, e);
       }
       cairo_surface_mark_dirty(canvas.buffer.get());
-      if (!rivalLabel.empty()) {
-        int width = initial == Screen::Game ? 490 : 940;
-        canvas.box(1920 - width, 68, width, 48, prism::panel);
-        canvas.label(1936 - width, 102, 28, rivalLabel, prism::text);
+      if (initial == Screen::Result && s.rival) {
+        // A stopped run can have a positive gap even though it was abandoned.
+        if (s.rival->early) {
+          canvas.box(870, 150, 180, 48, prism::panel);
+          canvas.label(886, 184, 28, "Early exit", prism::text);
+        }
+        if (s.matchPending) {
+          int y = s.rival->early ? 198 : 150;
+          canvas.box(810, y, 300, 48, prism::panel);
+          canvas.label(826, y + 34, 28, "Unsaved matches", prism::warning);
+        }
       }
       if (initial == Screen::Result && s.replayError)
         canvas.label(25, 130, 32, "Replay save failed. Try again.");

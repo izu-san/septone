@@ -61,7 +61,8 @@ and assisted runs. No opponent preserves normal play.
 
 Supply name, target, uniform pace (floor target EX scaled by judged scoring
 units over maximum units), and signed player difference through skin fields.
-Show outcome and final gap at Result and the last saved match on selection.
+Use the signed skin gap for completed outcomes at Result (#134). Show the
+last saved match on selection.
 Compare final EX for win, loss or tie even on ordinary end failures.
 A stopping failure, withdrawal or retry before completion is an early exit.
 Record only started human matches. Keep immutable snapshots (including
@@ -91,7 +92,8 @@ play graph and results with local assets on isolated displays.
   lane retries. Non-match branching is unchanged. Compare the best for the
   exact pending rules only. Use configured TSV order, first containing level,
   resolving local features in a background startup scan. Edits take effect only
-  with explicit refresh. Keep the play and result readouts. Use the skin controls on selection. Never set bot BP or lamp or submit to IR.
+  with explicit refresh. Keep play and Result readouts in the skin. Use the
+  skin controls on selection. Never set bot BP or lamp or submit to IR.
 - Capture history, TSV order and settings once at startup/explicit refresh.
   Publish all resolved levels together after the scan. Never
   replace a resolved level on failure. Queue only failed match writes FIFO,
@@ -155,3 +157,48 @@ StringPropertyFactory,BooleanPropertyFactory}. The local catalog excludes IR.
   save all drafts together and refresh. Keep edits during an outstanding scan.
   Off reloads history with the active slots without saving drafts. Preserve malformed settings
   until repaired externally. Show failed writes until recovery or exit.
+
+## Match presentation (#134)
+
+Ownership probe on e9960c8, Linux, isolated SDL dummy and software Stage sink.
+Use LocalPlayback with a chart from the table, click 79, choose the rival
+pace and confirm in Menu. Keep that Match in the snapshot. Sample play7ac
+and single Result at 0, 150, 300, 900, 1450 and 2000 ms at 1280×720.
+In selection.cpp the snapshot supplies name and target to preview.lua.
+With 875 of 1751 judgments and zero EX, the trace and composite showed the following.
+
+- WMII_FHD graph.lua reveals rival (text 1) from 850 ms, score-target
+  (121) and graphvalue-targetdiff (153) from 1350 ms, gap opaque at
+  1550 ms. Vertical graph-target and graph-target-final (114/115)
+  grow from 1350 to 1850 ms. Target 2311, pace 1154, difference −1154.
+- resultMain.lua fades targetName (1), target_exscore (151) and
+  diff_target (153) from 100 to 300 ms. The gap was −2311.
+  These automatic destinations need no action or modifier. The old Stage
+  panels repeated fields even during fades and covered chart data.
+- Use only the skin for completed matches. Positive, negative and zero
+  final differences convey win, loss and tie regardless of clear lamp.
+  Neither the gap nor the lamp distinguishes a stopped run from a completed
+  failure. No destination reports local match writes. On single Result only,
+  show Early exit for a stopped match and Unsaved matches for pending writes
+  in compact noninteractive notices above the central artwork, clear of
+  the side columns and save errors. Show immediately until dismissal. Keep
+  session.cpp settlement, automatic retry on leaving Result and selection
+  recovery via F9. Exits without Result use the existing selection report.
+  No changes to skin assets, judgment, input or history.
+
+Stage loads only the default play7ac and single Result layouts for matches.
+Respect hidden graph settings. No fallback during animation. Compare
+matched and MAX frames at 1280×720 and 2560×1440. Check the original
+fields, graph heights and the old panel area through transitions.
+The notice reports the queue as "Unsaved matches" on matched Result.
+Matches::pending includes quarantined conflicts after synchronous submit.
+Show both messages together when needed. Leaving Result dismisses the
+notice and retries writes. Selection retains its warning for remaining
+entries including conflicts, even when comparison is Off. F9 retries
+transient failures. An unmatched run has no match notice.
+
+At 2000 ms set play EX to pace ±1 and pace, then start fresh Results
+at target ±1 and target with both Normal and Failed lamps. Visible digits
+were −0001, +0000 and +0001 in both scenes. These simulated scores
+test presentation independently of settlement. Names are restricted to
+the editor's fixed list.
