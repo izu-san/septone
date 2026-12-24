@@ -10,15 +10,56 @@
         "CMAKE_BUILD_TYPE": "Debug",
         "CMAKE_EXPORT_COMPILE_COMMANDS": true
       }
+    },
+    {
+      "name": "linux-asan",
+      "inherits": "linux",
+      "cacheVariables": {
+        "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"
+      }
+    },
+    {
+      "name": "linux-tsan",
+      "inherits": "linux",
+      "cacheVariables": {
+        "CMAKE_CXX_FLAGS": "-fsanitize=thread -fno-omit-frame-pointer"
+      }
     }
   ],
-  "buildPresets": [{ "name": "linux", "configurePreset": "linux" }],
+  "buildPresets": [
+    {
+      "name": "linux",
+      "configurePreset": "linux"
+    },
+    {
+      "name": "linux-asan",
+      "configurePreset": "linux-asan"
+    },
+    {
+      "name": "linux-tsan",
+      "configurePreset": "linux-tsan"
+    }
+  ],
   "testPresets": [
     {
       "name": "linux",
       "configurePreset": "linux",
-      "output": { "outputOnFailure": true },
-      "execution": { "noTestsAction": "error" }
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error"
+      }
+    },
+    {
+      "name": "linux-asan",
+      "inherits": "linux",
+      "configurePreset": "linux-asan"
+    },
+    {
+      "name": "linux-tsan",
+      "inherits": "linux",
+      "configurePreset": "linux-tsan"
     }
   ]
 }

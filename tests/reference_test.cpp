@@ -168,7 +168,7 @@ TEST(Reference, LocalChargeFrames) {
             s.passing[0] = 0;
             std::stop_source stop;
             int frame = 0;
-            stage.draw(stop.get_token(), 0, root, directory, t, mapping, 0,
+            stage.draw(stop.get_token(), 0, root, directory, t, mapping,
                        [&](auto pixels, const Selection &skin) {
                            EXPECT_TRUE(std::ranges::any_of(
                                skin.items(), [](auto &e) { return e.id == "@lane:hcnbody1"; }));
@@ -482,7 +482,6 @@ TEST(Reference, LocalMineFrames) {
             s.now = 800000;
             std::stop_source stop;
             stage.draw(stop.get_token(), 0, root, directory, t, bms::layout(bms::Mode::Normal, 0),
-                       0,
                        [&](auto pixels, const Selection &skin) {
                            EXPECT_TRUE(std::ranges::any_of(
                                skin.items(), [](auto &e) { return e.id == "@lane:mine2"; }));
@@ -929,7 +928,7 @@ TEST(Reference, LocalTempoFrames) {
             };
             step();
             stage.draw(
-                stop.get_token(), 0, root, directory, t, bms::layout(bms::Mode::Normal, 0), 0,
+                stop.get_token(), 0, root, directory, t, bms::layout(bms::Mode::Normal, 0),
                 [&](auto pixels, const Selection &skin) {
                     std::vector<uint32_t> lanes;
                     int columns = 0;
@@ -1001,7 +1000,7 @@ TEST(Reference, LocalCoverFrames) {
                 s.skin.us = 5202000;
                 std::stop_source stop;
                 stage.draw(
-                    stop.get_token(), 0, root, directory, t, bms::layout(bms::Mode::Normal, 0), 0,
+                    stop.get_token(), 0, root, directory, t, bms::layout(bms::Mode::Normal, 0),
                     [&](auto pixels, const Selection &skin) {
                         if (s.skin.us++ == 5202000) {
                             return;
@@ -1080,7 +1079,7 @@ TEST(Reference, LocalCoverFeedback) {
         flow.advance(s, 2);
         std::stop_source stop;
         int frame = 0;
-        stage.draw(stop.get_token(), 0, root, directory, t, bms::layout(bms::Mode::Normal, 0), 0,
+        stage.draw(stop.get_token(), 0, root, directory, t, bms::layout(bms::Mode::Normal, 0),
                    [&](auto pixels, const Selection &) {
                        int green = 0, white = 0;
                        for (int y = int(120 * scale); y < 240 * scale; ++y) {
@@ -1139,7 +1138,7 @@ TEST(Reference, LocalDisplayTiming) {
         s.now = 500000;
         s.options.view = {.sudden = false, .offset = display, .fix = 0, .speed = 100};
         std::stop_source stop;
-        stage.draw(stop.get_token(), 0, root, directory, t, layout, 0,
+        stage.draw(stop.get_token(), 0, root, directory, t, layout,
                    [&](auto pixels, const Selection &skin) {
                        stop.request_stop();
                        if (control) {

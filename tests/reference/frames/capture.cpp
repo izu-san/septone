@@ -289,7 +289,7 @@ void stageCapture(const fs::path &root, SDL_Point size, const Json &frames, play
     set(preroll.empty() ? frames.at(i) : preroll.front());
     std::stop_source stop;
     stage.draw(
-        stop.get_token(), 0, root, REFERENCE_DIR, timeline, mapping, 0,
+        stop.get_token(), 0, root, REFERENCE_DIR, timeline, mapping,
         [&](auto pixels, const Selection &skin) {
             if (warm < preroll.size()) {
                 ++warm;

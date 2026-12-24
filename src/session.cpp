@@ -1058,8 +1058,7 @@ Destination run(ScoreSaves &scores, SDL_Window *selection, const fs::path &path,
         SDL_GetWindowSizeInPixels(selection, &viewport.x, &viewport.y);
         stage.output = viewport;
         std::jthread renderer([&, mapping, viewport](std::stop_token token) {
-            stage.draw(token, xid, root, dir, timeline, mapping, song.warnings.size(), {},
-                       viewport);
+            stage.draw(token, xid, root, dir, timeline, mapping, {}, viewport);
         });
         int64_t frames = 0;
         auto last = SDL_GetTicks();

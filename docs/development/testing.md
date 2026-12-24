@@ -21,8 +21,61 @@ For UI changes, provide both kinds of evidence in PR Verification.
 
 ## Local tooling
 
-Follow the [local formatting and lint procedure](coding-standards.md#local-c-formatting). Both checks run at commit time. Keep the judgment of responsibility and logical grouping in review.
+Keep the [staged formatting and lint checks](coding-standards.md#local-c-formatting) unchanged.
+Run the following commands from the repository root under
+[desktop isolation](../../AGENTS.md#mandatory-desktop-protection), including during test discovery
+at build time. Adjust parallelism to fit the machine.
 
-- Run `cmake --preset linux`, `cmake --build --preset linux` and `ctest --preset linux` in isolation. Verify build-specific diagnostics with `run-clang-tidy -p build/linux` when changing build flags.
-- Run ASan with UBSan for memory and undefined behavior checks and use a separate TSan build for concurrency. Exercise affected paths under the relevant sanitizers.
-- Report commands, environment, outcomes and gaps in the PR. Distinguish CI results from device checks. Do not claim a manual check passed based on a simulated test.
+Build with project warnings enabled (`-Wall -Wextra`, without `-Werror`). Designated initializers
+intentionally omit fields, so we exclude `-Wmissing-field-initializers`. Check the build log for
+warnings.
+
+```sh
+cmake --preset linux
+cmake --build --preset linux -j 10
+ctest --preset linux -j 6
+```
+
+After changing compiler flags, replace the build command above with a clean build
+that also compiles the three targets excluded from the default build. Do not run device probes.
+
+```sh
+cmake --build --preset linux --clean-first -j 10 --target all poll_comparison output_comparison audio_device
+```
+
+Once before opening a PR, check for defects across the compilation database with the actual
+target flags. This supplements the staged checks. Keep complexity judgments in review.
+When changing build flags, also run the full root configuration with
+`run-clang-tidy -p build/linux -j 12`. Explain any necessary named suppression at its source.
+
+```sh
+run-clang-tidy -p build/linux -j 12 -checks='-*,bugprone-suspicious-semicolon,bugprone-unused-raii,bugprone-use-after-move'
+```
+
+For ownership, lifetime, buffer, arithmetic or external data parsing changes, run ASan with
+UBSan. Undefined behavior stops the test so CTest reports it.
+
+```sh
+cmake --preset linux-asan
+cmake --build --preset linux-asan -j 10
+ctest --preset linux-asan -j 6
+```
+
+For changes to threads, shared state or concurrent callbacks, run TSan separately.
+Run both suites for overlapping risks. Exercise affected paths, including concurrent execution.
+
+```sh
+cmake --preset linux-tsan
+cmake --build --preset linux-tsan -j 10
+ctest --preset linux-tsan -j 6
+```
+
+On headless Linux systems with multiple EGL vendors, select Mesa inside the isolated environment
+if an unavailable vendor leaks during initialization. For example, where this manifest exists,
+run `export __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json` before CTest.
+Keep leak detection enabled.
+
+Report the revision, commands, environment, results, durations, suppressions and coverage gaps
+in PR Verification. Repeat affected checks after fixes. Distinguish local simulation, CI and
+device evidence. Keep CI at its existing checks. Only consider adding a local check to CI after
+a defect it would have caught reaches main.
