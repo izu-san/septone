@@ -1343,11 +1343,11 @@ TEST(Stage, EqualSizedResultGraphsRespectEachPalette) {
     std::vector<uint32_t> pixels(2560 * 1440);
     skin::Target target{pixels.data(), 2560, 1440, 2560, 2560. / 1920, 1440. / 1080, true};
     ResultGraphs graphs;
-    Element e{.id = "@gaugegraph", .w = 200, .h = 120, .sw = -1, .sh = -1};
+    Element e{.w = 200, .h = 120, .sw = -1, .sh = -1, .kind = ElementKind::GaugeGraph};
     for (auto color : {"ff0000", "00ff00"}) {
-        e.text.clear();
+        e.graphColors.clear();
         for (int i = 0; i < 24; ++i) {
-            e.text += std::string(color) + ",";
+            e.graphColors += std::string(color) + ",";
         }
         graphs.gauge(target, e, s);
         EXPECT_EQ(pixels[1400 * 2560 + 50] & 0xffffff, std::stoul(color, nullptr, 16));

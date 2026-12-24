@@ -20,4 +20,5 @@ struct PreviewFrame {
 
 // Run inside lua_pcall with the result at the top of the stack.
 PreviewFrame readFrame(lua_State *, bool selection);
+int emitElement(lua_State *, std::vector<Element> &);
 } // namespace skins

@@ -248,9 +248,9 @@ void StageDisplay::sprite(const Element &e, Screen initial) {
         throw std::runtime_error("missing skin image: " + e.id);
     }
 
-    if (e.range && e.position && initial == Screen::Game) {
+    if (e.sliderRange && e.sliderPosition && initial == Screen::Game) {
         auto part = e;
-        part.y -= int(e.range * target.scaleY) * e.position / target.scaleY;
+        part.y -= int(e.sliderRange * target.scaleY) * e.sliderPosition / target.scaleY;
         target.draw(sheet, part);
         return;
     }

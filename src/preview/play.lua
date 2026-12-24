@@ -36,7 +36,9 @@ local function slider(item,src,f)
         part.rect.clip_w,part.rect.clip_h=item.w,item.y+item.h-line
     else
         local rate=src.type==5 and f.cover*(1-f.lift) or src.type==6 and f.progress or 0
-        if src.type==6 then part.range,part.position=src.range or 0,rate
+        if src.type==6 then
+            part.kind="slider"
+            part.sliderRange,part.sliderPosition=src.range or 0,rate
         else part.y=item.y-(src.range or 0)*rate end
     end
     paint(part)
@@ -120,6 +122,7 @@ local lanesByIndex={}
 if notes then
     for i,rect in ipairs(notes.dst) do
         lanesByIndex[i]=layout({dst={rect}},"@lane:lane"..i)
+        lanesByIndex[i].kind="lane"
     end
 end
 local function lanes()
@@ -133,6 +136,7 @@ local function lanes()
                     if not imagePath(sources[source]) then report("Missing lane sheet "..tostring(id)) end
                     local part=copy(lane)
                     part.id,part.path,part.image="@lane:"..kind..i,imagePath(sources[source]),img
+                    part.kind="laneCell"
                     part.h=notes.size and notes.size[i] or 18
                     paint(part)
                 elseif id then report("Missing lane sprite "..tostring(id)) end
@@ -356,24 +360,27 @@ return function(f)
                 if item.observe and not judges[item.key] then observe(item) end
                 if item.rows then
                     local command=copy(item)
-                    command.id="@notes"
+                    command.id,command.kind="@notes","notes"
                     paint(command)
                 elseif judges[item.key] then feedback(judges[item.key],f)
                 elseif timings[item.key] then
                     local part=copy(item)
-                    part.id="@timing"
-                    paint(part,timings[item.key].graphColor or "00ff00")
+                    part.id,part.kind="@timing","timing"
+                    part.graphColors=timings[item.key].graphColor or "00ff00"
+                    paint(part)
                 elseif distributions[item.key] then
                     local g=distributions[item.key]
                     local part=copy(item)
-                    part.id="@distribution"
-                    part.graph,part.range,part.position=g.type or 0,g.delay or 500,g.orderReverse or 0
+                    part.id,part.kind="@distribution","distribution"
+                    part.distributionType=g.type or 0
+                    part.delayMs,part.reverse=g.delay or 500,g.orderReverse or 0
                     paint(part)
                 elseif graphs[item.key] then
                     local graph=graphs[item.key]
                     local part=copy(item)
-                    part.id="@gaugegraph"
-                    paint(part,table.concat(graph.color or {},","))
+                    part.id,part.kind="@gaugegraph","gaugeGraph"
+                    part.graphColors=table.concat(graph.color or {},",")
+                    paint(part)
                 else gauge(item,f) end
             elseif item.key=="hidden-cover" then
                 if item.observe then

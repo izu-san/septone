@@ -175,8 +175,14 @@ return {w=640,h=480,input=1,scene=2,fadeout=3,loadstart=4,loadend=5,
 
     const auto &items = skin.items();
     ASSERT_EQ(items.size(), 3u);
+    EXPECT_EQ(items[0].kind, ElementKind::Timing);
+    EXPECT_EQ(items[1].kind, ElementKind::Distribution);
+    EXPECT_EQ(items[2].kind, ElementKind::GaugeGraph);
+    EXPECT_TRUE(items[0].text.empty());
+    EXPECT_TRUE(items[1].graphColors.empty());
+    EXPECT_EQ(items[2].delayMs, 0);
     EXPECT_EQ(items[0].id, "@timing");
-    EXPECT_EQ(items[0].text, "ffaa00");
+    EXPECT_EQ(items[0].graphColors, "ffaa00");
     EXPECT_EQ(items[0].x, 11);
     EXPECT_EQ(items[0].y, 12);
     EXPECT_EQ(items[0].w, 13);
@@ -185,11 +191,11 @@ return {w=640,h=480,input=1,scene=2,fadeout=3,loadstart=4,loadend=5,
     ASSERT_TRUE(items[0].vertex);
     EXPECT_EQ(items[0].vertex->r, 20);
     EXPECT_EQ(items[1].id, "@distribution");
-    EXPECT_EQ(items[1].graph, 2);
-    EXPECT_EQ(items[1].range, 321);
-    EXPECT_EQ(items[1].position, 1);
+    EXPECT_EQ(items[1].distributionType, 2);
+    EXPECT_EQ(items[1].delayMs, 321);
+    EXPECT_TRUE(items[1].reverse);
     EXPECT_EQ(items[2].id, "@gaugegraph");
-    EXPECT_EQ(items[2].text, "foo,bar");
+    EXPECT_EQ(items[2].graphColors, "foo,bar");
 }
 
 TEST_F(Preview, RejectMalformedFrameBeforePublication) {
@@ -264,5 +270,31 @@ for i=1,128 do f.neighbors[i]="item" end
     check("f.neighbors=false", "neighbors");
     check("f.cursor=7", "cursor");
     check("f.title=nil setmetatable(f,{__index={title='bad'}})", "title");
+}
+
+TEST_F(Preview, RejectInvalidPayloadAfterPartialEmission) {
+    auto file = root / "result.luaskin";
+    std::ofstream(file) << R"(
+local box={{x=11,y=12,w=13,h=14}}
+local graph={id="plot",delay=500}
+local calls=0
+return {w=640,h=480,judgegraph={graph},destination={
+    {id="label-with-an-allocated-name",dst=box,draw=function()
+        calls=calls+1
+        if calls>1 then graph.delay={} end
+        return true
+    end},
+    {id="plot",dst=box}
+}}
+)";
+    Selection skin(file);
+    try {
+        skin.move(1);
+        FAIL();
+    } catch (const std::runtime_error &error) {
+        EXPECT_TRUE(std::string(error.what()).contains("delayMs")) << error.what();
+    }
+    ASSERT_EQ(skin.items().size(), 2u);
+    EXPECT_EQ(skin.items().back().delayMs, 500);
 }
 } // namespace

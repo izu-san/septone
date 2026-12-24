@@ -147,11 +147,11 @@ struct SelectionStart {
     bool inspect{};
 };
 
-// One owner thread per VM. Items live until the next evaluation.
 namespace skins {
 struct PreviewFrame;
 }
 
+// One owner thread per VM. Items live until the next evaluation.
 class Selection {
 public:
     explicit Selection(const std::filesystem::path &entry, const std::filesystem::path &tables = {},

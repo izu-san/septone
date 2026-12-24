@@ -315,67 +315,7 @@ struct Selection::Script {
     }
 
     static int emit(lua_State *L) {
-        auto &host = self(L);
-        const char *id = luaL_checkstring(L, 1);
-        const char *text = luaL_checkstring(L, 6);
-        const char *path = luaL_checkstring(L, 7);
-        float x = coordinate(L, 2), y = coordinate(L, 3), w = coordinate(L, 4),
-              h = coordinate(L, 5);
-        float sx = coordinate(L, 8), sy = coordinate(L, 9), sw = coordinate(L, 10),
-              sh = coordinate(L, 11);
-        bool selected = lua_toboolean(L, 12);
-        int align = coordinate(L, 13);
-        const char *font = luaL_checkstring(L, 14);
-        int size = std::lround(coordinate(L, 15)), overflow = coordinate(L, 16);
-        SDL_FRect box{coordinate(L, 17), coordinate(L, 18), coordinate(L, 19), coordinate(L, 20)};
-        auto channel = [L](int i) {
-            return static_cast<Uint8>(std::lround(std::clamp(coordinate(L, i), 0.f, 255.f)));
-        };
-        SDL_Color color{channel(21), channel(22), channel(23), channel(24)};
-        int angle = coordinate(L, 26), center = coordinate(L, 27), blend = coordinate(L, 28);
-        bool filter = coordinate(L, 29) != 0;
-        SDL_FRect clip{coordinate(L, 30), coordinate(L, 31), coordinate(L, 32), coordinate(L, 33)};
-        SDL_Color tint{channel(34), channel(35), channel(36), channel(37)};
-        auto packed = [L](int i) {
-            return static_cast<Uint8>(std::clamp(coordinate(L, i), 0.f, 255.f));
-        };
-        SDL_Color vertex{packed(34), packed(35), packed(36), packed(37)};
-        int graph = lua_tointeger(L, 38);
-        bool fit = lua_toboolean(L, 39);
-        float range = coordinate(L, 40), position = coordinate(L, 41);
-        bool textFilter = lua_toboolean(L, 25);
-        auto action = lua_tointeger(L, 42);
-        try {
-            host.pending.push_back({id,
-                                    x,
-                                    y,
-                                    w,
-                                    h,
-                                    text,
-                                    path,
-                                    sx,
-                                    sy,
-                                    sw,
-                                    sh,
-                                    selected,
-                                    {font, size, align, overflow, color, box, textFilter},
-                                    angle,
-                                    center,
-                                    blend,
-                                    filter,
-                                    clip,
-                                    tint,
-                                    vertex,
-                                    graph,
-                                    fit,
-                                    range,
-                                    position,
-                                    action > 0 && action <= INT_MAX ? int(action) : 0});
-            return 0;
-        } catch (...) {
-        }
-
-        return luaL_error(L, "cannot allocate selection layout");
+        return skins::emitElement(L, self(L).pending);
     }
 
     static int setup(lua_State *L) {

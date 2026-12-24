@@ -129,9 +129,9 @@ assert(list.liston[center] and list.listoff[center], "missing center row")
 
 local graphs={}
 for _,g in ipairs(skin.judgegraph or {}) do
-    if g.type==0 then graphs[g.id]=1 end
+    if g.type==0 then graphs[g.id]="density" end
 end
-for _,g in ipairs(skin.bpmgraph or {}) do graphs[g.id]=2 end
+for _,g in ipairs(skin.bpmgraph or {}) do graphs[g.id]="tempo" end
 for id,slider in pairs(sliders) do
     if slider.type==1 then images[id]=slider end
 end
@@ -157,7 +157,7 @@ for _, d in ipairs(skin.destination) do
                 item.id:match("^rival_name_panel_rect") or
                 item.id=="default_rivaldata_rivalname" or item.id=="default_rivaldata_rivalselect"
             item.fit = d.stretch==1
-            item.graph = graphs[d.id]
+            item.kind = graphs[d.id]
             has_title = has_title or title
             elements[#elements+1] = item
         else
@@ -405,7 +405,8 @@ return function(f,step,action,x,y,direction)
         if visible(item,true) and hovered(item) then
             local slider=sliders[item.key]
             if slider and slider.type==1 and slider.angle==2 then
-                item.range,item.position=slider.range,(host.current-1)/#host.songs
+                item.kind=item.kind or "slider"
+                item.sliderRange,item.sliderPosition=slider.range,(host.current-1)/#host.songs
             end
             if implicit and host.panel>0 and item.timer==host.panel+20 then
                 paintRows(display,f)
@@ -414,12 +415,12 @@ return function(f,step,action,x,y,direction)
             if item.rows then
                 if item.observe then observe(item) end
                 if item.rect.a>0 then paintRows(display,f) end
-            elseif item.graph then
+            elseif graphs[item.key] then
                 if item.observe then observe(item) end
                 if item.rect.a>0 and f.chart and host.songs.loaded and host.songs.loaded[host.current] then paint(item)
-                elseif item.rect.a>0 and item.graph==1 then
+                elseif item.rect.a>0 and item.kind=="density" then
                     local empty=copy(item)
-                    empty.graph=3
+                    empty.kind="emptyDensity"
                     paint(empty)
                 end
             elseif item.key==-100 then

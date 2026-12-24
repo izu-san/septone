@@ -12,6 +12,20 @@ struct TextStyle {
     bool filter{};
 };
 
+enum class ElementKind {
+    Drawable,
+    Slider,
+    Density,
+    Tempo,
+    EmptyDensity,
+    Lane,
+    LaneCell,
+    Notes,
+    Timing,
+    Distribution,
+    GaugeGraph
+};
+
 struct Element {
     std::string id;
     float x, y, w, h;
@@ -25,9 +39,13 @@ struct Element {
     SDL_Color tint{255, 255, 255, 255}; // Independent of the optional row label.
     // Skin traces round the interpolated color. Vertex packing truncates it.
     std::optional<SDL_Color> vertex;
-    int graph{};
+    ElementKind kind{};
+    std::string graphColors;
+    int distributionType{};
+    float delayMs{};
+    bool reverse{};
     bool fit{};
-    float range{}, position{};
+    float sliderRange{}, sliderPosition{};
     int action{};
 
     SDL_FPoint pivot() const {

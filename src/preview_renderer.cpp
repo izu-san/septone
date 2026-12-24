@@ -63,10 +63,10 @@ bool PreviewRenderer::present(const Selection &skin, const history::Lines &lines
     skin::Target target{
         static_cast<uint32_t *>(surface->pixels), width, height, surface->pitch / 4, xs, ys};
     auto image = [&](const skin::Sheet &sheet, const Element &item) {
-        if (item.range) {
+        if (item.sliderRange) {
             // Slider travel is quantized in viewport pixels before interpolation.
             auto cursor = item;
-            cursor.y -= std::trunc(item.range * ys) * item.position / ys;
+            cursor.y -= std::trunc(item.sliderRange * ys) * item.sliderPosition / ys;
             return target.draw(sheet, cursor);
         }
 
@@ -89,14 +89,16 @@ bool PreviewRenderer::present(const Selection &skin, const history::Lines &lines
     };
     for (const auto &item : skin.items()) {
         // Stage commands carry graph colors and sprite cells, not labels.
-        if (item.id == "@timing" || item.id == "@distribution" || item.id == "@gaugegraph" ||
-            item.id.starts_with("@lane:")) {
+        if (item.kind == ElementKind::Timing || item.kind == ElementKind::Distribution ||
+            item.kind == ElementKind::GaugeGraph || item.kind == ElementKind::Lane ||
+            item.kind == ElementKind::LaneCell) {
             continue;
         }
 
-        if (item.id == "@notes") {
+        if (item.kind == ElementKind::Notes) {
             for (auto &cell : skin.items()) {
-                if (!cell.id.starts_with("@lane:note") || cell.path.empty()) {
+                if (cell.kind != ElementKind::LaneCell || !cell.id.starts_with("@lane:note") ||
+                    cell.path.empty()) {
                     continue;
                 }
 
@@ -113,16 +115,17 @@ bool PreviewRenderer::present(const Selection &skin, const history::Lines &lines
             continue;
         }
 
-        if (item.graph == 3) {
+        if (item.kind == ElementKind::EmptyDensity) {
             static const skin::Sheet empty(0xff000000u);
             target.draw(empty, item);
-        } else if (item.graph && skin.media()) {
+        } else if ((item.kind == ElementKind::Density || item.kind == ElementKind::Tempo) &&
+                   skin.media()) {
             const auto &media = *skin.media();
-            if (item.graph == 1 && media.distribution) {
+            if (item.kind == ElementKind::Density && media.distribution) {
                 target.draw(*media.distribution, item);
             }
 
-            if (item.graph == 2 && media.tempo) {
+            if (item.kind == ElementKind::Tempo && media.tempo) {
                 int w = std::clamp(std::abs(item.w * xs), 1., 4096.);
                 int h = std::clamp(std::abs(item.h * ys), 2., 4096.);
                 if (tempo != media.tempo || graph.width != w || graph.height != h) {

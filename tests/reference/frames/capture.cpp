@@ -31,7 +31,7 @@ void save(const Selection &skin, SDL_Surface *surface, const std::string &name,
         objects.push_back({{"id", e.id},
                            {"box", {e.x, e.y, e.w, e.h}},
                            {"cell", {e.sx, e.sy, e.sw, e.sh}},
-                           {"value", e.text},
+                           {"value", e.graphColors.empty() ? e.text : e.graphColors},
                            {"rgba", {c.r, c.g, c.b, c.a}}});
     }
     if (dispatch && skin.trace) {
