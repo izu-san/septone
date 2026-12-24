@@ -142,7 +142,8 @@ struct SelectionStart {
     // Borrowed only during construction.
     skins::Header *header{};
     const skins::Values *values{};
-    int expectedType = -1;
+    std::optional<int> scene;
+    bool validateHeader{};
     bool inspect{};
 };
 

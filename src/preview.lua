@@ -1,5 +1,5 @@
 -- Host privileges stay in this chunk. Skin chunks share a separate environment.
-local entry, resolve, emit, snapshot, regular, ex, bp, bestEx, bestBp, depthAtStart, barMovedUs, breaks, randomDecoration,bestCombo,expected,configure,inspect,catalogued = ...
+local entry, resolve, emit, snapshot, regular, ex, bp, bestEx, bestBp, depthAtStart, barMovedUs, breaks, randomDecoration,bestCombo,scene,configure,inspect,catalogued,validateHeader = ...
 local songs = {"First Light \u{671d}", "Afterglow \u{5915}", "Favorites \u{661f}"}
 local current = 1
 local parents = {}
@@ -227,9 +227,9 @@ local off, unset = math.mininteger, -2147483648
 local timers, events, active, hits, shifts = {}, {}, {}, {}, {}
 local refs, indices, clock, depth, pending = {}, {}, 0, 0
 local gaugeType, gaugeLevel = 0, 0
-local result = expected==7 or expected==15 or (expected<0 and (entry == "result.luaskin" or entry == "courseResult.luaskin"))
-local playing = expected==0 or (expected<0 and entry == "play7ac.luaskin")
-local deciding = expected==6 or entry == "decide.json"
+local result = scene==7 or scene==15
+local playing = scene==0
+local deciding = scene==6
 if result then refs = {[425]=breaks,[71]=ex,[101]=ex,[177]=bp,[170]=bestEx,[176]=bestBp}
 elseif not playing and not deciding then timers[11] = barMovedUs end
 
@@ -542,7 +542,7 @@ if inspect then
     configure("type",assert(math.tointeger(header.type)))
     return
 end
-if expected>=0 then assert(header.type==expected,"wrong scene type") end
+if validateHeader then assert(header.type==scene,"wrong scene type") end
 local choices = {}
 for _, property in ipairs(header.property or {}) do
     if property.item and property.item[1] then

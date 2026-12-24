@@ -74,12 +74,53 @@ TEST_F(Preview, ProfileChecksHeaderBeforeConfiguredPass) {
     for (auto field : {"", "type=5", "type='7'", "type=7"}) {
         std::ofstream(path) << "if skin_config then return {w=100,h=100,destination={}} end\n"
                             << "return {" << field << "}";
-        auto load = [&] { return Selection(path, {}, {}, {.expectedType = 7}); };
+        auto load = [&] { return Selection(path, {}, {}, {.scene = 7, .validateHeader = true}); };
         if (std::string(field) == "type=7") {
             EXPECT_NO_THROW(load());
         } else {
             EXPECT_THROW(load(), std::runtime_error);
         }
     }
+}
+
+TEST_F(Preview, RejectUnknownSceneBeforeSkinCode) {
+    auto path = root / "broken.luaskin";
+    std::ofstream(path) << "error('entry executed')";
+    for (int id : {-2, -1, 1, 8, 16, 999}) {
+        try {
+            Selection skin(path, {}, {}, {.scene = id});
+            FAIL();
+        } catch (const std::exception &error) {
+            std::string message = error.what();
+            EXPECT_TRUE(message.contains("broken.luaskin"));
+            EXPECT_TRUE(message.contains("unknown scene " + std::to_string(id))) << message;
+            EXPECT_TRUE(message.contains("0, 5, 6, 7, 15"));
+        }
+    }
+}
+
+TEST_F(Preview, ExplicitSceneOverridesPathAndValidationIsIndependent) {
+    auto path = root / "result.luaskin";
+    for (int id : {0, 6, 7, 15}) {
+        std::ofstream(path) << "return {type=" << id
+                            << ",w=100,h=100,\n"
+                               "destination={{id=1,dst={{x=0,y=0,w=1,h=1}}}}}";
+        EXPECT_NO_THROW(Selection(path, {}, {}, {.scene = id, .validateHeader = true}));
+    }
+    std::ofstream(path) << "return {w=100,h=100,\n"
+                           "destination={{id=1,dst={{x=0,y=0,w=1,h=1}}}}}";
+    EXPECT_NO_THROW(Selection(path, {}, {}, {.scene = 6}));
+    EXPECT_THROW(Selection(path, {}, {}, {.scene = 5}), std::runtime_error);
+
+    path = root / "decide.json";
+    std::ofstream(path) << R"({"w":100,"h":100,
+"destination":[{"id":1,"dst":[{"x":0,"y":0,"w":1,"h":1}]}]})";
+    EXPECT_NO_THROW(Selection(path, {}, {}, {.scene = std::nullopt}));
+    EXPECT_THROW(Selection(path, {}, {}, {.validateHeader = true}), std::runtime_error);
+    EXPECT_THROW(Selection(path, {}, {}, {.scene = 5}), std::runtime_error);
+    std::ofstream(path) << R"({"type":6,"w":100,"h":100,
+"destination":[{"id":1,"dst":[{"x":0,"y":0,"w":1,"h":1}]}]})";
+    EXPECT_NO_THROW(Selection(path, {}, {}, {.scene = 6, .validateHeader = true}));
+    EXPECT_THROW(Selection(path, {}, {}, {.scene = 7, .validateHeader = true}), std::runtime_error);
 }
 } // namespace

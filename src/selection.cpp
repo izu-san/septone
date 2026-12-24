@@ -416,7 +416,8 @@ struct Selection::Script {
         }
         lua_pushvalue(L, 13);
         lua_pushvalue(L, 14);
-        lua_call(L, 18, 1);
+        lua_pushvalue(L, 15);
+        lua_call(L, 19, 1);
         return 1;
     }
 
@@ -470,10 +471,11 @@ Selection::Selection(const fs::path &entry, const fs::path &tables, ResultScores
     lua_pushinteger(L, scores.bestCombo);
     script->header = start.header;
     script->values = start.values;
-    lua_pushinteger(L, start.expectedType);
+    lua_pushinteger(L, skins::previewScene(entry, start.scene));
     lua_pushboolean(L, start.inspect);
     lua_pushboolean(L, !catalog.empty());
-    script->check(lua_pcall(L, 14, 1, 0));
+    lua_pushboolean(L, start.validateHeader);
+    script->check(lua_pcall(L, 15, 1, 0));
     script->header = nullptr;
     script->values = nullptr;
     if (start.inspect) {
