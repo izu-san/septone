@@ -7,6 +7,7 @@ Septone builds as C++23 with the [Linux Clang and Ninja preset](../CMakePresets.
 [Daily launch](specs/daily-launch.md) connects setup, saved settings and skin selection. SDL3 owns the window and event loop. The [library manager](specs/library.md) runs Python preparation in a child process for scans and table refreshes. Selection reads a local snapshot, restores the cursor and loads chart details as the player navigates.
 
 The [selection script](../src/preview.lua) supplies skin state and evaluates destinations. The client supports a subset of beatoraja's Lua and JSON skin APIs. Text uses Fontconfig, FreeType and HarfBuzz. See [skin evaluation](specs/skin-evaluation.md) for supported operations and known differences.
+Skin execution must leave original files unchanged, exclude arbitrary Java calls and identify unsupported calls by file and function. See the [selection sandbox](specs/selection-preview.md).
 
 ## Play
 
@@ -14,6 +15,8 @@ The [selection script](../src/preview.lua) supplies skin state and evaluates des
 - libsndfile decodes samples. PipeWire runs the mixer on its thread loop with bounded command queues and preallocated voices. FFmpeg handles movie decoding.
 - Live play requires X11 or XWayland. For a game session [Stage](../src/stage.cpp) tries EGL and OpenGL ES. If initialization or sheet preload throws, it logs the failure and falls back to Cairo. Explicit GPU capture propagates the error. Standalone result rendering skips GPU initialization.
 - SQLite stores [single-song attempts](specs/history.md) and [course attempts](specs/course-run.md) separately. Save retries use the frozen attempt ID.
+
+Design constraints from the original proposal still apply. Keep live input unshifted and use the same judgment clock for [replay](specs/replay.md). Apply display offsets only to lane presentation. Flag input overflow and report lost input to the player. Rendering and Lua stalls must not block gameplay.
 
 ## Evidence and limits
 
