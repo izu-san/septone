@@ -185,6 +185,8 @@ Command sessionEvent(Attempt &, settings::Editor *, settings::InputFocus &,
 using Sink = std::function<void(std::span<const uint32_t>, const Selection &)>;
 
 struct Stage {
+    // Borrowed immutable settings outlive the joined render worker.
+    const skins::Set *configured{};
     // Main thread replaces one complete snapshot. Rendering never holds
     // this lock during drawing, decoding or server communication.
     std::mutex mutex;

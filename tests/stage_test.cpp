@@ -77,6 +77,8 @@ TEST(Stage, LocalDecide) {
     auto dir = fs::path(path).parent_path();
     Timeline timeline(chart);
     Stage stage;
+    skins::Set daily{{"", "", root}};
+    stage.configured = &daily;
     stage.decided.emplace(chart, false);
     stage.decided->loadStage(chart, dir);
     stage.decided->tableLabel = "7Table";
@@ -356,6 +358,8 @@ TEST(Stage, LocalPlayback) {
     }
     for (auto screen : {Screen::Decide, Screen::Game, Screen::Result}) {
         Stage stage;
+        skins::Set daily{{"", "", root}};
+        stage.configured = &daily;
         if (screen == Screen::Result)
             stage.state = live.view;
         stage.state.options = options;
@@ -1864,6 +1868,8 @@ TEST(Stage, LocalCourseFrames) {
     for (int scene = 0; scene < 3; ++scene) {
         auto screen = scene ? play::Screen::Result : play::Screen::Game;
         play::Stage stage;
+        skins::Set daily{{"", "", root}};
+        stage.configured = &daily;
         stage.decided.emplace(chart, false);
         auto &s = stage.state;
         s.screen = screen;

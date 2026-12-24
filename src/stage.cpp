@@ -214,15 +214,21 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
         }
         std::map<std::string, Element> items;
         start.scores.breaks = start.skin.counts[3] + start.skin.counts[4];
-        Selection skin(root / (initial == Screen::Game     ? launch::play
-                               : initial == Screen::Decide ? launch::decide
-                               : start.course              ? launch::course
-                                                           : launch::result),
-                       {}, start.scores,
-                       {.deferFirstSample = initial == Screen::Game,
-                        .decorationSeed = sink && initial != Screen::Decide
-                                              ? std::optional<uint32_t>(42)
-                                              : std::nullopt});
+        int scene = initial == Screen::Game     ? 2
+                    : initial == Screen::Decide ? 1
+                    : start.course              ? 4
+                                                : 3;
+        SelectionStart options{.deferFirstSample = initial == Screen::Game,
+                               .decorationSeed =
+                                   sink && initial != Screen::Decide
+                                       ? std::optional<uint32_t>(42)
+                                       : std::nullopt};
+        auto loaded = configured
+                          ? configured->load(scene, {}, start.scores, options)
+                          : std::make_unique<Selection>(
+                                root / launch::stages[scene - 1], fs::path{},
+                                start.scores, options);
+        auto &skin = *loaded;
         skin.target = start.target;
         timing = skin.timing;
         std::map<std::string, skin::Sheet> sheets;

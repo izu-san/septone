@@ -180,6 +180,14 @@ Action Setup::handle(const SDL_Event &e) {
     }
     if (!focused)
         return Wait;
+    if (skins) {
+        if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat &&
+            skins->press(e.key.scancode)) {
+            skins.reset();
+            error.clear();
+        }
+        return Wait;
+    }
     if (library) {
         if (library->handle(e)) {
             library.reset();
@@ -208,6 +216,10 @@ Action Setup::handle(const SDL_Event &e) {
         return !protection.empty() || key == SDL_SCANCODE_F10 ? Once : Submit;
     }
     switch (key) {
+    case SDL_SCANCODE_F4:
+        armed = SDL_SCANCODE_UNKNOWN;
+        skins.emplace(skins::Set{paths}, skinFile);
+        break;
     case SDL_SCANCODE_F6:
         armed = SDL_SCANCODE_UNKNOWN;
         library.emplace(paths[1]);
@@ -264,6 +276,8 @@ void Setup::render(SDL_Surface *frame, TextRenderer &font) const {
                    .filter = true},
                   target);
     };
+    if (skins)
+        return skins->render(frame, font);
     if (library) {
         auto &lib = *library;
         label(lib.dirty ? "Library   /   Unsaved changes" : "Library", 51, 28,
@@ -325,8 +339,8 @@ void Setup::render(SDL_Surface *frame, TextRenderer &font) const {
     label("Set up Septone", 55, 28, text);
     label("Choose trusted local files. Skins run scripts. Use absolute paths.",
           89, 16, secondary);
-    label("Play requires Luxe_Flat and WMII_FHD inside the same skin root.",
-          114, 15, secondary);
+    label("F4 scans trusted skin scripts under the play skin root.", 114, 15,
+          secondary);
     for (int i = 0; i < 3; ++i) {
         bool active = i == row;
         int y = 135 + 74 * i;
@@ -351,8 +365,8 @@ void Setup::render(SDL_Surface *frame, TextRenderer &font) const {
         459, 15, secondary);
     label(
         !protection.empty()
-            ? "F6   Library       Enter   Launch once          Esc   Quit"
-            : "F6   Library       Enter   Save and launch          F10   Launch once          Esc   Quit",
+            ? "F6   Library    F4   Skins    Enter   Launch once          Esc   Quit"
+            : "F6   Library    F4   Skins    Enter   Save and launch          F10   Launch once          Esc   Quit",
         504, 17, focus);
 }
 
@@ -375,12 +389,34 @@ void draw(SDL_Window *window, SDL_Surface *frame, TextRenderer &font,
 
 std::unique_ptr<Selection>
 Setup::prepare(const fs::path &file, const Profile &original, bool commit) {
-    error = missing(paths);
-    if (!error.empty())
+    active = skins::Set{paths};
+    if (!file.empty())
+        skinFile = fs::path(file).replace_filename("skins.json");
+    try {
+        active.read(skinFile);
+    } catch (const std::exception &e) {
+        std::fprintf(stderr, "Using default skins: %s\n", e.what());
+    }
+    error.clear();
+    for (int i = 0; i < 3; ++i) {
+        if (!paths[i].starts_with('/') || !printable(paths[i])) {
+            error = std::string(labels[i]) + " needs an absolute UTF-8 path.";
+            return {};
+        }
+    }
+    if (!readable(paths[1])) {
+        error = "Missing or unreadable table snapshot.";
         return {};
+    }
+    for (int i = 0; i < 5; ++i)
+        if (!readable(active.entry(i)) &&
+            !readable(skins::Set{paths}.entry(i))) {
+            error = "Missing skin. Press F4 to select a replacement.";
+            return {};
+        }
     std::unique_ptr<Selection> skin;
     try {
-        skin = std::make_unique<Selection>(paths[0], paths[1]);
+        skin = active.load(0, paths[1], {}, {});
         if (commit && protection.empty())
             save(file, original, paths);
         return skin;
@@ -396,7 +432,8 @@ Setup::prepare(const fs::path &file, const Profile &original, bool commit) {
 
 namespace {
 std::unique_ptr<Selection> configure(Setup &setup, const fs::path &file,
-                                     Profile &original) {
+                                     Profile &original,
+                                     std::unique_ptr<Selection> previous = {}) {
     std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window(
         SDL_CreateWindow("Septone setup", 960, 540, SDL_WINDOW_RESIZABLE),
         SDL_DestroyWindow);
@@ -423,7 +460,18 @@ std::unique_ptr<Selection> configure(Setup &setup, const fs::path &file,
             keys.reset();
         if (keys.ignore(event))
             continue;
+        bool editing = setup.skins.has_value();
         auto action = setup.handle(event);
+        if (editing != setup.skins.has_value()) {
+            keys.reset();
+            if (previous) {
+                if (event.key.scancode == SDL_SCANCODE_ESCAPE)
+                    return previous;
+                if (auto next = setup.prepare(file, original, false))
+                    return next;
+                previous.reset();
+            }
+        }
         if (action == Action::Cancel)
             return {};
         if (action == Action::Submit || action == Action::Once) {
@@ -450,6 +498,8 @@ int daily() {
     if (!file.empty())
         file.replace_filename("launch.conf");
     Setup setup;
+    if (!file.empty())
+        setup.skinFile = fs::path(file).replace_filename("skins.json");
     Profile original;
     try {
         original = read(file);
@@ -471,11 +521,18 @@ int daily() {
             skin = configure(setup, file, original);
         if (!skin)
             return 0;
-        bool manage = false;
+        Manage manage = Manage::None;
         int result = run_window(skin.get(), setup.paths[2].c_str(),
-                                settings::profile(), &manage);
-        if (!manage)
+                                settings::profile(), &manage, &setup.active);
+        if (manage == Manage::None)
             return result;
+        if (manage == Manage::Skins) {
+            setup.skins.emplace(skins::Set{setup.paths}, setup.skinFile);
+            skin = configure(setup, file, original, std::move(skin));
+            if (!skin)
+                return 0;
+            continue;
+        }
         skin.reset();
         setup.library.emplace(setup.paths[1]);
     }

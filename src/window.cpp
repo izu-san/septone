@@ -37,7 +37,8 @@ bool present(SDL_Window *window) {
 } // namespace
 
 int run_window(Selection *skin, const char *root,
-               const std::filesystem::path &file, bool *manage) {
+               const std::filesystem::path &file, Manage *manage,
+               const skins::Set *configured) {
     std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window(
         SDL_CreateWindow("Septone", 960, 540, 0), SDL_DestroyWindow);
     if (!window)
@@ -445,6 +446,12 @@ int run_window(Selection *skin, const char *root,
                 return fail("Select settings category");
             continue;
         }
+        auto idle = [&] {
+            return manage && !editor.open() && !panel() &&
+                   (!opponents || !opponents->editorOpen()) &&
+                   (!pendingCourse || pendingCourse->saved) &&
+                   focus.accepts(event, returnedAt);
+        };
         if (skin && !editor.open() &&
             event.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
             event.button.windowID == focus.window &&
@@ -455,6 +462,13 @@ int run_window(Selection *skin, const char *root,
                 continue;
             int id = skin->click(skin->pointer->x, skin->pointer->y,
                                  event.button.button == SDL_BUTTON_RIGHT);
+            if (id == 14 || id == -14) {
+                if (!idle())
+                    continue;
+                skin->save();
+                *manage = Manage::Skins;
+                return 0;
+            }
             if ((id == 79 || id == -79) &&
                 (panel() || !focus.accepts(event, returnedAt)))
                 continue;
@@ -550,13 +564,11 @@ int run_window(Selection *skin, const char *root,
                 (movement == SDL_SCANCODE_UNKNOWN || movement != code))
                 break;
             movement = SDL_SCANCODE_UNKNOWN;
-            if (manage && code == SDL_SCANCODE_F6 && !editor.open() &&
-                !panel() && (!opponents || !opponents->editorOpen()) &&
-                (!pendingCourse || pendingCourse->saved) &&
-                std::ranges::find(keys, code) == std::end(keys) &&
-                focus.accepts(event, returnedAt)) {
+            if ((code == SDL_SCANCODE_F6 || code == SDL_SCANCODE_F4) &&
+                idle() && std::ranges::find(keys, code) == std::end(keys)) {
                 skin->save();
-                *manage = true;
+                *manage =
+                    code == SDL_SCANCODE_F6 ? Manage::Library : Manage::Skins;
                 return 0;
             }
             if (editor.open() || code == SDL_SCANCODE_F2) {
@@ -651,7 +663,8 @@ int run_window(Selection *skin, const char *root,
                                                 run.confirmation(confirmation),
                                                 joystick, skin->tableLabel(),
                                                 output ? &sounds : nullptr, -1,
-                                                &run) ==
+                                                &run, {}, nullptr, {},
+                                                configured) ==
                                             play::Destination::Quit;
                                         returnedAt = SDL_GetTicksNS();
                                         if (quit || run.outcome != "running")
@@ -695,15 +708,16 @@ int run_window(Selection *skin, const char *root,
                             }
                             problem.clear();
                             sounds.play(audio::Silence);
-                            if (play::run(
-                                    window.get(), row.path, root, source, id,
-                                    editor.active, returnedAt, &editor,
-                                    confirmation, joystick, skin->tableLabel(),
-                                    output ? &sounds : nullptr, slot, nullptr,
-                                    lineup,
-                                    lineup.empty() ? nullptr
-                                                   : &opponents->writes,
-                                    skin->target) == play::Destination::Quit)
+                            if (play::run(window.get(), row.path, root, source,
+                                          id, editor.active, returnedAt,
+                                          &editor, confirmation, joystick,
+                                          skin->tableLabel(),
+                                          output ? &sounds : nullptr, slot,
+                                          nullptr, lineup,
+                                          lineup.empty() ? nullptr
+                                                         : &opponents->writes,
+                                          skin->target, configured) ==
+                                play::Destination::Quit)
                                 return 0;
                         }
                     } catch (const audio::PcmError &ex) {

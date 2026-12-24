@@ -7,6 +7,10 @@
 #include <span>
 #include <stdexcept>
 
+namespace skins {
+struct Set;
+}
+
 namespace history {
 struct Match;
 class Matches;
@@ -110,5 +114,6 @@ Destination run(SDL_Window *selection, const std::filesystem::path &,
                 std::string tableLabel = {}, audio::Sounds *sounds = nullptr,
                 int slot = -1, course::Run *run = nullptr,
                 std::span<const history::Match> lineup = {},
-                history::Matches *writes = nullptr, ScoreTarget target = {});
+                history::Matches *writes = nullptr, ScoreTarget target = {},
+                const skins::Set *configured = nullptr);
 } // namespace play

@@ -19,6 +19,8 @@ struct Launch : testing::Test {
 
     launch::Paths paths{"/日本 語", "/table", "/root"};
 
+    void checkSkinFiles(bool legacy);
+
     void TearDown() override {
         if (!dir.empty())
             fs::remove_all(dir);
@@ -296,3 +298,167 @@ TEST(LaunchInput, LibraryTimeoutRequiresInactivity) {
     EXPECT_FALSE(timer.expired(900000, true));
     EXPECT_TRUE(timer.expired(1500001, false));
 }
+
+TEST_F(Launch, SkinEditorCancelAndRestart) {
+    launch::Setup page;
+    page.paths = {dir / "select.luaskin", dir / "tables.tsv", dir};
+    std::ofstream(page.paths[1]) << "Songs\t1\tExample\n";
+    std::array types{5, 6, 0, 7, 15};
+    for (int i = 0; i < 5; ++i) {
+        auto entry = dir / (i == 0 ? "select.luaskin"
+                                   : "custom" + std::to_string(i) + ".luaskin");
+        std::ofstream(entry) << "local kind=" << types[i] << R"(
+local row={dst={{x=0,y=0,w=40,h=10}}}
+local h={type=kind,w=100,h=100,songlist={center=0,liston={row},listoff={row}},
+property={{name="Tone",item={{name="A",op=901},{name="B",op=902}}}},
+offset={{name="Shift",id=48,x=true}},filepath={{name="Art",path="*.png"}},
+image={{id="art",src=1,x=0,y=0,w=1,h=1}},source={{id=1,path="*.png"}},
+text={{id="title",ref=10}},destination={{id="art",offset=48,dst=row.dst,op={902}},{id="title",dst=row.dst,op={2}}}}
+return h
+)";
+    }
+    std::ofstream(dir / "bad.luaskin") << "while true do end";
+    std::ofstream(dir / "bad.png") << "broken";
+    std::ofstream(dir / "throw.luaskin") << "error('broken')";
+    page.skinFile = file.parent_path() / "skins.json";
+    auto press = [&](SDL_Scancode key) {
+        SDL_Event event{};
+        event.type = SDL_EVENT_KEY_DOWN;
+        event.key.scancode = key;
+        page.handle(event);
+        event.type = SDL_EVENT_KEY_UP;
+        page.handle(event);
+    };
+    press(SDL_SCANCODE_F4);
+    ASSERT_TRUE(page.skins);
+    press(SDL_SCANCODE_DOWN);
+    press(SDL_SCANCODE_ESCAPE);
+    EXPECT_FALSE(page.skins);
+    EXPECT_FALSE(fs::exists(page.skinFile));
+    press(SDL_SCANCODE_F4);
+    ASSERT_TRUE(page.skins);
+    auto &editor = *page.skins;
+    for (int i = 0; i < 5; ++i) {
+        EXPECT_EQ(editor.scene, i);
+        press(SDL_SCANCODE_DOWN);
+        if (i)
+            press(SDL_SCANCODE_RIGHT);
+        ASSERT_TRUE(editor.error.empty()) << editor.error;
+        press(SDL_SCANCODE_DOWN);
+        press(SDL_SCANCODE_RIGHT);
+        press(SDL_SCANCODE_DOWN);
+        press(SDL_SCANCODE_RIGHT);
+        EXPECT_FALSE(editor.error.empty());
+        press(SDL_SCANCODE_LEFT);
+        press(SDL_SCANCODE_DOWN);
+        press(SDL_SCANCODE_RIGHT);
+        ASSERT_TRUE(editor.error.empty()) << editor.error;
+        press(SDL_SCANCODE_DOWN);
+        press(SDL_SCANCODE_RIGHT);
+    }
+    press(SDL_SCANCODE_RETURN);
+    ASSERT_FALSE(page.skins);
+    ASSERT_TRUE(fs::exists(page.skinFile));
+    launch::Setup restart;
+    restart.paths = page.paths;
+    auto selection = restart.prepare(file, {}, false);
+    ASSERT_TRUE(selection) << restart.error;
+    for (int i = 0; i < 5; ++i) {
+        auto sample = restart.active.load(i, {}, {}, {});
+        ASSERT_FALSE(sample->items().empty());
+        EXPECT_EQ(sample->items().front().x, 1);
+    }
+    std::ofstream(page.skinFile) << "foreign";
+    press(SDL_SCANCODE_F4);
+    press(SDL_SCANCODE_RETURN);
+    EXPECT_TRUE(page.skins);
+    EXPECT_EQ(fs::file_size(page.skinFile), 7);
+}
+
+void Launch::checkSkinFiles(bool legacy) {
+    paths = {dir / "selection.luaskin", dir / "songs", dir};
+    std::ofstream(paths[1]) << "Songs\t1\tExample\n";
+    std::array types{5, 6, 0, 7, 15};
+    skins::Set set{paths};
+    auto profile = dir / "skins.json";
+    for (int i = 0; i < 5; ++i) {
+        fs::path entry = set.entry(i);
+        auto root = entry.parent_path() / "art";
+        fs::create_directories(root);
+        for (auto name : {"a.png", "b.png"}) {
+            auto surface = SDL_CreateSurface(1, 1, SDL_PIXELFORMAT_XRGB8888);
+            ASSERT_NE(surface, nullptr);
+            SDL_FillSurfaceRect(surface, nullptr,
+                                name[0] == 'a' ? 0xff0000 : 0x00ff00);
+            ASSERT_TRUE(SDL_SavePNG(surface, (root / name).c_str()));
+            SDL_DestroySurface(surface);
+        }
+        std::string prefix = legacy ? "\x82\xa0%" : "";
+        if (legacy && !fs::exists(root / (prefix + "b.png")))
+            fs::rename(root / "b.png", root / (prefix + "b.png"));
+        if (i == 1) {
+            std::ofstream(entry) << R"({"type":6,"w":100,"h":100,
+"property":[{"name":")" << prefix << R"(Tone","item":[{"op":901},{"op":902}]}],
+"offset":[{"name":")" << prefix << R"(Shift","id":48,"x":true}],
+"filepath":[{"name":"Art","path":"art/*.png"}],
+"source":[{"id":1,"path":"art/*.png"}],
+"image":[{"id":"art","src":1,"x":0,"y":0,"w":1,"h":1}],
+"destination":[{"id":"art","offset":48,"op":[902],"dst":[{"x":0,"y":0,"w":40,"h":10}]}]})";
+        } else {
+            std::ofstream(entry) << "local kind=" << types[i] << R"(
+local row={dst={{x=0,y=0,w=40,h=10}}}
+if skin_config and skin_config.file_path.Art then
+    assert(skin_config.get_path("art/*.png")=="art/"..skin_config.file_path.Art)
+end
+return {type=kind,w=100,h=100,songlist={center=0,liston={row},listoff={row}},
+filepath={{name="Art",path="art/*.png"}},source={{id=1,path=skin_config and skin_config.get_path("art/*.png") or "art/*.png"}},
+image={{id="art",src=1,x=0,y=0,w=1,h=1,act=14}},
+text={{id="title",ref=10}},destination={{id="art",dst=row.dst},{id="title",dst=row.dst,op={2}}}}
+)";
+        }
+    }
+    std::string prefix = legacy ? "\x82\xa0%" : "";
+    skins::Editor editor(set, profile);
+    for (int i = 0; i < 5; ++i) {
+        auto &v = editor.draft.profile.values[set.entry(i)];
+        v["file:art/*.png"] = prefix + "b.png";
+        if (i == 1) {
+            v["option:" + prefix + "Tone"] = "902";
+            v["offset:x:" + prefix + "Shift"] = "12";
+        }
+    }
+    ASSERT_TRUE(editor.press(SDL_SCANCODE_RETURN)) << editor.error;
+    auto original = set.read(profile);
+    for (int i = 0; i < 5; ++i) {
+        auto skin = set.load(i, {}, {}, {});
+        ASSERT_FALSE(skin->items().empty());
+        EXPECT_TRUE(
+            skin->items().front().path.ends_with("/art/" + prefix + "b.png"));
+        if (i == 0) {
+            EXPECT_EQ(skin->click(4, 4), 14);
+            EXPECT_EQ(skin->click(4, 4, true), -14);
+        }
+        if (i == 1)
+            EXPECT_EQ(skin->items().front().x, 12);
+        auto path =
+            fs::path(set.entry(i)).parent_path() / "art" / (prefix + "b.png");
+        fs::rename(path, path.string() + ".missing");
+        auto fallback = set.load(i, {}, {}, {});
+        if (i != 1) {
+            ASSERT_FALSE(fallback->items().empty());
+            EXPECT_TRUE(fallback->items().front().path.ends_with("/a.png"));
+        } else
+            EXPECT_TRUE(fallback->items().empty());
+        fs::rename(path.string() + ".missing", path);
+        EXPECT_EQ(set.read(profile), original);
+    }
+    skins::Editor stale(set, profile);
+    std::ofstream(profile) << "foreign";
+    EXPECT_FALSE(stale.press(SDL_SCANCODE_RETURN));
+    EXPECT_FALSE(stale.error.empty());
+    EXPECT_EQ(fs::file_size(profile), 7);
+}
+
+TEST_F(Launch, SkinFilesFallbackAndConcurrentEdits) { checkSkinFiles(false); }
+
+TEST_F(Launch, SkinLegacyLabelsAndFilenames) { checkSkinFiles(true); }
