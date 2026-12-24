@@ -185,7 +185,13 @@ TEST(LaunchInput, HeldKeysSuppressRepeatsAndTextUntilRelease) {
     event.type = SDL_EVENT_TEXT_INPUT;
     EXPECT_FALSE(keys.ignore(event));
     keys.held[4] = 1 << 4;
+    event.type = SDL_EVENT_KEY_DOWN;
+    EXPECT_TRUE(keys.ignore(event));
+    event.type = SDL_EVENT_TEXT_INPUT;
+    EXPECT_TRUE(keys.ignore(event));
     event.type = SDL_EVENT_WINDOW_FOCUS_LOST;
+    EXPECT_FALSE(keys.ignore(event));
+    event.type = SDL_EVENT_TEXT_INPUT;
     EXPECT_FALSE(keys.ignore(event));
     event.type = SDL_EVENT_KEY_DOWN;
     EXPECT_FALSE(keys.ignore(event));

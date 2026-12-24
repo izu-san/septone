@@ -260,7 +260,6 @@ int run_window(Selection *skin, const char *root,
 
     SDL_Event event;
     launch::HeldKeys inherited;
-    bool firstFocus = root != nullptr;
     InputFocus focus{SDL_GetWindowID(window.get()),
                      SDL_GetKeyboardFocus() == window.get()};
     Uint64 returnedAt = 0;
@@ -312,11 +311,9 @@ int run_window(Selection *skin, const char *root,
                 continue;
         } else if (!SDL_WaitEvent(&event))
             break;
-        if (firstFocus && event.type == SDL_EVENT_WINDOW_FOCUS_GAINED &&
-            event.window.windowID == focus.window) {
+        if (root && event.type == SDL_EVENT_WINDOW_FOCUS_GAINED &&
+            event.window.windowID == focus.window)
             inherited.reset();
-            firstFocus = false;
-        }
         if (inherited.ignore(event))
             continue;
         focus.observe(event);
