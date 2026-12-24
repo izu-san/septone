@@ -246,17 +246,21 @@ TEST_F(Lifecycle, RendererJoinsOnReturnAndException) {
         auto exercise = [&] {
             Generation game(session);
             // C++23 orders nonzero members by declaration. Teardown reverses that order.
+            ASSERT_LT(static_cast<const void *>(&game.stage),
+                      static_cast<const void *>(&game.renderer));
             ASSERT_LT(static_cast<const void *>(&game.attempt),
                       static_cast<const void *>(&game.device));
             ASSERT_LT(static_cast<const void *>(&game.device),
                       static_cast<const void *>(&game.renderer));
+            game.stage.buttons.push_back({{}, 42});
             game.device.emplace(game.attempt.engine);
             game.attempt.recording.choices.push_back(42);
             game.renderer = std::jthread([&](std::stop_token stop) {
                 while (!stop.stop_requested()) {
                     std::this_thread::yield();
                 }
-                joined = game.device.has_value() && game.attempt.recording.choices.front() == 42;
+                joined = game.stage.buttons.front().action == 42 && game.device.has_value() &&
+                         game.attempt.recording.choices.front() == 42;
             });
             if (fail) {
                 throw std::runtime_error("simulated output failure");
