@@ -14,7 +14,7 @@ Follow the [native architecture](../native-architecture.md). Keep provisional li
 
 Use clang-format 23.1.7 (provided locally by the Arch Linux clang package) with the root `.clang-format`. Indent blocks with four spaces. Separate function definitions with a blank line. The formatter also separates other definition blocks such as classes and enums. Keep LLVM continuation alignment. Use blank lines within functions to group related steps during review. Do not reformat unrelated files.
 
-Install the hooks once per clone with Python 3 and Git available. Check `git config --get core.hooksPath` and the active hooks directory first. If you have custom hooks, chain the checks from them instead of replacing them. Otherwise run:
+Install the hooks once per clone with Python 3 and Git 2.36 or newer available. Check `git config --get core.hooksPath` and the active hooks directory first. If you have custom hooks, chain the checks from them instead of replacing them. Otherwise run:
 
 ```sh
 git config --local core.hooksPath .githooks
