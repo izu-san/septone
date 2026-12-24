@@ -10,7 +10,7 @@ Open a difficulty table and choose the next song based on the previous result. P
 
 **Confirmed play conditions** — Seven keys plus scratch on the 1P side only. Judgments, gauges, and LN handling follow upstream beatoraja. Double play, other key counts, switching to LR2-style or DX rules, and migration of old databases are out of scope.
 
-The [roadmap](../README.md#development-roadmap) sets the implementation order. Match beatoraja for local seven-key play first. Complete [grade courses](specs/course-entry.md) before introducing personal bot rivals. Verify sustained daily play on hardware after both features are complete. Rival fields below describe the later M8 extension.
+The [roadmap](../README.md#development-roadmap) sets the implementation order. Match beatoraja for local seven-key play first. Complete [grade courses](specs/course-entry.md) before introducing personal bot rivals. Follow the [daily play sequence](../README.md#daily-play-sequence) through M9 before final hardware qualification. Rival fields below describe the later M8 extension.
 
 | Feature | Initial capabilities | Lower priority |
 |---|---|---|
@@ -21,11 +21,11 @@ The [roadmap](../README.md#development-roadmap) sets the implementation order. M
 | BGA | Synchronized video and still images, layers, miss effects, visibility toggle | Video output for streaming |
 | Grade courses | Courses from tables, song order, restrictions, gauge carryover, per-song results and overall pass/fail | Course editor, online grade certification |
 | Score history | Personal bests, previous result and history per song | Universal conversion tools for other clients |
-| Personal bot rivals | Multiple opponents that adapt to recent results, each with configurable strength and specialties. Keep the same rival from song selection through the in-game target and final outcome | Public rankings and external servers |
+| Personal bot rivals | Multiple opponents that adapt to recent results, each with configurable strength and specialties. Choose a fixed opponent or rotate through frozen targets during play | Public rankings and external servers |
 
 **Shared requirements** — Use original beatoraja skins unchanged. These features also require song registration, input mapping, keysounds and BGM, speed and lane adjustments, song selection, results and settings screens, and persistent storage.
 
-**Deferred for now** — IR, OBS, Discord, stream requests, replay video export, shops, text-to-speech, multiple users and other operating systems. Features omitted here may still be useful later. Preserve upstream behavior when a skin references an unset value.
+**Deferred for now** — IR, Discord, stream requests, replay video export, shops, text-to-speech, multiple users and other operating systems. Features omitted here may still be useful later. Preserve upstream behavior when a skin references an unset value.
 
 ## Lessons from existing clients
 
@@ -68,7 +68,7 @@ Store attempts in SQLite and derive previous and best records from completed att
 
 1. Set each bot's name, base strength, strengths and weaknesses. All bots share one estimate of player skill. Switch opponents during selection to find close matches or songs where the player trails.
 2. Refresh the baseline at startup using history through the previous session. Targets stay stable across repeated retries and immediately after wins. Allow manual refresh only during song selection.
-3. At confirmation, freeze the opponent, target EX and generation parameters. Display the target pace on the skin's target graph during play. Start with a uniform pace and never fabricate keystrokes or clear lamps. Compare EX scores on completion and distinguish ties from early exits.
+3. For fixed matches, freeze the opponent at confirmation along with the target EX and generation parameters. Display the target pace on the skin's target graph during play. Start with a uniform pace and never fabricate keystrokes or clear lamps. Compare EX scores on completion and distinguish ties from early exits.
 4. Show the original opponent and score gap when revisiting results. Never recalculate past outcomes using current skill or bot settings.
 
 ### Initial target algorithm
@@ -92,9 +92,11 @@ A bot tracks recent skill and may fall below the personal best. Beating a bot an
 
 **Proposed skin integration** — Share match data across selection, gameplay and results. Supply upstream-compatible rival names, scores and differences to skins. Keep the selected rival and in-game target consistent. Offer an optional overlay when fields are missing. Leave clear lamps and BP unset for rivals without actual records and never submit bot results to IR.
 
-## Implementation order and acceptance criteria
+**Rival rotation** — In [#118](https://github.com/izu-san/septone/issues/118), freeze the candidate list at confirmation. Start at the lowest final EX on each attempt and advance only when the player exceeds the current target. Stop at the highest target and record the final opponent.
 
-| Stage | Work | Verification |
+## Milestone acceptance criteria
+
+| Milestone | Work | Verification |
 |---|---|---|
 | 1 | Launch on Linux and select songs with an original skin | Select a chart from a table using a temporary development skin such as Luxe_Flat without writing to the original |
 | 2 | Play a single 1P seven-key song with BGA | Save results with upstream judgments and gauges, access history after restart and choose between same-layout retry and reroll |
@@ -104,5 +106,6 @@ A bot tracks recent skill and may fall below the personal best. Beating a bot an
 | 6 | Verify sustained play with ordinary songs and retries | Measure latency and stability during sustained play and verify saved options and scores after restart |
 | 7 | Verify grade courses and record consistency | Handle passes, mid-song failures, quits, missing songs and unsupported key counts correctly. Exclude course data from single-song estimates |
 | 8 | Register multiple bots and connect selection to results | Play with empty history, keep targets stable on retry and preserve past outcomes when skill updates at next launch |
+| 9 | Configure daily play and optional local OBS overlays | Restore the display and library, change skins, find and preview songs, verify radar and BPM warnings, then check live play and history in OBS browser sources on loopback. |
 
 Track remaining work and verification in the [project milestones](https://github.com/izu-san/septone/milestones).

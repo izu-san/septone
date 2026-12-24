@@ -64,7 +64,7 @@ Third-party libraries, skins, charts, music, and videos remain subject to their 
 
 Use beatoraja as the reference for player controls, scene transitions, skins and rules. Preserve device configuration and saved records. Native optimizations should improve measured performance while keeping player-visible behavior consistent. Start original features after the seven-key client and grade courses pass their checks.
 
-Milestone numbers identify workstreams. Implement M7 and M8 after M5, then complete the M6 hardware checks.
+Milestone numbers identify workstreams. After M5 and M7, follow the [daily play sequence](#daily-play-sequence) through M8 and M9 before completing M6.
 
 | Milestone | Completion check |
 |---|---|
@@ -76,6 +76,21 @@ Milestone numbers identify workstreams. Implement M7 and M8 after M5, then compl
 | [M6 · Low-latency audio and sustained play](https://github.com/izu-san/septone/milestone/7) | Measure memory use, audio latency and 144 Hz presentation during sustained play with ordinary songs and retries in [#48](https://github.com/izu-san/septone/issues/48). |
 | [M7 · Grade courses](https://github.com/izu-san/septone/milestone/4) | Enforce course constraints and verify separate records and course results in [#12](https://github.com/izu-san/septone/issues/12). |
 | [M8 · Personal bot rivals](https://github.com/izu-san/septone/milestone/3) | Generate stable targets in [#9](https://github.com/izu-san/septone/issues/9) and preserve past match outcomes in [#10](https://github.com/izu-san/septone/issues/10). |
+| [M9 · Daily play and OBS overlay](https://github.com/izu-san/septone/milestone/9) | Launch with saved settings, manage songs and skins, find and preview a chart, then verify radar, BPM warnings and the optional OBS overlay. |
+
+### Daily play sequence
+
+1. [#10](https://github.com/izu-san/septone/issues/10) Complete fixed single-song rival matches.
+2. [#118](https://github.com/izu-san/septone/issues/118) Add optional Hibiki-style rival rotation.
+3. [#119](https://github.com/izu-san/septone/issues/119) Configure the monitor, resolution, fullscreen mode and frame pacing.
+4. [#120](https://github.com/izu-san/septone/issues/120) Launch without arguments and restore saved preferences.
+5. [#121](https://github.com/izu-san/septone/issues/121) Manage song folders and difficulty tables in the client.
+6. [#122](https://github.com/izu-san/septone/issues/122) Change and preview skins without restarting.
+7. [#123](https://github.com/izu-san/septone/issues/123) Search, sort and filter songs.
+8. [#124](https://github.com/izu-san/septone/issues/124) Preview songs and adjust audio levels.
+9. [#125](https://github.com/izu-san/septone/issues/125) Show chart and player radar and upcoming BPM changes.
+10. [#126](https://github.com/izu-san/septone/issues/126) Provide local OBS browser sources for live play and history.
+11. [#48](https://github.com/izu-san/septone/issues/48) Verify sustained play, retries and recovery on hardware. Include [audio latency](https://github.com/izu-san/septone/issues/109) and [144 Hz presentation](https://github.com/izu-san/septone/issues/114).
 
 ### Seven-key compatibility work
 
