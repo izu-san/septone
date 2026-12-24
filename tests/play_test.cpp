@@ -239,3 +239,32 @@ TEST(Play, MainTempoTreeGrowth) {
         }
     }
 }
+
+TEST(Play, SeededLaneSequences) {
+    const auto source = bms::parse("#BPM 120\n#00051:0101\n#00019:01010101\n#00016:01010101\n"
+                                   "#00111:0101\n#00132:01",
+                                   0, true);
+    // Source order, followed by the hidden event. Includes a hold and scratch.
+    constexpr std::string_view expected[][10] = {
+        {"067676767001", "607070707665", "527272727556", "217171717223", "547374707504",
+         "107070717344", "547374707504", "754144273772", "745454545772", "521720616573"},
+        {"067676767001", "607070707665", "357575757330", "327272727334", "147370737046",
+         "327272757253", "147370737046", "714311371774", "213131313226", "560763032445"},
+        {"067676767001", "607070707665", "647474747662", "347474747332", "437572717520",
+         "437373707526", "437572717520", "743461572773", "514141414550", "162722327041"}};
+    constexpr uint32_t seeds[]{0, 42, UINT32_MAX};
+    for (size_t i = 0; i < std::size(seeds); ++i) {
+        for (int mode = 0; mode < 10; ++mode) {
+            auto chart = source;
+            const auto mapping = play::arrange(chart, mode, seeds[i]);
+            std::string lanes;
+            for (const auto &note : chart.notes) {
+                lanes += '0' + mapping.at(note.lane);
+            }
+            for (const auto &event : chart.events) {
+                lanes += '0' + mapping.at(event.lane);
+            }
+            EXPECT_EQ(lanes, expected[i][mode]) << seeds[i] << " mode " << mode;
+        }
+    }
+}
