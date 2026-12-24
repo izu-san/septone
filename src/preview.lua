@@ -971,7 +971,7 @@ if playing or result or deciding then
     local items = {}
     local notes = playing and skin.note
     local laneHeight = notes and notes.dst[1].h or 0
-    local judges = index(skin.judge)
+    local judges = {}
     local graphs = index(skin.gaugegraph)
     local distributions=index(skin.judgegraph)
     local timings=index(skin.timingdistributiongraph)
@@ -1024,6 +1024,40 @@ if playing or result or deciding then
         end
         return item
     end
+
+    local function judgeLayout(d,isNumber)
+        assert(type(d)=="table" and d.id~=nil,"missing destination id")
+        assert(type(d.dst)=="table","missing destination frames")
+        local item=prepare(d)
+        assert(type(item.center)=="number","invalid offsetcenter")
+        local value=isNumber and values[item.key]
+        if value then
+            assert(math.type(value.digit)=="integer" and value.digit>=1 and value.digit<=64,
+                   "invalid digit count")
+            assert(type(value.space or 0)=="number","invalid digit spacing")
+            item.comboValue=copy(value)
+        end
+        return item
+    end
+    local function judgeSlots(group,field)
+        local slots={}
+        local context=entry..": judge "..tostring(group.id).."."..field
+        local source=group[field]
+        if source==nil then return slots end
+        assert(type(source)=="table",context..": expected a table")
+        for n,d in pairs(source) do
+            local ok,item=pcall(judgeLayout,d,field=="numbers")
+            if not ok then error(context.."["..tostring(n).."]: "..tostring(item)) end
+            slots[n]=item
+        end
+        return slots
+    end
+    for i,group in ipairs(skin.judge or {}) do
+        assert(type(group)=="table" and group.id~=nil,entry..": missing judge id at "..i)
+        judges[group.id]={id=group.id,shift=group.shift,images=judgeSlots(group,"images"),
+                          numbers=judgeSlots(group,"numbers")}
+    end
+
     for _,d in ipairs(skin.destination) do
         local item=prepare(d)
         item.rows=notes and d.id==notes.id
@@ -1083,17 +1117,22 @@ if playing or result or deciding then
             if part.image then widget(part) end
         end
     end
+    local function sampleJudge(layoutItem)
+        local item=copy(layoutItem)
+        item.rect=copy(layoutItem.rect)
+        if visible(item) then return item end
+    end
     local function feedback(j,f)
         local n=f.grade+1
         if not j.images[n] then return end
-        local image=prepare(j.images[n])
-        if not visible(image) then return end
+        local image=sampleJudge(j.images[n])
+        if not image then return end
         if f.observe then f.observe(j.id,"","",0,0,0,0,255,255,255,0,{0,0,-1,-1}) end
         if n<=3 and f.combo>0 and j.numbers[n] then
-            local num=prepare(j.numbers[n])
-            if visible(num) and values[num.key] then
+            local num=sampleJudge(j.numbers[n])
+            if num and num.comboValue then
                 num.x,num.y=num.x+image.x,num.y+image.y
-                local v=copy(values[num.key])
+                local v=copy(num.comboValue)
                 v.sample=f.combo
                 v.align=2
                 num.x=num.x-math.floor(num.w*v.digit/2)
