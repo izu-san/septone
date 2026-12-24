@@ -31,7 +31,7 @@ void Library::start(const std::string &request) {
                        TABLE_SCRIPT,    "--client", directory.c_str(),
                        request.c_str(), nullptr};
     process = SDL_CreateProcess(args, true);
-    started = SDL_GetTicks();
+    timer = {SDL_GetTicks()};
     buffer.clear();
     result.clear();
     warning = !process;
@@ -44,18 +44,13 @@ void Library::start(const std::string &request) {
 void Library::poll() {
     if (!process)
         return;
-    if (SDL_GetTicks() - started > 600000) {
-        stop();
-        ready = false;
-        warning = true;
-        status = "Timed out. Reopen the library to check saved changes.";
-        return;
-    }
+    bool progress = false;
     int code = 0;
     bool done = SDL_WaitProcess(process, false, &code);
     char chunk[4096];
     while (auto n =
                SDL_ReadIO(SDL_GetProcessOutput(process), chunk, sizeof chunk)) {
+        progress = true;
         buffer.append(chunk, n);
         while (auto end = buffer.find('\n') + 1) {
             auto line = buffer.substr(0, end - 1);
@@ -66,8 +61,16 @@ void Library::poll() {
             buffer.erase(0, end);
         }
     }
-    if (!done)
+    if (!done) {
+        if (timer.expired(SDL_GetTicks(), progress)) {
+            stop();
+            ready = false;
+            warning = true;
+            status = "Timed out. Reopen the library to check saved changes.";
+            return;
+        }
         return;
+    }
     SDL_DestroyProcess(process);
     process = nullptr;
     warning = code != 0;
@@ -132,15 +135,22 @@ bool Library::handle(const SDL_Event &e) {
         }
         if (key == SDL_SCANCODE_RETURN) {
             bool folder = editing == SDL_SCANCODE_F1;
-            auto &list = folder ? roots : tables;
+            bool duplicate =
+                folder ? std::ranges::find(roots, input) != roots.end()
+                       : std::ranges::any_of(tables, [&](auto &entry) {
+                             return entry.second == input;
+                         });
             if (!(folder ? input.starts_with("/")
                          : input.starts_with("https://")) ||
-                std::ranges::find(list, input) != list.end()) {
+                duplicate) {
                 warning = true;
                 status = "Use a new absolute folder or HTTPS header JSON URL.";
                 return false;
             }
-            list.push_back(input);
+            if (folder)
+                roots.push_back(input);
+            else
+                tables.emplace_back("", input);
             row = int(roots.size() + (folder ? 0 : tables.size())) - 1;
             editing = SDL_SCANCODE_UNKNOWN;
             dirty = true;

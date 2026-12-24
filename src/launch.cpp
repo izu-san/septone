@@ -280,9 +280,13 @@ void Setup::render(SDL_Surface *frame, TextRenderer &font) const {
             SDL_FillSurfaceRect(frame, &box, active ? focus : panel);
             bool folder = i < int(lib.roots.size());
             auto &value =
-                folder ? lib.roots[i] : lib.tables[i - lib.roots.size()];
-            label(std::string(active ? "> " : "") +
-                      (folder ? "Folder    " : "Table    ") + value,
+                folder ? lib.roots[i] : lib.tables[i - lib.roots.size()].second;
+            std::string prefix = "Folder";
+            if (!folder) {
+                auto &id = lib.tables[i - lib.roots.size()].first;
+                prefix = id.empty() ? "New table" : id;
+            }
+            label(std::string(active ? "> " : "") + prefix + "    " + value,
                   y + 25, 16, active ? onFocus : text);
         }
         if (!total && lib.ready)

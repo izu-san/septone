@@ -267,7 +267,7 @@ TEST_F(Launch, LibraryJobAndRestart) {
     key(SDL_SCANCODE_RETURN);
     key(SDL_SCANCODE_LEFT);
     ASSERT_EQ(page.library->tables.size(), 2u);
-    EXPECT_EQ(page.library->tables.front(), "https://b.example/header");
+    EXPECT_EQ(page.library->tables.front().second, "https://b.example/header");
     EXPECT_TRUE(page.library->dirty);
     std::ofstream(dir / "test.bms") << "#TITLE Song";
     key(SDL_SCANCODE_F5);
@@ -287,4 +287,12 @@ TEST_F(Launch, LibraryJobAndRestart) {
     std::string line;
     std::getline(snapshot, line);
     EXPECT_TRUE(line.starts_with("Local songs\t"));
+}
+
+TEST(LaunchInput, LibraryTimeoutRequiresInactivity) {
+    launch::LibraryTimer timer{0};
+    EXPECT_FALSE(timer.expired(590000, true));
+    EXPECT_FALSE(timer.expired(700000, false));
+    EXPECT_FALSE(timer.expired(900000, true));
+    EXPECT_TRUE(timer.expired(1500001, false));
 }

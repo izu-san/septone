@@ -11,6 +11,56 @@ import tables
 
 
 class Tables(unittest.TestCase):
+    def test_recover_builtin_and_legacy_aliases(self):
+        url = "https://example.org/header"
+        with tempfile.TemporaryDirectory() as directory, patch.dict(
+                tables.SOURCES, {"Base": url}, clear=True):
+            root = Path(directory)
+            digest = hashlib.sha256(b"one").hexdigest()
+            record = dict(rows=[dict(level="A", title="Song", sha256=digest)],
+                          course=[dict(name="Course", sha256=[digest], constraint=[])])
+            with patch.object(tables, "refresh", return_value=record):
+                tables.register(root, None, [("A", url), ("B", url)])
+            (root / "Base.json").write_bytes(b"corrupt")
+            chart = root / "test.bms"
+            chart.write_bytes(b"one")
+            with patch.object(tables, "refresh", side_effect=OSError):
+                self.assertFalse(tables.apply(root, [str(root)], [["B", url], ["A", url]], False))
+            rows = (root / "tables.tsv").read_text().splitlines()
+            self.assertEqual([r.split("\t")[0] for r in rows],
+                             ["Base", "Base", "B", "B", "A", "A", "Local songs"])
+            self.assertTrue(all(bytes(chart).hex() in row for row in rows))
+            self.assertFalse(tables.apply(root, [], [["A", url]], True))
+            self.assertNotIn(bytes(chart).hex(), (root / "tables.tsv").read_text())
+
+    def test_retry_reuses_completed_scan(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(tables.SOURCES, {}, clear=True):
+            root = Path(directory)
+            (root / "song.bms").write_bytes(b"song")
+            urls = ["https://example.org/header"]
+            with patch.object(tables, "load_table", side_effect=KeyboardInterrupt), self.assertRaises(
+                    KeyboardInterrupt):
+                tables.apply(root, [str(root)], urls, False)
+            with patch.object(tables, "hash_chart", side_effect=AssertionError):
+                self.assertFalse(tables.apply(root, [str(root)], urls, True))
+
+    def test_first_refresh_interruption(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(tables.SOURCES, {}, clear=True):
+            root = Path(directory)
+            url = "https://example.org/header"
+            data = [dict(level="1", title="Song", md5="0"*32)]
+            publish = tables.publish
+
+            def interrupted(path, *args, **kwargs):
+                if path.name == "library.json" and b"local" in args[0]:
+                    raise OSError("interrupted")
+                publish(path, *args, **kwargs)
+
+            with patch.object(tables, "publish", interrupted), patch.object(
+                    tables, "refresh", return_value=data), self.assertRaises(OSError):
+                tables.apply(root, [], [url], False)
+            self.assertTrue(tables.apply(root, [], [url], True))
+
     def test_client_failure_recovery(self):
         with tempfile.TemporaryDirectory() as directory, patch.dict(tables.SOURCES, {}, clear=True):
             root = Path(directory)

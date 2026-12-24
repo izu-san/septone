@@ -154,6 +154,8 @@ def hash_chart(path, expected):
         while block := chart.read(65536):
             md5.update(block)
             sha.update(block)
+            if chart.tell() % (8 * 1024 * 1024) == 0:
+                print(f"Hashing chart: {chart.tell() // 1048576} MiB")
         if stamp(os.fstat(chart.fileno())) != expected:
             raise OSError(f"chart changed: {path}")
     return [md5.hexdigest(), sha.hexdigest()]
@@ -262,11 +264,19 @@ def apply(output, roots, urls, offline, expected=None):
         original = registrations(output)
         if expected is not None and revision(original) != expected:
             raise ValueError("Registrations changed. Reopen the library.")
-        names = {url: name for name, url in original["tables"].items()}
-        if len(set(urls)) != len(urls) or set(urls).intersection(SOURCES.values()):
-            raise ValueError("Duplicate table URL")
-        additions = [(names.get(url, source_id(url)), url)
-                     for url in urls]
+        known = original["tables"]
+        additions = []
+        for item in urls:
+            # Preserve CLI aliases even when they share a URL.
+            name, url = item if isinstance(item, list) else ("", item)
+            if name:
+                if known.get(name) != url:
+                    raise ValueError("Unknown table registration")
+            else:
+                name = next((key for key, value in known.items() if value == url), "")
+                if (not name and url in SOURCES.values()) or any(u == url for _, u in additions):
+                    raise ValueError(f"Duplicate table URL: {url}")
+            additions.append((name or source_id(url), url))
         registrations(output, additions)
         settings = dict(tables=dict(additions), local=True)
         if len(settings["tables"]) != len(urls):
@@ -344,6 +354,25 @@ def load_table(url, cache, legacy, offline):
     return rows, offline
 
 
+def recover(lines):
+    """Rebuild normalized built-in metadata without trusting old path matches."""
+    rows, grades = [], []
+    for line in lines:
+        _, level, title, digest, path = line.split("\t")
+        if path.startswith("course:"):
+            data = json.loads(path[7:])
+            slots = [slot[0] for slot in data["songs"]]
+            key = "md5" if len(slots[0]) == 32 else "sha256"
+            grade = {"name": title, "constraint": data["constraint"], key: slots}
+            if hashlib.sha256(json.dumps(grade, sort_keys=True).encode()).hexdigest() != digest:
+                raise ValueError("Cannot recover course. Refresh online.")
+            grades.append(grade)
+        else:
+            key = "md5" if len(digest) == 32 else "sha256"
+            rows.append({"level": level, "title": title, key: digest})
+    return {"rows": normalize(rows, []), "course": courses(grades)}
+
+
 def prepare(output, sources, folder, legacy=False, offline=False, settings=None):
     hashes, index = {}, {}
     if folder:
@@ -358,7 +387,7 @@ def prepare(output, sources, folder, legacy=False, offline=False, settings=None)
     local = (settings or {}).get("local", False)
     limit = 4 * LIMIT if local else LIMIT
     snapshot = output / "tables.tsv"
-    visible = set()
+    visible = {}
     if local and snapshot.exists():
         if snapshot.stat().st_size > limit:
             raise ValueError("Oversized snapshot")
@@ -366,7 +395,9 @@ def prepare(output, sources, folder, legacy=False, offline=False, settings=None)
             if line:
                 if line.count("\t") != 4 and line != "Empty library\tNo charts\tF6 to manage library":
                     raise ValueError("Unrecognized snapshot. Choose a private library directory.")
-                visible.add(line.split("\t", 1)[0])
+                name = line.split("\t", 1)[0]
+                if name in sources:
+                    visible.setdefault(name, []).append(line)
     complete = True
     failures = []
     lines = []
@@ -379,6 +410,12 @@ def prepare(output, sources, folder, legacy=False, offline=False, settings=None)
             raise ValueError("snapshot too large")
         lines.append(line)
 
+    # Mark a fresh directory before any cache can be published. A cancelled
+    # first refresh must not leave its own caches looking like foreign files.
+    if local and not (output / "library.json").exists():
+        publish(output / "library.json", b'{"tables": {}}')
+    if settings is not None:
+        publish(output / "index.json", json.dumps(index).encode(), limit=None)
     for name, url in sources.items():
         prefix = "custom." if name not in SOURCES and settings is not None else ""
         cache = output / (prefix + name + ".json")
@@ -388,7 +425,9 @@ def prepare(output, sources, folder, legacy=False, offline=False, settings=None)
         if not success:
             failures.append(name if name in SOURCES else url)
             if local and not rows and name in visible:
-                raise ValueError(f"No cache for {name}. Refresh online or remove source.")
+                if name not in SOURCES:
+                    raise ValueError(f"No cache for {name}. Refresh online or remove source.")
+                rows = recover(visible[name])
         grades = []
         if isinstance(rows, dict):
             grades, rows = rows["course"], rows["rows"]
@@ -424,7 +463,6 @@ def prepare(output, sources, folder, legacy=False, offline=False, settings=None)
     if len(data) > limit:
         raise ValueError("snapshot too large")
     if settings is not None:
-        publish(output / "index.json", json.dumps(index).encode(), limit=None)
         publish(output / "library.json", json.dumps(settings).encode())
     if lines:
         publish(snapshot, data, limit)
@@ -442,7 +480,7 @@ def client(output, request):
         settings = registrations(output)
         roots = ([settings["songs"]] if "songs" in settings else [])
         print(json.dumps([roots + settings.get("extra", []),
-                          list(settings["tables"].values()), revision(settings)]))
+                          list(settings["tables"].items()), revision(settings)]))
     except Exception as error:
         print(f"Library error: {error}")
         return 1
