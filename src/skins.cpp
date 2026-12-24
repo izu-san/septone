@@ -35,7 +35,68 @@ std::string bytes(const fs::path &file) {
     return data;
 }
 
-std::string encode(const Profile &profile) {
+// Preserve arbitrary filesystem and legacy header bytes through UTF-8 JSON.
+std::string escape(const std::string &raw) {
+    constexpr char hex[] = "0123456789ABCDEF";
+    std::string result;
+    for (unsigned char c : raw) {
+        if (c < 128 && c != '%')
+            result += c;
+        else {
+            result += '%';
+            result += hex[c >> 4];
+            result += hex[c & 15];
+        }
+    }
+    return result;
+}
+
+std::string unescape(const std::string &stored) {
+    std::string raw;
+    for (size_t i = 0; i < stored.size(); ++i) {
+        if (stored[i] != '%') {
+            raw += stored[i];
+            continue;
+        }
+        auto begin = stored.data() + i + 1;
+        unsigned char c{};
+        if (stored.size() - i < 3 ||
+            std::from_chars(begin, begin + 2, c, 16).ptr != begin + 2)
+            throw std::runtime_error("Invalid skin escape");
+        raw += c;
+        i += 2;
+    }
+    return raw;
+}
+
+Profile convert(const Profile &source,
+                std::string (*transform)(const std::string &)) {
+    Profile result;
+    std::ranges::transform(source.entries, result.entries.begin(), transform);
+    for (auto &[path, fields] : source.values) {
+        auto &values = result.values[transform(path)];
+        for (auto &[key, value] : fields)
+            values.emplace(transform(key), transform(value));
+    }
+    return result;
+}
+
+// Convert legacy labels for display only. Keep original bytes for identity.
+std::string display(const std::string &label) {
+    const char *cursor = label.c_str();
+    while (*cursor) {
+        if (SDL_StepUTF8(&cursor, nullptr) != SDL_INVALID_UNICODE_CODEPOINT)
+            continue;
+        std::unique_ptr<char, decltype(&SDL_free)> converted(
+            SDL_iconv_string("UTF-8", "CP932", label.c_str(), label.size() + 1),
+            SDL_free);
+        return converted ? converted.get() : escape(label);
+    }
+    return label;
+}
+
+std::string encode(const Profile &source) {
+    auto profile = convert(source, escape);
     return nlohmann::json{{"entries", profile.entries},
                           {"values", profile.values}}
         .dump();
@@ -118,6 +179,7 @@ std::string Set::read(const fs::path &file) {
         });
         json.at("entries").get_to(next.entries);
         json.at("values").get_to(next.values);
+        next = convert(next, unescape);
         auto valid = [](const std::string &path) {
             return path.starts_with('/') && !path.contains('\0');
         };
@@ -183,9 +245,10 @@ std::unique_ptr<Selection> Set::load(int i, const fs::path &table,
             throw;
         std::fprintf(stderr, "%s skin: %s. Using launch defaults.\n", names[i],
                      e.what());
-        start.header = nullptr;
+        Header fallback;
+        start.header = &fallback;
         start.values = nullptr;
-        start.expectedType = -1;
+        start.expectedType = types[i];
         return std::make_unique<Selection>(Set{paths}.entry(i), table, scores,
                                            std::move(start));
     }
@@ -379,27 +442,22 @@ void Editor::render(SDL_Surface *frame, TextRenderer &font) const {
         if (i >= 2) {
             auto &f = header.fields[i - 2];
             value = f.labels.contains(f.value) ? f.labels.at(f.value) : f.value;
-            // Some legacy Decide headers store labels in Windows Japanese.
-            const char *cursor = key.c_str();
-            while (*cursor) {
-                if (SDL_StepUTF8(&cursor, nullptr) !=
-                    SDL_INVALID_UNICODE_CODEPOINT)
-                    continue;
-                std::unique_ptr<char, decltype(&SDL_free)> converted(
-                    SDL_iconv_string("UTF-8", "CP932", key.c_str(),
-                                     key.size() + 1),
-                    SDL_free);
-                key = converted ? converted.get()
-                                : "Image " + std::to_string(i - 1);
-                break;
+            key = display(key);
+            if (f.key.starts_with("offset:")) {
+                auto hint = key.find('(');
+                if (hint != key.npos) {
+                    if (i == row && error.empty() && protection.empty())
+                        label(key.substr(hint), 28, 472, 904, 15, secondary);
+                    key.resize(hint);
+                }
             }
         }
         if (i == row)
             rect({24, y, 454, 40}, focus);
         label((i == row ? ">  " : "    ") + key, 32, y + 26, i == 1 ? 77 : 235,
               16, i == row ? onFocus : text);
-        label(value, i == 1 ? 115 : 275, y + 26, i == 1 ? 350 : 190, 15,
-              i == row ? onFocus : secondary);
+        label(display(value), i == 1 ? 115 : 275, y + 26, i == 1 ? 350 : 190,
+              15, i == row ? onFocus : secondary);
     }
     SDL_Rect box{508, 78, 448, 252};
     rect(box, panel);

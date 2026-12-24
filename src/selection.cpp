@@ -121,6 +121,9 @@ struct Selection::Script {
         choose(f);
         if (kind == 2 && !answer.empty()) {
             files[path] = answer;
+            if (root.filename() == "decide" &&
+                std::string_view(path) == "../customize/decide_bg/*.png")
+                files["../customize/decide_bg/" + answer] = answer;
             auto p = root / fs::path(path).parent_path() / answer;
             if (!skin::Sheet(p.string()).width)
                 throw std::runtime_error("Broken skin image");
@@ -217,7 +220,7 @@ struct Selection::Script {
                     (fs::path(path).parent_path() / host.files.at(path))
                         .string();
                 if (host.root.filename() == "decide" &&
-                    path == "../customize/decide_bg/*.png")
+                    path.starts_with("../customize/decide_bg/"))
                     host.resolved = resolve(host.root.parent_path(),
                                             selected.substr(3), false);
                 else

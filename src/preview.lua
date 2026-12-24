@@ -579,10 +579,10 @@ for _, item in ipairs(header.offset or {}) do
     end
 end
 local config = api("skin_config", {option = choices, offset = offsets, file_path = files, get_path = function(path)
-    if selected[path] then return selected[path] end
+    if selected[path] then return (path:match("^.*/") or "")..selected[path] end
     if playing and path:sub(-5)=="*.png" then
         local file=resolve(path,true)
-        if file then return file:match("[^/]+$") end
+        if file then return (configure and path:match("^.*/") or "")..file:match("[^/]+$") end
     end
     return path end})
 local skin = json and header or run(config)

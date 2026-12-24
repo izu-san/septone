@@ -19,6 +19,8 @@ struct Launch : testing::Test {
 
     launch::Paths paths{"/日本 語", "/table", "/root"};
 
+    void checkSkinFiles(bool legacy);
+
     void TearDown() override {
         if (!dir.empty())
             fs::remove_all(dir);
@@ -373,7 +375,7 @@ return h
     EXPECT_EQ(fs::file_size(page.skinFile), 7);
 }
 
-TEST_F(Launch, SkinFilesFallbackAndConcurrentEdits) {
+void Launch::checkSkinFiles(bool legacy) {
     paths = {dir / "selection.luaskin", dir / "songs", dir};
     std::ofstream(paths[1]) << "Songs\t1\tExample\n";
     std::array types{5, 6, 0, 7, 15};
@@ -381,7 +383,7 @@ TEST_F(Launch, SkinFilesFallbackAndConcurrentEdits) {
     auto profile = dir / "skins.json";
     for (int i = 0; i < 5; ++i) {
         fs::path entry = set.entry(i);
-        auto root = entry.parent_path();
+        auto root = entry.parent_path() / "art";
         fs::create_directories(root);
         for (auto name : {"a.png", "b.png"}) {
             auto surface = SDL_CreateSurface(1, 1, SDL_PIXELFORMAT_XRGB8888);
@@ -391,34 +393,38 @@ TEST_F(Launch, SkinFilesFallbackAndConcurrentEdits) {
             ASSERT_TRUE(SDL_SavePNG(surface, (root / name).c_str()));
             SDL_DestroySurface(surface);
         }
+        std::string prefix = legacy ? "\x82\xa0%" : "";
+        if (legacy && !fs::exists(root / (prefix + "b.png")))
+            fs::rename(root / "b.png", root / (prefix + "b.png"));
         if (i == 1) {
             std::ofstream(entry) << R"({"type":6,"w":100,"h":100,
-"property":[{"name":"Tone","item":[{"op":901},{"op":902}]}],
-"offset":[{"name":"Shift","id":48,"x":true}],
-"filepath":[{"name":"Art","path":"*.png"}],
-"source":[{"id":1,"path":"*.png"}],
+"property":[{"name":")" << prefix << R"(Tone","item":[{"op":901},{"op":902}]}],
+"offset":[{"name":")" << prefix << R"(Shift","id":48,"x":true}],
+"filepath":[{"name":"Art","path":"art/*.png"}],
+"source":[{"id":1,"path":"art/*.png"}],
 "image":[{"id":"art","src":1,"x":0,"y":0,"w":1,"h":1}],
 "destination":[{"id":"art","offset":48,"op":[902],"dst":[{"x":0,"y":0,"w":40,"h":10}]}]})";
         } else {
             std::ofstream(entry) << "local kind=" << types[i] << R"(
 local row={dst={{x=0,y=0,w=40,h=10}}}
 if skin_config and skin_config.file_path.Art then
-    assert(skin_config.get_path("*.png")==skin_config.file_path.Art)
+    assert(skin_config.get_path("art/*.png")=="art/"..skin_config.file_path.Art)
 end
 return {type=kind,w=100,h=100,songlist={center=0,liston={row},listoff={row}},
-filepath={{name="Art",path="*.png"}},source={{id=1,path="*.png"}},
+filepath={{name="Art",path="art/*.png"}},source={{id=1,path=skin_config and skin_config.get_path("art/*.png") or "art/*.png"}},
 image={{id="art",src=1,x=0,y=0,w=1,h=1,act=14}},
 text={{id="title",ref=10}},destination={{id="art",dst=row.dst},{id="title",dst=row.dst,op={2}}}}
 )";
         }
     }
+    std::string prefix = legacy ? "\x82\xa0%" : "";
     skins::Editor editor(set, profile);
     for (int i = 0; i < 5; ++i) {
         auto &v = editor.draft.profile.values[set.entry(i)];
-        v["file:*.png"] = "b.png";
+        v["file:art/*.png"] = prefix + "b.png";
         if (i == 1) {
-            v["option:Tone"] = "902";
-            v["offset:x:Shift"] = "12";
+            v["option:" + prefix + "Tone"] = "902";
+            v["offset:x:" + prefix + "Shift"] = "12";
         }
     }
     ASSERT_TRUE(editor.press(SDL_SCANCODE_RETURN)) << editor.error;
@@ -426,14 +432,16 @@ text={{id="title",ref=10}},destination={{id="art",dst=row.dst},{id="title",dst=r
     for (int i = 0; i < 5; ++i) {
         auto skin = set.load(i, {}, {}, {});
         ASSERT_FALSE(skin->items().empty());
-        EXPECT_TRUE(skin->items().front().path.ends_with("/b.png"));
+        EXPECT_TRUE(
+            skin->items().front().path.ends_with("/art/" + prefix + "b.png"));
         if (i == 0) {
             EXPECT_EQ(skin->click(4, 4), 14);
             EXPECT_EQ(skin->click(4, 4, true), -14);
         }
         if (i == 1)
             EXPECT_EQ(skin->items().front().x, 12);
-        auto path = fs::path(set.entry(i)).parent_path() / "b.png";
+        auto path =
+            fs::path(set.entry(i)).parent_path() / "art" / (prefix + "b.png");
         fs::rename(path, path.string() + ".missing");
         auto fallback = set.load(i, {}, {}, {});
         if (i != 1) {
@@ -450,3 +458,7 @@ text={{id="title",ref=10}},destination={{id="art",dst=row.dst},{id="title",dst=r
     EXPECT_FALSE(stale.error.empty());
     EXPECT_EQ(fs::file_size(profile), 7);
 }
+
+TEST_F(Launch, SkinFilesFallbackAndConcurrentEdits) { checkSkinFiles(false); }
+
+TEST_F(Launch, SkinLegacyLabelsAndFilenames) { checkSkinFiles(true); }
