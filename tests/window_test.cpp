@@ -74,6 +74,11 @@ TEST_F(Window, SelectionEvents) {
   char dir[] = "/tmp/deck-XXXXXX";
   ASSERT_TRUE(mkdtemp(dir));
   std::filesystem::path root = dir;
+  auto data = std::getenv("XDG_DATA_HOME");
+  std::optional<std::string> old;
+  if (data)
+    old = data;
+  setenv("XDG_DATA_HOME", dir, 1);
   settings::save(root / "settings", options);
   auto entry = root / "music_select.luaskin";
   std::ofstream(entry) << R"(
@@ -128,8 +133,8 @@ destination={{id="title",dst=row.dst},{id="button",op={51},dst=row.dst}}}
       axis(n);
     start(false);
     start(true);
-    axis(600);
     axis(1200);
+    axis(1800);
     start(false);
     event = {};
     event.type = SDL_EVENT_KEY_DOWN;
@@ -145,5 +150,9 @@ destination={{id="title",dst=row.dst},{id="button",op={51},dst=row.dst}}}
   EXPECT_EQ(skin.rivalName, "Pulse");
   EXPECT_EQ(skin.target.rank, ScoreTarget::rival);
   SDL_DetachVirtualJoystick(deck);
+  if (old)
+    setenv("XDG_DATA_HOME", old->c_str(), 1);
+  else
+    unsetenv("XDG_DATA_HOME");
   std::filesystem::remove_all(root);
 }

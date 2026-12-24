@@ -99,16 +99,15 @@ Menu::Menu(fs::path db, fs::path t)
     }
   } catch (const std::exception &) {
     invalidFile = true;
-    warning = "Invalid rivals.conf. Fix it and restart. Using defaults.";
   }
   start(false);
 }
 void Menu::start(bool save) {
-  if (worker.valid() || (save && invalidFile))
+  if (worker.valid())
     return;
   try {
-    building = draft;
-    saving = save;
+    saving = save && !invalidFile;
+    building = saving ? draft : active;
     Generation captured(database, {}, building.fallback, building.bots);
     worker =
         std::async(std::launch::async, [g = std::move(captured), t = tables,
@@ -139,12 +138,12 @@ void Menu::poll() {
       if (!out)
         throw std::runtime_error("Cannot save rivals");
       fs::rename(tmp, file);
-      warning.clear();
     }
     generation = std::make_shared<Generation>(std::move(ready));
     active = building;
-    if (!saving && warning.starts_with("Refresh failed"))
-      warning.clear();
+    warning = invalidFile
+                  ? "Invalid rivals.conf. Fix it and restart. Using defaults."
+                  : "";
   } catch (const std::exception &) {
     warning = "Refresh failed. F9 retry.";
   }
@@ -184,7 +183,7 @@ void Menu::press(int key, bool reverse) {
   int step = reverse ? -1 : 1;
   if (key == 9) {
     resume();
-    if (!writes.pending() && (enabled() || !generation))
+    if (!writes.pending())
       start(enabled());
   }
   if (choice < 0)

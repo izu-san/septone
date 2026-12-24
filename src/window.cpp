@@ -131,6 +131,7 @@ int run_window(Selection *skin, const char *root,
         skin->target.turn(id > 0 ? 1 : -1, !skin->rivalName.empty());
       else if (opponents)
         opponents->select(id > 0 ? 1 : -1);
+      sounds.play(audio::Change);
       showPanel();
       return;
     }
@@ -517,7 +518,7 @@ int run_window(Selection *skin, const char *root,
         if (!joystick && editor.open() &&
             (code == SDL_SCANCODE_UP || code == SDL_SCANCODE_DOWN) && !captured)
           movement = code;
-      } else if (opponents && opponents->editorOpen() &&
+      } else if (opponents && opponents->editorOpen() && action < 0 &&
                  code == SDL_SCANCODE_ESCAPE) {
         opponents->dismiss();
       } else if (opponents && code >= SDL_SCANCODE_F7 &&

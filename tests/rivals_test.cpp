@@ -356,12 +356,19 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
   menu.press(8, false);
   menu.dismiss();
   menu.select(1);
+  menu.press(7, false);
+  menu.press(8, false);
+  menu.press(7, true);
+  menu.press(8, false);
   EXPECT_EQ(wait(menu).name, "Spin");
   menu.select(-1);
   menu.press(7, false);
   EXPECT_EQ(wait(menu).name, "Pulse");
   menu.press(9, false);
+  // A subsequent edit must not leak into the captured save.
+  menu.press(8, false);
   auto changed = wait(menu);
+  EXPECT_TRUE(menu.lines[0].contains("(pending)"));
   EXPECT_EQ(changed.name, "Nova");
   EXPECT_EQ(changed.target, 162);
   EXPECT_EQ(confirmed->target, 142);
@@ -373,6 +380,11 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
   choose(restart);
   EXPECT_EQ(wait(restart).name, "Nova");
   EXPECT_TRUE(restart.lines[3].contains("Pulse 142 EX"));
+  restart.select(1);
+  EXPECT_EQ(wait(restart).name, "Beat");
+  EXPECT_TRUE(restart.lines[0].contains("Fallback 66%"));
+  restart.select(-1);
+  EXPECT_EQ(wait(restart).name, "Nova");
   std::ofstream(root / "rivals.conf") << "65\nNova 1 0 0\n";
   Menu single(path, table);
   choose(single);
@@ -385,6 +397,7 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
   restart.press(9, false);
   EXPECT_EQ(wait(restart).target, 162);
   EXPECT_TRUE(restart.lines[3].contains("failed"));
+  std::ofstream(root / "rivals.conf") << "invalid";
   Menu broken(path, table);
   broken.select(1);
   std::string heading;
@@ -399,5 +412,26 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
   EXPECT_FALSE(skin.rivalsAvailable);
   EXPECT_TRUE(lines[0].contains("failed"));
   EXPECT_FALSE(broken.enabled());
+  std::ofstream(table) << "";
+  broken.press(9, false);
+  choose(broken);
+  EXPECT_EQ(wait(broken).name, "Pulse");
+  EXPECT_TRUE(broken.lines[3].contains("Invalid"));
+  broken.press(9, false);
+  EXPECT_EQ(wait(broken).name, "Pulse");
+  std::string content;
+  std::ifstream(root / "rivals.conf") >> content;
+  EXPECT_EQ(content, "invalid");
+  restart.select(-1);
+  restart.press(9, false);
+  for (int i = 0; i < 500; i++) {
+    restart.update(skin, {});
+    if (!restart.overlay(heading, lines))
+      break;
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+  EXPECT_FALSE(restart.overlay(heading, lines));
+  restart.select(1);
+  EXPECT_EQ(wait(restart).name, "Nova");
   EXPECT_TRUE(restart.lines[3].contains("Pulse 142 EX"));
 }

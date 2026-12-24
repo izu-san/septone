@@ -131,6 +131,8 @@ StringPropertyFactory,BooleanPropertyFactory}. The local catalog excludes IR.
   starting at 15/27, capped at MAX. Use pre-play competitive best or zero
   if unavailable. Keep the rank and best through retries and scale to the
   resolved maximum. Only the rival entry starts a fixed match.
+  Courses, autoplay and replay retain MAX. Assisted singles keep ordinary
+  goals and fall back to MAX for a rival goal.
 - In default_rivaldata the original click=2 image sends action 79 through
   preview.lua and Selection::click. Left steps back and right advances.
   Menu owns Off and the published slots in file order (one to three, default
@@ -151,5 +153,5 @@ StringPropertyFactory,BooleanPropertyFactory}. The local catalog excludes IR.
   provisional status, previous match, exact-rule gap or pending save recovery.
   F9 retries the immutable queue first, even Off. When clear and selected,
   save all drafts together and refresh. Keep edits during an outstanding scan.
-  Retry a failed startup scan without saving. Preserve malformed settings
+  Off reloads history with the active slots without saving drafts. Preserve malformed settings
   until repaired externally. Show failed writes until recovery or exit.

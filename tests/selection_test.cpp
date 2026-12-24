@@ -1856,3 +1856,20 @@ TEST(SelectionInput, OrdinaryGoals) {
   target.turn(-1, false);
   EXPECT_EQ(target.rank, ScoreTarget::next);
 }
+
+TEST_F(SelectionTest, DecideTarget) {
+  auto file = root / "decide.json";
+  std::ofstream(file) << R"({"type":6,"w":1920,"h":1080,
+"text":[{"id":"goal","ref":3,"size":18}],
+"destination":[{"id":"goal","dst":[{"x":0,"y":0,"w":200,"h":18}]}]})";
+  Selection skin(file);
+  skin.sample({.us = 1000000});
+  ASSERT_FALSE(skin.items().empty());
+  EXPECT_EQ(skin.items().front().text, "MAX");
+  skin.target.rank = 24;
+  skin.sample({.us = 1100000});
+  EXPECT_EQ(skin.items().front().text, "RANK AAA");
+  skin.rival = history::Match{"Pulse", 10};
+  skin.sample({.us = 1200000});
+  EXPECT_EQ(skin.items().front().text, "Pulse");
+}

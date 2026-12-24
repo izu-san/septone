@@ -1227,7 +1227,7 @@ if playing or result or deciding then
                     elseif item.ref==1003 then text=metadata.tableLabel
                     elseif item.ref>=13 and item.ref<=16 then text=selectionText(item.ref) end
                 end
-                if (item.ref==1 or item.ref==3) and not deciding then text=opponent or targetName(0) end
+                if (item.ref==1 and not deciding) or item.ref==3 then text=opponent or targetName(0) end
                 if playing and texts[item.key] and type(texts[item.key].value)=="function" then
                     text=invoke(texts[item.key].value) or ""
                 end
@@ -1379,7 +1379,7 @@ for i,d in ipairs(list.lamp or {}) do
     if ok then lamps[i]=item end
 end
 local direct={}
-for _,id in ipairs{19,316,317,318,40,42,55,59,72,74,75,78,79,77,301,302,303,304,305,306,307,330,331,341} do direct[id]=true end
+for _,id in ipairs{19,316,317,318,40,42,55,59,72,74,75,77,78,79,301,302,303,304,305,306,307,330,331,341} do direct[id]=true end
 
 local graph=list.graph
 local source=graph and index(skin.graph)[graph.id]

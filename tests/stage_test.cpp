@@ -131,6 +131,7 @@ TEST(Stage, LocalPlayback) {
     ASSERT_EQ(selection.confirmed()->path, path);
     ASSERT_EQ(selection.confirmed()->digest, digest);
     selected = *selection.confirmed();
+    selection.record.details.emplace(bms::source(path).decode(0, true));
     rivals::Menu rivals(fs::path(temp) / "scores", tables);
     for (int i = 0; i < 500; i++) {
       rivals.update(selection, {});
@@ -199,7 +200,8 @@ TEST(Stage, LocalPlayback) {
     selection.sample({.us = 1600000}, 1);
     selection.sample({.us = 1910000}, 1);
     EXPECT_EQ(label(10), "RIVAL Spin");
-    selection.panel(0, {}, true);
+    selection.sample({.us = 1950000});
+    selection.sample({.us = 2500000});
     for (SDL_Point size :
          {SDL_Point{960, 540}, SDL_Point{2560, 1440}, SDL_Point{1024, 768}}) {
       settings::Frame frame(
