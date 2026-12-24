@@ -274,3 +274,20 @@ TEST(Play, SeededLaneSequences) {
         }
     }
 }
+
+TEST(Play, RoundedStopAndNoImplicitBmsonPoor) {
+    for (auto extra : {"", R"(,"lines":[{"y":101}])",
+                       R"(,"key_channels":[{"name":"k","notes":[{"x":2,"y":101}]}])"}) {
+        auto chart = bms::parseBmson(std::string(R"({"version":"1.0.0",
+            "info":{"init_bpm":10000,"resolution":1000000},
+            "sound_channels":[{"name":"a","notes":[{"x":1,"y":0}]}],
+            "bga":{"bga_header":[{"name":"a","id":0}]},
+            "stop_events":[{"y":100,"duration":100}])") +
+                                     extra + "}");
+        play::Timeline timeline(chart);
+        EXPECT_TRUE(timeline.tracks[2].empty());
+        ASSERT_EQ(timeline.scroll.size(), 3u);
+        EXPECT_EQ(timeline.scroll[1].time, 1);
+        EXPECT_EQ(timeline.scroll[2].time, *extra ? 1 : 2);
+    }
+}

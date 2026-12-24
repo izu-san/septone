@@ -25,6 +25,10 @@ TEST(Audio, TextTiming) {
 }
 
 TEST(Audio, Clock) {
+    EXPECT_EQ(frame(10), 0);
+    EXPECT_EQ(frame(11), 1);
+    EXPECT_EQ(frame(-11), -1);
+    EXPECT_EQ(frame(86400000000LL), 4147200000LL);
     EXPECT_EQ(origin(1000000, 441, 1, 44100, 480, 960), 1000000);
     EXPECT_EQ(bindings("abcdefgh")[7], 7);
     EXPECT_THROW(bindings("abcdefgr"), std::invalid_argument);

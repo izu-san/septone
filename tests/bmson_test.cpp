@@ -178,3 +178,30 @@ TEST(Bmson, MixedHoldTypes) {
                             R"("l":240}]},{"name":"b","notes":[{"x":1,"y":0,"l":240,"t":3}]}]})"),
                  std::runtime_error);
 }
+
+TEST(Bmson, StampLaneEventsAndStableRates) {
+    auto chart = parseBmson(fixture(R"({"x":1,"y":480})", R"(,
+        "bpm_events":[{"y":240,"bpm":60}],
+        "stop_events":[{"y":240,"duration":120}],
+        "scroll_events":[{"y":480,"rate":3},{"y":240,"rate":2},{"y":240,"rate":0}],
+        "key_channels":[{"name":"k","notes":[{"x":2,"y":240}]}],
+        "mine_channels":[{"name":"m","notes":[{"x":3,"y":480,"damage":4}]}])"));
+    EXPECT_EQ(chart.events, (std::vector<LaneEvent>{{500000, 1, 2, 0}, {2000000, 2, 3, 4}}));
+    EXPECT_EQ(chart.rates, (decltype(chart.rates){{500000, 2}, {500000, 0}, {2000000, 3}}));
+    EXPECT_EQ(chart.times.front().first, 2000000);
+}
+
+TEST(Bmson, DistinguishPulsesWithinOneMicrosecond) {
+    auto chart = parseBmson(R"({"version":"1.0.0","info":{"init_bpm":10000,"resolution":1000000},
+        "sound_channels":[{"name":"a","notes":[{"x":1,"y":0},{"x":2,"y":1,"c":true}]}],
+        "scroll_events":[{"y":1,"rate":2},{"y":0,"rate":1}]})");
+    EXPECT_EQ(chart.rates, (decltype(chart.rates){{0, 1}, {0, 2}}));
+    ASSERT_EQ(chart.pulses->sounds.size(), 2u);
+    EXPECT_EQ(chart.pulses->sounds.front().durationUs, 0);
+}
+
+TEST(Bmson, DurationBoundary) {
+    EXPECT_EQ(parseBmson(fixture(R"({"x":1,"y":41471999})")).times.front().first, 86399997917LL);
+    EXPECT_EQ(parseBmson(fixture(R"({"x":1,"y":41472000})")).times.front().first, 86400000000LL);
+    EXPECT_THROW(parseBmson(fixture(R"({"x":1,"y":41472001})")), std::runtime_error);
+}
