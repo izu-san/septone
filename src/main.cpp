@@ -1,5 +1,6 @@
 #include "audio.hpp"
 #include "chart.hpp"
+#include "launch.hpp"
 #include "selection.hpp"
 #include "window.hpp"
 #include <SDL3/SDL.h>
@@ -90,17 +91,16 @@ int main(int argc, char **argv) {
         return audio::probe(argc, argv);
     bool play =
         argc == 7 && std::string_view(argv[5]) == "--play" && argv[6][0];
-    if (play)
+    if (play || argc == 1)
         SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "x11");
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         std::fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
         return 1;
     }
-    if (argc == 1)
-        return run_window();
     bool tables = (argc == 5 || play) &&
                   std::string_view(argv[3]) == "--tables" && argv[4][0];
-    if ((!tables && argc != 3) || std::string_view(argv[1]) != "--skin") {
+    if (argc > 1 &&
+        ((!tables && argc != 3) || std::string_view(argv[1]) != "--skin")) {
         std::fprintf(
             stderr,
             "Usage: septone [--skin ENTRY [--tables FILE [--play SKIN_ROOT]]]\n");
@@ -109,10 +109,13 @@ int main(int argc, char **argv) {
     try {
         if (!SDL_InitSubSystem(SDL_INIT_JOYSTICK))
             std::fprintf(stderr, "Controller input unavailable.\n");
+        if (argc == 1)
+            return launch::daily();
         Selection skin(argv[2], tables ? argv[4] : "");
         return run_window(&skin, play ? argv[6] : nullptr);
     } catch (const std::exception &error) {
-        std::fprintf(stderr, "%s: %s\n", argv[2], error.what());
+        std::fprintf(stderr, "%s: %s\n", argc == 1 ? "Startup" : argv[2],
+                     error.what());
         return 1;
     }
 }

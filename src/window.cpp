@@ -2,6 +2,7 @@
 #include "course.hpp"
 #include "device.hpp"
 #include "frame.hpp"
+#include "launch.hpp"
 #include "menu.hpp"
 #include "menu_records.hpp"
 #include "pcm_budget.hpp"
@@ -258,6 +259,7 @@ int run_window(Selection *skin, const char *root,
         return fail("Present initial window surface");
 
     SDL_Event event;
+    launch::HeldKeys inherited;
     InputFocus focus{SDL_GetWindowID(window.get()),
                      SDL_GetKeyboardFocus() == window.get()};
     Uint64 returnedAt = 0;
@@ -309,6 +311,11 @@ int run_window(Selection *skin, const char *root,
                 continue;
         } else if (!SDL_WaitEvent(&event))
             break;
+        if (root && event.type == SDL_EVENT_WINDOW_FOCUS_GAINED &&
+            event.window.windowID == focus.window)
+            inherited.reset();
+        if (inherited.ignore(event))
+            continue;
         focus.observe(event);
         if (skin && editor.screen.event(event, focus.accepts(event, returnedAt),
                                         editor.open(), editor.active.display)) {

@@ -1,0 +1,20 @@
+# Daily launch (#120)
+
+Start without arguments on X11/XWayland (same backend as play). Keep --prepare, --audio, --skin, --tables and --play invocations independent of the launch profile. They never write launch choices. Normal settings and score behavior is unchanged.
+
+Use launch.conf beside settings.conf. Store three absolute Linux UTF-8 paths, one per line (selection entry, table snapshot, play skin directory). Keep these separate from settings and scores. On first use show a standalone Prism setup page prefilled from absolute XDG_DATA_HOME or HOME/.local/share under septone (skin/Luxe_Flat/music_select.luaskin, tables/sp/tables.tsv, skin). Explain trusted local content and required layouts. Allow keyboard field selection, clearing, typing, backspace, Enter to validate, save and launch, Escape or close to cancel. No downloads or scans. Validate regular readable selection, snapshot and all four fixed stage entries, then construct Selection before committing via temporary sibling and rename. Stage scripts and chart availability still resolve on demand. Show failures and allow correction. Never overwrite malformed or unreadable profiles. Explain moving them aside, permit a session without saving in that case. Missing assets retain saved values for editing. A valid saved profile skips setup entirely. Reuse run_window with the play root, existing settings loader (including defaults and save protection on invalid settings), display recovery and score database unchanged.
+
+## Skin ownership
+
+[main.cpp](../../src/main.cpp) routes no arguments to [launch::daily](../../src/launch.cpp). Setup must work before trusted Lua can be loaded and even without assets. No skin actions, IDs, destinations, timers or modifier panels exist at that point. Setup::handle edits the draft, Setup::render draws it and Setup::prepare validates and saves it. Destroy setup before entering run_window, with no overlay or handler left on Luxe_Flat or WMII_FHD. Library management and live skin changes are #121 and #122. Recheck the integrated route when those land.
+
+Verify temporary clean, cancel, save, restart, overrides, missing paths, malformed files, retained preferences and scores using deterministic tests and isolated virtual display with real skins and snapshot. Inspect initial, settled, error and dismissal states.
+
+## Recovery and handoff
+
+- Any argument bypasses launch.conf entirely. To change working defaults move launch.conf aside and restart. Cancellation returns zero without writing it.
+- Accept exactly three LF-terminated paths of 1–4095 bytes each, no ASCII control bytes or DEL. Ignore relative environment bases and leave fields empty without a usable data base. Use system Fontconfig CJK fallback, show the tail of long paths and delete whole code points.
+- Absent profiles allow creation. Reject nonregular profiles including symlinks before opening. Malformed or unreadable profiles permit session-only launch choices. Only launch.conf saving is disabled. Keep normal score and settings writes.
+- A parsed profile launches directly only after validation and window-independent Selection construction succeed. Otherwise show editable saved paths with an error. Check regular files before opening. Share the stage paths Luxe_Flat/decide/decide.json and WMII_FHD/{play/play7ac.luaskin,result/result.luaskin,result/courseResult.luaskin} with stage.cpp.
+- Submit on key release. Validate and build Selection once per attempt while setup is available, create parent directories, write a unique sibling, check sync and close, recheck original profile contents immediately before rename (concurrent edits during the final system calls are unsupported). On failure retain draft, clean up temporary files, allow retry or F10 for one session. On success destroy setup before passing the same Selection to run_window. Check held Enter, throwing assets, changed profile and failed save in addition to the launch matrix.
+- Require a fresh non-repeat press in setup before accepting a submit release. Disarm on focus loss and after submission. Test inherited releases, focus loss and held Enter under SDL.
