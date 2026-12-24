@@ -2,7 +2,7 @@
 
 Septone is a personal BMS client for Linux written in C++23. Its first goal is to reproduce beatoraja’s local 1P seven-key play in C++ with unmodified skins.
 
-The development client can preview a local Lua song selection skin with sample entries. Use the opt-in single-song loop for gameplay.
+Run the client without arguments for daily play. You can also preview a local Lua song selection skin with sample entries.
 
 ## Confirmed requirements
 
@@ -31,7 +31,13 @@ ctest --preset linux
 ./build/linux/septone
 ```
 
-CTest checks quit and close events with SDL's dummy video driver and verifies the startup error for an unavailable driver. To check native Wayland separately, run `SDL_VIDEO_DRIVER=wayland ./build/linux/septone` in a desktop session. Confirm a dark window titled Septone appears, close it with the title bar and check that `echo $?` prints `0`.
+### Set up daily play
+
+Use X11 or XWayland with PipeWire. On first launch, check the selection entry, [table snapshot](#browse-sp-tables) and play skin root. Supply your own trusted files. The root must contain Luxe_Flat and WMII_FHD as in the [play command](#play-one-song) below. Only use trusted skins because they run scripts.
+
+Use Up and Down to choose a path. Type to append, Backspace to erase or Delete to clear the field. Enter saves and opens selection. F10 uses the paths once and Escape quits. On later launches Septone opens selection with the saved paths and your existing settings. Missing files bring you back to setup.
+
+To choose different paths, move `launch.conf` aside next to `settings.conf` in `$XDG_CONFIG_HOME/septone` (default `~/.config/septone`) and restart. If the launch file cannot be read, Enter launches once and leaves it intact. Explicit command lines bypass [daily launch](docs/specs/daily-launch.md) and leave those paths unchanged.
 
 ### Preview a selection skin
 

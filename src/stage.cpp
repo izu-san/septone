@@ -1,4 +1,5 @@
 #include "stage.hpp"
+#include "launch.hpp"
 #include "frame.hpp"
 #include "gpu.hpp"
 #include "prism.hpp"
@@ -213,16 +214,15 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
         }
         std::map<std::string, Element> items;
         start.scores.breaks = start.skin.counts[3] + start.skin.counts[4];
-        Selection skin(
-            root / (initial == Screen::Game ? "WMII_FHD/play/play7ac.luaskin"
-                    : initial == Screen::Decide ? "Luxe_Flat/decide/decide.json"
-                    : start.course ? "WMII_FHD/result/courseResult.luaskin"
-                                   : "WMII_FHD/result/result.luaskin"),
-            {}, start.scores,
-            {.deferFirstSample = initial == Screen::Game,
-             .decorationSeed = sink && initial != Screen::Decide
-                                   ? std::optional<uint32_t>(42)
-                                   : std::nullopt});
+        Selection skin(root / (initial == Screen::Game     ? launch::play
+                               : initial == Screen::Decide ? launch::decide
+                               : start.course              ? launch::course
+                                                           : launch::result),
+                       {}, start.scores,
+                       {.deferFirstSample = initial == Screen::Game,
+                        .decorationSeed = sink && initial != Screen::Decide
+                                              ? std::optional<uint32_t>(42)
+                                              : std::nullopt});
         skin.target = start.target;
         timing = skin.timing;
         std::map<std::string, skin::Sheet> sheets;
