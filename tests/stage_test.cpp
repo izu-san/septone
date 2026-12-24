@@ -336,6 +336,10 @@ TEST(Stage, LocalPlayback) {
     stage.state.rival = opponent;
     stage.state.records = records;
     stage.state.scores = scores;
+    if (screen == Screen::Game && opponent)
+      stage.state.skin.counts[4] = t.judgments / 2;
+    if (screen == Screen::Result)
+      stage.state.skin.us = 2000000;
     stage.state.bp = t.judgments;
     stage.state.now =
         t.tracks[0].empty() ? 0 : t.tracks[0].front().time + 100000;
@@ -343,11 +347,44 @@ TEST(Stage, LocalPlayback) {
     std::stop_source stop;
     int count = 0;
     stage.draw(stop.get_token(), 0, root, dir, t, mapping, song.warnings.size(),
-               [&](auto pixels, const Selection &) {
+               [&](auto pixels, const Selection &skin) {
                  EXPECT_EQ(pixels.size(), 2560 * 1440);
-                 if (opponent && screen != Screen::Decide)
-                   EXPECT_EQ(pixels[100 * 2560 + 2555] & 0xffffff,
+                 if (screen != Screen::Decide)
+                   EXPECT_NE(pixels[100 * 2560 + 2555] & 0xffffff,
                              prism::panel);
+                 if (count == 1 && opponent && screen != Screen::Decide) {
+                   const bool play = screen == Screen::Game;
+                   auto field = [&](const char *id, std::string expected) {
+                     auto it = std::ranges::find(*skin.trace, id,
+                                                 &Selection::Dispatch::id);
+                     ASSERT_NE(it, skin.trace->end()) << id;
+                     EXPECT_EQ(it->value, expected) << id;
+                     EXPECT_EQ(it->rgba[3], 255) << id;
+                   };
+                   const int target = opponent->target;
+                   field(play ? "rival" : "targetName", opponent->name);
+                   field(play ? "score-target" : "target_exscore",
+                         std::to_string(target));
+                   if (play) {
+                     ASSERT_GT(t.judgments, 0);
+                     int pace = int(target * (t.judgments / 2) / t.judgments);
+                     field("graphvalue-targetdiff", std::to_string(-pace));
+                     auto height = [&](const char *id, int ex) {
+                       auto it =
+                           std::ranges::find(skin.items(), id, &Element::id);
+                       if (!ex) {
+                         EXPECT_EQ(it, skin.items().end());
+                         return;
+                       }
+                       ASSERT_NE(it, skin.items().end()) << id;
+                       EXPECT_NEAR(it->h, 561. * ex / (2 * t.judgments), .01);
+                     };
+                     height("graph-target", pace);
+                     height("graph-target-final", target);
+                   } else {
+                     field("diff_target", std::to_string(scores.ex - target));
+                   }
+                 }
                  EXPECT_TRUE(std::ranges::any_of(
                      pixels, [](auto v) { return (v & 0xffffff) != 0; }));
                  if (++count == 12)
@@ -581,6 +618,7 @@ TEST(Stage, Composition) {
                         0, true));
   Stage stage;
   stage.state.screen = Screen::Game;
+  stage.state.rival = history::Match{"Nova", 1};
   stage.state.now = 0;
   std::stop_source stop;
   int frames = 0;
@@ -592,6 +630,7 @@ TEST(Stage, Composition) {
                  stop.request_stop();
                  FAIL() << "wrong surface size";
                }
+               EXPECT_EQ(pixels[100 * 2560 + 2555] & 0xffffff, 0);
                auto color = pixels[907 * 2560 + 1867] & 0xffffff;
                EXPECT_EQ(pixels[1160 * 2560 + 800] & 0xffffff, 0xff00ff);
                if (!frames)
@@ -1794,6 +1833,44 @@ TEST(Stage, LocalCourseFrames) {
   }
 }
 
+TEST(Stage, RivalResultNotices) {
+  char name[] = "/tmp/septone-XXXXXX";
+  ASSERT_TRUE(mkdtemp(name));
+  fs::path root = name, dir = root / "WMII_FHD/result";
+  fs::create_directories(dir);
+  std::ofstream(dir / "result.luaskin") << R"(
+ return {w=1920,h=1080,destination={}}
+ )";
+  Timeline t(bms::parse("#BPM 120\n#00019:01\n", 0, true));
+  for (bool early : {false, true}) {
+    Stage stage;
+    stage.state.screen = Screen::Result;
+    stage.state.rival = history::Match{"Nova", 1, "", early};
+    stage.state.scores.ex = 2;
+    stage.state.unsaved = stage.state.replayError = true;
+    std::stop_source stop;
+    int frame = 0;
+    stage.draw(stop.get_token(), 0, root, dir, t,
+               bms::layout(bms::Mode::Normal, 0), 0,
+               [&](auto pixels, const Selection &) {
+                 auto pixel = [&](int x, int y) {
+                   return pixels[y * 960 + x] & 0xffffff;
+                 };
+                 EXPECT_EQ(pixel(950, 40), 0);
+                 EXPECT_EQ(pixel(440, 80) == prism::panel,
+                           early || stage.state.matchPending);
+                 EXPECT_EQ(pixel(410, early ? 104 : 80) == prism::panel,
+                           stage.state.matchPending);
+                 stage.state.matchPending = ++frame == 1;
+                 if (frame == 3)
+                   stop.request_stop();
+               },
+               {960, 540});
+    EXPECT_EQ(frame, 3);
+  }
+  fs::remove_all(root);
+}
+
 TEST(Stage, RivalPace) {
   char name[] = "/tmp/rival-XXXXXX";
   ASSERT_TRUE(mkdtemp(name));
@@ -1846,12 +1923,17 @@ TEST(Stage, StoppedRivalResultUsesFullTarget) {
  value={{id="gap",ref=153,src=1,w=240,h=20,divx=24,digit=5}},
  destination={{id="gap",dst={{x=0,y=0,w=20,h=20}}}}}
  )";
-  Selection result(entry, {}, {.ex = 450});
-  result.trace.emplace();
-  result.rival = history::Match{"Nova", 1600, "", true};
-  result.sample({.us = 2000000, .notes = 1000, .counts = {225, 0, 0, 0, 25}});
-  ASSERT_FALSE(result.trace->empty());
-  EXPECT_EQ(result.trace->front().value, "-1150");
+  for (int ex : {450, 1599, 1600, 1601}) {
+    Selection result(entry, {}, {.ex = ex});
+    result.trace.emplace();
+    result.rival = history::Match{"Nova", 1600, "", ex == 450};
+    result.sample({.us = 2000000,
+                   .notes = 1000,
+                   .counts = {ex / 2, ex % 2, 0, 0,
+                              ex == 450 ? 25 : 1000 - (ex + 1) / 2}});
+    ASSERT_FALSE(result.trace->empty());
+    EXPECT_EQ(result.trace->front().value, std::to_string(ex - 1600));
+  }
   fs::remove_all(dir);
 }
 
@@ -1864,6 +1946,20 @@ TEST(Stage, RivalSettlement) {
   history::Matches writes;
   auto mapping = bms::layout(bms::Mode::Normal, 0);
   history::Match frozen{"Pulse", 0};
+  replay::Data replay;
+  Timeline autoplay(bms::parse("#BPM 120\n#00019:01\n", 0, true), 0, true);
+  auto excluded = [&](Attempt &&a) {
+    a.view.rival = frozen;
+    a.view.skin.play = 0;
+    auto record = history::finish("excluded", 0, 0, mapping, false, a.result(),
+                                  timeline.rules);
+    a.settleMatch(writes, db, record, true);
+    EXPECT_FALSE(writes.pending());
+    EXPECT_TRUE(history::lastMatch(db, "excluded").empty());
+  };
+  excluded(Attempt(autoplay, song, mapping));
+  excluded(Attempt(timeline, song, mapping, {}, &replay));
+  excluded(Attempt(timeline, song, mapping, {.assist = 1}));
   for (int gauge : {2, 5}) {
     Attempt a(timeline, song, mapping, {.gauge = gauge});
     a.view.rival = frozen;
