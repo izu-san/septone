@@ -252,6 +252,10 @@ public:
         return elements;
     }
 
+    [[nodiscard]] int64_t frameTimeUs() const {
+        return frame.us;
+    }
+
     const auto &title() const {
         return current;
     }
