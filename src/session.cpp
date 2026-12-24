@@ -1,3 +1,4 @@
+#include "time_units.hpp"
 #include "failure.hpp"
 #include "device.hpp"
 #include "frame.hpp"
@@ -69,13 +70,12 @@ void scheduleAutoplay(audio::Song &song, const Timeline &timeline) {
         }
     }
 
-    std::stable_sort(song.bgm.begin(), song.bgm.end(),
-                     [](auto a, auto b) { return a.first < b.first; });
+    std::ranges::stable_sort(song.bgm, {}, &audio::Song::Background::frame);
 }
 
 void Attempt::automate(int64_t through) {
     auto &skin = view.skin;
-    while (nextAction < timeline.actions.size() && timeline.actions[nextAction].time <= through) {
+    while (nextAction < timeline.actions.size() && timeline.actions[nextAction].timeUs <= through) {
         auto [time, index, tail] = timeline.actions[nextAction++];
         auto &note = timeline.notes[index];
         int lane = destination[note.lane];
@@ -97,16 +97,16 @@ void Attempt::automate(int64_t through) {
 }
 
 void Attempt::advanceJudge(int64_t time) {
-    while (nextMine < timeline.mines.size() && timeline.mines[nextMine].time <= time) {
+    while (nextMine < timeline.mines.size() && timeline.mines[nextMine].timeUs <= time) {
         const auto &mine = timeline.mines[nextMine++];
-        judge.advance(mine.time);
+        judge.advance(mine.timeUs);
         if (judge.result().stopped) {
             break;
         }
 
         if (pressure & (1u << mine.lane)) {
-            judge.mine(mine.time, mine.damage);
-            engine.extra(mine.lane, true, mine.time, mine.time);
+            judge.mine(mine.timeUs, mine.damage);
+            engine.extra(mine.lane, true, mine.timeUs, mine.timeUs);
             if (judge.result().stopped) {
                 break;
             }
@@ -149,8 +149,8 @@ void Attempt::edge(int lane, bool down, int64_t captureUs, bool focus, int direc
             view.loss = true;
         }
         replay::Event e{std::max(*time, watermark + 1), lane, down, direction, focus, otherHeld};
-        if (!overflow && recording.events.size() < replay::limit && e.time >= -10000000 &&
-            e.time <= 86400000000LL) {
+        if (!overflow && recording.events.size() < replay::limit && e.timeUs >= -10000000 &&
+            e.timeUs <= bms::maxDurationUs) {
             recording.events.push_back(e);
         } else {
             overflow = true;
@@ -179,7 +179,7 @@ void Attempt::apply(replay::Event event) {
     auto held = judge.heldNote(src);
     bool charge = held && timeline.notes[*held].type != bms::Hold::LN;
     auto &early = earlyAudio[src];
-    if (early && at > timeline.notes[*early].start) {
+    if (early && at > timeline.notes[*early].startUs) {
         early.reset();
     }
 
@@ -191,23 +191,23 @@ void Attempt::apply(replay::Event event) {
         auto &event = trace.back();
         auto &note = timeline.notes[event.note];
         if (event.tail && event.grade >= scoring::Grade::Bad && note.type == bms::Hold::HCN &&
-            at <= note.start) {
+            at <= note.startUs) {
             early = event.note;
         }
 
-        if (event.tail && !down && event.grade >= scoring::Grade::Bad && event.offset > 0 &&
+        if (event.tail && !down && event.grade >= scoring::Grade::Bad && event.offsetUs > 0 &&
             !(otherHeld && note.type == bms::Hold::HCN)) {
-            engine.endpoint(src, false, note.start, at, true);
+            engine.endpoint(src, false, note.startUs, at, true);
         }
 
         if (!focus) {
-            engine.endpoint(src, event.tail, event.tail ? *note.end : note.start, at);
+            engine.endpoint(src, event.tail, event.tail ? *note.endUs : note.startUs, at);
         }
     } else if (down && !focus && !held && !early && !judge.passing(src)) {
         if (trace.size() > before) {
-            engine.auditionKey(src, false, timeline.notes[trace.back().note].start, at);
+            engine.auditionKey(src, false, timeline.notes[trace.back().note].startUs, at);
         } else if (auto head = judge.heldNote(src)) {
-            engine.auditionKey(src, false, timeline.notes[*head].start, at);
+            engine.auditionKey(src, false, timeline.notes[*head].startUs, at);
         } else {
             emptyKey(src, at);
         }
@@ -217,13 +217,13 @@ void Attempt::apply(replay::Event event) {
     }
 
     if (early && (!hit || trace.back().note != *early)) {
-        engine.endpoint(src, false, timeline.notes[*early].start, at, !(down || otherHeld));
+        engine.endpoint(src, false, timeline.notes[*early].startUs, at, !(down || otherHeld));
     }
 
     if (auto body = judge.passing(src);
         body && body != judge.heldNote(src) &&
         (!hit || trace.back().note != *body || trace.back().grade >= scoring::Grade::Bad)) {
-        engine.endpoint(src, false, timeline.notes[*body].start, at, !judge.gaining(src));
+        engine.endpoint(src, false, timeline.notes[*body].startUs, at, !judge.gaining(src));
     }
 
     if (down || otherHeld) {
@@ -442,7 +442,7 @@ void Attempt::blur(int64_t captureUs) {
 void Snapshot::observe(const scoring::Outcome &event, const Timeline &timeline) {
     skin.judgment = skin.us;
     ++skin.counts[int(event.grade)];
-    if (event.offset >= 0) {
+    if (event.offsetUs >= 0) {
         ++skin.fastCounts[int(event.grade)];
     }
 
@@ -459,9 +459,9 @@ void Snapshot::observe(const scoring::Outcome &event, const Timeline &timeline) 
     // average instead charges a full second for a missed note.
     if (event.grade != scoring::Grade::Empty) {
         auto &stats = skin.statistics;
-        auto ms = event.offset / 1000;
+        auto ms = event.offsetUs / 1000;
         bool miss = event.grade == scoring::Grade::Miss;
-        stats.absoluteUs += miss ? 1000000 : std::abs(event.offset);
+        stats.absoluteUs += miss ? 1000000 : std::abs(event.offsetUs);
         if (!miss && ms >= -150 && ms <= 150) {
             ++stats.samples;
             stats.sumMs += ms;
@@ -470,7 +470,7 @@ void Snapshot::observe(const scoring::Outcome &event, const Timeline &timeline) 
     }
 
     if (event.grade != scoring::Grade::PG) {
-        ++(event.offset >= 0 ? skin.early : skin.late);
+        ++(event.offsetUs >= 0 ? skin.early : skin.late);
     }
 
     if (event.grade <= scoring::Grade::Great) {
@@ -502,7 +502,7 @@ void Snapshot::advanceTimers(const Timeline &timeline, bool laneActive) {
         skin.shiftedPlay = true;
     }
 
-    if (skin.ended < 0 && now > timeline.finish - 5000000) {
+    if (skin.ended < 0 && now > timeline.finishUs - 5000000) {
         skin.ended = skin.us;
     }
 }
@@ -518,7 +518,8 @@ void Attempt::tick(int64_t nowUs) {
         automate(view.now);
     } else {
         if (playback) {
-            while (cursor < playback->events.size() && playback->events[cursor].time <= view.now) {
+            while (cursor < playback->events.size() &&
+                   playback->events[cursor].timeUs <= view.now) {
                 apply(playback->events[cursor++]);
             }
         }
@@ -536,7 +537,7 @@ void Attempt::tick(int64_t nowUs) {
         view.observe(*view.last, timeline);
         advanceRival(view.last->ex);
         auto &v = view.options.view;
-        auto offset = view.last->offset;
+        auto offset = view.last->offsetUs;
         if (v.autoTiming && view.last->grade <= scoring::Grade::Good &&
             std::abs(offset) <= 150000) {
             v.offset = std::clamp(v.offset - int((offset + (offset >= 0 ? 15000 : -15000)) / 30000),
@@ -544,7 +545,7 @@ void Attempt::tick(int64_t nowUs) {
         }
 
         if (view.last->grade == scoring::Grade::Bad || view.last->grade == scoring::Grade::Miss) {
-            view.miss = view.last->time;
+            view.miss = view.last->timeUs;
         }
     }
 
@@ -573,27 +574,27 @@ void Attempt::tick(int64_t nowUs) {
     }
     view.loss |= engine.lost || engine.overloaded;
     if (timeline.autoplay) {
-        flow.closing = result.stopped || view.now / 1000 > timeline.finish / 1000;
+        flow.closing = result.stopped || view.now / 1000 > timeline.finishUs / 1000;
         return;
     }
 
-    if (result.stopped || watermark >= timeline.finish) {
+    if (result.stopped || watermark >= timeline.finishUs) {
         view.graph = view.gaugeTick ? int(view.gaugeTick->active)
                      : view.last    ? int(view.last->active)
                                     : view.options.view.gauge;
         auto margin = timeline.notes.empty()
                           ? 0
-                          : std::max<int64_t>(0, 1000000 - timeline.notes.front().start);
-        auto samples = std::make_shared<Snapshot::Graph>(1 + (timeline.finish + margin) / 500000);
+                          : std::max<int64_t>(0, 1000000 - timeline.notes.front().startUs);
+        auto samples = std::make_shared<Snapshot::Graph>(1 + (timeline.finishUs + margin) / 500000);
         size_t cursor = 0, tick = 0;
         for (size_t i = 0; i < samples->size(); ++i) {
             auto time = int64_t(i) * 500000 - margin;
-            while (cursor < result.trace.size() && result.trace[cursor].time <= time) {
+            while (cursor < result.trace.size() && result.trace[cursor].timeUs <= time) {
                 ++cursor;
             }
             (*samples)[i] = cursor ? result.trace[cursor - 1].levels
                                    : std::array<float, 6>{20, 20, 20, view.initial, 100, 100};
-            while (tick < result.ticks.size() && result.ticks[tick].time <= time) {
+            while (tick < result.ticks.size() && result.ticks[tick].timeUs <= time) {
                 ++tick;
             }
 

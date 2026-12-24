@@ -11,8 +11,9 @@ constexpr int button(int action) {
 
 constexpr size_t limit = 1000000;
 
+// Replay inputs are relative to song start, including negative lead-in.
 struct Event {
-    int64_t time;
+    int64_t timeUs;
     int lane;
     bool down;
     int direction;
@@ -21,7 +22,7 @@ struct Event {
 };
 
 struct Data {
-    int64_t utc{};
+    int64_t utcSeconds{};
     uint32_t placement{}, branch{};
     settings::LaneView view;
     std::array<int, 6> counts{};

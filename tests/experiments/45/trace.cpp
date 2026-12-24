@@ -13,18 +13,18 @@ TEST(Latency, FirstMixedFrameAndRetry) {
     engine.mix(block, 1083);
     EXPECT_EQ(block[4], 1);
     ASSERT_EQ(trace->count, 1u);
-    EXPECT_EQ(trace->events[0].capture, 1125);
-    EXPECT_EQ(trace->events[0].selected, 125);
+    EXPECT_EQ(trace->events[0].captureUs, 1125);
+    EXPECT_EQ(trace->events[0].selectedSongUs, 125);
     EXPECT_EQ(trace->mixed[0].offset, 2u);
-    EXPECT_EQ(trace->mixed[0].presentation, 1083);
+    EXPECT_EQ(trace->mixed[0].presentationUs, 1083);
     engine.edge(0, false, 2000, 0);
     engine.retry();
     engine.mix(block, 3000);
     engine.edge(0, false, 3000, 0);
     engine.mix(block, 3083);
-    EXPECT_EQ(trace->mixed[1].consumed, 0);
+    EXPECT_EQ(trace->mixed[1].consumedUs, 0);
     EXPECT_EQ(trace->events[2].generation, 2u);
-    EXPECT_GT(trace->mixed[2].consumed, 0);
+    EXPECT_GT(trace->mixed[2].consumedUs, 0);
 }
 
 TEST(Latency, QueueLossAndTraceSaturationAreIndependent) {
@@ -109,7 +109,7 @@ TEST(Latency, OnlyMatchingAttackIsTagged) {
     engine.auditionKey(0, false, 0, 0);
     engine.endAttack();
     engine.mix(block, 21);
-    EXPECT_EQ(trace->events[0].selected, 0);
+    EXPECT_EQ(trace->events[0].selectedSongUs, 0);
     EXPECT_TRUE(trace->mixed[0].complete);
 }
 
@@ -151,7 +151,7 @@ TEST(Latency, WarmupBoundaryUsesCallbackEntry) {
     trace->skip();
     EXPECT_EQ(trace->warmupSkips, 2u);
     EXPECT_EQ(trace->skipped, 3u);
-    EXPECT_EQ(trace->measurementStart, 10000500);
+    EXPECT_EQ(trace->measurementStartUs, 10000500);
 }
 
 TEST(Latency, GraphChangesPreserveBlockBoundaries) {

@@ -494,12 +494,12 @@ Record finish(std::string chart, uint32_t seed, bms::Mode mode, bms::Mapping map
         // Offset is scheduled note time minus event time in microseconds.
         int64_t scheduled;
         if (o.grade != scoring::Grade::Empty &&
-            !__builtin_add_overflow(o.time, o.offset, &scheduled)) {
+            !__builtin_add_overflow(o.timeUs, o.offsetUs, &scheduled)) {
             timing.seconds = std::max(timing.seconds, scheduled / 1000000);
         }
 
         if (o.grade != scoring::Grade::PG) {
-            ++(o.offset >= 0 ? timing.early : timing.late);
+            ++(o.offsetUs >= 0 ? timing.early : timing.late);
         }
     }
     // Survival failure stops the judge. The remaining heads count toward

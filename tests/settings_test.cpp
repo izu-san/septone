@@ -1334,7 +1334,7 @@ TEST_F(Profile, AxisGuardReversalHoldStopAndLoss) {
         EXPECT_EQ(a.view.held, 0u);
         a.tick(1020001);
         ASSERT_EQ(a.result().trace.size(), 1u);
-        EXPECT_EQ(a.result().trace.front().time, 1000001);
+        EXPECT_EQ(a.result().trace.front().timeUs, 1000001);
         EXPECT_EQ(a.result().trace.front().grade, scoring::Grade::PG);
         axis(2000, end + 200000);
         if (mode >= 2) {
@@ -1386,7 +1386,7 @@ TEST(Controller, OrdinaryScratchReleaseOnReversal) {
     auto released = scoring::evaluate(t.notes, edges, {t.rules.total, t.rules.rank});
     ASSERT_FALSE(released.trace.empty());
     EXPECT_EQ(released.trace.front().grade, scoring::Grade::Bad);
-    EXPECT_EQ(released.trace.front().time, 20000);
+    EXPECT_EQ(released.trace.front().timeUs, 20000);
 
     audio::Song song;
     for (auto mode : {bms::Mode::Normal, bms::Mode::Mirror, bms::Mode::Random}) {
@@ -1400,7 +1400,7 @@ TEST(Controller, OrdinaryScratchReleaseOnReversal) {
         a.button(settings::Scratch, false, 20000);
         a.tick(1020001);
         ASSERT_EQ(a.result().trace.size(), 1u);
-        EXPECT_EQ(a.result().trace.front().time, 20000);
+        EXPECT_EQ(a.result().trace.front().timeUs, 20000);
         EXPECT_EQ(a.result().trace.front().grade, scoring::Grade::Bad);
     }
 }
@@ -1425,7 +1425,7 @@ TEST(Controller, AxisReversalAtStopBoundary) {
         }
         EXPECT_EQ(a.result().trace.front().grade,
                   us <= 100000 ? scoring::Grade::PG : scoring::Grade::Bad);
-        EXPECT_EQ(a.result().trace.front().time, us <= 100000 ? 1000001 : 100000);
+        EXPECT_EQ(a.result().trace.front().timeUs, us <= 100000 ? 1000001 : 100000);
     }
 }
 

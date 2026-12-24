@@ -30,12 +30,12 @@ class LatencyFile {
             timespec now{};
             clock_gettime(CLOCK_MONOTONIC, &now);
             auto after = SDL_GetTicksNS();
-            if (!i || after - before < best.after - best.before) {
+            if (!i || after - before < best.afterSdlNs - best.beforeSdlNs) {
                 best = {0, before, after, now.tv_sec * 1000000000LL + now.tv_nsec};
             }
         }
         anchors.push_back(best);
-        nextAnchor = best.after + 500000000;
+        nextAnchor = best.afterSdlNs + 500000000;
     }
 
 public:
@@ -79,8 +79,8 @@ public:
 
         sample();
         for (auto &point : anchors) {
-            fprintf(file, "# anchor=%" PRIu64 ",%" PRIu64 ",%" PRId64 "\n", point.before,
-                    point.after, point.monotonic);
+            fprintf(file, "# anchor=%" PRIu64 ",%" PRIu64 ",%" PRId64 "\n", point.beforeSdlNs,
+                    point.afterSdlNs, point.monotonicNs);
         }
 
         for (unsigned i = 0; i < data->formats; ++i) {
@@ -90,8 +90,8 @@ public:
         }
 
         for (unsigned i = 0; i < data->stallCount; ++i) {
-            fprintf(file, "# stall=%" PRId64 ",%" PRId64 "\n", data->stalls[i].first,
-                    data->stalls[i].second);
+            fprintf(file, "# stall=%" PRId64 ",%" PRId64 "\n", data->stallsUs[i].first,
+                    data->stallsUs[i].second);
         }
 
         if (data->formatOverflow || data->stallOverflow) {
@@ -108,15 +108,16 @@ public:
                     "%u,%u,%d,%" PRId64 ",%" PRId64 ",%" PRId64 ",%" PRId64 ",%d,%" PRId64
                     ",%" PRId64 ",%zu,%zu,%" PRIu64 ",%d,%" PRId64 ",%" PRIu64 ",%" PRIu64
                     ",%" PRIu64 ",%" PRId64 "\n",
-                    i, e.generation, e.lane, e.capture, e.dispatch, e.selected, e.enqueue,
-                    e.accepted, m.consumed, m.presentation, m.offset, m.frames, m.block, m.complete,
-                    m.graphDelayUs, e.stamp.raw, e.stamp.before, e.stamp.after, e.stamp.monotonic);
+                    i, e.generation, e.lane, e.captureUs, e.dispatchUs, e.selectedSongUs,
+                    e.enqueueUs, e.accepted, m.consumedUs, m.presentationUs, m.offset, m.frames,
+                    m.block, m.complete, m.graphDelayUs, e.stamp.rawSdlNs, e.stamp.beforeSdlNs,
+                    e.stamp.afterSdlNs, e.stamp.monotonicNs);
         }
         fprintf(file,
                 "# skipped=%u rejected=%u voice_loss=%u start_us=%" PRId64
                 " warmup_skips=%u late_audition=%" PRIu64 " late_endpoint=%" PRIu64
                 " late_bgm=%" PRIu64 " deferred_input=%" PRIu64 " deferred_bgm=%" PRIu64 "\n",
-                data->skipped, data->rejected, data->voiceLoss, data->measurementStart,
+                data->skipped, data->rejected, data->voiceLoss, data->measurementStartUs,
                 data->warmupSkips, data->lateAudition, data->lateEndpoint, data->lateBgm,
                 data->deferredInput, data->deferredBgm);
         fprintf(file, "# events=%u dropped=%u\n", data->count, data->dropped);

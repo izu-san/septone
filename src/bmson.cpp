@@ -1,3 +1,4 @@
+#include "time_units.hpp"
 #include "chart.hpp"
 #include "failure.hpp"
 #include <algorithm>
@@ -322,7 +323,7 @@ void stamp(PulseTimeline &p) {
             elapsed += duration(*point.stop);
         }
 
-        if (elapsed > 86400000000.L) {
+        if (elapsed > bms::maxDurationUs) {
             invalid("timeline exceeds 24 hours");
         }
         prev = y;

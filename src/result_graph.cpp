@@ -24,7 +24,7 @@ skin::Sheet timing(const Timeline &t, const Snapshot &s, std::string_view color)
     std::array<int, 301> bins{};
     int height = 10;
     for (auto &event : *s.judgments) {
-        auto offset = event.offset / 1000;
+        auto offset = event.offsetUs / 1000;
         if (event.grade >= scoring::Grade::Miss || std::abs(offset) > 150) {
             continue;
         }
@@ -70,24 +70,24 @@ skin::Sheet distribution(const Timeline &t, const Snapshot &s, int type, bool re
         {0x555555, 0x0088ff, 0x00ff88, 0xffff00, 0xff8800, 0xff0000},
         {0x555555, 0x44ff44, 0x0088ff, 0x0066cc, 0x004488, 0x002244, 0xff8800, 0xcc6600, 0x884400,
          0x442200}};
-    if (t.notes.empty() || t.finish > 3610000000LL) {
+    if (t.notes.empty() || t.finishUs > 3610000000LL) {
         return skin::Sheet(0);
     }
 
-    auto margin = std::max<int64_t>(0, 1000000 - t.notes.front().start);
+    auto margin = std::max<int64_t>(0, 1000000 - t.notes.front().startUs);
     auto second = [&](int64_t us) { return int((us + margin) / 1000000); };
     int last = 0;
     for (auto &n : t.notes) {
-        last = std::max(last, second(n.end.value_or(n.start)));
+        last = std::max(last, second(n.endUs.value_or(n.startUs)));
     }
 
     std::vector<std::array<int, 10>> columns(last + (type == 0 ? 2 : 1));
     if (type == 0) {
         for (auto &n : t.notes) {
-            int x = second(n.start), base = n.lane == 7 ? 0 : 3;
-            ++columns[x][base + (n.end ? 0 : 2)];
-            if (n.end) {
-                for (int i = x + 1; i <= second(*n.end); ++i) {
+            int x = second(n.startUs), base = n.lane == 7 ? 0 : 3;
+            ++columns[x][base + (n.endUs ? 0 : 2)];
+            if (n.endUs) {
+                for (int i = x + 1; i <= second(*n.endUs); ++i) {
                     ++columns[i][base + 1];
                 }
             }
@@ -100,16 +100,16 @@ skin::Sheet distribution(const Timeline &t, const Snapshot &s, int type, bool re
             }
 
             int index = int(event.grade) + 1;
-            if (type == 2 && index > 1 && event.offset < 0) {
+            if (type == 2 && index > 1 && event.offsetUs < 0) {
                 index += 4;
             }
             categories.at(event.note)[event.tail] = index;
         }
 
         for (size_t i = 0; i < t.notes.size(); ++i) {
-            ++columns[second(t.notes[i].start)][categories[i][0]];
+            ++columns[second(t.notes[i].startUs)][categories[i][0]];
             if (t.notes[i].type != bms::Hold::LN) {
-                ++columns[second(*t.notes[i].end)][categories[i][1]];
+                ++columns[second(*t.notes[i].endUs)][categories[i][1]];
             }
         }
     }

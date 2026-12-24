@@ -7,7 +7,7 @@
 
 namespace play {
 struct Cue {
-    int64_t time;
+    int64_t timeUs;
     uint32_t id;
     bool operator==(const Cue &) const = default;
 };
@@ -23,7 +23,7 @@ struct Timeline {
     const bool autoplay;
 
     struct Action {
-        int64_t time;
+        int64_t timeUs;
         size_t note;
         bool tail;
     };
@@ -32,7 +32,7 @@ struct Timeline {
     std::vector<scoring::Note> notes;
     std::map<uint32_t, std::string> images;
     std::array<std::vector<Cue>, 3> tracks;
-    int64_t finish = 0;
+    int64_t finishUs = 0;
     size_t judgments = 0;
     enum class Sound { Head, Hidden, Mine };
     std::array<std::map<int64_t, Sound>, 8> assignments;
@@ -47,7 +47,7 @@ struct Timeline {
     }
 
     struct Segment {
-        int64_t time;
+        int64_t timeUs;
         double bpm, bars, running;
     };
 
@@ -56,7 +56,7 @@ struct Timeline {
     const Segment &segment(int64_t) const;
 
     struct Rate {
-        int64_t time;
+        int64_t timeUs;
         double multiplier, bars, position;
     };
 

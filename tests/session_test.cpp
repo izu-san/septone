@@ -95,7 +95,7 @@ struct Lifecycle : testing::Test {
         game.s.skin.play = 0;
         game.attempt.engine.mix(output, 0);
         game.attempt.input(6, true, 0);
-        game.attempt.tick(game.timeline.finish + 30000);
+        game.attempt.tick(game.timeline.finishUs + 30000);
     }
 };
 

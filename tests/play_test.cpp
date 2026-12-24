@@ -8,21 +8,21 @@ TEST(Play, Timeline) {
                             "film.mp4\n#00004:0101\n#00007:0001\n#00058:0101\n",
                             0, true);
     play::Timeline t(chart);
-    EXPECT_EQ(t.notes.at(0).end, 1000000);
+    EXPECT_EQ(t.notes.at(0).endUs, 1000000);
     EXPECT_EQ(t.images.at(1), "film.mp4");
     EXPECT_FALSE(t.at(-1, {})[0]);
-    EXPECT_EQ(t.at(999999, {})[0]->time, 0);
-    EXPECT_EQ(t.at(1000000, {})[0]->time, 1000000);
+    EXPECT_EQ(t.at(999999, {})[0]->timeUs, 0);
+    EXPECT_EQ(t.at(1000000, {})[0]->timeUs, 1000000);
     EXPECT_EQ(t.at(1000000, {})[1]->id, 1);
     EXPECT_EQ(t.at(1000000, 999999)[2]->id, 0);
     EXPECT_FALSE(t.at(1500000, 1000000)[2]);
-    EXPECT_EQ(t.finish, 6000000);
+    EXPECT_EQ(t.finishUs, 6000000);
 }
 
 TEST(Play, Pulses) {
     play::Timeline t(bms::load(BMSON_FIXTURE, 0, true));
-    EXPECT_EQ(t.notes.at(1).end, 2000000);
-    EXPECT_EQ(t.at(2000000, {})[1]->time, 2000000);
+    EXPECT_EQ(t.notes.at(1).endUs, 2000000);
+    EXPECT_EQ(t.at(2000000, {})[1]->timeUs, 2000000);
 }
 
 TEST(Play, Live) {
@@ -89,8 +89,8 @@ TEST(Play, PlacementModes) {
         std::array<int64_t, 8> until;
         until.fill(-1);
         for (auto n : t.notes) {
-            EXPECT_LT(until.at(n.lane), n.start);
-            until[n.lane] = n.end.value_or(n.start);
+            EXPECT_LT(until.at(n.lane), n.startUs);
+            until[n.lane] = n.endUs.value_or(n.startUs);
         }
         if (mode < 7) {
             EXPECT_EQ(m[7], 7);
@@ -287,7 +287,7 @@ TEST(Play, RoundedStopAndNoImplicitBmsonPoor) {
         play::Timeline timeline(chart);
         EXPECT_TRUE(timeline.tracks[2].empty());
         ASSERT_EQ(timeline.scroll.size(), 3u);
-        EXPECT_EQ(timeline.scroll[1].time, 1);
-        EXPECT_EQ(timeline.scroll[2].time, *extra ? 1 : 2);
+        EXPECT_EQ(timeline.scroll[1].timeUs, 1);
+        EXPECT_EQ(timeline.scroll[2].timeUs, *extra ? 1 : 2);
     }
 }

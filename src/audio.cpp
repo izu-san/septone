@@ -1,3 +1,4 @@
+#include "time_units.hpp"
 #include "audio.hpp"
 #include "pcm_budget.hpp"
 #include "resolver.hpp"
@@ -14,7 +15,7 @@ namespace audio {
 namespace fs = std::filesystem;
 
 int64_t frame(int64_t us) {
-    return std::llround(us * .048);
+    return std::llround(us * (sampleRateHz / 1e6));
 }
 
 namespace {
@@ -57,7 +58,7 @@ std::vector<float> decode(const fs::path &path, PcmBudget &budget) {
         throw std::runtime_error("invalid audio frame count");
     }
 
-    uint64_t frames = (info.frames * 48000 + info.samplerate - 1) / info.samplerate;
+    uint64_t frames = (info.frames * sampleRateHz + info.samplerate - 1) / info.samplerate;
     budget.charge(frames);
     std::vector<float> pcm(frames * 2);
 
@@ -65,7 +66,7 @@ std::vector<float> decode(const fs::path &path, PcmBudget &budget) {
     int64_t pos = 0;
     for (size_t i = 0; i < frames; i++) {
         auto t = i * int64_t(info.samplerate);
-        while (pos < int64_t(t / 48000)) {
+        while (pos < int64_t(t / sampleRateHz)) {
             // Some compressed streams overestimate their duration. Only a clean
             // EOF can shorten playback, never synthesize a missing tail.
             if (!b) {
@@ -79,7 +80,8 @@ std::vector<float> decode(const fs::path &path, PcmBudget &budget) {
         }
 
         for (int ch = 0; ch < 2; ch++) {
-            float x = std::lerp((*a)[ch], (b ? *b : *a)[ch], float(t % 48000) / 48000);
+            float x =
+                std::lerp((*a)[ch], (b ? *b : *a)[ch], float(t % sampleRateHz) / sampleRateHz);
             if (!std::isfinite(x)) {
                 throw std::runtime_error("nonfinite audio");
             }
@@ -105,8 +107,8 @@ Song prepare(const bms::Chart &chart, const fs::path &dir) {
         }
 
         try {
-            if (e.offsetUs < 0 || e.offsetUs > 86400000000LL ||
-                (e.durationUs && (*e.durationUs < 0 || *e.durationUs > 86400000000LL))) {
+            if (e.offsetUs < 0 || e.offsetUs > bms::maxDurationUs ||
+                (e.durationUs && (*e.durationUs < 0 || *e.durationUs > bms::maxDurationUs))) {
                 throw std::runtime_error("invalid slice");
             }
 
@@ -182,7 +184,7 @@ Song prepare(const bms::Chart &chart, const fs::path &dir) {
         }
 
         auto &groups = e.damage ? s.mines : s.hidden;
-        load({e.sound, {}, false, e.time, 0, {}}, &groups.at(e.lane)[e.time]);
+        load({e.sound, {}, false, e.timeUs, 0, {}}, &groups.at(e.lane)[e.timeUs]);
     }
 
     return s;
@@ -209,7 +211,8 @@ std::array<int, 26> bindings(std::string_view keys) {
 
 int64_t origin(int64_t nowUs, int64_t delay, unsigned num, unsigned den, int64_t queued,
                int64_t submitted) {
-    return nowUs + std::llround(delay * 1e6 * num / den + (queued - submitted) * 1e6 / 48000);
+    return nowUs +
+           std::llround(delay * 1e6 * num / den + (queued - submitted) * 1e6 / sampleRateHz);
 }
 
 static int64_t monotonicUs() {
@@ -224,7 +227,7 @@ void Engine::beginCallback() {
     }
 }
 
-void Engine::beginAttack(int lane, int64_t capture) {
+void Engine::beginAttack(int lane, int64_t captureUs) {
     pending = 0;
     if (!trace) {
         return;
@@ -236,16 +239,16 @@ void Engine::beginAttack(int lane, int64_t capture) {
     }
 
     pending = ++trace->count;
-    trace->events[pending - 1] = {generation(), lane, capture, monotonicUs(), 0, 0, false, stamp};
+    trace->events[pending - 1] = {generation(), lane, captureUs, monotonicUs(), 0, 0, false, stamp};
 }
 
-void Engine::submit(Command cmd, int64_t selected, int lane) {
+void Engine::submit(Command cmd, int64_t selectedSongUs, int lane) {
     if (pending && !cmd.mute && trace->events[pending - 1].lane == lane) {
         cmd.tag = pending;
         pending = 0;
         auto &event = trace->events[cmd.tag - 1];
-        event.selected = selected;
-        event.enqueue = monotonicUs();
+        event.selectedSongUs = selectedSongUs;
+        event.enqueueUs = monotonicUs();
     }
     bool accepted = commands.push(cmd);
     if (cmd.tag) {
@@ -267,7 +270,7 @@ void Engine::retry() {
     requestedStep = 4;
     ++requested;
     lost = false;
-    previous = std::numeric_limits<int64_t>::min();
+    previousSongUs = std::numeric_limits<int64_t>::min();
 }
 
 std::optional<int64_t> Engine::edge(int lane, bool up, int64_t captureUs, int offsetUs,
@@ -276,7 +279,7 @@ std::optional<int64_t> Engine::edge(int lane, bool up, int64_t captureUs, int of
         return {};
     }
 
-    auto us = previous = std::max(previous, captureUs - anchor.load() + offsetUs);
+    auto us = previousSongUs = std::max(previousSongUs, captureUs - songOriginUs.load() + offsetUs);
     if (audition) {
         if (!up) {
             beginAttack(lane, captureUs);
@@ -288,40 +291,40 @@ std::optional<int64_t> Engine::edge(int lane, bool up, int64_t captureUs, int of
     return us;
 }
 
-void Engine::auditionKey(int lane, bool up, int64_t scheduled, int64_t time) {
+void Engine::auditionKey(int lane, bool up, int64_t scheduledSongUs, int64_t songUs) {
     const auto &groups = song.keys.at(lane + 8 * up);
     if (!active() || groups.empty()) {
         return;
     }
 
-    auto it = groups.lower_bound(scheduled);
-    if (it != groups.begin() &&
-        (it == groups.end() || scheduled - std::prev(it)->first <= it->first - scheduled)) {
+    auto it = groups.lower_bound(scheduledSongUs);
+    if (it != groups.begin() && (it == groups.end() || scheduledSongUs - std::prev(it)->first <=
+                                                           it->first - scheduledSongUs)) {
         --it;
     }
 
     if (!it->second.empty()) {
-        submit({.frame = frame(time), .group = &it->second, .audition = true}, it->first,
+        submit({.frame = frame(songUs), .group = &it->second, .audition = true}, it->first,
                up ? -1 : lane);
     }
 }
 
-void Engine::extra(int lane, bool mine, int64_t scheduled, int64_t time) {
+void Engine::extra(int lane, bool mine, int64_t scheduledSongUs, int64_t songUs) {
     const auto &groups = (mine ? song.mines : song.hidden).at(lane);
-    auto it = groups.find(scheduled);
+    auto it = groups.find(scheduledSongUs);
     if (!active() || it == groups.end() || it->second.empty()) {
         return;
     }
 
-    submit({frame(time), &it->second}, scheduled, mine ? -1 : lane);
+    submit({frame(songUs), &it->second}, scheduledSongUs, mine ? -1 : lane);
 }
 
-void Engine::endpoint(int lane, bool up, int64_t scheduled, int64_t time,
+void Engine::endpoint(int lane, bool up, int64_t scheduledSongUs, int64_t songUs,
                       std::optional<bool> mute) {
     const auto &groups = song.keys.at(lane + 8 * up);
-    auto it = groups.find(scheduled);
+    auto it = groups.find(scheduledSongUs);
     if (active() && it != groups.end() && !it->second.empty()) {
-        submit({frame(time), &it->second, mute}, scheduled, up ? -1 : lane);
+        submit({frame(songUs), &it->second, mute}, scheduledSongUs, up ? -1 : lane);
     }
 }
 
@@ -340,9 +343,9 @@ void Engine::start(Clip clip, const Group *group) {
     }
 }
 
-int64_t Engine::songTime(int64_t now) {
+int64_t Engine::songTime(int64_t monotonicUs) {
     if (!automatic) {
-        return now - anchor.load();
+        return monotonicUs - songOriginUs.load();
     }
 
     while (auto next = clocks.front()) {
@@ -351,7 +354,7 @@ int64_t Engine::songTime(int64_t now) {
             continue;
         }
 
-        if (current && next->presentation > now) {
+        if (current && next->presentationUs > monotonicUs) {
             break;
         }
 
@@ -363,7 +366,7 @@ int64_t Engine::songTime(int64_t now) {
         return -1;
     }
 
-    return current->song + (now - current->presentation) * current->step / 4;
+    return current->songUs + (monotonicUs - current->presentationUs) * current->step / 4;
 }
 
 void Engine::mix(std::span<float> stereo, int64_t presentationUs) {
@@ -379,7 +382,7 @@ void Engine::mix(std::span<float> stereo, int64_t presentationUs) {
         background = 0;
         overloaded = false;
     }
-    int64_t songUs = std::llround(quarters * 1e6 / 192000);
+    int64_t songUs = std::llround(quarters * 1e6 / (4 * sampleRateHz));
     if (automatic) {
         auto rate = requestedStep.load();
         if (clocks.push({presentationUs, songUs, rate, gen})) {
@@ -388,22 +391,22 @@ void Engine::mix(std::span<float> stereo, int64_t presentationUs) {
             overloaded = true;
         }
     } else {
-        anchor = presentationUs - songUs;
+        songOriginUs = presentationUs - songUs;
     }
     ready = gen;
     unsigned bg = 0, inputs = 0;
     for (size_t i = 0; i < stereo.size(); i += 2, quarters += step) {
         auto submitted = quarters / 4;
         while (bg < 256 && background < song.bgm.size() &&
-               song.bgm[background].first <= submitted) {
-            if (trace && song.bgm[background].first < submitted) {
+               song.bgm[background].frame <= submitted) {
+            if (trace && song.bgm[background].frame < submitted) {
                 ++trace->lateBgm;
             }
-            start(song.bgm[background++].second);
+            start(song.bgm[background++].clip);
             ++bg;
         }
 
-        if (bg == 256 && background < song.bgm.size() && song.bgm[background].first <= submitted) {
+        if (bg == 256 && background < song.bgm.size() && song.bgm[background].frame <= submitted) {
             overloaded = true;
             if (trace) {
                 ++trace->deferredBgm;

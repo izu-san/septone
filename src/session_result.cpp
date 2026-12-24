@@ -97,7 +97,7 @@ void Generation::settleSong() {
     s.bp = record.bp;
     if (!session.playback && !assisted && !attempt.overflow) {
         session.candidate = std::move(attempt.recording);
-        session.candidate->utc = record.utc;
+        session.candidate->utcSeconds = record.utc;
         session.candidate->placement = session.seeds.placement;
         session.candidate->branch = session.seed;
         session.candidate->choices = session.chart.choices;

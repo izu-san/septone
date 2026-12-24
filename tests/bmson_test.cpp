@@ -183,7 +183,7 @@ TEST(Bmson, StampLaneEventsAndStableRates) {
         "mine_channels":[{"name":"m","notes":[{"x":3,"y":480,"damage":4}]}])"));
     EXPECT_EQ(chart.events, (std::vector<LaneEvent>{{500000, 1, 2, 0}, {2000000, 2, 3, 4}}));
     EXPECT_EQ(chart.rates, (decltype(chart.rates){{500000, 2}, {500000, 0}, {2000000, 3}}));
-    EXPECT_EQ(chart.times.front().first, 2000000);
+    EXPECT_EQ(chart.times.front().startUs, 2000000);
 }
 
 TEST(Bmson, DistinguishPulsesWithinOneMicrosecond) {
@@ -196,7 +196,7 @@ TEST(Bmson, DistinguishPulsesWithinOneMicrosecond) {
 }
 
 TEST(Bmson, DurationBoundary) {
-    EXPECT_EQ(parseBmson(fixture(R"({"x":1,"y":41471999})")).times.front().first, 86399997917LL);
-    EXPECT_EQ(parseBmson(fixture(R"({"x":1,"y":41472000})")).times.front().first, 86400000000LL);
+    EXPECT_EQ(parseBmson(fixture(R"({"x":1,"y":41471999})")).times.front().startUs, 86399997917LL);
+    EXPECT_EQ(parseBmson(fixture(R"({"x":1,"y":41472000})")).times.front().startUs, 86400000000LL);
     EXPECT_THROW(parseBmson(fixture(R"({"x":1,"y":41472001})")), std::runtime_error);
 }

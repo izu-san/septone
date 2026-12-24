@@ -23,7 +23,7 @@ TEST(Scoring, Windows) {
                                             ? (sign > 0 || rank == 25 ? Grade::Empty : Grade::Miss)
                                             : Grade(i + (delta > 0));
                         EXPECT_EQ(r.trace.front().grade, expected);
-                        EXPECT_EQ(r.trace.front().offset, offset);
+                        EXPECT_EQ(r.trace.front().offsetUs, offset);
                         ++i;
                     }
                 }
@@ -84,17 +84,17 @@ TEST(Scoring, Ends) {
                                  {240, rank});
                     ASSERT_EQ(r.trace.size(), 1);
                     EXPECT_EQ(r.trace[0].grade, Grade(std::min(3, i + (delta > 0))));
-                    EXPECT_EQ(r.trace[0].offset, early);
+                    EXPECT_EQ(r.trace[0].offsetUs, early);
                 }
                 ++i;
             }
         }
     }
     auto held = run({{0, 0, 500000}}, {{0, 40000}});
-    EXPECT_EQ(held.trace.at(0).time, 500001);
+    EXPECT_EQ(held.trace.at(0).timeUs, 500001);
     EXPECT_EQ(held.lamp, Lamp::Perfect);
     auto released = run({{0, 0, 500000}}, {{0, 80000}, {0, 500000, false}});
-    EXPECT_EQ(released.trace.at(0).offset, -80000);
+    EXPECT_EQ(released.trace.at(0).offsetUs, -80000);
     EXPECT_EQ(released.lamp, Lamp::FullCombo);
 }
 
@@ -169,8 +169,8 @@ TEST(Scoring, ShiftAndHoldTiming) {
     EXPECT_EQ(fallback.trace.front().active, Gauge::Easy);
     auto bad = run({{0, 0, 1000000}}, {{0, 180000}, {0, 850000, false}}, {240, 100, Gauge::Hazard});
     ASSERT_EQ(bad.trace.size(), 1);
-    EXPECT_EQ(bad.trace.front().time, 850000);
-    EXPECT_EQ(bad.trace.front().offset, -180000);
+    EXPECT_EQ(bad.trace.front().timeUs, 850000);
+    EXPECT_EQ(bad.trace.front().offsetUs, -180000);
     EXPECT_EQ(bad.trace.front().grade, Grade::Bad);
     EXPECT_TRUE(bad.stopped);
     for (int rank : {25, 100, 125}) {
@@ -236,7 +236,7 @@ TEST(Scoring, HellChargeTicks) {
                           {40});
         ASSERT_EQ(r.trace.size(), 2u);
         EXPECT_EQ(r.lamp, Lamp::Max);
-        EXPECT_EQ(r.trace.back().time, 1500000);
+        EXPECT_EQ(r.trace.back().timeUs, 1500000);
     }
 }
 
@@ -249,7 +249,7 @@ TEST(Scoring, AdjacentHellChargeBodies) {
     live.advance(510001);
     EXPECT_EQ(live.passing(0), 1);
     ASSERT_EQ(live.result().ticks.size(), 1u);
-    EXPECT_EQ(live.result().ticks.front().time, 510001);
+    EXPECT_EQ(live.result().ticks.front().timeUs, 510001);
     Live early(notes, {40});
     early.input({0, 0});
     early.input({0, 150000, false});
@@ -261,7 +261,7 @@ TEST(Scoring, AdjacentHellChargeBodies) {
     EXPECT_TRUE(early.result().ticks.empty());
     early.advance(200003);
     ASSERT_EQ(early.result().ticks.size(), 1u);
-    EXPECT_EQ(early.result().ticks.front().time, 200003);
+    EXPECT_EQ(early.result().ticks.front().timeUs, 200003);
 }
 
 TEST(Scoring, MissedHellChargeSurvival) {
@@ -325,13 +325,13 @@ TEST(Scoring, PendingRelease) {
         live.advance(2000001);
         ASSERT_EQ(live.result().trace.size(), 1u);
         EXPECT_EQ(live.result().trace.front().grade, Grade::Great);
-        EXPECT_EQ(live.result().trace.front().offset, 150000);
+        EXPECT_EQ(live.result().trace.front().offsetUs, 150000);
         auto retry = evaluate(
             notes, std::array{Edge{lane, 1000000}, Edge{lane, 1850000, false}, Edge{lane, 1900000}},
             {240});
         ASSERT_EQ(retry.trace.size(), 1u);
         EXPECT_EQ(retry.trace.front().grade, Grade::PG);
-        EXPECT_EQ(retry.trace.front().time, 2000001);
+        EXPECT_EQ(retry.trace.front().timeUs, 2000001);
     }
     for (int dir : {1, -1}) {
         for (int delta : {-1, 0, 1}) {
@@ -345,7 +345,7 @@ TEST(Scoring, PendingRelease) {
             auto r = run({{7, 0, 1000000}}, edges);
             ASSERT_EQ(r.trace.size(), 1u);
             EXPECT_EQ(r.trace.front().grade, delta == 0 ? Grade::PG : Grade::Bad);
-            EXPECT_EQ(r.trace.front().time, delta == 0 ? 1000001 : 200000);
+            EXPECT_EQ(r.trace.front().timeUs, delta == 0 ? 1000001 : 200000);
         }
     }
 }

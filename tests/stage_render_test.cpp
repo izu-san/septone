@@ -72,7 +72,7 @@ TEST(StageRender, GpuCaptureOrderRewindAndFailure) {
 
 TEST(StageRender, GameProjectionUsesPriorLaneAndDistinctClocks) {
     Timeline t(bms::parse("#BPM 120\n#00019:01\n", 0, true));
-    t.finish = 1500000;
+    t.finishUs = 1500000;
     Snapshot s{Screen::Game};
     s.songOrigin = 300000;
     s.now = 500000;

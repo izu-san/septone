@@ -26,7 +26,7 @@ namespace {
 Image waitFor(Video &video, Cue cue, const Timeline &t, const fs::path &dir, bool layer,
               int64_t delta = 0, Image previous = {}) {
     for (int i = 0; i < 300; i++) {
-        auto im = video.sample(cue, cue.time + delta, t, dir, layer);
+        auto im = video.sample(cue, cue.timeUs + delta, t, dir, layer);
         if (im && im != previous && im->timeUs >= delta - 60000) {
             return im;
         }
@@ -283,13 +283,13 @@ TEST(Stage, LocalPlayback) {
     live.view.mode = bms::Mode::Random;
     std::array<float, 960> samples;
     size_t audible = 0;
-    for (int64_t us = 0; us < t.finish; us += 10000) {
+    for (int64_t us = 0; us < t.finishUs; us += 10000) {
         live.engine.mix(samples, us);
         live.tick(us);
         audible += std::ranges::any_of(samples, [](float f) { return f != 0; });
     }
     std::fprintf(stderr, "blocks=%zu warnings=%zu\n", audible, song.warnings.size());
-    live.tick(t.finish + 30000);
+    live.tick(t.finishUs + 30000);
     ASSERT_EQ(live.view.screen, Screen::Result);
     EXPECT_EQ(live.result().trace.size(), t.judgments);
     for (int i = 0; i < 3; i++) {
@@ -391,7 +391,7 @@ TEST(Stage, LocalPlayback) {
             stage.state.skin.us = 2000000;
         }
         stage.state.bp = t.judgments;
-        stage.state.now = t.tracks[0].empty() ? 0 : t.tracks[0].front().time + 100000;
+        stage.state.now = t.tracks[0].empty() ? 0 : t.tracks[0].front().timeUs + 100000;
         stage.state.miss = stage.state.now;
         std::stop_source stop;
         int count = 0;
@@ -470,7 +470,7 @@ TEST(Stage, GaugeFloor) {
         Attempt a(t, song, bms::layout(bms::Mode::Normal, 0), v);
         std::array<float, 2> pcm{};
         a.engine.mix(pcm, 0);
-        a.tick(t.finish + 30000);
+        a.tick(t.finishUs + 30000);
         ASSERT_FALSE(a.result().trace.empty());
         EXPECT_EQ(int(a.result().trace.back().active), floor);
     }
@@ -501,7 +501,7 @@ TEST(Stage, Retry) {
         EXPECT_EQ(a.view.last->ex, 2);
         EXPECT_EQ(a.view.last->levels[2], 100);
         EXPECT_NE(a.view.held, 0u);
-        a.tick(timeline.finish + 30000);
+        a.tick(timeline.finishUs + 30000);
         EXPECT_EQ(a.view.screen, Screen::Result);
         EXPECT_EQ(a.view.lamp, scoring::Lamp::Max);
     }
@@ -570,7 +570,7 @@ TEST(Stage, AudioOverflowKeepsScoreEdges) {
         a.input(6, true, 100000 + 2 * i);
         a.input(6, false, 100001 + 2 * i);
     }
-    a.tick(t.finish + 30000);
+    a.tick(t.finishUs + 30000);
     EXPECT_TRUE(a.view.loss);
     EXPECT_EQ(a.view.held, 0);
     EXPECT_EQ(a.view.screen, Screen::Result);
@@ -633,7 +633,7 @@ TEST(Stage, StalledRendererPreservesMixAndJudgment) {
         EXPECT_EQ(attempt.result().trace, control.result().trace);
         EXPECT_TRUE(attempt.view.last);
         if (attempt.view.last) {
-            EXPECT_EQ(attempt.view.last->time, 21);
+            EXPECT_EQ(attempt.view.last->timeUs, 21);
             EXPECT_EQ(attempt.view.last->ex, 2);
         }
         if (lock) {
@@ -737,7 +737,7 @@ TEST(Stage, LiveChartRules) {
         std::array<float, 2> output{};
         attempt.engine.mix(output, 0);
         attempt.input(mapping[6], true, offset);
-        attempt.tick(t.finish + 30000);
+        attempt.tick(t.finishUs + 30000);
         EXPECT_EQ(attempt.view.screen, Screen::Result);
         EXPECT_EQ(attempt.view.lamp, attempt.result().lamp);
         return attempt.result();
@@ -785,8 +785,8 @@ TEST(Stage, BmsonRulesAndBounds) {
     a.engine.mix(output, 0);
     a.input(0, true, 25000);
     a.input(0, false, 750000);
-    a.tick(t.finish + 30000);
-    EXPECT_EQ(a.result().trace.at(0).time, 500001);
+    a.tick(t.finishUs + 30000);
+    EXPECT_EQ(a.result().trace.at(0).timeUs, 500001);
     EXPECT_EQ(a.view.lamp, scoring::Lamp::Max);
     for (int rank : {24, 25, 125, 126}) {
         c.rules.rank = rank;
@@ -894,7 +894,7 @@ TEST(Stage, CustomJudgeAndLegacy) {
     settings::LaneView v;
     v.assist = play::Assist::WidenJudgment | play::Assist::Legacy;
     Timeline t(chart, v.assist);
-    EXPECT_FALSE(t.notes.front().end);
+    EXPECT_FALSE(t.notes.front().endUs);
     audio::Song song;
     Attempt a(t, song, bms::layout(bms::Mode::Normal, 0), v);
     std::array<float, 2> out{};
@@ -1163,7 +1163,7 @@ TEST(Stage, SkinTimerStartsRemainStableDuringClose) {
     s.skin.us = 4703000;
     s.observe(event, t);
     event.note = 1;
-    event.time = 1001000;
+    event.timeUs = 1001000;
     event.combo = 2;
     s.skin.us = 5703000;
     s.observe(event, t);
@@ -1172,15 +1172,15 @@ TEST(Stage, SkinTimerStartsRemainStableDuringClose) {
     EXPECT_EQ(s.skin.bombs[t.notes[1].lane], 5703001);
     EXPECT_EQ(s.skin.fullCombo, 5703001);
     event.grade = scoring::Grade::Empty;
-    event.time += 2000;
+    event.timeUs += 2000;
     event.levels.fill(98);
     s.observe(event, t);
     EXPECT_EQ(s.skin.maximum, 0);
     EXPECT_EQ(s.skin.fullCombo, 5703001);
     s.skin.us = 6000000;
-    EXPECT_EQ(s.sceneTime(event.time), 5705000);
+    EXPECT_EQ(s.sceneTime(event.timeUs), 5705000);
     s.skin.us += 200000;
-    EXPECT_EQ(s.sceneTime(event.time), 5705000);
+    EXPECT_EQ(s.sceneTime(event.timeUs), 5705000);
 }
 
 TEST(Stage, ResultGraphUsesClipTintAndOpacity) {
@@ -1333,9 +1333,9 @@ TEST(Stage, LeaveOnlyAbandonsBeforeClosing) {
     EXPECT_EQ(dispatch(a, event, 0, 0), Command::Leave);
     std::array<float, 2> out{};
     a.engine.mix(out, 0);
-    a.tick(t.finish + 30000);
+    a.tick(t.finishUs + 30000);
     ASSERT_TRUE(a.flow.closing);
-    EXPECT_EQ(dispatch(a, event, 0, t.finish + 31000), Command::None);
+    EXPECT_EQ(dispatch(a, event, 0, t.finishUs + 31000), Command::None);
     EXPECT_EQ(a.view.screen, Screen::Result);
 }
 
@@ -1441,7 +1441,7 @@ TEST(Stage, AssistTiming) {
                 std::array<float, 2> out{};
                 a.engine.mix(out, 0);
                 a.input(6, true, 1000000 - early);
-                a.tick(t.finish + 30000);
+                a.tick(t.finishUs + 30000);
                 EXPECT_EQ(a.view.options.view.offset, -early / 15000);
                 EXPECT_EQ(skinLamp(a.view.lamp), flags == 1 ? 2 : mode ? 3 : 10);
             }
@@ -1713,7 +1713,7 @@ TEST(Stage, TimingKeepsAudioClock) {
         }
         a.tick(50000);
         ASSERT_EQ(a.result().trace.size(), 1u);
-        EXPECT_EQ(a.result().trace.front().offset, -1000);
+        EXPECT_EQ(a.result().trace.front().offsetUs, -1000);
         EXPECT_EQ(a.view.skin.presses[6], 1001);
     }
 }
@@ -1731,26 +1731,26 @@ TEST(Stage, LocalTiming) {
     // Use a chart with an isolated first tap and enough lead-in.
     ASSERT_FALSE(t.notes.empty());
     auto n = t.notes.front();
-    ASSERT_FALSE(n.end);
-    ASSERT_GT(n.start, 100000);
+    ASSERT_FALSE(n.endUs);
+    ASSERT_GT(n.startUs, 100000);
     for (int ms : {-40, 0, 40}) {
         Attempt a(t, song, layout, {.offset = -ms});
         a.engine.mix({}, 0);
         a.view.skin.play = 4702000;
         a.view.skin.ready = 3501000;
-        a.view.skin.us = 5202000 + n.start;
+        a.view.skin.us = 5202000 + n.startUs;
         a.view.songOrigin = 5202000;
-        a.input(n.lane, true, n.start + ms * 1000);
-        a.tick(n.start + 80000);
+        a.input(n.lane, true, n.startUs + ms * 1000);
+        a.tick(n.startUs + 80000);
         auto &s = a.view;
         ASSERT_TRUE(s.last);
-        EXPECT_EQ(s.last->offset, -ms * 1000);
+        EXPECT_EQ(s.last->offsetUs, -ms * 1000);
         EXPECT_EQ(s.skin.statistics.samples, 1);
         EXPECT_EQ(s.skin.statistics.sumMs, -ms);
         for (auto screen : {Screen::Game, Screen::Result}) {
             Stage stage;
             if (screen == Screen::Result) {
-                a.tick(t.finish + 30000);
+                a.tick(t.finishUs + 30000);
             }
             stage.state = s;
             stage.state.skin.us = screen == Screen::Game ? s.skin.us + 50000 : 2000000;
@@ -1798,10 +1798,10 @@ TEST(Stage, TimingAtAnchorAndRelease) {
         a.tick(tail + 50000);
         EXPECT_EQ(a.view.held, 0u);
         ASSERT_EQ(a.recording.events.size(), 2u);
-        EXPECT_EQ(a.recording.events.back().time, tail);
+        EXPECT_EQ(a.recording.events.back().timeUs, tail);
         ASSERT_EQ(a.result().trace.size(), 1u);
         EXPECT_EQ(a.result().trace[0].grade, scoring::Grade::PG);
-        EXPECT_EQ(a.result().trace[0].offset, 0);
+        EXPECT_EQ(a.result().trace[0].offsetUs, 0);
     }
 }
 
@@ -1821,17 +1821,17 @@ TEST(Stage, TimingAtChartStart) {
     auto layout = bms::layout(bms::Mode::Normal, 0);
     for (int start : {0, 100000, 500000}) {
         auto chart = bms::parse("#BPM 120\n#00019:01", 0, true);
-        chart.times.front().first = start;
+        chart.times.front().startUs = start;
         Timeline t(chart);
         Attempt a(t, song, layout);
         a.engine.mix({}, 0);
         a.input(6, true, start);
-        a.tick(t.finish + 30000);
+        a.tick(t.finishUs + 30000);
         ASSERT_FALSE(a.result().trace.empty());
         EXPECT_EQ(a.result().trace.front().grade, scoring::Grade::PG);
         Attempt replay(t, song, layout, {}, &a.recording);
         replay.engine.mix({}, 0);
-        replay.tick(t.finish + 30000);
+        replay.tick(t.finishUs + 30000);
         EXPECT_EQ(replay.result().trace, a.result().trace);
     }
 }
@@ -2075,7 +2075,7 @@ TEST(Stage, RivalSettlement) {
         retry.view.skin.play = 0;
         std::array<float, 2> pcm{};
         retry.engine.mix(pcm, 0);
-        retry.tick(timeline.finish + 30000);
+        retry.tick(timeline.finishUs + 30000);
         ASSERT_EQ(retry.view.screen, Screen::Result);
         EXPECT_EQ(retry.result().stopped, gauge == 5);
         auto result = history::finish(id, 0, bms::Mode::Normal, mapping, false, retry.result(),
@@ -2122,7 +2122,7 @@ TEST(Stage, RivalRotation) {
         a.input(6, false, 100000);
         a.input(6, true, 1000000);
         if (finish) {
-            a.tick(t.finish + 30000);
+            a.tick(t.finishUs + 30000);
             EXPECT_EQ(a.view.screen, Screen::Result);
             EXPECT_EQ(a.view.rival->name, "D");
         }

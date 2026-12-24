@@ -1,4 +1,5 @@
 #pragma once
+#include "time_units.hpp"
 #include "failure.hpp"
 #include "audio.hpp"
 #include "sinks.hpp"
@@ -159,7 +160,7 @@ template <class Mixer> struct Output {
 
 private:
     void connect(const std::string &serial, int bufferFrames) {
-        auto latency = std::to_string(bufferFrames) + "/48000";
+        auto latency = std::to_string(bufferFrames) + "/" + std::to_string(audio::sampleRateHz);
         static const pw_stream_events events{
             .version = PW_VERSION_STREAM_EVENTS,
             .state_changed = stateChanged,
@@ -204,7 +205,7 @@ private:
         spa_pod_builder builder = SPA_POD_BUILDER_INIT(storage, sizeof storage);
         spa_audio_info_raw spec{};
         spec.format = SPA_AUDIO_FORMAT_F32;
-        spec.rate = 48000;
+        spec.rate = audio::sampleRateHz;
         spec.channels = 2;
         spec.position[0] = SPA_AUDIO_CHANNEL_FL;
         spec.position[1] = SPA_AUDIO_CHANNEL_FR;

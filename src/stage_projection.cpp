@@ -10,7 +10,7 @@ void gameTimers(SkinFrame &frame, const Snapshot &s, const Timeline &t, bms::Map
     };
     if (s.last) {
         frame.grade = int(s.last->grade);
-        frame.fast = s.last->offset >= 0;
+        frame.fast = s.last->offsetUs >= 0;
     }
 
     for (int i = 0; i < 8; ++i) {
@@ -70,8 +70,8 @@ Projection projectFrame(const Snapshot &s, const Timeline &t, Screen initial, bm
     // Skin properties are sampled before the lane renderer advances.
     frame.bpm = prior.bpm;
     auto elapsed = !frame.playing() ? 0 : std::max<int64_t>(0, s.now + 500000);
-    frame.progress = std::clamp(double(elapsed) / (t.finish + 500000), 0., 1.);
-    frame.remaining = std::max<int64_t>(0, t.finish + 500000 - elapsed + 1000000) / 1000000;
+    frame.progress = std::clamp(double(elapsed) / (t.finishUs + 500000), 0., 1.);
+    frame.remaining = std::max<int64_t>(0, t.finishUs + 500000 - elapsed + 1000000) / 1000000;
 
     const auto &v = s.options.view;
     const double cover = v.effectiveCover() / 1000.;

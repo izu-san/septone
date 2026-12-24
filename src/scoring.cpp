@@ -194,13 +194,13 @@ struct Windows {
 
 struct Hit {
     size_t index;
-    int64_t offset;
+    int64_t offsetUs;
     Grade grade;
 };
 
 struct Body {
     size_t index;
-    int64_t since, balance = 0;
+    int64_t sinceUs, balanceUs = 0;
     bool cleared = false;
 };
 
@@ -227,7 +227,7 @@ struct Replay {
     std::vector<Deadline> deadlines;
     std::vector<bool> cleared;
     size_t cursor = 0, settled = 0;
-    std::optional<int64_t> pending;
+    std::optional<int64_t> pendingUs;
 
     // Merge signed HCN crossings across lanes before the next discrete event.
     void sustain(int64_t time) {
@@ -241,9 +241,9 @@ struct Replay {
                 }
 
                 auto &b = *lane.body;
-                auto end = *notes[b.index].end;
+                auto end = *notes[b.index].endUs;
                 auto sign = lane.gaining() ? 1 : -1;
-                auto crossing = b.since + period + 1 - sign * b.balance;
+                auto crossing = b.sinceUs + period + 1 - sign * b.balanceUs;
                 if (crossing < end && (crossing < next || (!selected && crossing == next))) {
                     selected = &lane;
                     next = crossing;
@@ -256,11 +256,11 @@ struct Replay {
                 }
 
                 auto &b = *lane.body;
-                if (next >= *notes[b.index].end) {
+                if (next >= *notes[b.index].endUs) {
                     lane.body.reset();
-                } else if (next > b.since) {
-                    b.balance += (next - b.since) * (lane.gaining() ? 1 : -1);
-                    b.since = next;
+                } else if (next > b.sinceUs) {
+                    b.balanceUs += (next - b.sinceUs) * (lane.gaining() ? 1 : -1);
+                    b.sinceUs = next;
                 }
             }
 
@@ -269,7 +269,7 @@ struct Replay {
             }
 
             bool gain = selected->gaining();
-            selected->body->balance += gain ? -period : period;
+            selected->body->balanceUs += gain ? -period : period;
             update(score.levels, gain ? Grade::Great : Grade::Bad, score.rules, score.count, .5f);
             score.shift();
             score.result.ticks.push_back(
@@ -279,7 +279,7 @@ struct Replay {
 
     void startBody(size_t i, int64_t time) {
         const auto &n = notes[i];
-        if (n.type == bms::Hold::HCN && time >= n.start && time < *n.end) {
+        if (n.type == bms::Hold::HCN && time >= n.startUs && time < *n.endUs) {
             lanes[n.lane].body = Body{i, time, 0, cleared[i]};
         }
     }
@@ -298,7 +298,7 @@ struct Replay {
             auto &ids = lanes[lane].notes;
             if (!ids.empty()) {
                 auto last = notes[ids.back()];
-                if (start <= last.end.value_or(last.start)) {
+                if (start <= last.endUs.value_or(last.startUs)) {
                     throw std::invalid_argument("Overlapping notes");
                 }
             }
@@ -338,17 +338,17 @@ struct Replay {
         auto &ids = lanes[w.lane].notes;
         int emptyLate = w.lane == 7 ? 160000 : 150000;
         auto first = std::ranges::lower_bound(ids, time - std::max(emptyLate, w.us(280)), {},
-                                              [&](size_t i) { return notes[i].start; });
+                                              [&](size_t i) { return notes[i].startUs; });
         std::optional<Hit> best;
         for (auto it = first; it != ids.end(); ++it) {
             size_t i = *it;
-            auto offset = notes[i].start - time;
+            auto offset = notes[i].startUs - time;
             if (offset >= 500000) {
                 break;
             }
             // Combo cannot replace a pending target once later heads exceed GOOD.
             if (best && !done[best->index]) {
-                if (best->offset >= 0 || best->grade <= Grade::Good ||
+                if (best->offsetUs >= 0 || best->grade <= Grade::Good ||
                     (offset > 0 && w.classify(offset) > Grade::Good)) {
                     break;
                 }
@@ -364,7 +364,7 @@ struct Replay {
             }
 
             auto grade = done[i] ? Grade::Empty : w.classify(offset);
-            if (!best || grade != Grade::Empty || std::abs(offset) < std::abs(best->offset)) {
+            if (!best || grade != Grade::Empty || std::abs(offset) < std::abs(best->offsetUs)) {
                 best = Hit{i, offset, grade};
             }
         }
@@ -380,7 +380,7 @@ struct Replay {
         auto &hold = lanes[lane].hold;
         if (hold && notes[hold->index].type != bms::Hold::LN) {
             auto i = hold->index;
-            auto offset = *notes[i].end - time;
+            auto offset = *notes[i].endUs - time;
             auto grade = std::abs(offset) > w.us(offset > 0 ? 220 : 280) ? Grade::Miss
                                                                          : w.classify(offset, true);
             if (press && (lane != 7 || direction == state.owner)) {
@@ -411,7 +411,7 @@ struct Replay {
             }
 
             auto [i, head, grade] = *hold;
-            auto tail = *notes[i].end - time;
+            auto tail = *notes[i].endUs - time;
             grade = std::max(grade, w.classify(tail, true));
             auto offset = std::abs(head) > std::abs(tail) ? head : tail;
             state.owner = 0;
@@ -435,7 +435,7 @@ struct Replay {
             done[i] = true;
         }
 
-        if (notes[i].end && grade != Grade::Empty) {
+        if (notes[i].endUs && grade != Grade::Empty) {
             hold = hit;
             state.owner = direction;
             if (notes[i].type != bms::Hold::LN) {
@@ -444,7 +444,7 @@ struct Replay {
                 return;
             }
 
-            if (*notes[i].end >= time) {
+            if (*notes[i].endUs >= time) {
                 return;
             }
 
@@ -465,19 +465,19 @@ struct Replay {
             if (hold && hold->index == i) {
                 if (notes[i].type == bms::Hold::LN) {
                     auto hit = lanes[lane].release.value_or(*hold);
-                    score.record(i, time, hit.offset, hit.grade);
+                    score.record(i, time, hit.offsetUs, hit.grade);
                     lanes[lane].release.reset();
                 } else {
-                    score.record(i, time, *notes[i].end - time, Grade::Miss, true);
+                    score.record(i, time, *notes[i].endUs - time, Grade::Miss, true);
                 }
                 hold.reset();
             }
         } else if (!done[i]) {
             done[i] = true;
-            score.record(i, time, notes[i].start - time, Grade::Miss);
+            score.record(i, time, notes[i].startUs - time, Grade::Miss);
             startBody(i, time);
             if (notes[i].type != bms::Hold::LN) {
-                score.record(i, time, *notes[i].end - time, Grade::Miss, true);
+                score.record(i, time, *notes[i].endUs - time, Grade::Miss, true);
             }
         }
     }
@@ -488,8 +488,8 @@ struct Replay {
         auto due = [&](int64_t time) {
             return cursor < deadlines.size() && std::get<0>(deadlines[cursor]) <= time;
         };
-        while (!score.result.stopped && ((pending && *pending <= through) || due(through))) {
-            auto time = pending ? *pending : std::get<0>(deadlines[cursor]);
+        while (!score.result.stopped && ((pendingUs && *pendingUs <= through) || due(through))) {
+            auto time = pendingUs ? *pendingUs : std::get<0>(deadlines[cursor]);
             sustain(time);
             if (score.result.stopped) {
                 break;
@@ -499,7 +499,7 @@ struct Replay {
                 auto &state = lanes[lane];
                 if (state.release && state.release->grade == Grade::Bad) {
                     auto hit = *state.release;
-                    score.record(hit.index, time, hit.offset, hit.grade);
+                    score.record(hit.index, time, hit.offsetUs, hit.grade);
                     state.release.reset();
                     state.hold.reset();
                 }
@@ -508,7 +508,7 @@ struct Replay {
                     expire(deadlines[cursor++]);
                 }
             }
-            pending.reset();
+            pendingUs.reset();
             auto &trace = score.result.trace;
             if (settled < trace.size()) {
                 score.shift();
@@ -597,16 +597,16 @@ std::optional<size_t> Live::heldNote(int lane) const {
 
 void Live::input(Edge e, bool otherHeld) {
     if ((e.direction != 1 && (e.lane != 7 || e.direction != -1)) || e.lane < 0 || e.lane >= 8 ||
-        e.time < -1000000000000LL || e.time > 1000000000000LL) {
+        e.timeUs < -1000000000000LL || e.timeUs > 1000000000000LL) {
         throw std::invalid_argument("Invalid live edge");
     }
 
-    advance(e.time - 1);
+    advance(e.timeUs - 1);
     auto &r = state->replay;
     r.lanes[e.lane].pressed = e.down || otherHeld;
-    r.sustain(e.time);
+    r.sustain(e.timeUs);
     if (!r.score.result.stopped) {
-        r.pending = e.time;
+        r.pendingUs = e.timeUs;
         r.input(e);
     }
     r.score.result.lamp = r.score.lamp();
@@ -625,7 +625,7 @@ Result evaluate(std::span<const Note> notes, std::span<const Edge> edges, Rules 
     Replay replay{notes, {rules, notes.size()}, {}, std::vector<bool>(notes.size()), {}};
     replay.prepare(edges);
     while (!edges.empty()) {
-        auto time = edges.front().time;
+        auto time = edges.front().timeUs;
         replay.advance(time - 1);
         if (replay.score.result.stopped) {
             break;
@@ -633,7 +633,7 @@ Result evaluate(std::span<const Note> notes, std::span<const Edge> edges, Rules 
 
         size_t count = 0;
         for (auto e : edges) {
-            if (e.time != time) {
+            if (e.timeUs != time) {
                 break;
             }
 
@@ -651,7 +651,7 @@ Result evaluate(std::span<const Note> notes, std::span<const Edge> edges, Rules 
             break;
         }
 
-        replay.pending = time;
+        replay.pendingUs = time;
         for (auto e : edges.first(count)) {
             replay.input(e);
         }

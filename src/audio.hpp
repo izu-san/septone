@@ -12,18 +12,18 @@ constexpr unsigned pollDelayMs(bool active, bool autoplay, bool replay) {
 
 enum class Health { Starting, Live, Waiting, Stalled, Failed };
 
-inline Health health(bool failed, uint64_t stamp, uint64_t opened, uint64_t now) {
+inline Health health(bool failed, uint64_t stampMs, uint64_t opened, uint64_t now) {
     if (failed) {
         return Health::Failed;
     }
 
-    auto since = stamp ? stamp : opened;
+    auto since = stampMs ? stampMs : opened;
     auto age = now > since ? now - since : 0;
     if (age > 5000) {
         return Health::Stalled;
     }
 
-    if (!stamp) {
+    if (!stampMs) {
         return Health::Starting;
     }
 
@@ -32,16 +32,16 @@ inline Health health(bool failed, uint64_t stamp, uint64_t opened, uint64_t now)
 
 struct OutputSnapshot {
     unsigned rate{}, graph{};
-    uint64_t quantum{}, stamp{};
+    uint64_t quantum{}, stampMs{};
     int64_t delayUs{};
 
     void resetFormat() {
         // The last successful block still sets the watchdog deadline.
-        *this = {.stamp = stamp};
+        *this = {.stampMs = stampMs};
     }
 
     Health state(bool failed, uint64_t opened, uint64_t now) const {
-        auto result = health(failed, stamp, opened, now);
+        auto result = health(failed, stampMs, opened, now);
         return result == Health::Live && !rate ? Health::Waiting : result;
     }
 };
@@ -52,7 +52,14 @@ using Group = std::vector<Clip>;
 struct Song {
     std::vector<std::string> warnings;
     std::map<std::filesystem::path, std::vector<float>> pcm;
-    std::vector<std::pair<int64_t, Clip>> bgm;
+
+    struct Background {
+        int64_t frame;
+        Clip clip;
+    };
+
+    std::vector<Background> bgm;
+    // Key, hidden and mine groups are indexed by song time in microseconds.
     std::array<std::map<int64_t, Group>, 16> keys;
     std::array<std::map<int64_t, Group>, 8> hidden, mines;
     Song() = default;
@@ -102,21 +109,22 @@ static_assert(std::atomic<unsigned>::is_always_lock_free &&
 // The input thread owns events. The callback writes only mixed, indexed
 // by a published command. Read both arrays only after stopping playback.
 struct LatencyTrace {
+    // Microseconds use CLOCK_MONOTONIC except for the selected song timestamp.
     struct Stamp {
-        uint64_t raw, before, after;
-        int64_t monotonic;
+        uint64_t rawSdlNs, beforeSdlNs, afterSdlNs;
+        int64_t monotonicNs;
     };
 
     struct Event {
         unsigned generation;
         int lane;
-        int64_t capture, dispatch, selected, enqueue;
+        int64_t captureUs, dispatchUs, selectedSongUs, enqueueUs;
         bool accepted;
         Stamp stamp;
     };
 
     struct Mix {
-        int64_t consumed, presentation;
+        int64_t consumedUs, presentationUs;
         size_t offset, frames;
         uint64_t block;
         bool complete;
@@ -128,7 +136,7 @@ struct LatencyTrace {
     std::array<Mix, capacity> mixed{};
     unsigned count = 0, dropped = 0, rejected = 0; // Input only.
     // Probe renderer only. Export after the renderer joins.
-    std::array<std::pair<int64_t, int64_t>, 64> stalls{};
+    std::array<std::pair<int64_t, int64_t>, 64> stallsUs{};
     unsigned stallCount = 0;
     bool stallOverflow = false;
 
@@ -167,20 +175,21 @@ struct LatencyTrace {
     uint64_t lateAudition{}, lateEndpoint{}, lateBgm{};
     uint64_t deferredInput{}, deferredBgm{};
 
-    void finishInputBlock(unsigned consumed, int64_t lastFrame, std::optional<int64_t> nextFrame) {
-        if (consumed == 256 && nextFrame && *nextFrame <= lastFrame) {
+    void finishInputBlock(unsigned commandCount, int64_t lastFrame,
+                          std::optional<int64_t> nextFrame) {
+        if (commandCount == 256 && nextFrame && *nextFrame <= lastFrame) {
             ++deferredInput;
         }
     }
 
-    int64_t measurementStart = 0;
+    int64_t measurementStartUs = 0;
     bool warming = true;
 
     void callback(int64_t now) {
-        if (!measurementStart) {
-            measurementStart = now + 10000000;
+        if (!measurementStartUs) {
+            measurementStartUs = now + 10000000;
         }
-        warming = now < measurementStart;
+        warming = now < measurementStartUs;
     }
 
     void skip() {
@@ -209,17 +218,17 @@ class Engine {
     uint64_t block = 0;   // Callback only.
     int64_t graphDelayUs = 0;
     LatencyTrace::Stamp stamp{};
-    void submit(Command, int64_t selected, int lane);
+    void submit(Command, int64_t selectedSongUs, int lane);
     std::atomic<unsigned> requested{1}, ready{};
-    std::atomic<int64_t> anchor{};
-    int64_t previous = std::numeric_limits<int64_t>::min(); // input only
+    std::atomic<int64_t> songOriginUs{};
+    int64_t previousSongUs = std::numeric_limits<int64_t>::min(); // input only
     // Main thread requests a rate. The callback publishes the rate actually
     // applied with the presentation timestamp of each queued buffer.
     const bool automatic;
     std::atomic<unsigned> requestedStep{4};
 
     struct Clock {
-        int64_t presentation, song;
+        int64_t presentationUs, songUs;
         unsigned step, generation;
     };
 
@@ -266,7 +275,7 @@ public:
         }
     }
 
-    void beginAttack(int lane, int64_t capture);
+    void beginAttack(int lane, int64_t captureUs);
 
     void endAttack() {
         pending = 0;
@@ -291,13 +300,13 @@ public:
         return ready == requested.load();
     }
 
-    int64_t songTime(int64_t now);
+    int64_t songTime(int64_t monotonicUs);
     void retry();
     std::optional<int64_t> edge(int lane, bool up, int64_t captureUs, int offsetUs,
                                 bool audition = true);
-    void auditionKey(int lane, bool up, int64_t scheduled, int64_t time);
-    void extra(int lane, bool mine, int64_t scheduled, int64_t time);
-    void endpoint(int lane, bool up, int64_t scheduled, int64_t time,
+    void auditionKey(int lane, bool up, int64_t scheduledSongUs, int64_t songUs);
+    void extra(int lane, bool mine, int64_t scheduledSongUs, int64_t songUs);
+    void endpoint(int lane, bool up, int64_t scheduledSongUs, int64_t songUs,
                   std::optional<bool> mute = {});
     void mix(std::span<float> stereo, int64_t presentationUs);
 };

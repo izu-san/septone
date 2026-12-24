@@ -79,15 +79,16 @@ SongDetails::SongDetails(const bms::Chart &chart, bool graphs) {
     mainBpm = bpm(timeline.base[3]);
     int64_t last = 0;
     for (const auto &note : timeline.notes) {
-        if (note.start < 0 || note.end.value_or(note.start) < note.start) {
+        if (note.startUs < 0 || note.endUs.value_or(note.startUs) < note.startUs) {
             throw std::runtime_error("Invalid chart time");
         }
 
-        last = std::max(last, note.end.value_or(note.start));
+        last = std::max(last, note.endUs.value_or(note.startUs));
     }
     seconds = static_cast<int>(std::min<int64_t>(last / 1000000, INT32_MAX));
     for (const auto &note : timeline.notes) {
-        types[(note.lane == 7 ? 2 : 0) + note.end.has_value()] += 1 + (note.type != bms::Hold::LN);
+        types[(note.lane == 7 ? 2 : 0) + note.endUs.has_value()] +=
+            1 + (note.type != bms::Hold::LN);
     }
 
     if (!graphs || seconds > 3600 || timeline.notes.empty()) {
@@ -96,20 +97,20 @@ SongDetails::SongDetails(const bms::Chart &chart, bool graphs) {
 
     // The graph model has a one-second lead-in. Keep the indexed duration
     // for the song clock. Each occupied second of a hold contributes once.
-    auto first = std::ranges::min_element(timeline.notes, {}, &scoring::Note::start)->start;
+    auto first = std::ranges::min_element(timeline.notes, {}, &scoring::Note::startUs)->startUs;
     auto margin = std::max<int64_t>(0, 1000000 - first);
     int columns = (last + margin) / 1000000 + 2;
     std::vector<std::array<int, 6>> counts(columns);
     std::vector<int> heads(columns);
     for (const auto &note : timeline.notes) {
-        int start = (note.start + margin) / 1000000;
-        int end = (note.end.value_or(note.start) + margin) / 1000000;
+        int start = (note.startUs + margin) / 1000000;
+        int end = (note.endUs.value_or(note.startUs) + margin) / 1000000;
         int base = note.lane == 7 ? 0 : 3;
         ++heads.at(start);
         if (note.type != bms::Hold::LN) {
             ++heads.at(end);
         }
-        ++counts.at(start)[base + (note.end ? 0 : 2)];
+        ++counts.at(start)[base + (note.endUs ? 0 : 2)];
         for (int t = start + 1; t <= end; t++) {
             ++counts.at(t)[base + 1];
         }
@@ -180,11 +181,11 @@ SongDetails::SongDetails(const bms::Chart &chart, bool graphs) {
     auto line = std::make_shared<TempoGraph>();
     line->duration = (last + margin) / 1000 + 1000;
     for (const auto &step : timeline.scroll) {
-        if (step.time < 0) {
+        if (step.timeUs < 0) {
             throw std::runtime_error("Negative tempo change");
         }
 
-        if (step.time > last) {
+        if (step.timeUs > last) {
             break;
         }
 
@@ -196,7 +197,7 @@ SongDetails::SongDetails(const bms::Chart &chart, bool graphs) {
                          : value == timeline.base[2] ? 0xffff0000
                                                      : 0xffffff00;
         line->steps.push_back(
-            {step.time == 0 ? 0 : (step.time + margin) / 1000, (octaves + 3) / 6, color});
+            {step.timeUs == 0 ? 0 : (step.timeUs + margin) / 1000, (octaves + 3) / 6, color});
     }
     tempo = std::move(line);
 }

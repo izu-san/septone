@@ -1,3 +1,4 @@
+#include "time_units.hpp"
 #include "replay.hpp"
 #include "failure.hpp"
 #include "history.hpp"
@@ -24,17 +25,17 @@ void check(bool ok) {
 void validate(const Data &d) {
     settings::Options options;
     options.view = d.view;
-    check(options.error().empty() && d.utc > 0 && d.utc <= 253402300799LL &&
+    check(options.error().empty() && d.utcSeconds > 0 && d.utcSeconds <= 253402300799LL &&
           d.placement < 16777216 && d.events.size() <= limit && d.choices.size() <= limit);
     for (auto count : d.counts) {
         check(count >= 0);
     }
     int64_t previous = -10000000;
     for (auto e : d.events) {
-        check(e.time >= previous && e.time <= 86400000000LL && e.lane >= 0 && e.lane < 8 &&
+        check(e.timeUs >= previous && e.timeUs <= bms::maxDurationUs && e.lane >= 0 && e.lane < 8 &&
               (e.direction == 1 || (e.direction == -1 && e.lane == 7)) &&
               (!e.otherHeld || (e.lane == 7 && !e.down)));
-        previous = e.time;
+        previous = e.timeUs;
     }
 }
 
@@ -42,7 +43,8 @@ std::string encode(const std::string &id, const Data &d) {
     validate(d);
     std::ostringstream o;
     auto &v = d.view;
-    o << "septone-replay " << id << ' ' << d.utc << ' ' << d.placement << ' ' << d.branch << '\n'
+    o << "septone-replay " << id << ' ' << d.utcSeconds << ' ' << d.placement << ' ' << d.branch
+      << '\n'
       << std::to_underlying(v.mode) << ' ' << v.duration << ' ' << v.cover << ' ' << v.lift << ' '
       << v.sudden << ' ' << v.lifted << ' ' << std::to_underlying(v.assist) << ' ' << v.offset
       << ' ' << v.autoTiming << ' ' << v.autoBga << ' ' << v.gauge << ' ' << v.shift << ' ' << v.fix
@@ -56,7 +58,7 @@ std::string encode(const std::string &id, const Data &d) {
     }
     o << d.events.size() << '\n';
     for (auto e : d.events) {
-        o << e.time << ' ' << e.lane << ' ' << e.down << ' ' << e.direction << ' ' << e.silent
+        o << e.timeUs << ' ' << e.lane << ' ' << e.down << ' ' << e.direction << ' ' << e.silent
           << ' ' << e.otherHeld << '\n';
     }
     check(o.good() && o.view().size() + 65 <= maxBytes);
@@ -109,9 +111,9 @@ Data load(const Path &root, const std::string &id, int slot) {
     Data d;
     auto &v = d.view;
     int mode{}, assist{};
-    in >> d.utc >> d.placement >> d.branch >> mode >> v.duration >> v.cover >> v.lift >> v.sudden >>
-        v.lifted >> assist >> v.offset >> v.autoTiming >> v.autoBga >> v.gauge >> v.shift >>
-        v.fix >> v.speed >> v.bottom;
+    in >> d.utcSeconds >> d.placement >> d.branch >> mode >> v.duration >> v.cover >> v.lift >>
+        v.sudden >> v.lifted >> assist >> v.offset >> v.autoTiming >> v.autoBga >> v.gauge >>
+        v.shift >> v.fix >> v.speed >> v.bottom;
     v.mode = bms::Mode(mode);
     v.assist = play::Assist(assist);
     for (auto &n : d.counts) {
@@ -127,7 +129,7 @@ Data load(const Path &root, const std::string &id, int slot) {
     check((in >> count) && count <= limit);
     for (size_t i = 0; i < count; ++i) {
         Event e;
-        check(bool(in >> e.time >> e.lane >> e.down >> e.direction >> e.silent >> e.otherHeld));
+        check(bool(in >> e.timeUs >> e.lane >> e.down >> e.direction >> e.silent >> e.otherHeld));
         d.events.push_back(e);
     }
     // Reject noncanonical numbers (including signed unsigned fields) and trailing

@@ -1,3 +1,4 @@
+#include "time_units.hpp"
 #include "chart.hpp"
 #include "failure.hpp"
 #include "lane_random.hpp"
@@ -239,7 +240,7 @@ struct Timing {
         size_t line;
         std::optional<size_t> note;
         int lane = -1;
-        int64_t playback = 0;
+        int64_t playbackUs = 0;
     };
 
     double bpm = 0;
@@ -416,9 +417,9 @@ struct Timing {
                              [](auto a, auto b) { return a->line < b->line; });
             for (auto e : channels) {
                 double time = point(position(e->pos)).us;
-                if (std::isfinite(time) && time >= 0 && time <= 86400000000. &&
-                    int64_t(time) / 1000 != e->playback / 1000) {
-                    chart.shuffleMillis[e->playback] = int64_t(time) / 1000;
+                if (std::isfinite(time) && time >= 0 && time <= bms::maxDurationUs &&
+                    int64_t(time) / 1000 != e->playbackUs / 1000) {
+                    chart.shuffleMillis[e->playbackUs] = int64_t(time) / 1000;
                 }
             }
             section += scale[bar];
@@ -459,7 +460,7 @@ struct Timing {
         for (auto &e : events) {
             auto advance = [&](double bars) {
                 us += bars * 240000000 / bpm;
-                if (!std::isfinite(us) || us > 86400000000.) {
+                if (!std::isfinite(us) || us > bms::maxDurationUs) {
                     fail(e.line, "timeline exceeds 24 hours");
                 }
             };
@@ -470,7 +471,7 @@ struct Timing {
             double pos = double(e.pos.numerator) / e.pos.denominator;
             advance((pos - prev) * scale[bar]);
             prev = pos;
-            e.playback = std::llround(us);
+            e.playbackUs = std::llround(us);
             if (e.lane >= 0) {
                 bool mine = e.kind == 'D';
                 chart.events.push_back(
@@ -502,9 +503,9 @@ struct Timing {
                 if (e.note) {
                     auto &times = chart.times[*e.note];
                     if (e.kind == 'R') {
-                        times.second = std::llround(us);
+                        times.endUs = std::llround(us);
                     } else {
-                        times.first = std::llround(us);
+                        times.startUs = std::llround(us);
                     }
                 }
 
@@ -800,22 +801,22 @@ void Chart::validateEvents() {
         return;
     }
 
-    auto order = [](auto &e) { return std::tuple(e.time, e.lane, e.damage > 0); };
+    auto order = [](auto &e) { return std::tuple(e.timeUs, e.lane, e.damage > 0); };
     std::ranges::sort(events, {}, order);
     std::array<int64_t, 8> occupied;
     occupied.fill(-1);
     size_t next = 0;
     const LaneEvent *previous = nullptr;
     for (auto &event : events) {
-        while (next < notes.size() && times.at(next).first <= event.time) {
+        while (next < notes.size() && times.at(next).startUs <= event.timeUs) {
             auto [head, tail] = times[next];
             occupied.at(notes[next++].lane) = tail.value_or(head);
         }
 
         if ((previous && order(*previous) == order(event)) ||
-            (event.damage && occupied.at(event.lane) >= event.time)) {
+            (event.damage && occupied.at(event.lane) >= event.timeUs)) {
             throw std::runtime_error(std::format("conflicting lane event on lane {} at {} us",
-                                                 event.lane + 1, event.time));
+                                                 event.lane + 1, event.timeUs));
         }
         previous = &event;
     }

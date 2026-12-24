@@ -186,14 +186,14 @@ int main(int argc, char **argv) {
         auto &e = trace->events[i];
         auto &m = trace->mixed[i];
         if (!m.complete || !e.accepted || e.lane != int(i % 8) ||
-            e.capture != stamps[4 * (i / 8) + 2 * (i % 8 == 7)]) {
+            e.captureUs != stamps[4 * (i / 8) + 2 * (i % 8 == 7)]) {
             return 4;
         }
 
-        delivery.push_back(e.dispatch - e.capture);
-        dispatch.push_back(e.enqueue - e.dispatch);
-        queue.push_back(m.consumed - e.enqueue);
-        first.push_back(m.presentation + int64_t(m.offset) * 1000 / 48 - e.capture);
+        delivery.push_back(e.dispatchUs - e.captureUs);
+        dispatch.push_back(e.enqueueUs - e.dispatchUs);
+        queue.push_back(m.consumedUs - e.enqueueUs);
+        first.push_back(m.presentationUs + int64_t(m.offset) * 1000 / 48 - e.captureUs);
     }
     std::cout << delay << " " << video << " " << stall
               << " cpu=" << double(std::clock() - cpu) / CLOCKS_PER_SEC << " decoded=" << decoded
