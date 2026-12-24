@@ -10,6 +10,14 @@ Follow the [native architecture](../native-architecture.md). Keep provisional li
 - On retry, reject stale commands and frames by generation. Reclaim old resources off the audio thread only after consumers release them.
 - Explain necessary static analysis suppressions locally.
 
+## Size and responsibility
+
+Keep entry points such as `run_window`, `play::run` and `Stage::draw` focused on calls and their order. Give a new feature's state, decisions and error handling to a dedicated type or function.
+
+Use 100 physical lines per function and 500 per file as initial guides. For Lua and tests apply only the file guide. Reconsider responsibility when crossing a guide and reduce existing excess as you touch it. Before adding to an oversized function or file, extract the related code so the feature leaves it no larger than before extraction (link that baseline in the feature PR). Submit the behavior-preserving extraction in its own PR before the feature PR.
+
+A cohesive unit may cross a guide or grow further only with a one-line explanation of its single responsibility in the PR. Revisit the numbers with experience. Keep this judgment out of hooks and CI.
+
 ## Local C++ formatting
 
 Use clang-format 23.1.7 (provided locally by the Arch Linux clang package) with the root `.clang-format`. Indent blocks with four spaces. Separate function definitions with a blank line. The formatter also separates other definition blocks such as classes and enums. Keep LLVM continuation alignment. Use blank lines within functions to group related steps during review. Do not reformat unrelated files.
