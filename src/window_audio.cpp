@@ -1,0 +1,118 @@
+#include "window_audio.hpp"
+#include <cstdio>
+#include <format>
+#include <random>
+
+void WindowAudio::openOutput() {
+    editor.audioStatus = "Connecting";
+    try {
+        output.emplace(sounds).open(editor.active.sink, editor.active.bufferFrames);
+    } catch (const std::exception &) {
+        output.reset();
+        editor.audioStatus = "Output unavailable. Retry.";
+    }
+}
+
+void WindowAudio::selectionMusic(const char *root) {
+    if (!root) {
+        return;
+    }
+
+    try {
+        std::mt19937 rng(std::random_device{}());
+        sounds.master = editor.active.volume;
+        audio::Sounds fresh;
+        fresh.load(root, rng);
+        // Without PW_STREAM_FLAG_RT_PROCESS, process runs on this thread loop.
+        if (output) {
+            pw_thread_loop_lock(output->loop);
+            if (output->failed || !output->frames) {
+                pw_thread_loop_unlock(output->loop);
+                output.reset();
+            }
+        }
+        sounds.replace(fresh, output.has_value());
+        sounds.play(audio::Select);
+        if (output) {
+            pw_thread_loop_unlock(output->loop);
+        } else {
+            openOutput();
+        }
+    } catch (const std::exception &e) {
+        output.reset();
+        editor.audioStatus = "Scene audio unavailable. Retry.";
+        std::fprintf(stderr, "Scene sounds unavailable: %s\n", e.what());
+    }
+}
+
+void WindowAudio::discoverSinks() {
+    editor.sinks.clear();
+    discoveryFailed = false;
+    try {
+        for (auto &[name, serial] : audio::discover()) {
+            if (!serial.empty() && name.size() <= 255) {
+                editor.sinks.insert(name);
+            }
+        }
+    } catch (const std::exception &) {
+        discoveryFailed = true;
+    }
+}
+
+bool WindowAudio::monitor() {
+    bool visible = editor.open() && editor.audioPage;
+    if ((visible && !inAudio) || editor.retryAudio) {
+        discoverSinks();
+    }
+    inAudio = visible;
+    if (editor.retryAudio) {
+        editor.retryAudio = false;
+        output.reset();
+        openOutput();
+    }
+    editor.audioClock = "Rate and quantum unavailable";
+    editor.audioDelay = "Delay unavailable";
+    if (!output) {
+        return true;
+    }
+
+    auto info = output->read();
+    auto state = info.state(output->failed, output->opened, SDL_GetTicks());
+    if (!reportAudio(editor, info, state, discoveryFailed)) {
+        return false;
+    }
+    output.reset();
+    return true;
+}
+
+bool reportAudio(settings::Editor &editor, const audio::OutputSnapshot &info, audio::Health state,
+                 bool discoveryFailed) {
+    switch (state) {
+    case audio::Health::Failed:
+        editor.audioStatus = "Disconnected. Retry.";
+        break;
+    case audio::Health::Stalled:
+        editor.audioStatus = "Output stalled. Retry.";
+        break;
+    case audio::Health::Starting:
+        editor.audioStatus = "Connecting";
+        return false;
+    case audio::Health::Waiting:
+        editor.audioStatus = "Waiting for audio";
+        return false;
+    case audio::Health::Live:
+        editor.audioStatus =
+            discoveryFailed               ? "Scan failed. Retry."
+            : !info.quantum || !info.rate ? "Negotiating"
+            : info.quantum != unsigned(editor.active.bufferFrames) || info.graph != 48000
+                ? "Graph differs from request"
+                : "Playing";
+        if (info.rate && info.graph && info.quantum) {
+            editor.audioClock = std::format("PCM {} Hz   Graph {} Hz / {} frames", info.rate,
+                                            info.graph, info.quantum);
+        }
+        editor.audioDelay = std::format("Estimated delay   {:.2f} ms", info.delayUs / 1000.);
+        return false;
+    }
+    return true;
+}

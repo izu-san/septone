@@ -1,3 +1,4 @@
+#include "selection_window.hpp"
 #include "session.hpp"
 #include "score_saves.hpp"
 #include "play.hpp"
@@ -318,4 +319,113 @@ TEST_F(Window, ScoreBacklogOutlivesSelectionWindows) {
     }
     EXPECT_EQ(history::read(db, "song").previous, record);
     std::filesystem::remove_all(dir);
+}
+
+TEST_F(Window, ManagementRequiresFocusAndClosedPanels) {
+    ASSERT_STREQ(SDL_GetCurrentVideoDriver(), "dummy");
+    char dir[] = "/tmp/menu-XXXXXX";
+    ASSERT_TRUE(mkdtemp(dir));
+    const std::filesystem::path root = dir;
+    const auto entry = root / "music_select.luaskin";
+    std::ofstream(entry) << R"(
+local row={dst={{x=0,y=0,w=100,h=100}}}
+return {type=5,w=100,h=100,songlist={center=0,liston={row},listoff={row}},
+text={{id="title",ref=12}},destination={{id="title",dst=row.dst}}}
+)";
+    Selection skin(entry);
+    auto watch = [](void *, SDL_Event *shown) {
+        if (shown->type != SDL_EVENT_WINDOW_SHOWN) {
+            return true;
+        }
+
+        const auto id = shown->window.windowID;
+        auto focus = [id](SDL_EventType type) {
+            SDL_Event event{};
+            event.type = type;
+            event.window.windowID = id;
+            SDL_PushEvent(&event);
+        };
+        auto key = [id](SDL_Scancode code, bool down = true) {
+            SDL_Event event{};
+            event.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+            event.key.windowID = id;
+            event.key.scancode = code;
+            SDL_PushEvent(&event);
+        };
+
+        focus(SDL_EVENT_WINDOW_FOCUS_GAINED);
+        key(SDL_SCANCODE_Q);
+        key(SDL_SCANCODE_W);
+        key(SDL_SCANCODE_Q, false);
+        key(SDL_SCANCODE_F4);
+        focus(SDL_EVENT_WINDOW_FOCUS_LOST);
+        key(SDL_SCANCODE_F4);
+        focus(SDL_EVENT_WINDOW_FOCUS_GAINED);
+        key(SDL_SCANCODE_F6);
+        focus(SDL_EVENT_QUIT);
+        return true;
+    };
+    ASSERT_TRUE(SDL_AddEventWatch(watch, nullptr));
+    Manage manage = Manage::None;
+    play::ScoreSaves scores(root / "scores");
+    EXPECT_EQ(run_window(scores, &skin, nullptr, root / "settings", &manage, nullptr), 0);
+    SDL_RemoveEventWatch(watch, nullptr);
+    EXPECT_EQ(manage, Manage::Library);
+    std::filesystem::remove_all(root);
+}
+
+TEST_F(Window, HeldAndPreReturnEventsDoNotOpenManagement) {
+    ASSERT_STREQ(SDL_GetCurrentVideoDriver(), "dummy");
+    char dir[] = "/tmp/route-XXXXXX";
+    ASSERT_TRUE(mkdtemp(dir));
+    const std::filesystem::path root = dir;
+    const auto entry = root / "music_select.luaskin";
+    std::ofstream(entry) << R"(
+local row={dst={{x=0,y=0,w=100,h=100}}}
+return {type=5,w=100,h=100,songlist={center=0,liston={row},listoff={row}},
+text={{id="title",ref=12}},destination={{id="title",dst=row.dst}}}
+)";
+    const auto local = std::getenv("SEPTONE_LUXE_FLAT");
+    Selection skin(local ? std::filesystem::path(local) : entry);
+    std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window(
+        SDL_CreateWindow("Selection", 960, 540, 0), SDL_DestroyWindow);
+    ASSERT_TRUE(window);
+    std::optional<PreviewRenderer> preview(std::in_place, window.get());
+    settings::Editor editor(root / "settings");
+    play::ScoreSaves scores(root / "scores");
+    Manage manage = Manage::None;
+    SelectionWindow menu{scores, window.get(), &skin, nullptr, &manage, nullptr, preview, editor};
+    menu.controls.settling = true;
+    menu.controls.wheel.direction = 1;
+    EXPECT_EQ(menu.restore(), Route::Handled);
+    EXPECT_FALSE(menu.controls.settling);
+    EXPECT_EQ(menu.controls.wheel.direction, 0);
+    EXPECT_GT(menu.controls.returnedAt, 0u);
+    menu.controls.focus = {SDL_GetWindowID(window.get()), true};
+    menu.controls.returnedAt = 100;
+    menu.controls.inherited.held[4] = 1 << 4;
+    SDL_Event key{};
+    key.type = SDL_EVENT_KEY_DOWN;
+    key.key.raw = 36;
+    key.key.scancode = SDL_SCANCODE_F6;
+    key.key.timestamp = 100;
+    EXPECT_EQ(menu.route(key), Route::Handled);
+    key.type = SDL_EVENT_KEY_UP;
+    EXPECT_EQ(menu.route(key), Route::Handled);
+    key.type = SDL_EVENT_KEY_DOWN;
+    key.key.timestamp = 99;
+    EXPECT_EQ(menu.route(key), Route::Handled);
+    key.key.timestamp = 100;
+    editor.active.keys[settings::Start] = SDL_SCANCODE_F6;
+    EXPECT_EQ(menu.route(key), Route::Handled);
+    EXPECT_EQ(menu.controls.panel(), 1u);
+    key.type = SDL_EVENT_KEY_UP;
+    EXPECT_EQ(menu.route(key), Route::Handled);
+    EXPECT_EQ(menu.controls.panel(), 0u);
+    EXPECT_EQ(manage, Manage::None);
+    editor.active.keys[settings::Start] = SDL_SCANCODE_Q;
+    key.type = SDL_EVENT_KEY_DOWN;
+    EXPECT_EQ(menu.route(key), Route::Quit);
+    EXPECT_EQ(manage, Manage::Library);
+    std::filesystem::remove_all(root);
 }
