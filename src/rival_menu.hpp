@@ -25,7 +25,7 @@ class Menu {
                             std::filesystem::path, ConfirmedChart,
                             settings::LaneView, int);
   std::future<Comparison> lookup;
-  bool requested = false, stale = false;
+  bool requested = false, stale = false, retryAfterRead = false;
   std::stop_source stop;
   std::future<Generation> worker;
   Config building;

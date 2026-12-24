@@ -345,5 +345,17 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
   restart.press(9, false);
   EXPECT_EQ(wait(restart).target, 162);
   EXPECT_TRUE(restart.lines[3].contains("failed"));
+  Menu broken(path, table);
+  broken.press(6, false);
+  for (int i = 0; i < 500; i++) {
+    broken.update(skin, {});
+    if (broken.lines[3].contains("failed") &&
+        broken.lines[3].contains("Pulse 142 EX"))
+      break;
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+  EXPECT_FALSE(skin.rival);
+  EXPECT_TRUE(broken.lines[1].contains("unavailable"));
+  EXPECT_TRUE(broken.lines[3].contains("Pulse 142 EX"));
   EXPECT_TRUE(restart.lines[3].contains("Pulse 142 EX"));
 }

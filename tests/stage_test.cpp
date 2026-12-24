@@ -1817,6 +1817,9 @@ TEST(Stage, RivalSettlement) {
     EXPECT_EQ(retry.result().stopped, gauge == 5);
     auto result = history::finish(id, 0, 0, mapping, false, retry.result(),
                                   timeline.rules, gauge);
+    // Interleave another match to distinguish the stopped retry from the exit.
+    auto other = record();
+    writes.submit(db, other, {"Other", 1});
     retry.settleMatch(writes, db, result, true);
     EXPECT_EQ(history::lastMatch(db, id), gauge == 5
                                               ? "Pulse 0 EX   Early exit +0"

@@ -142,6 +142,7 @@ void Menu::poll() {
 }
 void Menu::resume() {
   writes.retry(database);
+  retryAfterRead = writes.pending() && lookup.valid();
   row.reset();
 }
 void Menu::press(int key, bool reverse) {
@@ -194,12 +195,16 @@ Menu::Comparison Menu::compare(std::shared_ptr<const Generation> generation,
       throw std::runtime_error("Invalid chart path");
     auto source = bms::source(row.path);
     auto hash = history::identity(source.bytes, row.digest);
-    auto chart = source.decode(0, true);
     try {
       data.previous = history::lastMatch(database, hash);
     } catch (const std::exception &) {
       data.previous = "Unavailable";
     }
+    if (!generation) {
+      data.targets = "Rival targets unavailable";
+      return data;
+    }
+    auto chart = source.decode(0, true);
     if (play::Timeline(chart, v.assist).assisted(v.mode, v.assist)) {
       data.targets = "Assist enabled. No match.";
       return data;
@@ -239,24 +244,30 @@ void Menu::update(Selection &skin, const settings::LaneView &v) {
     skin.rivalBest = -1;
     lines = {};
     heading.clear();
-    if (choice < 0)
-      return;
-    auto &b = draft.bots[choice];
-    constexpr const char *labels[] = {"Name", "Base", "Scratch", "LN",
-                                      "Fallback"};
-    heading =
-        "F6 Rival   F7 Field   F8 Change   Shift Reverse   F9 Save & refresh";
-    lines[0] = std::format(
-        "{}   Base {:+}   Scratch {:+}   LN {:+}   Fallback {}%   > {}{}",
-        b.name, b.base, b.scratch, b.ln, draft.fallback, labels[field],
-        draft == active ? "" : " (pending)");
-    lines[1] = row ? "Reading chart..." : "Select a chart";
-    lines[3] = worker.valid() ? "Loading rivals... F9 after scan." : warning;
-    requested = row && generation;
+    if (enabled()) {
+      auto &b = draft.bots[choice];
+      constexpr const char *labels[] = {"Name", "Base", "Scratch", "LN",
+                                        "Fallback"};
+      heading =
+          "F6 Rival   F7 Field   F8 Change   Shift Reverse   F9 Save & refresh";
+      lines[0] = std::format(
+          "{}   Base {:+}   Scratch {:+}   LN {:+}   Fallback {}%   > {}{}",
+          b.name, b.base, b.scratch, b.ln, draft.fallback, labels[field],
+          draft == active ? "" : " (pending)");
+      lines[1] = row ? "Reading chart..." : "Select a chart";
+      lines[3] = worker.valid() ? "Loading rivals... F9 after scan." : warning;
+      requested = row.has_value();
+    }
   }
   if (lookup.valid() &&
       lookup.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
     auto result = lookup.get();
+    if (retryAfterRead) {
+      retryAfterRead = false;
+      writes.retry(database);
+      row.reset();
+      return;
+    }
     if (!stale) {
       skin.rival = std::move(result.match);
       skin.rivalBest = result.best;
