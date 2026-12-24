@@ -28,12 +28,19 @@ at build time. Adjust parallelism to fit the machine.
 
 Build with project warnings enabled (`-Wall -Wextra`, without `-Werror`). Designated initializers
 intentionally omit fields, so we exclude `-Wmissing-field-initializers`. Check the build log for
-warnings. Use `--clean-first` to verify all targets after changing compiler flags.
+warnings.
 
 ```sh
 cmake --preset linux
 cmake --build --preset linux -j 10
 ctest --preset linux -j 6
+```
+
+After changing compiler flags, replace the build command above with a clean build
+that also compiles the three targets excluded from the default build. Do not run device probes.
+
+```sh
+cmake --build --preset linux --clean-first -j 10 --target all poll_comparison output_comparison audio_device
 ```
 
 Once before opening a PR, check for defects across the compilation database with the actual
