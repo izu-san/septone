@@ -30,7 +30,7 @@ The [M5 verification matrix](m5-verification.md) records the integrated results 
 | Speed fix button 55, values 0–4 off/start/max/main/min BPM, numbers 310/311, green number, STOP | PlayConfig, LaneRenderer | Play.TempoAndStop. Compare scroll positions and displayed speed | #42 |
 | Cover button 330, lift and white number, START double tap | ControlInputProcessor, LaneRenderer | Profile.PersistPlayOptions. Compare adjustment steps and clamping | #43 |
 | Timing button 74, panel 3 keys 3/5/7 auto/down/up, duration 4/6, BGA button 72 | MusicSelectKeyProperty, EventFactory, BMSPlayer | Stage.LiveChartRules. Check auto adjustment, display offset and BGA separately | #44, #64 |
-| Gauge button 40, values 0–5 Assist Easy/Easy/Normal/Hard/Ex Hard/Hazard, shift button 78 | AbstractGrooveGauge, PlayerConfig | Profile.FreshAndLegacyGauge, Scoring.Shift. Check retained values on retry | #41, #69 |
+| Gauge button 40, values 0–5 Assist Easy/Easy/Normal/Hard/Ex Hard/Hazard, shift button 78 | AbstractGrooveGauge, PlayerConfig | Profile.FreshGauge, Scoring.Shift. Check retained values on retry | #41, #69 |
 | Layout button 42, values 0–9 identity/mirror/random/rotate/S-random/spiral/H-random/all scratch/random EX/S-random EX | Random.OPTION_GENERAL, LaneShuffleModifier, Randomizer | Reference.SevenKeyTaps, Play.PlacementModes. Reference.Layouts compares all ten modes across branches | #70 |
 | Panel 2 buttons 301–307 expanded judge, constant, judge area, legacy, mark, BPM guide, no mine | EventFactory, PatternModifier, BMSPlayer | Stage.CustomJudgeAndLegacy, Play.AssistedPlacement. Check actual effects and visibility | #70 |
 | Lua/JSON timers, events, text, option visibility and animation | SkinProperty, EventFactory, BooleanPropertyFactory, IntegerPropertyFactory | SelectionTest.SeparatePassesAndDefaultOptions. Compare timer start, interpolation and hidden objects | #63 |
@@ -94,9 +94,9 @@ side. Keep judgment and audio clocks independent.
 
 ### Seven-key cover and lift (#43)
 
-Playback in F2 toggles SUDDEN+ and LIFT and shows stored thousandths
-(0 through 1000). Preserve profile and replay formats and selection events
-330 and 331. Raise the judgment line by enabled lift l, capped at 900.
+Selection events 330 and 331 toggle SUDDEN+ and LIFT. Store cover and
+lift amounts in thousandths (0 through 1000) in settings and replays.
+Raise the judgment line by enabled lift l, capped at 900.
 Cover c hides thousandths of the remaining height from the top. Limit c
 to floor(1000 × (900 − l) / (1000 − l)). Disabled values render as zero.
 This intentionally reserves at least 10% of original lane height beyond
@@ -136,33 +136,20 @@ a relocated lane, gauge or BGA intersects it. Close on START release,
 SELECT, focus or device loss and scene changes. START alone and a tap
 released before the next frame leave no overlay.
 
-### Independent timing controls (#44)
+### Judgment and display timing (#44, #130)
 
-Use signed milliseconds from −500 to +500, zero by default. Input timing
-is shared by keyboard and controller in a profile. Add it once to the
-ordered song time of every edge including scratch, releases and loss of
-focus. Positive judges later. A hit 30 ms FAST becomes exact at +30,
-one 30 ms SLOW at −30. Keep scheduled minus judged time for FAST/SLOW
-and the result histogram. Check both labels and the timing graph with
-the installed WMII_FHD skin. Auto timing changes Display only.
-Positive Display timing advances the lane clock, including scroll and
-duration. Never shift the audio anchor, BGM, BGA clock or score with it.
+Human play uses the unshifted capture clock, including scratch, holds,
+releases, focus loss, retries and manual variants launched from a replay.
+Keep the 20 ms late-delivery watermark W and clamp incoming timestamps to
+at least W + 1 before recording. Advance through W on ticks and strictly
+before an edge on input. Keep scheduled minus judged time for FAST/SLOW
+and histograms. Ignore input before the first audio anchor.
 
-Use signed microseconds internally. Preserve the 20 ms late-delivery
-watermark W on the unadjusted clock. Clamp incoming time to at least
-W + 1 before recording. Process deadlines through W plus Input, or
-strictly before the corrected edge on input. Shift mine and hold checks
-with the judge. Use the original event clock for keysound submission
-and press animation. Convert judgment timestamps back for miss effects.
-Keep observation-based animations on the scene clock. Finish on the
-original clock with the existing five seconds of padding and flush the
-judge through chart end. Failure still follows actual judgments.
+Display timing ranges from −500 to +500 ms. Positive values advance
+the lane clock, including scroll and duration. Automatic adjustment
+changes only this value. Preserve audio, BGA, judgments and scoring.
 
-Ignore input before the first audio anchor. A callback stall keeps the
-last anchor until playback aborts, so releases still count. No added
-preroll. The earliest reachable judgment is the first accepted capture
-plus Input. At +500 ms with capture starting at zero, notes at 0 or
-100 ms cannot be hit exactly. A note at 500 ms can.
-Verify fixed traces for keys, scratch and holds at both limits and zero,
-including late delivery, retry and replay. Compare isolated impulse
-latency and BGM PCM independently of the configured offset.
+Replay events use their recorded song timestamps directly for judgment
+and sound. Advance deadlines through W, including mines and holds. Use
+the judgment timestamp for miss effects. Verify trace equality under
+different display offsets and pump schedules.

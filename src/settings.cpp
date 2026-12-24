@@ -19,7 +19,6 @@ constexpr Field fields[] = {{"Move up", select},
                             {"Move down", select},
                             {"Open", select},
                             {"Parent folder", select},
-                            {"Reserved", 0},
                             {"START", select | game | result},
                             {"SELECT", select | game | result},
                             {"Leave song", game | result},
@@ -31,16 +30,9 @@ constexpr Field fields[] = {{"Move up", select},
                             {"Key 6", game},
                             {"Key 7", game},
                             {"Scratch", game},
-                            {"Reserved", 0},
                             {"Scratch 2", game},
 
                             {"Master volume", 0},
-                            {"Show BGA", 0},
-                            {"SUDDEN+", 0},
-                            {"LIFT", 0},
-                            {"Input timing", 0},
-                            {"Display timing", 0},
-                            {"Gauge floor", 0},
                             {"Output", 0},
                             {"Request", 0},
                             {"Reconnect", 0},
@@ -61,8 +53,7 @@ static_assert(std::size(fields) == Stop + 1);
 constexpr int selectionItems[] = {Up, Down, Open, Parent};
 constexpr int playItems[] = {Key1, Key2, Key3, Key4, Key5, Key6, Key7, Scratch};
 constexpr int commands[] = {Start, Select, Leave};
-constexpr int media[] = {Volume,      ShowBga,       LaneCover, LaneLift,
-                         InputTiming, DisplayTiming, GaugeFloor};
+constexpr int media[] = {Volume};
 constexpr int audioItems[] = {Sink, Buffer, RetryAudio};
 constexpr Category groups[] = {{"Song selection", selectionItems},
                                {"Play keys", playItems},
@@ -102,6 +93,7 @@ std::string name(SDL_Scancode code) {
     return {};
   }
 }
+constexpr std::string_view marker = "settings ";
 Options read(const fs::path &file) {
   if (file.empty())
     throw std::runtime_error("No configuration directory");
@@ -116,73 +108,35 @@ Options read(const fs::path &file) {
   if (!input.eof() || input.bad())
     throw std::runtime_error("Cannot read settings");
   auto raw = std::string_view(bytes, input.gcount());
+  if (!raw.starts_with(marker))
+    throw std::runtime_error("Unknown settings format");
+  raw.remove_prefix(marker.size());
   if (raw.find_first_not_of("0123456789abcdef \t\n\r\v\f") !=
       std::string_view::npos)
     throw std::runtime_error("Expected decimal fields");
-  std::istringstream in(std::string(bytes, input.gcount()));
+  std::istringstream in{std::string(raw)};
   in.imbue(std::locale::classic());
   Options o;
-  int version;
-  if (!(in >> version) || version < 1 || version > 9 ||
-      (version < 3 && raw.size() > 512))
-    throw std::runtime_error("Unknown settings version");
-  constexpr int legacy[] = {
-      Up,   Down, Open, Parent,        History, -1,   Leave,   Key1,
-      Key2, Key3, Key4, Key5,          Key6,    Key7, Scratch, -1,
-      -1,   -1,   -1,   SecondScratch, -1};
-  for (int i = 0; i < (version >= 5 ? int(Count) : 19); i++) {
+  for (auto &key : o.keys) {
     int value;
     if (!(in >> value) || value < 0 || value >= SDL_SCANCODE_COUNT ||
         name(SDL_Scancode(value)).empty())
       throw std::runtime_error("Invalid scancode");
-    int slot = version >= 5 ? i : legacy[i];
-    if (slot >= 0)
-      o.keys[slot] = SDL_Scancode(value);
+    key = SDL_Scancode(value);
   }
-  if (version < 5) {
-    for (int i : {int(Start), int(Select)}) {
-      auto free = [&](SDL_Scancode k) {
-        for (int j = 0; j < Count; j++)
-          if (i != j && o.keys[j] == k)
-            return false;
-        return true;
-      };
-      if (!free(o.keys[i]))
-        o.keys[i] = Options{}.keys[i];
-      if (!free(o.keys[i]))
-        for (int k = SDL_SCANCODE_A; k <= SDL_SCANCODE_0; k++)
-          if (free(SDL_Scancode(k))) {
-            o.keys[i] = SDL_Scancode(k);
-            break;
-          }
-    }
-  }
-  int reserved;
-  if (!(in >> reserved >> o.visible >> o.volume) || reserved < 0 ||
-      reserved > 2)
+  bool mapped;
+  if (!(in >> o.visible >> o.volume >> mapped))
     throw std::runtime_error("Invalid settings");
-  bool mapped = version == 2;
-  if (version >= 3 && !(in >> mapped))
-    throw std::runtime_error("Missing controller flag");
   if (mapped) {
     if (!std::isspace(in.peek()) || !(in >> o.pad.guid))
       throw std::runtime_error("Missing device");
-    int count = version >= 5 ? SecondScratch + 1 : version == 4 ? 21 : 20;
-    for (int i = 0; i < count; i++) {
-      int b;
-      if (!(in >> b) || b < 0 || b > 256)
+    for (auto &button : o.pad.buttons)
+      if (!(in >> button))
         throw std::runtime_error("Invalid button");
-      int slot = version >= 5 ? i : legacy[i];
-      if (slot == Start || slot == Select ||
-          (slot >= Key1 && slot <= Scratch) || slot == SecondScratch)
-        o.pad.buttons[slot] = b;
-      else if (version >= 5 && b)
-        throw std::runtime_error("Unexpected button");
-    }
   }
-  if (version >= 3) {
+  {
     int count;
-    if (!(in >> count) || count < (version >= 4 ? 0 : 1) || count > 16)
+    if (!(in >> count) || count < 0 || count > 16)
       throw std::runtime_error("Invalid calibration count");
     for (int i = 0; i < count; ++i) {
       std::string guid;
@@ -195,29 +149,15 @@ Options read(const fs::path &file) {
     }
   }
   auto &v = o.view;
-  if (version < 6)
-    v.gauge = 2;
-  if (version >= 5 && !(in >> v.mode >> v.duration >> v.cover >> v.lift >>
-                        v.sudden >> v.lifted))
-    throw std::runtime_error("Invalid lane settings");
-  if (version >= 6 && !(in >> v.gauge >> v.shift >> v.fix >> v.speed))
+  if (!(in >> v.mode >> v.duration >> v.cover >> v.lift >> v.sudden >>
+        v.lifted >> v.gauge >> v.shift >> v.fix >> v.speed))
     throw std::runtime_error("Invalid play options");
-  if (version >= 6) {
-    int offset;
-    if (!(in >> v.assist >> offset >> v.autoTiming >> v.autoBga) ||
-        offset < 0 || offset > 1000)
-      throw std::runtime_error("Invalid assist options");
-    v.offset = offset - 500;
-  }
-  if (version >= 7 && !(in >> v.bottom))
-    throw std::runtime_error("Invalid gauge floor");
-  if (version >= 8) {
-    int offset;
-    if (!(in >> offset) || offset < 0 || offset > 1000)
-      throw std::runtime_error("Invalid input timing");
-    o.inputMs = offset - 500;
-  }
-  if (version == 9) {
+  int offset;
+  if (!(in >> v.assist >> offset >> v.autoTiming >> v.autoBga >> v.bottom) ||
+      offset < 0 || offset > 1000)
+    throw std::runtime_error("Invalid assist options");
+  v.offset = offset - 500;
+  {
     std::string encoded;
     if (!(in >> o.bufferFrames >> encoded) || encoded.size() % 2 ||
         !encoded.starts_with("00"))
@@ -226,8 +166,6 @@ Options read(const fs::path &file) {
     for (size_t i = 2; i < encoded.size(); i += 2)
       o.sink += char(16 * digit(encoded[i]) + digit(encoded[i + 1]));
   }
-  if (version == 5 && v.mode > 2)
-    throw std::runtime_error("Invalid legacy layout");
   if (!(in >> std::ws).eof() || !o.error().empty())
     throw std::runtime_error("Invalid settings");
   return o;
@@ -266,8 +204,7 @@ std::string Options::error() const {
     int b = pad.buttons[i];
     if (!b)
       continue;
-    if (pad.guid.empty() || b < 1 || b > 256 || i < Start || i == Leave ||
-        i == Save)
+    if (pad.guid.empty() || b < 1 || b > 256 || i < Start || i == Leave)
       return "Invalid button";
     for (int j = 0; j < i; j++)
       if (pad.buttons[j] == b)
@@ -281,8 +218,6 @@ std::string Options::error() const {
       view.speed > 2000 || view.duration < 1 || view.duration > 10000 ||
       view.cover < 0 || view.cover > 1000 || view.lift < 0 || view.lift > 1000)
     return "Invalid lane settings";
-  if (inputMs < -500 || inputMs > 500)
-    return "Invalid input timing";
   if ((bufferFrames != 64 && bufferFrames != 128 && bufferFrames != 256 &&
        bufferFrames != 512) ||
       sink.size() > 255 || std::ranges::any_of(sink, [](unsigned char c) {
@@ -333,10 +268,10 @@ void save(const fs::path &file, const Options &o) {
   if (fs::exists(file) && access(file.c_str(), W_OK) != 0)
     throw std::runtime_error("Read-only settings");
   fs::create_directories(file.parent_path());
-  std::string data = "8";
+  std::string data(marker);
   for (auto k : o.keys)
-    data += " " + std::to_string(k);
-  data += " 0 " + std::to_string(o.visible) + " " + std::to_string(o.volume);
+    data += std::to_string(k) + " ";
+  data += std::to_string(o.visible) + " " + std::to_string(o.volume);
   data += o.pad.guid.empty() ? " 0" : " 1";
   if (!o.pad.guid.empty()) {
     data += " " + o.pad.guid;
@@ -354,10 +289,9 @@ void save(const fs::path &file, const Options &o) {
   for (int value :
        {v.mode, v.duration, v.cover, v.lift, int(v.sudden), int(v.lifted),
         v.gauge, v.shift, v.fix, v.speed, v.assist, v.offset + 500,
-        int(v.autoTiming), int(v.autoBga), v.bottom, o.inputMs + 500})
+        int(v.autoTiming), int(v.autoBga), v.bottom})
     data += " " + std::to_string(value);
-  if (!o.sink.empty() || o.bufferFrames != 256) {
-    data[0] = '9';
+  {
     data += " " + std::to_string(o.bufferFrames) + " 00";
     constexpr char hex[] = "0123456789abcdef";
     for (unsigned char c : o.sink) {
@@ -384,7 +318,7 @@ Editor::Editor(fs::path path) : file(std::move(path)) {
     active = read(file);
     firstRun = !fs::exists(file);
   } catch (const std::exception &) {
-    warning = "Using defaults. Repair settings.conf and restart before saving.";
+    warning = "Defaults in use. Move settings.conf aside and restart to save.";
   }
 }
 void Editor::calibrate() {
@@ -470,7 +404,6 @@ void Editor::finishBinding() {
     startCapture();
 }
 void Editor::blur() {
-  timing.reset();
   guided = false;
   learning = {};
   preview = {};
@@ -478,7 +411,7 @@ void Editor::blur() {
   message.clear();
 }
 void Editor::selectTab(size_t index) {
-  if (!draft || capture || timing || index >= 8)
+  if (!draft || capture || index >= 8)
     return;
   bool enterController = !controller && index >= 5;
   controller = index >= 5;
@@ -497,7 +430,7 @@ void Editor::clickTab(float x, float y, int width, int height) {
   if (u >= 14 && u < 196 && v >= 113 && v < 465)
     selectTab(size_t((v - 113) / 44));
 }
-void Editor::press(SDL_Scancode code, bool shift) {
+void Editor::press(SDL_Scancode code) {
   code = normalize(code);
   message.clear();
   if (!draft) {
@@ -514,30 +447,6 @@ void Editor::press(SDL_Scancode code, bool shift) {
         device.axis.clear();
       }
       section = row = 0;
-    }
-    return;
-  }
-  if (timing) {
-    if (code == SDL_SCANCODE_ESCAPE)
-      timing.reset();
-    else if (code == SDL_SCANCODE_RETURN) {
-      if (selected() == InputTiming)
-        draft->inputMs = *timing;
-      else {
-        draft->view.offset = *timing;
-        draft->view.autoTiming = false;
-      }
-      timing.reset();
-      apply();
-    } else if (code == SDL_SCANCODE_HOME)
-      timing = 0;
-    else {
-      int step = shift ? 10 : 1;
-      if (code == SDL_SCANCODE_LEFT || code == SDL_SCANCODE_DOWN)
-        step = -step;
-      else if (code != SDL_SCANCODE_RIGHT && code != SDL_SCANCODE_UP)
-        return;
-      timing = std::clamp(*timing + step, -500, 500);
     }
     return;
   }
@@ -618,16 +527,6 @@ void Editor::press(SDL_Scancode code, bool shift) {
     else if (selected() >= Axis) {
       calibrate();
       apply();
-    } else if (selected() == LaneCover || selected() == LaneLift) {
-      auto &enabled =
-          selected() == LaneCover ? draft->view.sudden : draft->view.lifted;
-      enabled = !enabled;
-      apply();
-    } else if (selected() == InputTiming || selected() == DisplayTiming) {
-      timing = selected() == InputTiming ? draft->inputMs : draft->view.offset;
-    } else if (selected() == GaugeFloor) {
-      draft->view.bottom = (draft->view.bottom + 1) % 3;
-      apply();
     } else if (selected() == Sink) {
       auto it = sinks.find(draft->sink);
       if (draft->sink.empty())
@@ -644,10 +543,6 @@ void Editor::press(SDL_Scancode code, bool shift) {
       retryAudio = true;
     } else if (selected() == Volume) {
       draft->volume = draft->volume ? draft->volume - 10 : 100;
-      apply();
-    } else if (selected() == ShowBga) {
-      draft->visible = !draft->visible;
-      draft->view.autoBga = false;
       apply();
     } else
       startCapture();

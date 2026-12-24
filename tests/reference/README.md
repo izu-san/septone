@@ -233,21 +233,19 @@ counts and checks the first maximum at each recorded prefix.
 
 ### Signed timing (#44)
 
-Use Replay.SignedTiming with the charge fixture above. Keep the same
-anchor and shift the raw presses and releases by the negative of Input.
-Require the four original perfect judgments and compare full traces
-after reloading with a conflicting profile value. Replay.TimingWatermark
+Use Replay.DisplayTiming with the charge fixture above. Require the four
+original perfect judgments and compare live and replay traces across
+display offsets. ReplayInput.EventClocks checks mine and key audio, press
+animation and miss timing on their respective clocks. Replay.TimingWatermark
 covers one microsecond before, at and after the last accepted deadline.
 Stage.TimingKeepsAudioClock puts the key impulse on the left at frame
-48 and BGM on the right at frame 144 at 48 kHz. Sweep the signs of both
-controls. Sample the installed lane separately with
+48 and BGM on the right at frame 144 at 48 kHz. Sweep negative, zero and positive display offsets. Sample the installed lane separately with
 Reference.LocalDisplayTiming, moving the tap by 100 ms each way.
 
 For Stage.LocalTiming set SEPTONE_PLAY_ROOT to the installed skin root
 and SEPTONE_TIMING_CHART to an original seven-key chart with an isolated
 first tap after 100 ms and a rank where 40 ms is a Great. Run in desktop
-isolation. Trigger that tap on time and check early, exact and late at
-−40, 0 and +40 ms Input. Check timing statistics and the result graph.
+isolation. Trigger the tap 40 ms early, on time and 40 ms late. Check each label. Check timing statistics and the result graph.
 
 Measure output separately on an isolated PipeWire null sink. Use a
 single stereo impulse without leading silence and no BGM on lane 7 at
@@ -256,7 +254,7 @@ the first nonzero frame's presentation time (block origin plus frame
 index at 48 kHz) via an atomic. Send a simulated press when the anchored
 song clock reaches 500 ms. Subtract the monotonic capture timestamp.
 Check the sink monitor for the impulses. With five repetitions at each
-of −30, 0 and +30 ms and a requested 256-frame period, the local run
+of the former −30, 0 and +30 ms input settings and a requested 256-frame period, the local run
 gave 6452–6458 µs over 15 presses. This is a callback presentation
 estimate at that phase, not a physical or acoustic measurement.
 

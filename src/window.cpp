@@ -502,7 +502,7 @@ int run_window(Selection *skin, const char *root,
       if (editor.open() || code == SDL_SCANCODE_F2) {
         repeat = {};
         bool captured = editor.capturing();
-        editor.press(code, event.key.mod & SDL_KMOD_SHIFT);
+        editor.press(code);
         settling = false;
         wheel = {};
         if (!editor.open())

@@ -1,3 +1,4 @@
+#include "menu.hpp"
 #include "preview_renderer.hpp"
 #include "settings.hpp"
 #include "stage.hpp"
@@ -303,15 +304,16 @@ TEST_F(Profile, Validation) {
   save(file, {});
   std::string good;
   std::getline(std::ifstream(file), good);
-  auto prefix = good.substr(0, good.rfind(" 0 1 100"));
-  for (auto suffix : {" 3 1 100", " 0 2 100", " 0 1 55", " 0 1 110",
-                      " 0 1 100 0", " 0 1 +10"}) {
-    std::ofstream(file) << prefix << suffix;
+  auto media = good.find(" 1 100 ");
+  ASSERT_NE(media, std::string::npos);
+  for (auto invalid : {" 2 100", " 1 55", " 1 110", " 1 +10"}) {
+    std::ofstream(file) << std::string(good).replace(media, 6, invalid);
     EXPECT_FALSE(Editor(file).warning.empty());
   }
   for (auto key : {SDL_SCANCODE_DOWN, SDL_SCANCODE_F5, SDL_SCANCODE_KP_1,
                    SDL_SCANCODE_KP_ENTER, SDL_SCANCODE_LSHIFT}) {
-    std::ofstream(file) << "1 " << int(key) << good.substr(good.find(' ', 2));
+    std::ofstream(file) << "settings " << int(key)
+                        << good.substr(good.find(' ', 9));
     EXPECT_FALSE(Editor(file).warning.empty());
   }
   std::ofstream(file) << good << std::string(2048, ' ');
@@ -376,16 +378,17 @@ TEST_F(Profile, RestoredPlay) {
     e.press(static_cast<SDL_Scancode>(SDL_SCANCODE_A + int(i)));
     e.press(SDL_SCANCODE_DOWN);
   }
-  for (int i = 0; i < 2; ++i) {
-    e.press(SDL_SCANCODE_RETURN);
-    e.press(SDL_SCANCODE_DOWN);
-  }
+  e.press(SDL_SCANCODE_RETURN);
   e.press(SDL_SCANCODE_F10);
   ASSERT_FALSE(e.open());
+  auto viewOptions = e.active.view;
+  bool visible = e.active.visible;
+  optionEvent(viewOptions, visible, panelEvent(3, Key1));
+  e.remember(viewOptions, visible);
   auto options = Editor(file).active;
   EXPECT_FALSE(options.visible);
   EXPECT_EQ(options.volume, 90);
-  EXPECT_EQ(options.lanes(), "I J K L M N O + P scratch");
+  EXPECT_EQ(options.lanes(), "H I J K L M N + O scratch");
   play::Snapshot view{play::Screen::Game, 0, options};
   view.hidden = !options.visible;
   auto layout = bms::layout(bms::Mode::Normal, 0);
@@ -402,14 +405,14 @@ TEST_F(Profile, RestoredPlay) {
     std::array<float, 2> output{};
     a.engine.mix(output, 0);
     EXPECT_EQ(output[0], .25f);
-    a.key(SDL_SCANCODE_I, true, 0, true);
+    a.key(SDL_SCANCODE_H, true, 0, true);
     EXPECT_EQ(a.view.held, 0u);
     for (int j = 0; j < 8; ++j)
-      a.key(static_cast<SDL_Scancode>(SDL_SCANCODE_I + j), true, 0);
+      a.key(static_cast<SDL_Scancode>(SDL_SCANCODE_H + j), true, 0);
     EXPECT_EQ(a.view.held, 255u);
     a.engine.mix(output, 21);
     EXPECT_EQ(output[0], .25f);
-    a.key(SDL_SCANCODE_I, false, 30);
+    a.key(SDL_SCANCODE_H, false, 30);
     EXPECT_EQ(a.view.held, 254u);
     a.blur(40);
     EXPECT_EQ(a.view.held, 0u);
@@ -441,7 +444,6 @@ TEST_F(Profile, SessionEvents) {
   options.keys[Open] = SDL_SCANCODE_J;
   options.keys[Scratch] = SDL_SCANCODE_RETURN;
   options.keys[Leave] = SDL_SCANCODE_L;
-  options.keys[Save] = SDL_SCANCODE_T;
   save(file, options);
   play::Timeline timeline(bms::parse("#BPM 120\n#00019:01\n", 0, true));
   audio::Song song;
@@ -483,31 +485,32 @@ TEST_F(Profile, CategoriesAndMedia) {
   Editor e(file);
   for (auto k : {SDL_SCANCODE_F2, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RETURN,
                  SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RIGHT,
-                 SDL_SCANCODE_RETURN, SDL_SCANCODE_DOWN, SDL_SCANCODE_RETURN,
-                 SDL_SCANCODE_F10})
+                 SDL_SCANCODE_RETURN, SDL_SCANCODE_F10})
     e.press(k);
   ASSERT_FALSE(e.open());
   auto saved = Editor(file).active;
   EXPECT_EQ(saved.keys[Key1], SDL_SCANCODE_LEFT);
-  EXPECT_FALSE(saved.visible);
+  EXPECT_TRUE(saved.visible);
   EXPECT_EQ(saved.volume, 90);
 }
 
-TEST_F(Profile, DropLegacyLayout) {
+TEST_F(Profile, UnknownLayoutStaysUntouched) {
   fs::create_directories(file.parent_path());
-  std::string keys = "1 82 81 40 42 11 79 41 29 22 27 7 6 9 25 4 5 21 17 22";
-  std::ofstream(file) << keys << " 2 1 100";
+  std::string unknown = "8 82 81 40 42 11 20 26 41 29 22 27 7 6 9 25 4 39 0 1 "
+                        "100 0 0 0 500 200 100 1 0 0 0 3 100 0 500 0 0 0 500";
+  std::ofstream(file) << unknown;
   Editor e(file);
-  ASSERT_TRUE(e.warning.empty());
-  EXPECT_EQ(e.active.keys, Options{}.keys);
-  e.press(SDL_SCANCODE_F2);
-  e.press(SDL_SCANCODE_F10);
-  std::string current;
-  std::getline(std::ifstream(file), current);
-  EXPECT_TRUE(current.starts_with("8 "));
-  Options migrated;
-  migrated.view.gauge = 2;
-  EXPECT_EQ(Editor(file).active, migrated);
+  EXPECT_FALSE(e.warning.empty());
+  EXPECT_EQ(e.active, Options{});
+  e.remember({}, false);
+  EXPECT_FALSE(e.active.visible);
+  EXPECT_THROW(save(file, Options{}), std::exception);
+  std::string after;
+  std::getline(std::ifstream(file), after);
+  EXPECT_EQ(after, unknown);
+  fs::rename(file, root / "backup");
+  save(file, Options{});
+  EXPECT_TRUE(Editor(file).warning.empty());
 }
 
 TEST_F(Profile, VolumeWrap) {
@@ -631,44 +634,25 @@ TEST_F(Profile, AudioRequest) {
 TEST_F(Profile, GaugeFloor) {
   Editor e(file);
   for (int i : {1, 2, 0}) {
-    for (auto key : {SDL_SCANCODE_F2, SDL_SCANCODE_UP, SDL_SCANCODE_RETURN,
-                     SDL_SCANCODE_F10})
-      e.press(key);
+    auto v = e.active.view;
+    optionEvent(v, e.active.visible, 341);
+    e.remember(v, e.active.visible);
     EXPECT_EQ(Editor(file).active.view.bottom, i);
   }
   std::string line;
   std::getline(std::ifstream(file), line);
-  ASSERT_TRUE(line.starts_with("8 "));
-  line.erase(line.rfind(' '));
-  line[0] = '7';
-  line.erase(line.rfind(' '));
-  for (auto tail : {"", " -1", " 3", " x"}) {
-    std::ofstream(file) << line << tail;
+  ASSERT_TRUE(line.ends_with(" 0 256 00"));
+  for (auto invalid : {" -1", " 3", " x"}) {
+    std::ofstream(file) << std::string(line).replace(line.size() - 9, 2,
+                                                     invalid);
     EXPECT_FALSE(Editor(file).warning.empty());
     EXPECT_THROW(save(file, Options{}), std::exception);
   }
-  line[0] = '6';
-  std::ofstream(file) << line;
-  Editor legacy(file);
-  EXPECT_TRUE(legacy.warning.empty());
-  EXPECT_EQ(legacy.active.view.bottom, 0);
 }
 
 TEST_F(Profile, PreviousCategory) {
   Editor e(file);
   e.press(SDL_SCANCODE_F2);
-  e.press(SDL_SCANCODE_UP);
-  EXPECT_EQ(e.selected(), GaugeFloor);
-  e.press(SDL_SCANCODE_UP);
-  EXPECT_EQ(e.selected(), DisplayTiming);
-  e.press(SDL_SCANCODE_UP);
-  EXPECT_EQ(e.selected(), InputTiming);
-  e.press(SDL_SCANCODE_UP);
-  EXPECT_EQ(e.selected(), LaneLift);
-  e.press(SDL_SCANCODE_UP);
-  EXPECT_EQ(e.selected(), LaneCover);
-  e.press(SDL_SCANCODE_UP);
-  EXPECT_EQ(e.selected(), ShowBga);
   e.press(SDL_SCANCODE_UP);
   EXPECT_EQ(e.selected(), Volume);
   e.press(SDL_SCANCODE_RIGHT);
@@ -1095,7 +1079,6 @@ TEST_F(Profile, ControllerCaptureAndOff) {
   for (auto k :
        {SDL_SCANCODE_F2, SDL_SCANCODE_F3, SDL_SCANCODE_TAB, SDL_SCANCODE_F10})
     e.press(k);
-  EXPECT_EQ(std::ifstream(file).get(), '8');
   Editor again(file);
   EXPECT_TRUE(again.warning.empty());
   EXPECT_TRUE(again.active.pad.guid.empty());
@@ -1398,13 +1381,15 @@ TEST(Controller, AxisReversalAtStopBoundary) {
   }
 }
 
-TEST_F(Profile, LegacyMapKeepsLanesWithoutGuessingSystemButtons) {
-  fs::create_directories(file.parent_path());
+TEST_F(Profile, MapWithoutSystemButtons) {
   std::string guid(32, 'a');
-  std::ofstream(file)
-      << "4 82 81 40 42 11 79 41 29 22 27 7 6 9 25 4 5 21 17 22 0 1 70 1 "
-      << guid << " 1 2 3 4 5 1 9 1 2 3 4 5 6 7 0 0 8 1 0 0 6 1 " << guid
-      << " 1 0 512 32 100";
+  Options profile;
+  profile.pad.guid = guid;
+  profile.volume = 70;
+  profile.calibrations[guid] = {1};
+  for (int i = 0; i < 7; ++i)
+    profile.pad.buttons[Key1 + i] = i + 1;
+  save(file, profile);
   Editor editor(file);
   ASSERT_TRUE(editor.warning.empty());
   auto &o = editor.active;
@@ -1440,16 +1425,7 @@ TEST_F(Profile, PersistPlayOptions) {
   EXPECT_FALSE(o.error().empty());
 }
 
-TEST_F(Profile, FreshAndLegacyGauge) {
-  EXPECT_EQ(Editor(file).active.view.gauge, 0);
-  fs::create_directories(file.parent_path());
-  std::ofstream(file) << "5 82 81 40 42 11 20 26 41 29 22 27 7 6 9 25 4 39 0 1 "
-                         "100 0 0 2 500 200 100 1 0";
-  Editor old(file);
-  EXPECT_TRUE(old.warning.empty());
-  EXPECT_EQ(old.active.view.gauge, 2);
-  EXPECT_EQ(old.active.view.mode, 2);
-}
+TEST_F(Profile, FreshGauge) { EXPECT_EQ(Editor(file).active.view.gauge, 0); }
 
 TEST_F(Profile, ControllerBoundariesAndLiveAdjustment) {
   Editor editor(file);
@@ -1543,10 +1519,10 @@ TEST(Controller, AxisReversalSound) {
 TEST_F(Profile, CoverAndLiftSwitches) {
   for (bool lifted : {true, false}) {
     Editor e(file);
-    for (auto key : {SDL_SCANCODE_F2, SDL_SCANCODE_UP, SDL_SCANCODE_UP,
-                     SDL_SCANCODE_UP, SDL_SCANCODE_UP, SDL_SCANCODE_RETURN,
-                     SDL_SCANCODE_UP, SDL_SCANCODE_RETURN, SDL_SCANCODE_F10})
-      e.press(key);
+    auto options = e.active.view;
+    optionEvent(options, e.active.visible, 330);
+    optionEvent(options, e.active.visible, 331);
+    e.remember(options, e.active.visible);
     auto v = Editor(file).active.view;
     EXPECT_EQ(v.lifted, lifted);
     EXPECT_NE(v.sudden, lifted);
@@ -1595,51 +1571,62 @@ TEST_F(Profile, CoverScratchJudgments) {
   EXPECT_EQ(edited.result().trace, baseline.result().trace);
 }
 
-TEST_F(Profile, TimingEditor) {
+TEST_F(Profile, SelectionTiming) {
   Editor e(file);
-  e.active.view.autoTiming = true;
-  for (auto key : {SDL_SCANCODE_F2, SDL_SCANCODE_UP, SDL_SCANCODE_UP,
-                   SDL_SCANCODE_RETURN, SDL_SCANCODE_LEFT, SDL_SCANCODE_RETURN})
-    e.press(key);
+  auto view = e.active.view;
+  optionEvent(view, e.active.visible, panelEvent(3, Key3));
+  e.remember(view, e.active.visible);
+  EXPECT_TRUE(Editor(file).active.view.autoTiming);
+  optionEvent(view, e.active.visible, panelEvent(3, Key5));
+  e.remember(view, e.active.visible);
   EXPECT_EQ(Editor(file).active.view.offset, -1);
-  EXPECT_FALSE(e.active.view.autoTiming);
+  EXPECT_FALSE(Editor(file).active.view.autoTiming);
 }
 
-TEST_F(Profile, TimingPersistenceAndMigration) {
+TEST_F(Profile, TimingPersistenceAndReset) {
   Options o;
   o.view.offset = -42;
   o.view.autoTiming = true;
   save(file, o);
-  std::string line;
-  std::getline(std::ifstream(file), line);
-  ASSERT_TRUE(line.ends_with(" 500"));
-  line.erase(line.rfind(' '));
-  line[0] = '7';
-  std::ofstream(file) << line;
   Editor e(file);
   EXPECT_EQ(e.active, o);
-  for (auto key : {SDL_SCANCODE_F2, SDL_SCANCODE_UP, SDL_SCANCODE_UP,
-                   SDL_SCANCODE_UP, SDL_SCANCODE_RETURN})
+  for (auto key : {SDL_SCANCODE_F2, SDL_SCANCODE_UP, SDL_SCANCODE_F5,
+                   SDL_SCANCODE_RETURN, SDL_SCANCODE_ESCAPE})
     e.press(key);
-  for (int i = 0; i < 51; i++)
-    e.press(SDL_SCANCODE_RIGHT, true);
-  e.press(SDL_SCANCODE_RETURN);
-  o.inputMs = 500;
   EXPECT_EQ(Editor(file).active, o);
-  e.press(SDL_SCANCODE_RETURN);
-  e.press(SDL_SCANCODE_HOME);
-  e.press(SDL_SCANCODE_F5);
-  e.press(SDL_SCANCODE_ESCAPE);
-  EXPECT_EQ(e.values(), o);
-  e.press(SDL_SCANCODE_RETURN);
-  for (int i = 0; i < 101; i++)
-    e.press(SDL_SCANCODE_DOWN, true);
-  e.press(SDL_SCANCODE_RETURN);
-  o.inputMs = -500;
-  EXPECT_EQ(Editor(file).active, o);
-  e.press(SDL_SCANCODE_F5);
-  e.press(SDL_SCANCODE_F10);
+  for (auto key : {SDL_SCANCODE_F2, SDL_SCANCODE_F5, SDL_SCANCODE_F10})
+    e.press(key);
   EXPECT_EQ(Editor(file).active, Options{});
-  o.inputMs = 501;
-  EXPECT_THROW(save(file, o), std::exception);
+}
+
+TEST_F(Profile, PlaybackOnlyAdjustsVolume) {
+  auto items = categories()[3].items;
+  ASSERT_EQ(items.size(), 1u);
+  EXPECT_EQ(items.front(), Volume);
+  Editor e(file);
+  e.press(SDL_SCANCODE_F2);
+  e.clickTab(100, 260, 960, 540);
+  ASSERT_EQ(e.selected(), Volume);
+  e.press(SDL_SCANCODE_RETURN);
+  EXPECT_EQ(Editor(file).active.volume, 90);
+  EXPECT_TRUE(render(e, 1));
+  e.press(SDL_SCANCODE_DOWN);
+  EXPECT_EQ(e.selected(), Up);
+  e.press(SDL_SCANCODE_UP);
+  EXPECT_EQ(e.selected(), Volume);
+  e.press(SDL_SCANCODE_UP);
+  EXPECT_EQ(e.selected(), Leave);
+}
+
+TEST_F(Profile, SingleSettingsLayout) {
+  for (int offset : {-500, 0, 500}) {
+    Options o;
+    o.view.offset = offset;
+    save(file, o);
+    std::string line;
+    std::getline(std::ifstream(file), line);
+    EXPECT_TRUE(line.starts_with("settings "));
+    EXPECT_TRUE(line.ends_with(" 0 256 00"));
+    EXPECT_EQ(Editor(file).active, o);
+  }
 }

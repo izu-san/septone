@@ -18,7 +18,6 @@ void check(bool ok) {
 void validate(const Data &d) {
   settings::Options options;
   options.view = d.view;
-  options.inputMs = d.inputMs;
   check(options.error().empty() && d.utc > 0 && d.utc <= 253402300799LL &&
         d.placement < 16777216 && d.events.size() <= limit &&
         d.choices.size() <= limit);
@@ -33,21 +32,16 @@ void validate(const Data &d) {
     previous = e.time;
   }
 }
-std::string encode(const std::string &id, const Data &d, int version = 3) {
+std::string encode(const std::string &id, const Data &d) {
   validate(d);
   std::ostringstream o;
   auto &v = d.view;
-  o << "septone-" << version << " seven-1 " << id << ' ' << d.utc << ' '
-    << d.placement << ' ' << d.branch << '\n'
+  o << "septone-replay " << id << ' ' << d.utc << ' ' << d.placement << ' '
+    << d.branch << '\n'
     << v.mode << ' ' << v.duration << ' ' << v.cover << ' ' << v.lift << ' '
     << v.sudden << ' ' << v.lifted << ' ' << v.assist << ' ' << v.offset << ' '
     << v.autoTiming << ' ' << v.autoBga << ' ' << v.gauge << ' ' << v.shift
-    << ' ' << v.fix << ' ' << v.speed;
-  if (version >= 2)
-    o << ' ' << v.bottom;
-  if (version >= 3)
-    o << ' ' << d.inputMs;
-  o << '\n';
+    << ' ' << v.fix << ' ' << v.speed << ' ' << v.bottom << '\n';
   for (auto n : d.counts)
     o << n << ' ';
   o << d.choices.size() << '\n';
@@ -91,23 +85,15 @@ Data load(const Path &root, const std::string &id, int slot) {
   std::string bytes(size, '\0');
   check(bool(input.read(bytes.data(), size)) && input.peek() == EOF);
   auto body = bytes.substr(65);
-  check(bytes.substr(0, 65) == history::sha256(body) + "\n" &&
-        (body.starts_with("septone-1 seven-1 " + id + " ") ||
-         body.starts_with("septone-2 seven-1 " + id + " ") ||
-         body.starts_with("septone-3 seven-1 " + id + " ")));
+  check(bytes.substr(0, 65) == history::sha256(body) + "\n");
   std::istringstream in(body);
-  std::string format, rules, chart;
+  std::string format, chart;
+  check((in >> format >> chart) && format == "septone-replay" && chart == id);
   Data d;
   auto &v = d.view;
-  in >> format >> rules >> chart >> d.utc >> d.placement >> d.branch >>
-      v.mode >> v.duration >> v.cover >> v.lift >> v.sudden >> v.lifted >>
-      v.assist >> v.offset >> v.autoTiming >> v.autoBga >> v.gauge >> v.shift >>
-      v.fix >> v.speed;
-  int version = format.back() - '0';
-  if (version >= 2)
-    in >> v.bottom;
-  if (version >= 3)
-    in >> d.inputMs;
+  in >> d.utc >> d.placement >> d.branch >> v.mode >> v.duration >> v.cover >>
+      v.lift >> v.sudden >> v.lifted >> v.assist >> v.offset >> v.autoTiming >>
+      v.autoBga >> v.gauge >> v.shift >> v.fix >> v.speed >> v.bottom;
   for (auto &n : d.counts)
     in >> n;
   size_t count{};
@@ -126,7 +112,7 @@ Data load(const Path &root, const std::string &id, int slot) {
   }
   // Reject noncanonical numbers (including signed unsigned fields) and trailing
   // bytes.
-  check(encode(id, d, version) == body);
+  check(encode(id, d) == body);
   return d;
 }
 void save(const Path &root, const std::string &id, int slot, const Data &d) {

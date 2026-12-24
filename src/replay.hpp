@@ -20,7 +20,6 @@ struct Data {
   int64_t utc{};
   uint32_t placement{}, branch{};
   settings::LaneView view;
-  int inputMs{};
   std::array<int, 6> counts{};
   std::vector<uint32_t> choices;
   std::vector<Event> events;

@@ -1,3 +1,4 @@
+#include "menu.hpp"
 #include "menu_records.hpp"
 #include "preview_renderer.hpp"
 #include "selection.hpp"
@@ -741,6 +742,50 @@ TEST(LocalSkin, PanelOptions) {
     skin.sample({.us = time}, 0);
     time += 500000;
   }
+}
+
+TEST_F(SelectionTest, LuxeFlatPlayOptions) {
+  const char *entryPoint = std::getenv("SEPTONE_LUXE_FLAT");
+  if (!entryPoint)
+    GTEST_SKIP();
+  Selection skin(entryPoint);
+  auto file = root / "settings.conf";
+  settings::Editor editor(file);
+  int64_t time = 1000000;
+  auto sample = [&] {
+    skin.sample({.us = time}, 3, editor.active.view, editor.active.visible);
+    time += 600000;
+  };
+  auto apply = [&](int event) {
+    auto view = editor.active.view;
+    bool visible = editor.active.visible;
+    settings::optionEvent(view, visible, event);
+    editor.remember(view, visible);
+    sample();
+  };
+  sample();
+  sample();
+  for (int action : {330, 331, 341}) {
+    auto button = std::ranges::find(skin.items(), action, &Element::action);
+    ASSERT_NE(button, skin.items().end());
+    int event =
+        skin.click(button->x + button->w / 2, button->y + button->h / 2);
+    ASSERT_EQ(event, action);
+    apply(event);
+  }
+  apply(settings::panelEvent(3, settings::Key1));
+  apply(settings::panelEvent(3, settings::Key3));
+  EXPECT_TRUE(settings::Editor(file).active.view.autoTiming);
+  apply(settings::panelEvent(3, settings::Key5));
+  auto saved = settings::Editor(file).active.view;
+  EXPECT_TRUE(saved.autoBga);
+  EXPECT_FALSE(saved.autoTiming);
+  EXPECT_EQ(saved.offset, -1);
+  EXPECT_EQ(saved.bottom, 1);
+  EXPECT_FALSE(saved.sudden);
+  EXPECT_TRUE(saved.lifted);
+  EXPECT_EQ(saved.cover, 200);
+  EXPECT_EQ(saved.lift, 100);
 }
 
 TEST(LocalSkin, LuxeFlat) {

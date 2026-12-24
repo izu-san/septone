@@ -9,9 +9,10 @@ F2 opens an opaque settings screen in the selection window. Scale the 960 by 540
 | Song selection | Move up, Move down, Open, Parent folder |
 | Play keys | Keys 1 through 7, Scratch |
 | Commands | START, SELECT, Leave song |
-| Playback | Master volume, Show BGA, SUDDEN+, LIFT, Input timing, Display timing, Gauge floor |
+| Playback | Master volume |
+| Audio | Output, Request, Reconnect |
 
-Left and Right jump to the first row of the adjacent category. Up and Down step within the keyboard and playback, audio or controller group. Click any sidebar category to switch directly. Both wrap. Enter starts capture, decreases volume by ten points (zero wraps to 100) or toggles BGA. Valid edits save immediately. F5 stages a full reset. Escape returns without reverting saved edits. F10 applies pending changes and closes. See [controller setup](controller-ux.md). Bindings and prompts update immediately. Media changes take effect at the next chart load. Keep the draft open on save failure. These editor controls are fixed.
+Left and Right jump to the first row of the adjacent category. Up and Down step within the keyboard and playback, audio or controller group. Click any sidebar category to switch directly. Both wrap. Enter starts capture or decreases volume by ten points (zero wraps to 100) in the keyboard and playback group. Valid edits save immediately. F5 stages a full reset including selection options. Only F10 commits that reset, even after a volume edit. Escape returns without reverting saved edits. F10 applies pending changes and closes. See [controller setup](controller-ux.md). Bindings and prompts update immediately. Media changes take effect at the next chart load. Keep the draft open on save failure. These editor controls are fixed.
 
 Only fresh key-down events bind. Ignore releases for commands. Require a fresh movement press after capture or focus loss. During capture F2 aborts and focus loss ends capture. Bind physical US letters, top-row digits, arrows, Enter, Backspace, Escape or Space. Ignore modifier state and logical layout. Other keys including modifiers alone, F5 and F10 show an error. Both Enter keys share one binding. Capture stores RETURN (40) and loading rejects KP_ENTER (88). Only Up and Down repeat in the editor, following a fresh press in the same view. Category jumps require a new press. Reset movement on release, focus loss or a modal transition.
 
@@ -26,11 +27,22 @@ See [single-song navigation](play.md) for screen transitions. Keep the original 
 
 ## Local profile
 
-Use `$XDG_CONFIG_HOME/septone/settings.conf` with an absolute base, falling back to `$HOME/.config` with an absolute home. Missing files use defaults without writing. Invalid, unreadable or symlink files and unresolved paths use defaults with a visible warning to repair settings.conf and restart. F10 refuses to write or apply and keeps the draft and warning visible and Escape remains available.
+Use `$XDG_CONFIG_HOME/septone/settings.conf` with an absolute base, falling back to `$HOME/.config` with an absolute home. Missing files use defaults without writing. Invalid, unreadable or symlink files and unresolved paths use defaults with a visible warning to move settings.conf aside and restart. F10 refuses to write or apply and keeps the draft and warning visible and Escape remains available.
 
-Use at most 2048 ASCII bytes. Write version 8 for default audio. For a custom [audio request](audio-settings.md), write version 9 with the same fields followed by the buffer size in frames and a 00 prefix plus the lowercase hex bytes of the UTF-8 node name. The prefix alone selects System default. After the version store 17 scancodes (Up, Down, Open, Parent, reserved, START, SELECT, Leave, seven keys, Scratch, reserved), reserved zero, BGA flag, volume and map flag. A map contains its GUID and 17 button slots in keyboard order plus Scratch 2 (18 total). Only START, SELECT, play keys and scratch buttons can be bound. Append calibration count and records, then mode (0–9), duration (1–10000 ms), cover and lift (0–1000 each), SUD+ and LIFT flags. Append gauge, shift, HS-FIX, unlocked speed in hundredths, assist flags, display timing plus 500, auto timing, automatic BGA, gauge floor (0–2) and Input timing plus 500 (0–1000). Versions 1–7 retain their existing Display setting and default Input to zero.
+Use one layout of at most 2048 ASCII bytes. Start with `settings` and a space.
+Store 15 scancodes (Up, Down, Open, Parent, START, SELECT, Leave, seven
+keys and Scratch), BGA visibility, volume and the map flag. A map contains
+its GUID and 15 button slots in keyboard order plus Scratch 2 (16 total). Only START,
+SELECT, play keys and scratch buttons can be bound. Append calibration
+count and records, mode, duration, cover, lift, SUDDEN+ and LIFT flags,
+gauge, shift, HS-FIX, speed, assist flags, display timing plus 500,
+auto timing, automatic BGA and gauge floor. Always include the requested
+audio buffer size and a 00 prefix followed by the lowercase hex bytes of
+the UTF-8 node name. The prefix alone means system default.
 
-Read versions 1–7 in their original field order. Retain device choice, lane bindings, digital scratch, keyboard navigation, media and calibration. Discard obsolete command slots. Avoid guessing system buttons on a controller. Prompt for binding in selection. Pick unused keyboard bindings if defaults conflict. F10 or changing play options migrates the file. Older clients reject version 8.
+Reject other formats. Use defaults and warn that changes cannot be saved
+until the file is moved aside and the client restarted. Selection options
+can still change for the session. Preserve the existing file.
 
 Create missing directories with the process umask. Check existing file writability with access(W_OK) before creating the temporary file. Refuse to save on that failure or a read-only directory. Write a private sibling with mkstemp, check write, sync and close, then atomically rename before publishing. On failure remove the temporary file and retain the old profile and active settings. Replacement publishes a new private inode (0600 subject to umask). Existing hard links keep the old contents. Use a trusted directory. Parent symlinks and concurrent path substitution are outside the protection provided here. Concurrent writers are unsupported and the last save may win. No crash durability guarantee.
 
@@ -38,13 +50,13 @@ Create missing directories with the process umask. Check existing file writabili
 
 Exercise temporary profile round trips and failures, modal transitions and conflicts, selection row preservation, restored controls and prompts, held keys, retries and focus loss. Exercise real assets only in isolation.
 
-Check category navigation and legacy slot compatibility. Capture each category, pending edits, capture, conflicts and failure states with isolated SDL dummy output and a temporary home. Never access the active desktop.
+Check category navigation and binding persistence. Capture each category, pending edits, capture, conflicts and failure states with isolated SDL dummy output and a temporary home. Never access the active desktop.
 
 ## Prism visual design
 
 Follow the [Prism design guide](../development/prism.md). Use a chevron on the focused row, seven slanted logo bars and seven static spectrum curves. At 960 by 540 provide three columns for categories, current values with row count and a contextual diagram with help. Keep fixed key hints at the bottom. Show unsaved changes, profile and capture errors and conflicting action names without hiding controls.
 
-For Play keys show the 1P turntable on the left and seven staggered buttons with the current draft bindings. Outline the selected control and highlight its matching row. This illustrates physical positions, independent of song layout or connected devices. Use a keycap for other keyboard actions and show the current level or BGA state for media. Keep bindings, focus handling, file format, skin rendering and gameplay unchanged. Check diagram focus, navigation and rebinding using isolated SDL dummy captures, including long labels and simultaneous errors.
+For Play keys show the 1P turntable on the left and seven staggered buttons with the current draft bindings. Outline the selected control and highlight its matching row. This illustrates physical positions, independent of song layout or connected devices. Use a keycap for other keyboard actions and show the current master volume for playback. Keep bindings, focus handling, file format, skin rendering and gameplay unchanged. Check diagram focus, navigation and rebinding using isolated SDL dummy captures, including long labels and simultaneous errors.
 
 At design size place the header above y=67, footer from y=480 and column dividers at x=210 and 544. The 1P diagram occupies (567,137) to (926,318), with scratch centered at (641,223), odd keys below even keys, and a static spectrum below the help text. Use system sans fonts with bounded widths. Fit the frame proportionally with opaque indigo margins. Verify geometry independently of font rasterization.
 
@@ -121,7 +133,7 @@ For a separate isolated SDL check, attach a two-axis virtual arcade pad, open it
 
 Use panel 1 keys 1 and 2 for layout and 3 for gauge. Panel 3 key 2
 cycles None, Continue, Survival to Groove, Best Clear and Select to Under.
-Use Enter on Gauge floor in Playback or signed selection event 341 to
+Use signed selection event 341 in the START+SELECT panel to
 cycle Assist Easy, Easy and Normal. Expose the committed value as 341
 outside modal settings. Follow PlayerConfig, EventFactory and
 AbstractGrooveGauge at e58f5f88. For Best and Under choose the highest
@@ -132,13 +144,16 @@ the floor. Courses are outside single-song play.
 Verify all floors with misses, gauge changes and failure, profile restart,
 replay and both retries. Preserve the chosen floor as a score condition for
 Best and Under even when the effective lower bounds coincide. Retain other
-keys. Old profiles and replays default to Assist Easy. Unlike upstream
+keys. Unlike upstream
 configuration clamping, reject missing or invalid new fields through the
 existing profile warning and replay error paths. Never overwrite invalid
 profiles or save invalid options.
 
-Enter on either timing row opens an editor. Use arrows for 1 ms,
-Shift with arrows for 10 ms, Home for zero, Enter to accept or Esc to
-cancel. Blur cancels the numeric edit. A manual Display edit disables
-auto timing. F5 outside the editor resets both offsets and auto timing
-on confirmation. See [timing signs and limits](compatibility.md#independent-timing-controls-44).
+## Selection controls (#130)
+
+In the START+SELECT panel, key 1 cycles BGA (72), key 3 toggles automatic
+display timing (75) and keys 5/7 adjust display timing by −1/+1 ms (74).
+A manual change disables auto timing. Luxe_Flat also exposes SUDDEN+ (330),
+LIFT (331) and gauge floor (341) as clickable controls. Keep these controls
+in selection and save changes via the normal profile path. See
+[timing compatibility](compatibility.md#judgment-and-display-timing-44-130).

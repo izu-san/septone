@@ -33,7 +33,7 @@ From the player's perspective, startup ends when song selection works. Time indi
 | BGA | Decode ahead with FFmpeg and supply frames matching song time | Bound the queue and skip stale frames when video falls behind |
 | Storage | Record finished attempts in SQLite | Keep storage off the audio thread. Identify save retries by attempt ID |
 
-Maintain a mapping between audio playback position and the monotonic clock. Convert input timestamps to the same song timeline. Apply input and display offsets independently. On input queue overflow, flag the attempt and notify the player of lost input. Increment the generation number on retry and discard previous audio commands and video. Retain old data until the audio subsystem finishes using it.
+Maintain a mapping between audio playback position and the monotonic clock. Convert input timestamps to the same song timeline. Keep live input unshifted. Apply display timing only to the lane clock. Use the same judgment clock for replay events. On input queue overflow, flag the attempt and notify the player of lost input. Increment the generation number on retry and discard previous audio commands and video. Retain old data until the audio subsystem finishes using it.
 
 ## Skin compatibility is the biggest uncertainty
 
