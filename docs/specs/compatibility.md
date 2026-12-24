@@ -94,9 +94,9 @@ side. Keep judgment and audio clocks independent.
 
 ### Seven-key cover and lift (#43)
 
-Playback in F2 toggles SUDDEN+ and LIFT and shows stored thousandths
-(0 through 1000). Preserve profile and replay formats and selection events
-330 and 331. Raise the judgment line by enabled lift l, capped at 900.
+Selection events 330 and 331 toggle SUDDEN+ and LIFT. Store cover and
+lift amounts in thousandths (0 through 1000) in settings and replays.
+Raise the judgment line by enabled lift l, capped at 900.
 Cover c hides thousandths of the remaining height from the top. Limit c
 to floor(1000 × (900 − l) / (1000 − l)). Disabled values render as zero.
 This intentionally reserves at least 10% of original lane height beyond

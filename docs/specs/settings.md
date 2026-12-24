@@ -27,12 +27,12 @@ See [single-song navigation](play.md) for screen transitions. Keep the original 
 
 ## Local profile
 
-Use `$XDG_CONFIG_HOME/septone/settings.conf` with an absolute base, falling back to `$HOME/.config` with an absolute home. Missing files use defaults without writing. Invalid, unreadable or symlink files and unresolved paths use defaults with a visible warning to repair settings.conf and restart. F10 refuses to write or apply and keeps the draft and warning visible and Escape remains available.
+Use `$XDG_CONFIG_HOME/septone/settings.conf` with an absolute base, falling back to `$HOME/.config` with an absolute home. Missing files use defaults without writing. Invalid, unreadable or symlink files and unresolved paths use defaults with a visible warning to move settings.conf aside and restart. F10 refuses to write or apply and keeps the draft and warning visible and Escape remains available.
 
 Use one layout of at most 2048 ASCII bytes. Start with `settings` and a space.
 Store 15 scancodes (Up, Down, Open, Parent, START, SELECT, Leave, seven
 keys and Scratch), BGA visibility, volume and the map flag. A map contains
-its GUID and 16 button slots in keyboard order plus Scratch 2. Only START,
+its GUID and 15 button slots in keyboard order plus Scratch 2 (16 total). Only START,
 SELECT, play keys and scratch buttons can be bound. Append calibration
 count and records, mode, duration, cover, lift, SUDDEN+ and LIFT flags,
 gauge, shift, HS-FIX, speed, assist flags, display timing plus 500,
