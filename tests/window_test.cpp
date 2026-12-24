@@ -301,8 +301,8 @@ TEST_F(Window, ScoreBacklogOutlivesSelectionWindows) {
     ASSERT_TRUE(mkdtemp(dir));
     auto db = std::filesystem::path(dir) / "scores";
     std::filesystem::create_directory(db);
-    auto record = history::finish("song", 0, 0, bms::layout(bms::Mode::Normal, 0), false, {},
-                                  bms::ChartRules{.rank = 100, .total = 300});
+    auto record = history::finish("song", 0, bms::Mode::Normal, bms::layout(bms::Mode::Normal, 0),
+                                  false, {}, bms::ChartRules{.rank = 100, .total = 300});
     {
         play::ScoreSaves saves(db);
         play::Snapshot view{play::Screen::Result};

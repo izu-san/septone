@@ -65,8 +65,8 @@ struct ScoreRetry : testing::Test {
     }
 
     history::Record song() {
-        return history::finish("song", 42, 0, bms::layout(bms::Mode::Normal, 0), false, {},
-                               bms::ChartRules{.rank = 100, .total = 300});
+        return history::finish("song", 42, bms::Mode::Normal, bms::layout(bms::Mode::Normal, 0),
+                               false, {}, bms::ChartRules{.rank = 100, .total = 300});
     }
 };
 

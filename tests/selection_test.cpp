@@ -78,7 +78,7 @@ text={{id="title",ref=12}},destination={{id="title",dst=box},
 )";
     Selection skin(entry());
     auto check = [&](int ms, int panel, int x, int y, int value) {
-        skin.sample({.us = ms * 1000}, panel, {.mode = 2, .offset = value});
+        skin.sample({.us = ms * 1000}, panel, {.mode = bms::Mode::Random, .offset = value});
         auto cell = std::ranges::find(skin.items(), "set", &Element::id);
         ASSERT_NE(cell, skin.items().end());
         EXPECT_EQ(cell->sx, x);
@@ -199,8 +199,8 @@ text={{id="title",ref=12}},destination={
     EXPECT_EQ(skin.items()[0].x, 40);
     skin.sample({.us = 21000});
     EXPECT_FALSE(skin.visible("title"));
-    skin.sample({.us = 22000}, 1, {.mode = 3});
-    skin.sample({.us = 23000}, 1, {.mode = 3});
+    skin.sample({.us = 22000}, 1, {.mode = bms::Mode::Rotate});
+    skin.sample({.us = 23000}, 1, {.mode = bms::Mode::Rotate});
     EXPECT_TRUE(skin.visible("state"));
     skin.sample({.us = 24000});
     EXPECT_TRUE(skin.visible("off"));
@@ -727,11 +727,11 @@ TEST(LocalSkin, PanelOptions) {
         time += 500000;
         for (int i = 0; i < (panel == 2 ? 128 : 12); ++i) {
             settings::LaneView v;
-            v.mode = i % 10;
+            v.mode = bms::Mode(i % 10);
             v.gauge = i % 6;
             v.shift = i % 5;
             v.fix = (i / 2) % 5;
-            v.assist = i;
+            v.assist = play::Assist(i);
             v.offset = i % 3 == 0 ? -500 : i % 3 == 1 ? 0 : 500;
             v.autoTiming = i & 1;
             v.autoBga = i % 3 == 0;
@@ -824,15 +824,15 @@ TEST(LocalSkin, LuxeFlat) {
         std::ranges::find(skin.items(), "default_stateplayoption_option_random", &Element::id);
     ASSERT_NE(random, skin.items().end());
     EXPECT_EQ(std::abs(skin.click(random->x + random->w / 2, random->y + random->h / 2)), 42);
-    skin.sample({.us = 0}, 1, {.mode = 2});
-    skin.sample({.us = 1000000}, 1, {.mode = 2});
+    skin.sample({.us = 0}, 1, {.mode = bms::Mode::Random});
+    skin.sample({.us = 1000000}, 1, {.mode = bms::Mode::Random});
     EXPECT_TRUE(skin.visible("default_optionpanel_option_random"));
-    skin.sample({.us = 1000000}, 2, {.assist = 1});
-    skin.sample({.us = 1300000}, 2, {.assist = 1});
+    skin.sample({.us = 1000000}, 2, {.assist = play::Assist::WidenJudgment});
+    skin.sample({.us = 1300000}, 2, {.assist = play::Assist::WidenJudgment});
     EXPECT_TRUE(skin.visible("default_optionpanel_option_exjudge"));
-    skin.sample({.us = 1000000}, 3, {.mode = 2});
+    skin.sample({.us = 1000000}, 3, {.mode = bms::Mode::Random});
     EXPECT_FALSE(skin.visible("default_liftcover_button"));
-    skin.sample({.us = 1300000}, 3, {.mode = 2});
+    skin.sample({.us = 1300000}, 3, {.mode = bms::Mode::Random});
     EXPECT_TRUE(skin.visible("default_liftcover_button"));
     EXPECT_TRUE(skin.visible("default_optionpanel_duration_green"));
     auto button = std::ranges::find(skin.items(), "default_liftcover_button", &Element::id);
@@ -1906,4 +1906,37 @@ TEST_F(SelectionTest, DecideTarget) {
     skin.rival = history::Match{"Pulse", 10};
     skin.sample({.us = 1200000});
     EXPECT_EQ(skin.items().front().text, "Pulse");
+}
+
+TEST_F(SelectionTest, PlayOptionCells) {
+    std::ofstream(root / "sheet.png") << "metadata only";
+    std::ofstream(entry()) << R"(
+local box={{x=0,y=0,w=10,h=10}}
+local row={dst=box}
+local skin={type=5,w=100,h=100,songlist={center=0,liston={row},listoff={row}},
+    source={{id=1,path="sheet.png"}},image={},text={{id="title",ref=12}},
+    destination={{id="title",dst=box}}}
+for _,ref in ipairs{42,301,302,303,304,305,306,307} do
+    local count=ref==42 and 10 or 2
+    local id="option"..ref
+    table.insert(skin.image,{id=id,src=1,ref=ref,w=count*10,h=10,divx=count,len=count})
+    table.insert(skin.destination,{id=id,dst=box})
+end
+return skin
+)";
+    Selection skin(entry());
+    for (int mask = 0; mask < 128; ++mask) {
+        skin.sample({.us = mask * 16000}, 2,
+                    {.mode = bms::Mode(mask % 10), .assist = play::Assist(mask)});
+        auto check = [&](int ref, int index) {
+            auto cell =
+                std::ranges::find(skin.items(), "option" + std::to_string(ref), &Element::id);
+            ASSERT_NE(cell, skin.items().end());
+            EXPECT_EQ(cell->sx, index * 10) << ref << " mask " << mask;
+        };
+        check(42, mask % 10);
+        for (int bit = 0; bit < 7; ++bit) {
+            check(301 + bit, (mask >> bit) & 1);
+        }
+    }
 }

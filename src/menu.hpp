@@ -44,7 +44,7 @@ inline void optionEvent(LaneView &v, bool &visible, int event, int step = 1) {
         v.gauge = cycle(v.gauge, 6);
         break;
     case 42:
-        v.mode = cycle(v.mode, 10);
+        v.mode = bms::Mode(cycle(std::to_underlying(v.mode), bms::modeCount));
         break;
     case 55:
         v.fix = cycle(v.fix, 5);
@@ -79,8 +79,11 @@ inline void optionEvent(LaneView &v, bool &visible, int event, int step = 1) {
         v.lifted = !v.lifted;
         break;
     default:
-        if (std::abs(event) >= 301 && std::abs(event) <= 307) {
-            v.assist ^= 1 << (std::abs(event) - 301);
+        for (const auto &[id, flag] : play::assistActions) {
+            if (std::abs(event) == id) {
+                v.assist = v.assist ^ flag;
+                break;
+            }
         }
     }
 }

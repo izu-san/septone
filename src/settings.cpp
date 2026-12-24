@@ -171,17 +171,20 @@ Options parse(std::string_view raw) {
     }
 
     auto &v = o.view;
-    if (!(in >> v.mode >> v.duration >> v.cover >> v.lift >> v.sudden >> v.lifted >> v.gauge >>
+    int mode, assist;
+    if (!(in >> mode >> v.duration >> v.cover >> v.lift >> v.sudden >> v.lifted >> v.gauge >>
           v.shift >> v.fix >> v.speed)) {
         throw std::runtime_error("Invalid play options");
     }
 
     int offset;
-    if (!(in >> v.assist >> offset >> v.autoTiming >> v.autoBga >> v.bottom) || offset < 0 ||
+    if (!(in >> assist >> offset >> v.autoTiming >> v.autoBga >> v.bottom) || offset < 0 ||
         offset > 1000) {
         throw std::runtime_error("Invalid assist options");
     }
 
+    v.mode = bms::Mode(mode);
+    v.assist = play::Assist(assist);
     v.offset = offset - 500;
     {
         std::string encoded;
@@ -279,8 +282,8 @@ std::string Options::error() const {
         }
     }
 
-    if (view.assist < 0 || view.assist > 127 || view.offset < -500 || view.offset > 500 ||
-        view.mode < 0 || view.mode > 9 || view.gauge < 0 || view.bottom < 0 || view.bottom > 2 ||
+    if (!play::valid(view.assist) || view.offset < -500 || view.offset > 500 ||
+        !bms::valid(view.mode) || view.gauge < 0 || view.bottom < 0 || view.bottom > 2 ||
         view.gauge > 5 || view.shift < 0 || view.shift > 4 || view.fix < 0 || view.fix > 4 ||
         view.speed < 1 || view.speed > 2000 || view.duration < 1 || view.duration > 10000 ||
         view.cover < 0 || view.cover > 1000 || view.lift < 0 || view.lift > 1000) {
@@ -380,9 +383,9 @@ static std::string encode(const Options &o) {
     }
 
     auto &v = o.view;
-    for (int value :
-         {v.mode, v.duration, v.cover, v.lift, int(v.sudden), int(v.lifted), v.gauge, v.shift,
-          v.fix, v.speed, v.assist, v.offset + 500, int(v.autoTiming), int(v.autoBga), v.bottom}) {
+    for (int value : {std::to_underlying(v.mode), v.duration, v.cover, v.lift, int(v.sudden),
+                      int(v.lifted), v.gauge, v.shift, v.fix, v.speed, std::to_underlying(v.assist),
+                      v.offset + 500, int(v.autoTiming), int(v.autoBga), v.bottom}) {
         data += " " + std::to_string(value);
     }
     {

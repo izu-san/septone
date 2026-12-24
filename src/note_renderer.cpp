@@ -31,7 +31,7 @@ struct Lanes {
         for (int i = 0; i < 8; i++) {
             auto &lane = items.at("lane" + number(i + 1));
             auto line = 1080 - lane.y - lane.h * lift;
-            if (v.assist & 4) {
+            if (enabled(v.assist, Assist::JudgmentGuide)) {
                 for (int ms : {220, 150, 60, 20}) {
                     auto d = offset(display + (ms + (i == 7 ? 10 : 0)) * 10 * t.rules.rank);
                     double h = lane.h * (1 - lift) * std::min(d, 1 - cover);
@@ -45,7 +45,7 @@ struct Lanes {
             }
         }
 
-        if (v.assist & 32) {
+        if (enabled(v.assist, Assist::BpmGuide)) {
             for (auto it =
                      std::ranges::upper_bound(t.scroll, display, {}, &Timeline::Segment::time);
                  it != t.scroll.end() && offset(it->time) < 1 - cover; ++it) {
@@ -131,7 +131,8 @@ struct Lanes {
             return;
         }
 
-        if ((v.assist & 16) && s.last && s.last->note == size_t(&n - t.notes.data()) &&
+        if (enabled(v.assist, Assist::ShowProcessed) && s.last &&
+            s.last->note == size_t(&n - t.notes.data()) &&
             items.contains("processed" + number(i + 1))) {
             tile(i, clip, "processed", bottom);
             return;

@@ -867,13 +867,25 @@ Mapping layout(Mode mode, uint32_t laneSeed) {
         std::reverse(m.begin(), m.begin() + 7);
     }
 
-    if (mode == Mode::Random) {
+    if (mode == Mode::Rotate) {
+        LaneRandom random(laneSeed);
+        const int step = random.pick(2) ? 1 : 6;
+        const int from = random.pick(6) + (step == 1);
+        for (int i = 0; i < 7; ++i) {
+            m[(from + i * step) % 7] = i;
+        }
+
+        return m;
+    }
+
+    if (mode == Mode::Random || mode == Mode::RandomEx) {
+        const int count = mode == Mode::Random ? 7 : 8;
         LaneRandom rng(laneSeed);
         auto available = identity;
-        for (int dest = 0; dest < 7; ++dest) {
-            int index = rng.pick(7 - dest);
+        for (int dest = 0; dest < count; ++dest) {
+            int index = rng.pick(count - dest);
             m[available[index]] = dest;
-            std::move(available.begin() + index + 1, available.begin() + 7 - dest,
+            std::move(available.begin() + index + 1, available.begin() + count - dest,
                       available.begin() + index);
         }
     }

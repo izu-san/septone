@@ -17,7 +17,7 @@ struct Record {
     std::string id, chart;
     int64_t utc;
     uint32_t seed;
-    int mode;
+    bms::Mode mode;
     std::string mapping;
     bool loss;
     int ex;
@@ -55,7 +55,7 @@ std::string conditions(const bms::ChartRules &);
 std::string sha256(std::string_view);
 std::string identity(std::string_view bytes, const std::string &expected);
 std::filesystem::path database();
-Record finish(std::string chart, uint32_t seed, int mode, bms::Mapping mapping, bool loss,
+Record finish(std::string chart, uint32_t seed, bms::Mode mode, bms::Mapping mapping, bool loss,
               const scoring::Result &, const bms::ChartRules &, int gauge = 2, int shift = 0,
               bool assisted = false, size_t heads = 0, int bottom = 0);
 

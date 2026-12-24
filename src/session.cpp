@@ -25,9 +25,10 @@ bool Stage::displayEvent(SDL_Window *window, settings::Editor *editor, const SDL
 Attempt::Attempt(const Timeline &t, const audio::Song &song, bms::Mapping mapping,
                  settings::LaneView v, const replay::Data *data, audio::LatencyTrace *trace,
                  std::optional<scoring::CourseGauge> gauge)
-    : timeline(t), judge(t.notes, {t.rules.total, t.rules.rank, scoring::Gauge(v.gauge),
-                                   scoring::Shift(v.shift), scoring::Gauge(v.bottom),
-                                   bool(v.assist & 1), t.assistLevel(v.mode, v.assist), gauge}),
+    : timeline(t),
+      judge(t.notes, {t.rules.total, t.rules.rank, scoring::Gauge(v.gauge), scoring::Shift(v.shift),
+                      scoring::Gauge(v.bottom), enabled(v.assist, Assist::WidenJudgment),
+                      t.assistLevel(v.mode, v.assist), gauge}),
       playback(data), destination(mapping), engine(song, t.autoplay || data, trace) {
     view.skin.autoplay = t.autoplay;
     view.skin.playback = bool(data);

@@ -100,7 +100,7 @@ void Session::reload() {
         std::fprintf(stderr, "Warning: %s\n", warning.c_str());
     }
 
-    if (next.options.view.assist & 8) {
+    if (enabled(next.options.view.assist, Assist::Legacy)) {
         for (int i = 8; i < 16; ++i) {
             samples->keys[i].clear();
         }

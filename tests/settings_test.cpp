@@ -417,7 +417,7 @@ TEST_F(Profile, RestoredPlay) {
     EXPECT_FALSE(options.visible);
     EXPECT_EQ(options.volume, 90);
     EXPECT_EQ(options.lanes(), "H I J K L M N + O scratch");
-    play::Snapshot view{play::Screen::Game, 0, options};
+    play::Snapshot view{play::Screen::Game, bms::Mode::Normal, options};
     view.hidden = !options.visible;
     auto layout = bms::layout(bms::Mode::Normal, 0);
     play::Timeline timeline(bms::parse("#BPM 120\n#00019:01\n", 0, true));
@@ -478,7 +478,7 @@ TEST_F(Profile, SessionEvents) {
     audio::Song song;
     auto layout = bms::layout(bms::Mode::Normal, 0);
     play::Attempt a(timeline, song, layout);
-    a.view = {play::Screen::Decide, 0, Editor(file).active};
+    a.view = {play::Screen::Decide, bms::Mode::Normal, Editor(file).active};
     std::mt19937 rng(1);
     SDL_Event event{};
     event.type = SDL_EVENT_KEY_DOWN;
@@ -993,7 +993,7 @@ TEST_F(Profile, NineButtonRoute) {
     o.pad.buttons[Start] = 8;
     o.pad.buttons[Select] = 9;
     o.calibrations[o.pad.guid] = {1};
-    o.view.mode = 2;
+    o.view.mode = bms::Mode::Random;
     save(file, o);
     Editor e(file);
     ASSERT_EQ(e.active, o);
@@ -1460,18 +1460,18 @@ TEST_F(Profile, MapWithoutSystemButtons) {
 TEST_F(Profile, PersistPlayOptions) {
     Options o;
     auto &v = o.view;
-    v.mode = 9;
+    v.mode = bms::Mode::SRandomEx;
     v.fix = 4;
     v.gauge = 5;
     v.shift = 3;
     v.offset = -123;
-    v.assist = 127;
+    v.assist = play::Assist(127);
     v.autoTiming = true;
     save(file, o);
     EXPECT_EQ(Editor(file).active, o);
-    v.mode = 10;
+    v.mode = bms::Mode(10);
     EXPECT_FALSE(o.error().empty());
-    v.mode = 0;
+    v.mode = bms::Mode::Normal;
     v.gauge = 6;
     EXPECT_FALSE(o.error().empty());
 }

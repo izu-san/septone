@@ -9,7 +9,8 @@
 namespace course {
 struct Plan {
     std::vector<ConfirmedChart> songs;
-    int mode{}, gauge{};
+    bms::Mode mode{};
+    int gauge{};
     // First constraint per reference category: layout, speed, judge, gauge, LN.
     std::array<std::string, 5> rules;
     settings::LaneView apply(settings::LaneView) const;
@@ -58,14 +59,15 @@ struct Run {
 };
 
 using Result = std::expected<Plan, std::string>;
-Result check(const std::string &payload, int mode, int gauge, std::stop_token stop = {});
+Result check(const std::string &payload, bms::Mode mode, int gauge, std::stop_token stop = {});
 
 // The menu thread owns the running request and one replacement. Navigation
 // cancels between songs. The future joins before the menu is destroyed.
 class Entry {
     struct Request {
         std::string data;
-        int mode, gauge;
+        bms::Mode mode;
+        int gauge;
         bool operator==(const Request &) const = default;
     };
 

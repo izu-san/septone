@@ -30,13 +30,13 @@ TEST(Session, CourseRejectsReplayAndAutoplayBeforeDisplay) {
 TEST(Session, RetryClearsResultAndRerollConsumesBothSeeds) {
     std::mt19937 rng(42), expected(42);
     RetrySeeds seeds{123, 456, true};
-    Snapshot state{Screen::Result, 2};
+    Snapshot state{Screen::Result, bms::Mode::Random};
     state.options.visible = false;
     state.skin.saved = 7;
     state.unsaved = true;
     restart(state, seeds, Command::Retry, false, true, rng);
     EXPECT_EQ(state.screen, Screen::Game);
-    EXPECT_EQ(state.mode, 2);
+    EXPECT_EQ(state.mode, bms::Mode::Random);
     EXPECT_TRUE(state.hidden);
     EXPECT_EQ(state.skin.saved, 0u);
     EXPECT_FALSE(state.unsaved);
@@ -104,12 +104,12 @@ TEST_F(Lifecycle, ScoreCapacityPrecedesReload) {
     Session session(request(scores));
     session.next.screen = Screen::Game;
     for (int i = 0; i < 8; ++i) {
-        auto record =
-            history::finish(id, i, 0, session.mapping, false, {}, session.prepared->rules);
+        auto record = history::finish(id, i, bms::Mode::Normal, session.mapping, false, {},
+                                      session.prepared->rules);
         scores.submit(session.next, record, 0);
     }
     ASSERT_FALSE(scores.available());
-    session.next.mode = -1;
+    session.next.mode = bms::Mode(-1);
     EXPECT_EQ(session.advance(), Destination::HistoryFull);
     EXPECT_TRUE(session.seeds.reload);
 }
@@ -221,7 +221,7 @@ TEST_F(Lifecycle, AssistedRetryDisablesMatchForLaterGenerations) {
     Session session(input);
     ASSERT_TRUE(session.match);
     session.next.screen = Screen::Game;
-    session.next.options.view.assist = 1;
+    session.next.options.view.assist = play::Assist::WidenJudgment;
     session.reload();
     {
         Generation game(session);
@@ -229,7 +229,7 @@ TEST_F(Lifecycle, AssistedRetryDisablesMatchForLaterGenerations) {
         game.begin();
     }
 
-    session.next.options.view.assist = 0;
+    session.next.options.view.assist = play::Assist::None;
     session.seeds.reload = true;
     session.reload();
     Generation retry(session);
