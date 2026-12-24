@@ -1,4 +1,5 @@
 #include "chart.hpp"
+#include "failure.hpp"
 #include <algorithm>
 #include <cmath>
 #include <nlohmann/json.hpp>
@@ -349,7 +350,8 @@ Chart parseBmson(std::string_view text, Hold fallback) {
 
         const auto &info = root.at("info");
         if (info.value("mode_hint", std::string("beat-7k")) != "beat-7k") {
-            invalid("unsupported mode_hint (expected beat-7k)");
+            throw failure::Error(failure::Kind::UnsupportedMode,
+                                 "bmson: unsupported mode_hint (expected beat-7k)");
         }
         Chart chart;
         auto &p = chart.pulses.emplace();

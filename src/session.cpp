@@ -1,4 +1,5 @@
 #include "course.hpp"
+#include "failure.hpp"
 #include "device.hpp"
 #include "frame.hpp"
 #include "latency.hpp"
@@ -845,7 +846,7 @@ Destination run(ScoreSaves &scores, SDL_Window *selection, const fs::path &path,
     std::mt19937 rng(lanes);
     auto chart = source.decode(seed, true, run ? run->plan.fallback() : bms::Hold::LN);
     if (saved && chart.choices != saved->choices) {
-        throw std::runtime_error("Invalid replay branch");
+        throw failure::Error(failure::Kind::Replay, "Invalid replay branch");
     }
 
     std::optional<Timeline> prepared(std::in_place, chart);
@@ -860,7 +861,7 @@ Destination run(ScoreSaves &scores, SDL_Window *selection, const fs::path &path,
     auto xid = SDL_GetNumberProperty(SDL_GetWindowProperties(selection),
                                      SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0);
     if (!xid) {
-        throw std::runtime_error("Play requires X11");
+        throw failure::Error(failure::Kind::X11, "Play requires X11");
     }
 
     SDL_SyncWindow(selection);
@@ -1066,7 +1067,7 @@ Destination run(ScoreSaves &scores, SDL_Window *selection, const fs::path &path,
         int64_t end = -1;
         for (;;) {
             if (stage.failed) {
-                throw std::runtime_error("Cannot render play stage");
+                throw failure::Error(failure::Kind::Rendering, "Cannot render play stage");
             }
 
             SDL_Event e;
@@ -1249,7 +1250,8 @@ Destination run(ScoreSaves &scores, SDL_Window *selection, const fs::path &path,
                 }
 
                 if (device->failed || SDL_GetTicks() - last > 5000) {
-                    throw std::runtime_error("PipeWire playback unavailable");
+                    throw failure::Error(failure::Kind::AudioOutput,
+                                         "PipeWire playback unavailable");
                 }
 
                 if (engine.active()) {
@@ -1291,7 +1293,7 @@ Destination run(ScoreSaves &scores, SDL_Window *selection, const fs::path &path,
 
             if (playback && s.options.view.gauge == saved->view.gauge &&
                 s.skin.counts != saved->counts) {
-                throw std::runtime_error("Divergent replay counts");
+                throw failure::Error(failure::Kind::Replay, "Divergent replay counts");
             }
 
             if (run) {

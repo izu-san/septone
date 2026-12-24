@@ -1,4 +1,5 @@
 #pragma once
+#include "failure.hpp"
 #include <chrono>
 #include <map>
 #include <memory>
@@ -74,7 +75,7 @@ inline Sinks discover(std::string *preferred = nullptr) {
     spa_hook listener{}, globals{};
     auto check = [](auto p) {
         if (!p) {
-            throw std::runtime_error("PipeWire unavailable");
+            throw failure::Error(failure::Kind::AudioOutput, "PipeWire unavailable");
         }
 
         return p;
@@ -100,7 +101,7 @@ inline Sinks discover(std::string *preferred = nullptr) {
         }
         pw_loop_leave(loop.get());
         if (!scan.done || scan.error) {
-            throw std::runtime_error("PipeWire discovery failed");
+            throw failure::Error(failure::Kind::AudioOutput, "PipeWire discovery failed");
         }
     };
     sync();

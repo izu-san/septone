@@ -1,5 +1,8 @@
+#include "audio.hpp"
 #include "chart.hpp"
 #include "course.hpp"
+#include "failure.hpp"
+#include "replay.hpp"
 #include <format>
 #include <fstream>
 #include <gtest/gtest.h>
@@ -23,6 +26,19 @@ struct CourseTest : testing::Test {
         if (!root.empty()) {
             fs::remove_all(root);
         }
+    }
+
+    void readAttempt(const fs::path &db, nlohmann::json &data) {
+        sqlite3 *raw = nullptr;
+        ASSERT_EQ(sqlite3_open_v2(db.c_str(), &raw, SQLITE_OPEN_READONLY, nullptr), SQLITE_OK);
+        std::unique_ptr<sqlite3, decltype(&sqlite3_close)> handle(raw, sqlite3_close);
+        sqlite3_stmt *stmt = nullptr;
+        ASSERT_EQ(sqlite3_prepare_v2(raw, "SELECT payload FROM attempts", -1, &stmt, nullptr),
+                  SQLITE_OK);
+        std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> query(stmt, sqlite3_finalize);
+        ASSERT_EQ(sqlite3_step(stmt), SQLITE_ROW);
+        data = nlohmann::json::parse(reinterpret_cast<const char *>(sqlite3_column_text(stmt, 0)));
+        EXPECT_EQ(sqlite3_step(stmt), SQLITE_DONE);
     }
 
     std::string slot(std::string name, std::string bytes = "#BPM 120\n#00118:01\n") {
@@ -222,22 +238,14 @@ TEST_F(CourseTest, RestartAndIsolation) {
     EXPECT_EQ(history::totals(regular).plays, 0);
     EXPECT_FALSE(history::read(regular, rec.chart, true).previous);
     EXPECT_FALSE(fs::exists(regular));
-    sqlite3 *raw = nullptr;
-    ASSERT_EQ(sqlite3_open_v2(db.c_str(), &raw, SQLITE_OPEN_READONLY, nullptr), SQLITE_OK);
-    std::unique_ptr<sqlite3, decltype(&sqlite3_close)> handle(raw, sqlite3_close);
-    sqlite3_stmt *stmt = nullptr;
-    ASSERT_EQ(sqlite3_prepare_v2(raw, "SELECT payload FROM attempts", -1, &stmt, nullptr),
-              SQLITE_OK);
-    std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> query(stmt, sqlite3_finalize);
-    ASSERT_EQ(sqlite3_step(stmt), SQLITE_ROW);
-    auto data = nlohmann::json::parse(reinterpret_cast<const char *>(sqlite3_column_text(stmt, 0)));
+    nlohmann::json data;
+    ASSERT_NO_FATAL_FAILURE(readAttempt(db, data));
     EXPECT_FALSE(data.contains("schema"));
     EXPECT_EQ(data.at("version"), "v1");
     EXPECT_EQ(data.at("outcome"), "passed");
     EXPECT_EQ(data.at("rules")[0], "grade_mirror");
     EXPECT_EQ(data.at("slots").size(), 2u);
     EXPECT_EQ(data.at("results")[1]["start"], 90.125);
-    EXPECT_EQ(sqlite3_step(stmt), SQLITE_DONE);
 }
 
 TEST_F(CourseTest, UndefinedHoldOnly) {
@@ -274,7 +282,7 @@ TEST_F(CourseTest, ClosingErrorPreservesSettledStage) {
     run.record(record, 90, true);
     EXPECT_EQ(run.confirmation(1), -1);
     auto error = run;
-    error.interrupt("Cannot render play stage");
+    error.interrupt(failure::Error(failure::Kind::Rendering, "backend diagnostic"));
     EXPECT_EQ(error.outcome, "error");
     EXPECT_EQ(error.stages.size(), 1u);
     EXPECT_EQ(error.reason, "Rendering failed");
@@ -287,9 +295,81 @@ TEST_F(CourseTest, ClosingErrorPreservesSettledStage) {
     EXPECT_EQ(run.activeStage, 2u);
     auto failed = run;
     failed.record(record, 0, true);
-    failed.interrupt("Cannot render play stage");
+    failed.interrupt(failure::Error(failure::Kind::Rendering, "backend diagnostic"));
     EXPECT_EQ(failed.outcome, "failed");
     run.record(record, 80, true);
-    run.interrupt("Cannot render play stage");
+    run.interrupt(failure::Error(failure::Kind::Rendering, "backend diagnostic"));
     EXPECT_EQ(run.outcome, "passed");
+}
+
+TEST_F(CourseTest, SoundNamesCannotSelectFailureReasons) {
+    for (auto name : {"changed.wav", "render.wav", "replay.wav", "PipeWire.wav"}) {
+        SCOPED_TRACE(name);
+        std::ofstream(root / name) << "undecodable";
+        auto song = slot("song.bms", std::format("#BPM 120\n#WAV01 {}\n#00118:01\n", name));
+        auto plan = course::check(payload(song), 0, 0);
+        ASSERT_TRUE(plan);
+        course::Run run(*plan, "version");
+        try {
+            audio::prepare(bms::source(root / "song.bms").decode(0, true), root);
+            FAIL() << "Expected a decode failure";
+        } catch (const std::runtime_error &ex) {
+            ASSERT_TRUE(std::string_view(ex.what()).contains(name));
+            run.interrupt(ex);
+            EXPECT_STREQ(failure::guidance(ex),
+                         "Check chart, skin and audio. See log for details.");
+        }
+
+        const auto db = root / (std::string(name) + ".sqlite3");
+        ASSERT_TRUE(run.save(db));
+        nlohmann::json data;
+        ASSERT_NO_FATAL_FAILURE(readAttempt(db, data));
+        EXPECT_EQ(data.at("outcome"), "error");
+        EXPECT_EQ(data.at("error").at("reason"), "Chart or stage preparation failed");
+        EXPECT_FALSE(data.dump().contains(name));
+        EXPECT_FALSE(data.dump().contains("unsupported audio"));
+    }
+}
+
+TEST_F(CourseTest, TypedCausesIgnoreDiagnosticText) {
+    using failure::Kind;
+    auto plan = course::check(payload(slot("song.bms")), 0, 0);
+    ASSERT_TRUE(plan);
+    constexpr auto generic = "Check chart, skin and audio. See log for details.";
+    constexpr auto preparation = "Chart or stage preparation failed";
+    auto check = [&](const std::exception &error, const char *reason, const char *guidance) {
+        course::Run run(*plan, "version");
+        run.interrupt(error);
+        EXPECT_EQ(run.reason, reason);
+        EXPECT_STREQ(failure::guidance(error), guidance);
+    };
+
+    check(std::runtime_error("Cannot render play stage"), preparation, generic);
+    check(failure::Error(Kind::Rendering, "changed"), "Rendering failed",
+          "Check the play skin and its image files.");
+    check(failure::Error(Kind::AudioOutput, "replay"), "Audio unavailable",
+          "Audio unavailable. F2   Audio   Reconnect.");
+    check(failure::Error(Kind::X11, "PipeWire"), preparation,
+          "Start with X11 or XWayland enabled.");
+    check(failure::Error(Kind::UnsupportedMode, "changed"), preparation, generic);
+    try {
+        history::identity("changed", plan->songs.front().digest);
+        FAIL();
+    } catch (const failure::Error &error) {
+        check(error, "Chart changed", generic);
+    }
+
+    try {
+        bms::source(root / "replay.bms");
+        FAIL();
+    } catch (const failure::Error &error) {
+        check(error, "Chart missing", generic);
+    }
+
+    try {
+        replay::load(root, plan->songs.front().digest, 0);
+        FAIL();
+    } catch (const failure::Error &error) {
+        check(error, preparation, "Replay unavailable, incompatible or out of sync.");
+    }
 }

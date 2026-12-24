@@ -1,4 +1,5 @@
 #include "course.hpp"
+#include "failure.hpp"
 #include "play.hpp"
 #include <charconv>
 #include <ctime>
@@ -159,21 +160,19 @@ Result check(const std::string &payload, int mode, int gauge, std::stop_token st
 
         try {
             auto source = bms::source(path);
-            try {
-                history::identity(source.bytes, digest);
-            } catch (const std::runtime_error &) {
-                return std::unexpected(prefix + "changed. Rescan tables.");
-            }
-
+            history::identity(source.bytes, digest);
             play::Timeline timeline(source.decode(0, true, plan.fallback()));
         } catch (const std::exception &e) {
-            std::string_view reason = e.what();
-            if (reason.contains("seven-key") || reason.contains("mode_hint") ||
-                reason.contains("second player") || reason.contains("chart extension")) {
+            switch (failure::classify(e)) {
+            case failure::Kind::Changed:
+                return std::unexpected(prefix + "changed. Rescan tables.");
+            case failure::Kind::Missing:
+                return std::unexpected(prefix + "missing. Rescan tables.");
+            case failure::Kind::UnsupportedMode:
                 return std::unexpected(prefix + "requires seven-key SP.");
+            default:
+                return std::unexpected(prefix + "unreadable or unsupported chart.");
             }
-
-            return std::unexpected(prefix + "unreadable or unsupported chart.");
         }
 
         plan.songs.push_back({path, digest});
@@ -300,19 +299,29 @@ void Run::record(const history::Record &r, float life, bool complete) {
     }
 }
 
-void Run::interrupt(std::string_view message) {
+void Run::interrupt(const std::exception &error) {
     if (outcome != "running") {
         return;
     }
 
     outcome = "error";
     // Keep paths and backend diagnostics out of the persisted record.
-    reason = message.contains("PipeWire")  ? "Audio unavailable"
-             : message.contains("render")  ? "Rendering failed"
-             : message.contains("changed") ? "Chart changed"
-             : message.contains("Missing course") || message.contains("open chart")
-                 ? "Chart missing"
-                 : "Chart or stage preparation failed";
+    switch (failure::classify(error)) {
+    case failure::Kind::AudioOutput:
+        reason = "Audio unavailable";
+        break;
+    case failure::Kind::Rendering:
+        reason = "Rendering failed";
+        break;
+    case failure::Kind::Changed:
+        reason = "Chart changed";
+        break;
+    case failure::Kind::Missing:
+        reason = "Chart missing";
+        break;
+    default:
+        reason = "Chart or stage preparation failed";
+    }
 }
 
 bool Run::save(const std::filesystem::path &path) {

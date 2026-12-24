@@ -1,4 +1,5 @@
 #include "chart.hpp"
+#include "failure.hpp"
 #include "lane_random.hpp"
 #include <algorithm>
 #include <charconv>
@@ -28,8 +29,8 @@ uint32_t draw(std::mt19937 &rng, uint32_t bound) {
     }
 }
 
-[[noreturn]] void fail(size_t line, View reason) {
-    throw std::runtime_error("line " + std::to_string(line) + ": " + std::string(reason));
+[[noreturn]] void fail(size_t line, View reason, failure::Kind kind = failure::Kind::Preparation) {
+    throw failure::Error(kind, "line " + std::to_string(line) + ": " + std::string(reason));
 }
 
 View trim(View s) {
@@ -530,11 +531,11 @@ void channel(View s, size_t line, int base, std::vector<Object> &objects) {
     if (View("246E").contains(upper(s[3])) && s[4] >= '1' && s[4] <= '9') {
         auto data = trim(s.substr(6));
         if (data.size() % 2) {
-            fail(line, "invalid second player channel length");
+            fail(line, "invalid second player channel length", failure::Kind::UnsupportedMode);
         }
 
         if (data.find_first_not_of('0') != View::npos) {
-            fail(line, "unsupported second player");
+            fail(line, "unsupported second player", failure::Kind::UnsupportedMode);
         }
 
         return;
@@ -614,7 +615,7 @@ std::vector<Note> pairNotes(std::vector<Object> &objects, int marker) {
     }
 
     if (!last[5] && !last[6]) {
-        throw std::runtime_error("no visible seven-key evidence");
+        throw failure::Error(failure::Kind::UnsupportedMode, "no visible seven-key evidence");
     }
 
     return notes;
@@ -824,12 +825,12 @@ Source source(const std::filesystem::path &path) {
     auto ext = path.extension().string();
     std::ranges::transform(ext, ext.begin(), upper);
     if (ext != ".BMS" && ext != ".BME" && ext != ".BML" && ext != ".BMSON") {
-        throw std::runtime_error("unsupported chart extension");
+        throw failure::Error(failure::Kind::UnsupportedMode, "unsupported chart extension");
     }
 
     std::ifstream input(path, std::ios::binary);
     if (!input) {
-        throw std::runtime_error("cannot open chart");
+        throw failure::Error(failure::Kind::Missing, "cannot open chart");
     }
 
     std::string data;

@@ -1,4 +1,5 @@
 #include "history.hpp"
+#include "failure.hpp"
 #include "storage.hpp"
 #include <algorithm>
 #include <charconv>
@@ -459,7 +460,7 @@ std::string sha256(std::string_view data) {
 std::string identity(std::string_view bytes, const std::string &expected) {
     auto sha = digest(bytes, "sha256");
     if ((expected.size() == 32 ? digest(bytes, "md5") : sha) != expected) {
-        throw std::runtime_error("Chart changed. Rescan tables.");
+        throw failure::Error(failure::Kind::Changed, "Chart changed. Rescan tables.");
     }
 
     return sha;

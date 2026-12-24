@@ -1,4 +1,5 @@
 #include "window.hpp"
+#include "failure.hpp"
 #include "score_saves.hpp"
 #include "course.hpp"
 #include "device.hpp"
@@ -757,7 +758,8 @@ int run_window(play::ScoreSaves &scores, Selection *skin, const char *root,
                                         run.beginStage();
                                         if (!std::filesystem::is_regular_file(
                                                 std::filesystem::symlink_status(song.path))) {
-                                            throw std::runtime_error("Missing course stage");
+                                            throw failure::Error(failure::Kind::Missing,
+                                                                 "Missing course stage");
                                         }
 
                                         auto source = bms::source(song.path);
@@ -775,7 +777,7 @@ int run_window(play::ScoreSaves &scores, Selection *skin, const char *root,
                                         }
                                     }
                                 } catch (const std::exception &ex) {
-                                    run.interrupt(ex.what());
+                                    run.interrupt(ex);
                                     problem = "Course interrupted. Check chart, skin and audio.";
                                 }
 
@@ -833,18 +835,7 @@ int run_window(play::ScoreSaves &scores, Selection *skin, const char *root,
                         problem = ex.what();
                     } catch (const std::exception &ex) {
                         if (problem.empty()) {
-                            std::string_view reason = ex.what();
-                            if (reason.contains("replay")) {
-                                problem = "Replay unavailable, incompatible or out of sync.";
-                            } else if (reason == "Play requires X11") {
-                                problem = "Start with X11 or XWayland enabled.";
-                            } else if (reason.contains("PipeWire")) {
-                                problem = "Audio unavailable. F2   Audio   Reconnect.";
-                            } else if (reason == "Cannot render play stage") {
-                                problem = "Check the play skin and its image files.";
-                            } else {
-                                problem = "Check chart, skin and audio. See log for details.";
-                            }
+                            problem = failure::guidance(ex);
                         }
 
                         std::fprintf(stderr, "Play: %s\n", ex.what());

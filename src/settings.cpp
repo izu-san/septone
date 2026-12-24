@@ -427,7 +427,8 @@ Editor::Editor(fs::path path) : file(std::move(path)) {
         if (original) {
             active = parse(*original);
         }
-    } catch (const std::exception &) {
+    } catch (const std::exception &e) {
+        std::fprintf(stderr, "Settings: %s\n", e.what());
         warning = "Defaults in use. Move settings.conf aside and restart to save.";
     }
 }

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <cstdio>
 #include <format>
 #include <fstream>
 #include <set>
@@ -136,7 +137,8 @@ Menu::Menu(fs::path db, fs::path t)
             static_cast<void>(Generation({}, {}, c.fallback, c.bots));
             draft = active = c;
         }
-    } catch (const std::exception &) {
+    } catch (const std::exception &e) {
+        std::fprintf(stderr, "Rival profile: %s\n", e.what());
         invalidFile = true;
     }
     start(false);
@@ -156,7 +158,8 @@ void Menu::start(bool save) {
                                 g.levels = scan(t, gate);
                                 return std::move(g);
                             });
-    } catch (const std::exception &) {
+    } catch (const std::exception &e) {
+        std::fprintf(stderr, "Rival refresh: %s\n", e.what());
         warning = "Refresh failed. F9 retry.";
     }
 }
@@ -196,7 +199,8 @@ void Menu::poll() {
         generation = std::move(ready);
         active = std::move(building);
         warning = invalidFile ? "Invalid rivals.conf. Fix it and restart. Using defaults." : "";
-    } catch (const std::exception &) {
+    } catch (const std::exception &e) {
+        std::fprintf(stderr, "Rival refresh: %s\n", e.what());
         warning = "Refresh failed. F9 retry.";
     }
 }
