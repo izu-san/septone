@@ -10,7 +10,7 @@ Existing beatoraja skins must work without manual edits or conversion.
 
 The compatibility target covers 1P seven-key play, including judgments, gauges and long notes (LN). Score history starts fresh.
 
-Required features include difficulty tables, randomization, gauges, judgments, background animations (BGA), score history and grade courses. Personal bot rivals follow seven-key compatibility, daily play testing and grade courses. The [client design](docs/client-design.md) describes the scope and deferred features.
+Required features include difficulty tables, randomization, gauges, judgments, background animations (BGA), score history and grade courses. Personal bot rivals follow seven-key compatibility and grade courses. Complete hardware qualification before the first daily practice release. The [client design](docs/client-design.md) describes the scope and deferred features.
 
 ## Development environment
 
@@ -64,6 +64,8 @@ Third-party libraries, skins, charts, music, and videos remain subject to their 
 
 Use beatoraja as the reference for player controls, scene transitions, skins and rules. Preserve device configuration and saved records. Native optimizations should improve measured performance while keeping player-visible behavior consistent. Start original features after the seven-key client and grade courses pass their checks.
 
+Milestone numbers identify workstreams. Implement M7 and M8 after M5, then complete the M6 hardware checks.
+
 | Milestone | Completion check |
 |---|---|
 | [M1 · Song selection](https://github.com/izu-san/septone/milestone/1) | Select a local chart from a difficulty table through an unmodified skin. |
@@ -97,6 +99,8 @@ python3 tools/tables.py --legacy-http ~/.local/share/septone/tables/sp
 Add `--songs /path/to/music` to the preparation command to match extracted charts. The folder is remembered for later runs. Until the first scan every row is marked missing. A failed refresh reports a nonzero exit and keeps the last valid rows for that source. Reopen the browser to see a new snapshot. Up and Down wrap, Enter opens a table or level and Backspace returns to the parent. Enter on a local song marks it selected. Closing the window saves the current position. Reopening restores the cursor without confirming again.
 
 ### Register a library
+
+Refresh online once to import [grade courses](docs/specs/course-entry.md) from table headers. Open a table, choose **Courses**, then confirm a course to check all songs and view the effective layout and gauge. This checks entry only. Course playback and results follow in [#12](https://github.com/izu-san/septone/issues/12).
 
 Use a private, writable output directory. It holds absolute paths, table URLs, caches and the snapshot. To scan against the cached tables without network access, run
 

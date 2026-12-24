@@ -100,6 +100,33 @@ def normalize(rows, order, stream=False):
     return [row for group in levels.values() for row in group]
 
 
+def courses(groups):
+    """Flatten header groups in publisher order without losing repeated slots."""
+    if not isinstance(groups, list):
+        raise ValueError("invalid course list")
+    result = []
+    for group in groups:
+        for entry in group if isinstance(group, list) else [group]:
+            if not isinstance(entry, dict) or not isinstance(entry.get("name"), str):
+                raise ValueError("invalid course")
+            key = "md5" if entry.get("sha256") in (None, [], "") else "sha256"
+            songs = entry.get(key)
+            rules = entry.get("constraint", [])
+            if isinstance(rules, list):
+                rules = [r for r in rules if r != ""]  # Empty publisher padding.
+            if (not isinstance(songs, list) or not 1 <= len(songs) <= 64
+                    or not isinstance(rules, list) or len(rules) > 32
+                    or not all(isinstance(r, str) and re.fullmatch(
+                        r"[a-zA-Z0-9_-]{1,64}", r) for r in rules)):
+                raise ValueError("invalid course slots or constraints")
+            pattern = r"[a-fA-F0-9]{64}" if key == "sha256" else r"[a-fA-F0-9]{32}"
+            if not all(isinstance(h, str) and re.fullmatch(pattern, h) for h in songs):
+                raise ValueError("invalid course digest")
+            result.append({"name": label(entry["name"], 502), "constraint": rules,
+                           key: [h.lower() for h in songs]})
+    return result
+
+
 def refresh(url, legacy):
     publisher = Publisher(url, legacy)
     header = fetch(url, publisher)
@@ -107,7 +134,9 @@ def refresh(url, legacy):
         raise ValueError("invalid header")
     target = urljoin(url, header["data_url"])
     rows = fetch(re.sub("^http:", "https:", target), publisher)
-    return normalize(rows, header.get("level_order", []), url == SOURCES.get("16th Stream"))
+    return {"rows": normalize(rows, header.get("level_order", []),
+                              url == SOURCES.get("16th Stream")),
+            "course": courses(header.get("course", []))}
 
 
 def stamp(info):
@@ -221,7 +250,13 @@ def load_table(url, cache, legacy, offline):
             data = f.read(LIMIT + 1)
         if len(data) > LIMIT:
             raise ValueError("oversized cache")
-        rows = normalize(json.loads(data), [])
+        cached = json.loads(data)
+        if isinstance(cached, dict):
+            rows = {"rows": normalize(cached["rows"], []),
+                    "course": courses(cached["course"])}
+        else:
+            print(f"{cache.name}: refresh to import courses", file=sys.stderr)
+            rows = normalize(cached, [])
     except (OSError, ValueError, KeyError, RecursionError) as error:
         print(f"{cache.name}: no valid cache ({error})", file=sys.stderr)
         return [], False
@@ -240,19 +275,40 @@ def prepare(output, sources, folder, legacy=False, offline=False, settings=None)
     output.mkdir(parents=True, exist_ok=True)
     complete = True
     lines = []
+    size = 0
+
+    def append(line):
+        nonlocal size
+        size += len(line.encode())
+        if size > LIMIT or len(lines) >= 50000:
+            raise ValueError("snapshot too large")
+        lines.append(line)
+
     for name, url in sources.items():
         prefix = "custom." if name not in SOURCES and settings is not None else ""
         cache = output / (prefix + name + ".json")
         rows, success = load_table(url, cache, legacy, offline)
         complete &= success
+        grades = []
+        if isinstance(rows, dict):
+            grades, rows = rows["course"], rows["rows"]
         matched = 0
         for row in rows:
             digest = row.get("sha256") or row["md5"]
             path = hashes.get(digest, "-")
             matched += path != "-"
-            lines.append(f"{name}\t{row['level']}\t{row['title']}\t{digest}\t{path}\n")
-            if len(lines) > 50000:
-                raise ValueError("too many rows")
+            append(f"{name}\t{row['level']}\t{row['title']}\t{digest}\t{path}\n")
+        level = "Courses"
+        levels = {row["level"] for row in rows}
+        while level in levels:
+            level += "+"
+        for grade in grades:
+            identity = hashlib.sha256(json.dumps(grade, sort_keys=True).encode()).hexdigest()
+            songs = grade.get("sha256") or grade["md5"]
+            payload = json.dumps({"version": 1, "constraint": grade["constraint"],
+                                  "songs": [[h, hashes.get(h, "-")] for h in songs]},
+                                 separators=(",", ":"))
+            append(f"{name}\t{level}\t{grade['name']}\t{identity}\tcourse:{payload}\n")
         print(f"{name}: {matched}/{len(rows)}")
     data = "".join(lines).encode()
     if len(data) > LIMIT:

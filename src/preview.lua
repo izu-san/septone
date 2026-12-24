@@ -99,7 +99,15 @@ if snapshot ~= "" then
             tracks.counts = tracks.counts or {}
             local n = (tracks.counts[digest] or 0) + 1
             tracks.counts[digest] = n
-            tracks.charts[#tracks + 1] = {digest=digest, occurrence=n, path=decodePath(path)}
+            local row = {digest=digest, occurrence=n}
+            if path:sub(1,7) == "course:" then
+                assert(#path > 7 and #path <= 600007, "invalid course row")
+                row.course = path:sub(8)
+                row.missing = row.course:find('"-"', 1, true) ~= nil
+            else
+                row.path = decodePath(path)
+            end
+            tracks.charts[#tracks + 1] = row
         end
         tracks[#tracks + 1] = title
         if not modern then
@@ -282,7 +290,8 @@ local function settings(f)
         local base=slot==0 and 196 or 1193+3*slot
         local exists=f.slots & (1<<slot) ~= 0
         local saved=f.saved & (1<<slot) ~= 0
-        local selectable=result or (not playing and not deciding and not folder(current))
+        local selectable=result or (not playing and not deciding and not folder(current) and
+            not (modern and songs.charts[current].course))
         flags[base]=selectable and not exists
         flags[base+1],flags[base+2]=selectable and exists and not saved,result and saved
         flags[1205+slot]=f.selectedSlot==slot
@@ -1312,7 +1321,7 @@ local function rowLabel(index)
         end
     end
 end
-local labels = {rowLabel(3),rowLabel(5),rowLabel(7),[5]=rowLabel(9),[6]=rowLabel(10)}
+local labels = {rowLabel(3),rowLabel(5),rowLabel(7),rowLabel(8),[5]=rowLabel(9),[6]=rowLabel(10)}
 
 local rows = {}
 for i, row in ipairs(list.listoff) do
@@ -1320,7 +1329,7 @@ for i, row in ipairs(list.listoff) do
     local ok, pair = pcall(function()
         local set = sets[d.id] or {}
         local pair={}
-        for _,kind in ipairs{1,2,3,5,6} do
+        for _,kind in ipairs{1,2,3,4,5,6} do
             local fallback=(kind==3 and set[2]) or set[1]
             pair[kind]=layout(d,set[kind] or fallback or d.id or "row")
         end
@@ -1381,6 +1390,8 @@ local function paintRows(display,f)
         local indexed=songs.ordinals and f.catalog[songs.ordinals[n]]
         local kind=1
         if folder(n) then kind=container(f,n) and 6 or snapshot=="" and 2 or 3
+        elseif modern and songs.charts[n].course then
+            kind=songs.charts[n].missing and 5 or 4
         elseif indexed and indexed.missing then kind=5
         elseif modern and (not songs.charts[n].path or (n==current and f.missing)) then kind=5 end
         local neighbor=modern and kind==1 and n~=current and songs.charts[n]
@@ -1478,7 +1489,9 @@ return function(f,step,action,x,y,direction)
         descend()
     elseif modern and action == "open" then
         local chart = songs.charts[current]
-        if chart.path and regular(chart.path) then
+        if chart.course then
+            selected = chart
+        elseif chart.path and regular(chart.path) then
             selected = chart
         elseif chart.path then
             prefix = "[Missing] "
@@ -1490,7 +1503,7 @@ return function(f,step,action,x,y,direction)
     local row = modern and not folder(current) and songs.charts[current] or nil
     local path = row and row.path
     local available=path and regular(path) and path
-    f.missing=row and not available
+    f.missing=row and not available and (not row.course or row.missing)
     local changed=previous~=songs or index~=current
     if changed or (row and not available) then
         if changed then timers[11]=now end
@@ -1504,7 +1517,7 @@ return function(f,step,action,x,y,direction)
         refs[300]=stats and stats.count or 0
     end
     tick()
-    if row and not row.path then prefix="[Missing] " end
+    if row and not row.path and f.missing then prefix="[Missing] " end
     local display = songs[current]
     -- Legacy definitions omit the list destination. Insert their rows
     -- beneath the active panel without reordering any declared layers.
@@ -1562,5 +1575,5 @@ return function(f,step,action,x,y,direction)
     if implicit then paintRows(display,f) end
     return skin.w, skin.h, prefix .. display, position(),
            selected and selected.path, selected and selected.digest,
-           available, row and row.digest,nil,nil,nil,nil,nil,nil,nil,folder(current),pending,f.requests,songs.ordinals and songs.ordinals[current],#parents
+           available, row and row.digest,nil,nil,nil,nil,nil,nil,nil,folder(current),pending,f.requests,songs.ordinals and songs.ordinals[current],#parents,selected and selected.course
 end
