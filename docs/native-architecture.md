@@ -8,7 +8,7 @@ Septone builds as C++23 with the [Linux Clang and Ninja preset](../CMakePresets.
 
 The [selection script](../src/preview.lua) supplies skin state and evaluates destinations. The client supports a subset of beatoraja's Lua and JSON skin APIs. Text uses Fontconfig, FreeType and HarfBuzz. See [skin evaluation](specs/skin-evaluation.md) for supported operations and known differences.
 
-Skin execution must leave original files unchanged, exclude arbitrary Java calls and identify unsupported calls by file and function. See the [selection sandbox](specs/selection-preview.md).
+As a performance goal, prepare static layouts at load time and evaluate only dynamic functions per frame. Verify interaction and rendering beyond successful Lua loading. Skin execution must leave original files unchanged, exclude arbitrary Java calls and identify unsupported calls by file and function. See the [selection sandbox](specs/selection-preview.md).
 
 ## Play
 
@@ -21,7 +21,7 @@ Design constraints from the original proposal still apply. Keep live input unshi
 
 ## Evidence and limits
 
-The [seven-key verification report](specs/m5-verification.md) records original skin comparisons and isolated playback with simulated input, software rendering and a private PipeWire null sink. The [GPU test](../CMakeLists.txt) uses surfaceless EGL with software rendering. These checks leave physical display timing, audible device output and compatibility with other skins open.
+The [seven-key verification report](specs/m5-verification.md) records original skin comparisons and isolated playback with simulated input, software rendering and a private PipeWire null sink. The [GPU test](../CMakeLists.txt) uses surfaceless EGL with software rendering. Follow the [testing policy](development/testing.md) for sanitizer coverage. Explicitly stall rendering and check that input and audio continue. That stress check, physical input, physical display timing, audible device output and compatibility with other skins remain outside this evidence.
 
 ## Historical language decision (2026-12-21)
 
