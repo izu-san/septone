@@ -171,13 +171,18 @@ protected:
         ASSERT_TRUE(out);
     }
 
-    std::filesystem::path font(std::string second = "x=1 y=0 width=1 height=1 page=0") const {
-        auto file = root / "test.fnt";
-        std::ofstream(file) << R"(info size=1
+    std::string descriptor(std::string second = "x=1 y=0 width=1 height=1 page=0") const {
+        return std::string(R"(info size=1
 common base=1 pages=1
 page id=0 file="page.tga"
 char id=65 x=0 y=0 width=1 height=1 page=0 xoffset=0 yoffset=0 xadvance=1
-char id=66 )" << second << " xoffset=1 yoffset=0 xadvance=1\n";
+char id=66 )") +
+               second + " xoffset=1 yoffset=0 xadvance=1\n";
+    }
+
+    std::filesystem::path font(const std::string &contents) const {
+        const auto file = root / "test.fnt";
+        std::ofstream(file) << contents;
         return file;
     }
 };
@@ -231,6 +236,29 @@ TEST_F(BitmapAssets, RejectsIncompleteOversizedAndUnsupportedTga) {
     }
 }
 
+TEST_F(BitmapAssets, RejectsMalformedFontMetadata) {
+    const auto valid = descriptor();
+    std::array<uint32_t, 32 * 18> pixels{};
+    skin::Target target{pixels.data(), 32, 18, 32, 1. / 60, 1. / 60, true};
+    auto reject = [&](const std::string &record) {
+        SCOPED_TRACE(record.substr(0, 40));
+        skin::BitmapFont face(font(valid + record + "\n"));
+        EXPECT_FALSE(face.draw("A", style, target, {}));
+    };
+    reject("info size=1 padding=1,2,3");
+    reject("info size=1 face=\"open");
+    reject("common base=1 pages=2");
+    reject("common base=1 pages=1 packed=1");
+    reject("page id=0 file=\"page.tga\"");
+    reject("kerning first=65 second=66 amount=abc");
+    reject("info size=1 " + std::string(8192, ' '));
+
+    auto nested = valid;
+    nested.insert(nested.find("page.tga"), "./");
+    skin::BitmapFont face(font(nested));
+    EXPECT_FALSE(face.draw("A", style, target, {}));
+}
+
 TEST_F(BitmapAssets, InvalidFieldsOrBoundsRejectWholeLine) {
     for (auto fields :
          {"x=0 y=0 height=1 page=0", "x=0 y=0 width=1x height=1 page=0",
@@ -238,7 +266,7 @@ TEST_F(BitmapAssets, InvalidFieldsOrBoundsRejectWholeLine) {
           "x=0 y=0 width=1 height=1 page=1", "x=1 y=0 width=2 height=1 page=0",
           "x=0 y=1 width=1 height=2 page=0"}) {
         SCOPED_TRACE(fields);
-        skin::BitmapFont face(font(fields));
+        skin::BitmapFont face(font(descriptor(fields)));
         std::array<uint32_t, 32 * 18> pixels{};
         skin::Target target{pixels.data(), 32, 18, 32, 1. / 60, 1. / 60, true};
         EXPECT_FALSE(face.draw("AB", style, target, {}));
@@ -267,7 +295,7 @@ auto compareFrames(auto draw) {
 }
 
 TEST_F(BitmapAssets, FilteredGlyphsMatchAcrossRenderers) {
-    skin::BitmapFont face(font());
+    skin::BitmapFont face(font(descriptor()));
     const auto pixels = compareFrames([&](skin::Target target) {
         const auto metrics = face.draw("AB", style, target, {});
         ASSERT_TRUE(metrics);

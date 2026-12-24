@@ -43,6 +43,20 @@ return {w=1920,h=1080,source={{id=1,path="sheet.png"}},
  judge={group},destination={{id="feedback"}}}
 )");
     }
+
+    std::filesystem::path gauge(int types, bool pulse = true) const {
+        return writeSkin("local types=" + std::to_string(types) + "\n" +
+                         (pulse ? "local range=nil" : "local range=0") + R"(
+local nodes,images={},{}
+for i=1,types*6 do
+    nodes[i]="cell"..i
+    images[i]={id=nodes[i],src=1,x=(i-1)*8,y=0,w=8,h=4}
+end
+return {w=1920,h=1080,source={{id=1,path="sheet.png"}},image=images,
+    gauge={id="meter",parts=5,range=range,nodes=nodes},
+    destination={{id="meter",dst={{x=20,y=10,w=100,h=4}}}}}
+)");
+    }
 };
 
 TEST_F(JudgeLayoutTest, RejectsMalformedLayoutsBeforeSampling) {
@@ -102,7 +116,7 @@ group.shift=false
 for i=1,6 do
     images[i]={id="grade"..i,src=1,x=50*(i-1),y=12,w=50,h=20}
     group.images[i]={id=images[i].id,dst=image.dst}
-    group.numbers[i]=number
+    group.numbers[i]={id="count",dst={{x=5,y=i,w=10,h=12}}}
 end
 )"));
     for (int grade = 0; grade < 6; ++grade) {
@@ -114,24 +128,35 @@ end
         EXPECT_EQ(items.back().sx, 50 * grade);
         EXPECT_EQ(items.back().sy, 12);
         if (grade < 3) {
+            EXPECT_EQ(items[0].x, 97);
+            EXPECT_EQ(items[1].x, 109);
+            EXPECT_EQ(items[0].y, 21 + grade);
+            EXPECT_EQ(items[1].y, 21 + grade);
             EXPECT_EQ(items[0].sx, 40);
             EXPECT_EQ(items[1].sx, 20);
         }
     }
 }
 
+TEST_F(JudgeLayoutTest, GaugePulseHoldsUntilNextCycle) {
+    Selection scene(gauge(6), {}, {}, {.deferFirstSample = true, .decorationSeed = 0});
+    auto check = [&](int us, std::string_view cells) {
+        scene.sample({.us = us, .play = 0, .gaugeType = 3, .gauge = 100});
+        const auto &parts = scene.items();
+        ASSERT_EQ(parts.size(), 5u);
+        for (int i = 0; i < 5; ++i) {
+            EXPECT_EQ(parts[i].sx, 8 * (18 + cells[i] - '0'));
+        }
+    };
+    // Seed zero gives pulses of two and zero with the default range.
+    check(1000, "00224");
+    check(34000, "00224");
+    check(35000, "00004");
+}
+
 TEST_F(JudgeLayoutTest, GaugeSelectsFillThresholdAndCourseNodes) {
     for (int types : {6, 9}) {
-        Selection scene(writeSkin("local types=" + std::to_string(types) + R"(
-local nodes,images={},{}
-for i=1,types*6 do
-    nodes[i]="cell"..i
-    images[i]={id=nodes[i],src=1,x=(i-1)*8,y=0,w=8,h=4}
-end
-return {w=1920,h=1080,source={{id=1,path="sheet.png"}},image=images,
-    gauge={id="meter",parts=5,range=0,nodes=nodes},
-    destination={{id="meter",dst={{x=20,y=10,w=100,h=4}}}}}
-)"));
+        Selection scene(gauge(types, false));
         // Zero-based offsets in each six-cell strip: high/low pairs for on, off and tip.
         for (int type = 0; type < 9; ++type) {
             SCOPED_TRACE(type);
