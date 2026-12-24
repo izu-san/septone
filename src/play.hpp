@@ -4,6 +4,9 @@
 #include "scoring.hpp"
 #include <random>
 #include <stdexcept>
+namespace course {
+struct Run;
+}
 namespace audio {
 struct Sounds;
 }
@@ -82,5 +85,5 @@ Destination run(SDL_Window *selection, const std::filesystem::path &,
                 uint64_t returnedAt, settings::Editor * = nullptr,
                 int confirmation = -1, bool pad = false,
                 std::string tableLabel = {}, audio::Sounds *sounds = nullptr,
-                int slot = -1);
+                int slot = -1, course::Run *run = nullptr);
 } // namespace play

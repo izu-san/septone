@@ -190,7 +190,8 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
     Selection skin(
         root / (initial == Screen::Game     ? "WMII_FHD/play/play7ac.luaskin"
                 : initial == Screen::Decide ? "Luxe_Flat/decide/decide.json"
-                                            : "WMII_FHD/result/result.luaskin"),
+                : start.course ? "WMII_FHD/result/courseResult.luaskin"
+                               : "WMII_FHD/result/result.luaskin"),
         {}, start.scores,
         {.deferFirstSample = initial == Screen::Game,
          .decorationSeed = sink && initial != Screen::Decide
@@ -275,7 +276,7 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
         gpu->begin();
       else
         canvas.box(0, 0, 1920, 1080, 0);
-      int ex = s.last ? s.last->ex : 0;
+      int ex = s.courseNotes ? s.scores.ex : s.last ? s.last->ex : 0;
       if (s.displayedGraph)
         s.graph = *s.displayedGraph;
       int active = initial == Screen::Result ? s.graph
@@ -284,6 +285,7 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
                                              : s.options.view.gauge;
       int gauge = s.gaugeTick  ? int(s.gaugeTick->levels[active])
                   : s.last     ? int(s.last->levels[active])
+                  : s.course   ? int(s.initial)
                   : active < 3 ? 20
                                : 100;
       auto frame = s.skin;
@@ -293,9 +295,10 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
       frame.combo = s.last ? s.last->combo : 0;
       frame.gauge = s.gaugeTick ? s.gaugeTick->levels[active]
                     : s.last    ? s.last->levels[active]
+                    : s.course  ? s.initial
                                 : gauge;
-      frame.gaugeType = active;
-      frame.notes = t.judgments;
+      frame.gaugeType = s.courseGauge ? s.courseGauge : active;
+      frame.notes = s.courseNotes ? s.courseNotes : t.judgments;
       const auto &view = s.options.view;
       frame.lamp = skinLamp(s.lamp);
       frame.bestLamp = s.scores.bestLamp;

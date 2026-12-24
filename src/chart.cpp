@@ -523,7 +523,7 @@ void ChartRules::resolve(std::size_t heads, std::size_t rankLine) {
     throw std::runtime_error("chart total outside representable range");
 }
 
-Chart parse(View text, uint32_t branchSeed, bool playback) {
+Chart parse(View text, uint32_t branchSeed, bool playback, Hold fallback) {
   if (text.size() > maxBytes)
     throw std::runtime_error("chart exceeds 16 MiB");
   while (text.ends_with('\0'))
@@ -538,7 +538,7 @@ Chart parse(View text, uint32_t branchSeed, bool playback) {
   Branches branches(branchSeed);
   std::vector<Object> objects;
   int marker = 0;
-  Hold type = Hold::LN;
+  Hold type = fallback;
   size_t rankLine = 0, invalidModeLine = 0;
   size_t line = 0;
   while (!text.empty()) {
@@ -590,7 +590,7 @@ Chart parse(View text, uint32_t branchSeed, bool playback) {
         chart.rules.rawTotal = total;
     } else if (cmd == "LNMODE") {
       if (auto mode = decimal<int>(arg); mode && *mode >= 0 && *mode <= 3)
-        type = *mode <= 1 ? Hold::LN : Hold(*mode);
+        type = *mode == 0 ? fallback : Hold(*mode);
       else
         invalidModeLine = line;
     }
@@ -679,8 +679,9 @@ Source source(const std::filesystem::path &path) {
     throw std::runtime_error("cannot read chart");
   return {std::move(data), ext == ".BMSON"};
 }
-Chart Source::decode(uint32_t seed, bool playback) const {
-  return bmson ? parseBmson(bytes) : parse(bytes, seed, playback);
+Chart Source::decode(uint32_t seed, bool playback, Hold fallback) const {
+  return bmson ? parseBmson(bytes, fallback)
+               : parse(bytes, seed, playback, fallback);
 }
 Chart load(const std::filesystem::path &path, uint32_t seed, bool playback) {
   return source(path).decode(seed, playback);

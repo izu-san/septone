@@ -41,6 +41,9 @@ struct Snapshot {
   ResultScores scores;
   int64_t bp = 0;
   bool replayError = false;
+  bool course = false, lockSpeed = false;
+  float initial = 100;
+  int courseNotes = 0, courseGauge = 0;
   bool unsaved = false, ready = false, adjusting = false;
   bool showAmounts = false;
   double fade = 0;
@@ -137,7 +140,8 @@ public:
   audio::Engine engine;
   Attempt(const Timeline &, const audio::Song &, bms::Mapping,
           settings::LaneView = {}, const replay::Data * = nullptr,
-          int inputMs = 0, audio::LatencyTrace *trace = nullptr);
+          int inputMs = 0, audio::LatencyTrace *trace = nullptr,
+          std::optional<scoring::CourseGauge> gauge = {});
   void key(SDL_Scancode, bool, int64_t captureUs, bool repeat = false);
   void button(int action, bool down, int64_t captureUs);
   void expireMotion(int64_t captureUs);

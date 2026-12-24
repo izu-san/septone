@@ -343,6 +343,21 @@ Summary save(const fs::path &path, const Record &r) {
   db.exec("COMMIT");
   return s;
 }
+void saveCourse(const fs::path &path, const std::string &id,
+                const std::string &payload) {
+  fs::create_directories(path.parent_path());
+  Database db(path, true);
+  db.exec("CREATE TABLE IF NOT EXISTS attempts(id TEXT PRIMARY KEY, payload "
+          "TEXT NOT NULL)");
+  Statement insert(
+      db, "INSERT INTO attempts VALUES(?,?) ON CONFLICT(id) DO UPDATE SET "
+          "payload=excluded.payload WHERE attempts.payload=excluded.payload");
+  insert.bind(1, id);
+  insert.bind(2, payload);
+  insert.next();
+  if (sqlite3_changes(db.handle.get()) != 1)
+    throw std::runtime_error("Conflicting course attempt");
+}
 fs::path database() {
   auto base = std::getenv("XDG_DATA_HOME");
   if (base && fs::path(base).is_absolute())

@@ -1,7 +1,10 @@
+#include "chart.hpp"
 #include "course.hpp"
 #include <format>
 #include <fstream>
 #include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
+#include <sqlite3.h>
 #include <thread>
 
 namespace {
@@ -144,4 +147,122 @@ TEST_F(CourseTest, LatestConfirmationReplacesPendingResult) {
   entry.clear();
   entry.poll();
   EXPECT_TRUE(entry.lines.front().empty());
+}
+
+TEST_F(CourseTest, RunAndRetry) {
+  auto song = slot("first.bms");
+  auto plan = course::check(payload(song + "," + song), 0, 0);
+  ASSERT_TRUE(plan);
+  course::Run run(*plan, "version");
+  history::Record rec{};
+  rec.chart = "chart";
+  rec.ex = 2;
+  run.record(rec, 97, true);
+  EXPECT_EQ(run.outcome, "running");
+  EXPECT_EQ(run.gauge.initial, 97);
+  run.record(rec, 94, true);
+  EXPECT_EQ(run.outcome, "passed");
+  EXPECT_EQ(run.total.ex, 4);
+  auto path = root / "new" / "courses.sqlite3";
+  EXPECT_FALSE(run.save(root));
+  ASSERT_TRUE(run.save(path));
+  EXPECT_TRUE(run.save(path));
+  course::Run failed(*plan, "version");
+  failed.record(rec, 0, true);
+  EXPECT_EQ(failed.outcome, "failed");
+  course::Run withdrawn(*plan, "version");
+  withdrawn.record(rec, 90, false);
+  EXPECT_EQ(withdrawn.outcome, "withdrawn");
+}
+
+TEST_F(CourseTest, LocalCourse) {
+  auto skins = std::getenv("SEPTONE_PLAY_ROOT"),
+       chart = std::getenv("SEPTONE_PLAY_CHART");
+  if (!skins || !chart)
+    GTEST_SKIP();
+  std::string hex;
+  for (unsigned char c : std::string(chart))
+    hex += std::format("{:02x}", c);
+  auto digest = history::sha256(bms::source(chart).bytes);
+  auto song = "[\"" + digest + "\",\"" + hex + "\"]";
+  auto data = payload(song + "," + song);
+  auto table = root / "tables.tsv";
+  std::ofstream(table) << "Table\tCourses\tGrade\t" << history::sha256(data)
+                       << "\tcourse:" << data << "\n";
+  Selection menu(fs::path(skins) / "Luxe_Flat/music_select.luaskin", table);
+  menu.open();
+  menu.open();
+  menu.open();
+  ASSERT_EQ(menu.courseVersion(), history::sha256(data));
+  auto plan = course::check(menu.confirmedCourse(), 0, 0);
+  ASSERT_TRUE(plan) << plan.error();
+  Selection result(fs::path(skins) / "WMII_FHD/result/courseResult.luaskin", {},
+                   {100, 5});
+  result.sample({.us = 2000000, .counts = {50, 0, 0, 0, 5, 0}});
+  EXPECT_FALSE(result.items().empty());
+}
+
+TEST_F(CourseTest, RestartAndIsolation) {
+  auto song = slot("stage.bms");
+  auto plan = course::check(payload(song + "," + song), 0, 0);
+  ASSERT_TRUE(plan);
+  auto db = root / "courses.sqlite3", regular = root / "history.sqlite3";
+  history::Record rec{};
+  rec.chart = history::sha256("chart");
+  rec.ex = 2;
+  course::Run attempt(*plan, "v1");
+  attempt.record(rec, 90.125f, true);
+  attempt.record(rec, 85, true);
+  ASSERT_TRUE(attempt.save(db));
+  ASSERT_TRUE(attempt.save(db));
+  EXPECT_THROW(history::saveCourse(db, attempt.id, "{}"), std::runtime_error);
+  EXPECT_EQ(history::totals(regular).plays, 0);
+  EXPECT_FALSE(history::read(regular, rec.chart, true).previous);
+  EXPECT_FALSE(fs::exists(regular));
+  sqlite3 *raw = nullptr;
+  ASSERT_EQ(sqlite3_open_v2(db.c_str(), &raw, SQLITE_OPEN_READONLY, nullptr),
+            SQLITE_OK);
+  std::unique_ptr<sqlite3, decltype(&sqlite3_close)> handle(raw, sqlite3_close);
+  sqlite3_stmt *stmt = nullptr;
+  ASSERT_EQ(sqlite3_prepare_v2(raw, "SELECT payload FROM attempts", -1, &stmt,
+                               nullptr),
+            SQLITE_OK);
+  std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> query(
+      stmt, sqlite3_finalize);
+  ASSERT_EQ(sqlite3_step(stmt), SQLITE_ROW);
+  auto data = nlohmann::json::parse(
+      reinterpret_cast<const char *>(sqlite3_column_text(stmt, 0)));
+  EXPECT_EQ(data.at("version"), "v1");
+  EXPECT_EQ(data.at("outcome"), "passed");
+  EXPECT_EQ(data.at("rules")[0], "grade_mirror");
+  EXPECT_EQ(data.at("slots").size(), 2u);
+  EXPECT_EQ(data.at("results")[1]["start"], 90.125);
+  EXPECT_EQ(sqlite3_step(stmt), SQLITE_DONE);
+}
+TEST_F(CourseTest, UndefinedHoldOnly) {
+  std::string notes = "#BPM 120\n#00159:0101\n";
+  EXPECT_EQ(bms::parse(notes, 0, true, bms::Hold::CN).notes.at(0).type,
+            bms::Hold::CN);
+  EXPECT_EQ(bms::parse("#LNMODE 1\n" + notes, 0, true, bms::Hold::CN)
+                .notes.at(0)
+                .type,
+            bms::Hold::LN);
+}
+
+TEST_F(CourseTest, LocalOptions) {
+  auto plan =
+      course::check(payload(slot("chart.bms"), "\"grade\",\"no_speed\""), 1, 4);
+  ASSERT_TRUE(plan);
+  settings::LaneView original;
+  original.mode = 1;
+  original.assist = 5;
+  original.shift = 2;
+  auto effective = plan->apply(original);
+  EXPECT_EQ(effective.mode, 0);
+  EXPECT_EQ(effective.fix, 0);
+  EXPECT_EQ(effective.speed, 100);
+  EXPECT_FALSE(effective.sudden);
+  EXPECT_EQ(effective.assist, 0);
+  EXPECT_EQ(effective.shift, 0);
+  EXPECT_EQ(original.mode, 1);
 }
