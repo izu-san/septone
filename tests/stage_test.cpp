@@ -140,7 +140,12 @@ TEST(Stage, LocalPlayback) {
     ASSERT_TRUE(selection.rival) << rivals.lines[2] << rivals.lines[3];
     EXPECT_EQ(selection.rival->name, "Pulse");
     rivals.press(6, false);
-    rivals.update(selection, {});
+    for (int i = 0; i < 500; i++) {
+      rivals.update(selection, {});
+      if (selection.rival)
+        break;
+      std::this_thread::sleep_for(2ms);
+    }
     selection.panel(0, {}, true);
     for (SDL_Point size :
          {SDL_Point{960, 540}, SDL_Point{2560, 1440}, SDL_Point{1024, 768}}) {
@@ -1754,6 +1759,68 @@ TEST(Stage, RivalPace) {
     EXPECT_EQ(find("name").text, "Nova");
     EXPECT_FLOAT_EQ(find("target").w, 130);
     EXPECT_FLOAT_EQ(find("pace").w, 10 * (13 * n / 10));
+  }
+  fs::remove_all(dir);
+}
+
+TEST(Stage, StoppedRivalResultUsesFullTarget) {
+  char name[] = "/tmp/rival-XXXXXX";
+  ASSERT_TRUE(mkdtemp(name));
+  fs::path dir = name;
+  auto entry = dir / "result.luaskin";
+  std::ofstream(dir / "numbers.png") << "fixture";
+  std::ofstream(entry) << R"(
+ return {w=1920,h=1080,source={{id=1,path="numbers.png"}},
+ value={{id="gap",ref=153,src=1,w=240,h=20,divx=24,digit=5}},
+ destination={{id="gap",dst={{x=0,y=0,w=20,h=20}}}}}
+ )";
+  Selection result(entry, {}, {.ex = 450});
+  result.trace.emplace();
+  result.rival = history::Match{"Nova", 1600, "", true};
+  result.sample({.us = 2000000, .notes = 1000, .counts = {225, 0, 0, 0, 25}});
+  ASSERT_FALSE(result.trace->empty());
+  EXPECT_EQ(result.trace->front().value, "-1150");
+  fs::remove_all(dir);
+}
+
+TEST(Stage, RivalSettlement) {
+  char dir[] = "/tmp/matches-XXXXXX";
+  ASSERT_TRUE(mkdtemp(dir));
+  auto db = fs::path(dir) / "history";
+  Timeline timeline(bms::parse("#BPM 120\n#00019:01\n", 0, true));
+  audio::Song song;
+  history::Matches writes;
+  auto mapping = bms::layout(bms::Mode::Normal, 0);
+  history::Match frozen{"Pulse", 0};
+  for (int gauge : {2, 5}) {
+    Attempt a(timeline, song, mapping, {.gauge = gauge});
+    a.view.rival = frozen;
+    auto id = std::to_string(gauge);
+    auto record = [&] {
+      return history::finish(id, 0, 0, mapping, false, a.result(),
+                             timeline.rules, gauge);
+    };
+    a.settleMatch(writes, db, record(), false);
+    EXPECT_TRUE(history::lastMatch(db, id).empty());
+    a.view.skin.play = 0;
+    a.settleMatch(writes, db, record(), false);
+    a.settleMatch(writes, db, record(), true);
+    EXPECT_EQ(history::lastMatch(db, id), "Pulse 0 EX   Early exit +0");
+    EXPECT_EQ(history::read(db, id).plays, 0);
+    Attempt retry(timeline, song, mapping, {.gauge = gauge});
+    retry.view.rival = frozen;
+    retry.view.skin.play = 0;
+    std::array<float, 2> pcm{};
+    retry.engine.mix(pcm, 0);
+    retry.tick(timeline.finish + 30000);
+    ASSERT_EQ(retry.view.screen, Screen::Result);
+    EXPECT_EQ(retry.result().stopped, gauge == 5);
+    auto result = history::finish(id, 0, 0, mapping, false, retry.result(),
+                                  timeline.rules, gauge);
+    retry.settleMatch(writes, db, result, true);
+    EXPECT_EQ(history::lastMatch(db, id), gauge == 5
+                                              ? "Pulse 0 EX   Early exit +0"
+                                              : "Pulse 0 EX   Tie +0");
   }
   fs::remove_all(dir);
 }

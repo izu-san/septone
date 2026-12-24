@@ -312,7 +312,7 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
   auto wait = [&](Menu &menu) {
     for (int i = 0; i < 500; i++) {
       menu.update(skin, {});
-      if (!menu.lines[3].starts_with("Loading"))
+      if (skin.rival && !menu.lines[3].starts_with("Loading"))
         break;
       std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
@@ -322,6 +322,10 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
   Menu menu(path, table);
   play(peer, 900);
   menu.press(6, false);
+  menu.update(skin, {});
+  skin.move(1);
+  menu.update(skin, {});
+  skin.move(-1);
   auto frozen = wait(menu);
   EXPECT_EQ(frozen.target, 142);
   menu.press(8, false);
@@ -341,4 +345,5 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
   restart.press(9, false);
   EXPECT_EQ(wait(restart).target, 162);
   EXPECT_TRUE(restart.lines[3].contains("failed"));
+  EXPECT_TRUE(restart.lines[3].contains("Pulse 142 EX"));
 }

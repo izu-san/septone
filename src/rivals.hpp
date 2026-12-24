@@ -30,6 +30,7 @@ using Level = std::map<std::string, Features>;
 // snapshot.
 class Generation {
   friend class Menu;
+  history::Match freeze(const bms::Chart &, size_t, const Estimate &) const;
   struct Sample {
     int64_t latest{};
     std::vector<long double> rates;

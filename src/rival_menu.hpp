@@ -14,7 +14,18 @@ class Menu {
     bool operator==(const Config &) const = default;
   } active, draft;
   std::filesystem::path database, file, tables;
-  std::optional<Generation> generation;
+  std::shared_ptr<const Generation> generation;
+  // One outstanding row read. Coalesce navigation to the latest request.
+  struct Comparison {
+    std::optional<history::Match> match;
+    int best = -1;
+    std::string targets, gap, previous;
+  };
+  static Comparison compare(std::shared_ptr<const Generation>,
+                            std::filesystem::path, ConfirmedChart,
+                            settings::LaneView, int);
+  std::future<Comparison> lookup;
+  bool requested = false, stale = false;
   std::stop_source stop;
   std::future<Generation> worker;
   Config building;

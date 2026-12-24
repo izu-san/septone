@@ -130,7 +130,10 @@ history::Match rivals::Generation::match(const std::string &id,
                                          const bms::Chart &chart, size_t index,
                                          int gauge, int shift,
                                          int bottom) const {
-  auto estimate = targets(id, chart, gauge, shift, bottom);
+  return freeze(chart, index, targets(id, chart, gauge, shift, bottom));
+}
+history::Match rivals::Generation::freeze(const bms::Chart &chart, size_t index,
+                                          const Estimate &estimate) const {
   auto &bot = bots.at(index);
   return {bot.name, estimate.targets.at(index).ex,
           std::format("v1 baseline={} provisional={} fallback={} base={} "

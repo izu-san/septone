@@ -134,7 +134,7 @@ void Menu::poll() {
       fs::rename(tmp, file);
       warning.clear();
     }
-    generation = std::move(ready);
+    generation = std::make_shared<Generation>(std::move(ready));
     active = building;
   } catch (const std::exception &) {
     warning = "Refresh failed. F9 retry.";
@@ -185,65 +185,98 @@ std::optional<history::Match> Menu::confirm(const std::string &id,
     return {};
   return generation->match(id, chart, choice, v.gauge, v.shift, v.bottom);
 }
-void Menu::update(Selection &skin, const settings::LaneView &v) {
-  poll();
-  auto &highlight = skin.highlighted();
-  if (row && row == highlight && v == view)
-    return;
-  row = highlight;
-  view = v;
-  skin.rival.reset();
-  skin.rivalBest = -1;
-  lines = {};
-  heading.clear();
-  if (choice < 0)
-    return;
-  auto &b = draft.bots[choice];
-  constexpr const char *labels[] = {"Name", "Base", "Scratch", "LN",
-                                    "Fallback"};
-  heading =
-      "F6 Rival   F7 Field   F8 Change   Shift Reverse   F9 Save & refresh";
-  lines[0] = std::format(
-      "{}   Base {:+}   Scratch {:+}   LN {:+}   Fallback {}%   > {}{}", b.name,
-      b.base, b.scratch, b.ln, draft.fallback, labels[field],
-      draft == active ? "" : " (pending)");
-  lines[1] = "Select a chart";
-  lines[3] = worker.valid() ? "Loading rivals..." : warning;
-  if (!row || !generation)
-    return;
+Menu::Comparison Menu::compare(std::shared_ptr<const Generation> generation,
+                               fs::path database, ConfirmedChart row,
+                               settings::LaneView v, int choice) {
+  Comparison data;
   try {
-    if (!fs::is_regular_file(fs::symlink_status(row->path)))
+    if (!fs::is_regular_file(fs::symlink_status(row.path)))
       throw std::runtime_error("Invalid chart path");
-    auto source = bms::source(row->path);
-    auto hash = history::identity(source.bytes, row->digest);
+    auto source = bms::source(row.path);
+    auto hash = history::identity(source.bytes, row.digest);
     auto chart = source.decode(0, true);
-    skin.rival = confirm(hash, chart, v);
-    if (!skin.rival) {
-      lines[1] = "Assist enabled. No match.";
-      return;
+    try {
+      data.previous = history::lastMatch(database, hash);
+    } catch (const std::exception &) {
+      data.previous = "Unavailable";
+    }
+    if (play::Timeline(chart, v.assist).assisted(v.mode, v.assist)) {
+      data.targets = "Assist enabled. No match.";
+      return data;
     }
     auto rules = chart.rules;
     rules.count(chart.notes);
     auto estimate =
         generation->targets(hash, chart, v.gauge, v.shift, v.bottom);
-    lines[1] = estimate.label();
+    data.match = generation->freeze(chart, choice, estimate);
+    data.targets = estimate.label();
     for (auto &target : estimate.targets)
-      lines[1] +=
-          std::format("   {}{} {}", target.name == skin.rival->name ? "> " : "",
+      data.targets +=
+          std::format("   {}{} {}", target.name == data.match->name ? "> " : "",
                       target.name, target.ex);
     auto best = history::bestFor(
         database, hash,
         history::competitiveKey(rules, v.gauge, v.shift, v.bottom));
-    skin.rivalBest = best.value_or(-1);
-    lines[2] = best ? std::format("Best EX (all branches) {}   Gap {:+}", *best,
-                                  *best - skin.rival->target)
+    data.best = best.value_or(-1);
+    data.gap = best ? std::format("Best EX (all branches) {}   Gap {:+}", *best,
+                                  *best - data.match->target)
                     : "No best under these rules";
-    auto previous = history::lastMatch(database, hash);
-    if (lines[3].empty() && !previous.empty())
-      lines[3] = "Last match   " + previous;
   } catch (const std::exception &e) {
     std::fprintf(stderr, "Rival: %s\n", e.what());
-    lines[2] = "Chart or history unavailable";
+    data.gap = "Chart or history unavailable";
+  }
+  return data;
+}
+void Menu::update(Selection &skin, const settings::LaneView &v) {
+  poll();
+  auto &highlight = skin.highlighted();
+  if (!row || row != highlight || v != view) {
+    stale = lookup.valid();
+    requested = false;
+    row = highlight;
+    view = v;
+    skin.rival.reset();
+    skin.rivalBest = -1;
+    lines = {};
+    heading.clear();
+    if (choice < 0)
+      return;
+    auto &b = draft.bots[choice];
+    constexpr const char *labels[] = {"Name", "Base", "Scratch", "LN",
+                                      "Fallback"};
+    heading =
+        "F6 Rival   F7 Field   F8 Change   Shift Reverse   F9 Save & refresh";
+    lines[0] = std::format(
+        "{}   Base {:+}   Scratch {:+}   LN {:+}   Fallback {}%   > {}{}",
+        b.name, b.base, b.scratch, b.ln, draft.fallback, labels[field],
+        draft == active ? "" : " (pending)");
+    lines[1] = row ? "Reading chart..." : "Select a chart";
+    lines[3] = worker.valid() ? "Loading rivals... F9 after scan." : warning;
+    requested = row && generation;
+  }
+  if (lookup.valid() &&
+      lookup.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+    auto result = lookup.get();
+    if (!stale) {
+      skin.rival = std::move(result.match);
+      skin.rivalBest = result.best;
+      lines[1] = std::move(result.targets);
+      lines[2] = std::move(result.gap);
+      if (!result.previous.empty()) {
+        if (!lines[3].empty())
+          lines[3] += "   ";
+        lines[3] += "Last match   " + result.previous;
+      }
+    }
+  }
+  if (requested && !lookup.valid()) {
+    requested = stale = false;
+    try {
+      lookup = std::async(std::launch::async, compare, generation, database,
+                          *row, view, choice);
+    } catch (const std::exception &) {
+      lines[1] = "Cannot start chart read. F9 retry.";
+    }
   }
 }
 } // namespace rivals

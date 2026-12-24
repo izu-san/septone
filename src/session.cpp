@@ -497,6 +497,16 @@ void Attempt::tick(int64_t nowUs) {
     view.lamp = result.lamp;
   }
 }
+void Attempt::settleMatch(history::Matches &writes, const fs::path &path,
+                          const history::Record &record, bool reachedResult) {
+  if (settled || !view.rival || !view.skin.playing() || timeline.autoplay ||
+      playback || timeline.assisted(view.mode, view.options.view.assist))
+    return;
+  view.rival->early = !reachedResult || result().stopped;
+  writes.submit(path, record, *view.rival);
+  view.matchPending = writes.pending();
+  settled = true;
+}
 void persist(Snapshot &view, std::optional<history::Record> &pending,
              const fs::path &path) {
   if (view.skin.autoplay || view.skin.playback || !pending)
@@ -807,8 +817,7 @@ Destination run(SDL_Window *selection, const fs::path &path,
           chartId, seeds.placement, s.mode, mapping, s.loss, attempt.result(),
           timeline.rules, s.options.view.gauge, s.options.view.shift, false,
           timeline.judgments, s.options.view.bottom);
-      s.rival->early = true;
-      writes->submit(history::database(), r, *s.rival);
+      attempt.settleMatch(*writes, history::database(), r, false);
     };
     auto leave = [&] {
       exitMatch();
@@ -1085,11 +1094,8 @@ Destination run(SDL_Window *selection, const fs::path &path,
       } else {
         auto record = match ? pending : std::nullopt;
         persist(s, pending);
-        if (match) {
-          s.rival->early = attempt.result().stopped;
-          writes->submit(history::database(), *record, *s.rival);
-          s.matchPending = writes->pending();
-        }
+        if (match)
+          attempt.settleMatch(*writes, history::database(), *record, true);
       }
     }
     flow = attempt.flow;
