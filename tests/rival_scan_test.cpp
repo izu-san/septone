@@ -39,6 +39,19 @@ TEST(RivalScan, PauseBetweenRowsAndStopWhilePaused) {
     }
 }
 
+TEST(RivalScan, LogsSynchronousHistoryFailure) {
+    char temp[] = "/tmp/scan-XXXXXX";
+    ASSERT_TRUE(mkdtemp(temp));
+    const std::filesystem::path root(temp);
+    std::ofstream(root / "scores") << "invalid database";
+    testing::internal::CaptureStderr();
+    rivals::Menu menu(root / "scores", root / "tables.tsv");
+    const auto log = testing::internal::GetCapturedStderr();
+    EXPECT_TRUE(log.starts_with("Rival refresh: "));
+    EXPECT_GT(log.size(), std::string_view("Rival refresh: \n").size());
+    std::filesystem::remove_all(root);
+}
+
 TEST(RivalScan, OpensOnlyTaggedCharts) {
     namespace fs = std::filesystem;
     char temp[] = "/tmp/scan-XXXXXX";

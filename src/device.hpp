@@ -1,4 +1,5 @@
 #pragma once
+#include "failure.hpp"
 #include "audio.hpp"
 #include "sinks.hpp"
 #include <SDL3/SDL.h>
@@ -144,12 +145,13 @@ template <class Mixer> struct Output {
     void open(std::string sink, int bufferFrames) {
         if (bufferFrames != 64 && bufferFrames != 128 && bufferFrames != 256 &&
             bufferFrames != 512) {
-            throw std::runtime_error("PipeWire buffer request rejected");
+            throw failure::Error(failure::Kind::AudioOutput, "PipeWire buffer request rejected");
         }
 
         auto sinks = discover(sink.empty() ? &sink : nullptr);
         if (!sinks.contains(sink) || sinks.at(sink).empty()) {
-            throw std::runtime_error("PipeWire output missing or ambiguous");
+            throw failure::Error(failure::Kind::AudioOutput,
+                                 "PipeWire output missing or ambiguous");
         }
 
         connect(sinks.at(sink), bufferFrames);
@@ -173,7 +175,7 @@ private:
             .process = process};
         loop = pw_thread_loop_new("septone", nullptr);
         if (!loop) {
-            throw std::runtime_error("PipeWire loop unavailable");
+            throw failure::Error(failure::Kind::AudioOutput, "PipeWire loop unavailable");
         }
 
         auto props = pw_properties_new(PW_KEY_MEDIA_TYPE, "Audio", PW_KEY_MEDIA_CATEGORY,
@@ -189,13 +191,13 @@ private:
              pw_properties_set(props, PW_KEY_TARGET_OBJECT, serial.c_str()) < 0 ||
              pw_properties_set(props, "node.dont-fallback", "true") < 0)) {
             pw_properties_free(props);
-            throw std::runtime_error("PipeWire target rejected");
+            throw failure::Error(failure::Kind::AudioOutput, "PipeWire target rejected");
         }
 
         stream =
             pw_stream_new_simple(pw_thread_loop_get_loop(loop), "Septone", props, &events, this);
         if (!stream) {
-            throw std::runtime_error("PipeWire stream unavailable");
+            throw failure::Error(failure::Kind::AudioOutput, "PipeWire stream unavailable");
         }
 
         alignas(8) uint8_t storage[1024];
@@ -214,7 +216,7 @@ private:
                                               PW_STREAM_FLAG_MAP_BUFFERS),
                               params, 1) < 0 ||
             pw_thread_loop_start(loop) < 0) {
-            throw std::runtime_error("cannot start PipeWire playback");
+            throw failure::Error(failure::Kind::AudioOutput, "cannot start PipeWire playback");
         }
 
         opened = SDL_GetTicks();

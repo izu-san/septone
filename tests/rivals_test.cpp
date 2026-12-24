@@ -435,6 +435,7 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
     EXPECT_EQ(wait(restart).target, 162);
     EXPECT_TRUE(restart.lines[3].contains("failed"));
     std::ofstream(root / "rivals.conf") << "invalid";
+    testing::internal::CaptureStderr();
     Menu broken(path, table);
     broken.select(1);
     std::string heading;
@@ -450,6 +451,9 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
     EXPECT_FALSE(skin.rival);
     EXPECT_FALSE(skin.rivalsAvailable);
     EXPECT_TRUE(lines[0].contains("failed"));
+    const auto log = testing::internal::GetCapturedStderr();
+    EXPECT_TRUE(log.contains("Rival profile: Missing opponent"));
+    EXPECT_TRUE(log.contains("Rival refresh: Cannot read rival tables"));
     EXPECT_FALSE(broken.enabled());
     std::ofstream(table) << "";
     broken.press(9, false);

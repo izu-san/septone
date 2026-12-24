@@ -1,6 +1,7 @@
 #pragma once
 #include "scoring.hpp"
 #include "selection.hpp"
+#include <exception>
 #include <expected>
 #include <future>
 #include <stop_token>
@@ -50,7 +51,7 @@ struct Run {
         return stages.empty() ? action : -1;
     }
 
-    void interrupt(std::string_view);
+    void interrupt(const std::exception &);
     Run(Plan, std::string);
     void record(const history::Record &, float, bool);
     bool save(const std::filesystem::path &);

@@ -314,7 +314,9 @@ TEST_F(Profile, BadProfile) {
     fs::create_directories(file.parent_path());
     for (auto bad : {"", "2", "1 4", "1 garbage"}) {
         std::ofstream(file) << bad;
+        testing::internal::CaptureStderr();
         Editor e(file);
+        EXPECT_EQ(testing::internal::GetCapturedStderr(), "Settings: Unknown settings format\n");
         EXPECT_FALSE(e.warning.empty());
         e.press(SDL_SCANCODE_F2);
         e.press(SDL_SCANCODE_F10);

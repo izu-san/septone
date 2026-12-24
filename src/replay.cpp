@@ -1,4 +1,5 @@
 #include "replay.hpp"
+#include "failure.hpp"
 #include "history.hpp"
 #include "settings.hpp"
 #include "storage.hpp"
@@ -16,7 +17,7 @@ constexpr size_t maxBytes = 64 * 1024 * 1024;
 
 void check(bool ok) {
     if (!ok) {
-        throw std::runtime_error("Invalid or incompatible replay");
+        throw failure::Error(failure::Kind::Replay, "Invalid or incompatible replay");
     }
 }
 
@@ -93,9 +94,10 @@ int next(unsigned mask, int selected) {
 
 Data load(const Path &root, const std::string &id, int slot) {
     auto file = path(root, id, slot);
-    check(fs::is_regular_file(fs::symlink_status(file)));
-    auto size = fs::file_size(file);
-    check(size > 65 && size <= maxBytes);
+    std::error_code ec;
+    check(fs::is_regular_file(fs::symlink_status(file, ec)));
+    auto size = fs::file_size(file, ec);
+    check(!ec && size > 65 && size <= maxBytes);
     std::ifstream input(file, std::ios::binary);
     std::string bytes(size, '\0');
     check(bool(input.read(bytes.data(), size)) && input.peek() == EOF);
