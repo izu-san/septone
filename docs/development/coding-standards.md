@@ -1,6 +1,12 @@
 # C++23 standards
 
-Follow the [native architecture](../native-architecture.md). Keep provisional library choices replaceable behind small interfaces.
+Follow the [native architecture](../native-architecture.md). Keep library dependencies behind small interfaces.
+
+- Make headers compile on their own. Include direct dependencies and keep implementation details in source files unless callers need the definition.
+- Use `std::optional` for normal absence. Distinguish malformed or unreadable input with a descriptive exception such as `std::runtime_error` or an explicit error result. Translate failures at thread and callback boundaries.
+- Before replacing a recognized file, exclusively create a unique sibling, check writes, flush and close, then rename atomically. Remove the temporary file on failure. Follow the [data ownership rules](workflow.md). Specify any power-loss durability requirement separately.
+- Keep scans, network waits, bulk decoding and unbounded database work off the interactive main loop. Continue pumping events during long jobs. Allow scheduled presentation waits.
+- In project Lua, declare helpers and state with `local`, export only the intended API and keep per-frame callbacks small. Follow surrounding indentation and naming.
 
 - Use RAII for owned resources, including C handles. Specify ownership and lifetime for borrowed data. Keep exceptions inside C++ boundaries and prevent Lua error paths from skipping required destruction.
 - Separate deterministic chart, judgment and scoring logic from device access and rendering. Pass time and random state explicitly. Name clock domains and units, and centralize conversions to song time.
