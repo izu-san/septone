@@ -1,10 +1,41 @@
 #pragma once
 #include "rivals.hpp"
 #include "selection.hpp"
+#include <atomic>
 #include <future>
-#include <stop_token>
 
 namespace rivals {
+// One selection-thread writer and one scan worker. Stop also releases a paused worker.
+class ScanGate {
+    enum class State { running, paused, stopped };
+    std::atomic<State> state{State::running};
+
+public:
+    void pause() {
+        state.store(State::paused);
+    }
+
+    void resume() {
+        state.store(State::running);
+        state.notify_one();
+    }
+
+    void stop() {
+        state.store(State::stopped);
+        state.notify_one();
+    }
+
+    [[nodiscard]] bool admit() const {
+        auto current = state.load();
+        while (current == State::paused) {
+            state.wait(current);
+            current = state.load();
+        }
+
+        return current == State::running;
+    }
+};
+
 // The selection thread owns the active generation. The worker builds a
 // replacement from copied inputs and joins before cancellation state expires.
 class Menu {
@@ -28,7 +59,7 @@ class Menu {
                               ConfirmedChart, settings::LaneView, int);
     std::future<Comparison> lookup;
     bool requested = false, stale = false, retryAfterRead = false;
-    std::stop_source stop;
+    ScanGate gate;
     std::future<Generation> worker;
     Config building;
     bool saving{};
@@ -53,7 +84,7 @@ public:
     explicit Menu(std::filesystem::path, std::filesystem::path);
 
     ~Menu() {
-        stop.request_stop();
+        gate.stop();
     }
 
     void select(int direction);
@@ -72,6 +103,10 @@ public:
 
     bool enabled() const {
         return choice >= 0;
+    }
+
+    void pause() {
+        gate.pause();
     }
 
     void resume();

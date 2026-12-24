@@ -30,6 +30,8 @@ class Tables(unittest.TestCase):
             self.assertEqual([r.split("\t")[0] for r in rows],
                              ["Base", "Base", "B", "B", "A", "A", "Local songs"])
             self.assertTrue(all(bytes(chart).hex() in row for row in rows))
+            self.assertTrue(rows[0].endswith("\ttable:" + bytes(chart).hex()))
+            self.assertTrue(rows[-1].endswith("\t" + bytes(chart).hex()))
             self.assertFalse(tables.apply(root, [], [["A", url]], True))
             self.assertNotIn(bytes(chart).hex(), (root / "tables.tsv").read_text())
 
@@ -197,7 +199,7 @@ class Tables(unittest.TestCase):
             output = root / "tables.tsv"
             rows = [line.split("\t") for line in output.read_text().splitlines()]
             self.assertEqual(rows[0], ["Old", "2", "Two", "a" * 64, "-"])
-            path = bytes(root / "chart.BME").hex()
+            path = "table:" + bytes(root / "chart.BME").hex()
             self.assertEqual(rows[1:], [[name, "1", "One", row["md5"], path]
                                         for name in ("Old", "New")])
             with patch.object(tables, "fetch", side_effect=[
@@ -230,7 +232,7 @@ class Tables(unittest.TestCase):
             row = dict(title="Found", level=0, sha256=hashlib.sha256(b"song").hexdigest())
             with patch.object(tables, "refresh", side_effect=[OSError("offline"), dict(rows=[row], course=[])]):
                 self.assertFalse(tables.prepare(root, {"Bad": "", "Good": ""}, root))
-            self.assertEqual((root / "tables.tsv").read_text(), f"Good\t0\tFound\t{row['sha256']}\t{bytes(root / 'chart.bml').hex()}\n")
+            self.assertEqual((root / "tables.tsv").read_text(), f"Good\t0\tFound\t{row['sha256']}\ttable:{bytes(root / 'chart.bml').hex()}\n")
             with self.assertRaises(OSError):
                 tables.prepare(root, {}, root / "missing")
 

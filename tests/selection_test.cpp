@@ -1198,6 +1198,11 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
     EXPECT_NO_THROW(duplicate.open());
     EXPECT_TRUE(duplicate.confirmed());
     EXPECT_TRUE(fs::is_directory(state));
+    const auto tagged = "Second\t2\tLong\t" + hash + "\ttable:";
+    std::ofstream(file) << tagged << "-\n";
+    EXPECT_THROW(Selection(entry(), file), std::runtime_error);
+    std::ofstream(file) << tagged << "2f" << std::string(8188, 'a') << '\n';
+    EXPECT_NO_THROW(Selection(entry(), file));
     const auto prefix = "Second\t2\tLong\t" + hash + "\t2f";
     std::ofstream(file) << prefix << std::string(8188, 'a') << '\n';
     EXPECT_NO_THROW(Selection(entry(), file));

@@ -14,8 +14,40 @@ namespace fs = std::filesystem;
 namespace {
 constexpr std::string_view names[]{"Pulse", "Spin", "Hold", "Nova", "Beat", "Wave", "Echo", "Flux"};
 
+struct TableRow {
+    std::string table, level, digest, path;
+};
+
+std::optional<TableRow> tableRow(const std::string &line) {
+    std::istringstream fields(line);
+    std::string table, level, title, digest, hex;
+    if (!std::getline(fields, table, '\t') || !std::getline(fields, level, '\t') ||
+        !std::getline(fields, title, '\t') || !std::getline(fields, digest, '\t') ||
+        !std::getline(fields, hex) || !hex.starts_with("table:")) {
+        return std::nullopt;
+    }
+
+    hex.erase(0, 6);
+    if (hex.empty() || hex.size() % 2 || hex.size() > 8190) {
+        return std::nullopt;
+    }
+
+    std::string path;
+    for (size_t i = 0; i < hex.size(); i += 2) {
+        unsigned byte{};
+        auto end = hex.data() + i + 2;
+        if (std::from_chars(end - 2, end, byte, 16).ptr != end || !byte) {
+            throw std::runtime_error("Invalid rival path");
+        }
+
+        path += char(byte);
+    }
+
+    return TableRow{std::move(table), std::move(level), std::move(digest), std::move(path)};
+}
+
 // Preserve first occurrence order even for non-contiguous TSV groups.
-std::vector<Level> scan(const fs::path &tables, std::stop_token stop) {
+std::vector<Level> scan(const fs::path &tables, const ScanGate &gate) {
     if (tables.empty()) {
         return {};
     }
@@ -29,34 +61,13 @@ std::vector<Level> scan(const fs::path &tables, std::stop_token stop) {
     std::vector<Level> levels;
     std::map<std::pair<std::string, std::string>, std::pair<std::string, Features>> cache;
     std::string line;
-    while (std::getline(in, line)) {
-        if (stop.stop_requested()) {
-            return {};
-        }
-
-        std::istringstream fields(line);
-        std::string table, level, title, digest, hex;
-        if (!std::getline(fields, table, '\t') || !std::getline(fields, level, '\t') ||
-            !std::getline(fields, title, '\t') || !std::getline(fields, digest, '\t') ||
-            !std::getline(fields, hex) || hex == "-" || hex.starts_with("course:")) {
+    while (gate.admit() && std::getline(in, line)) {
+        auto row = tableRow(line);
+        if (!row) {
             continue;
         }
 
-        if (hex.size() % 2 || hex.size() > 8190) {
-            continue;
-        }
-
-        std::string path;
-        for (size_t i = 0; i < hex.size(); i += 2) {
-            unsigned byte{};
-            auto end = hex.data() + i + 2;
-            if (std::from_chars(end - 2, end, byte, 16).ptr != end || !byte) {
-                throw std::runtime_error("Invalid rival path");
-            }
-
-            path += char(byte);
-        }
-
+        const auto &[table, level, digest, path] = *row;
         auto [index, added] = indices.emplace(table + "\t" + level, levels.size());
         if (added) {
             levels.emplace_back();
@@ -137,11 +148,11 @@ void Menu::start(bool save) {
         saving = save && !invalidFile;
         building = saving ? draft : active;
         Generation captured(database, {}, building.fallback, building.bots);
-        worker = std::async(std::launch::async, [g = std::move(captured), t = tables,
-                                                 token = stop.get_token()]() mutable {
-            g.levels = scan(t, token);
-            return std::move(g);
-        });
+        worker = std::async(std::launch::async,
+                            [g = std::move(captured), t = tables, &gate = gate]() mutable {
+                                g.levels = scan(t, gate);
+                                return std::move(g);
+                            });
     } catch (const std::exception &) {
         warning = "Refresh failed. F9 retry.";
     }
@@ -179,6 +190,7 @@ void Menu::poll() {
 }
 
 void Menu::resume() {
+    gate.resume();
     writes.retry(database);
     retryAfterRead = writes.pending() && lookup.valid();
     row.reset();

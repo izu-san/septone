@@ -294,7 +294,7 @@ return {type=5,w=100,h=100,songlist={center=0,clickable={0},liston={row},listoff
 text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
 )";
     auto table = root / "tables.tsv";
-    auto add = [&](std::string title) {
+    auto add = [&](std::string title, bool member = false) {
         auto p = root / (title + ".bms");
         std::string data = "#TITLE " + title + "\n#BPM 120\n#00119:";
         for (int i = 0; i < 100; i++) {
@@ -307,8 +307,8 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
             encoded += std::format("{:02x}", c);
         }
         auto id = history::sha256(data);
-        std::ofstream(table, std::ios::app)
-            << "Table\t1\t" << title << "\t" << id << "\t" << encoded << "\n";
+        std::ofstream(table, std::ios::app) << "Local songs\t1\t" << title << "\t" << id << "\t"
+                                            << (member ? "table:" : "") << encoded << "\n";
         return id;
     };
     auto id = add("Main");
@@ -329,8 +329,6 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
         EXPECT_TRUE(skin.rival) << menu.lines[2] << menu.lines[3];
         return skin.rival.value_or(history::Match{});
     };
-    Menu menu(path, table);
-    play(peer, 900);
     auto choose = [&](Menu &m) {
         for (int i = 0; i < 500; i++) {
             m.update(skin, {});
@@ -344,6 +342,17 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
         m.select(1);
         m.press(7, false);
     };
+    {
+        Menu local(path, table);
+        choose(local);
+        EXPECT_EQ(wait(local).target, 132);
+        EXPECT_EQ(local.lines[1], "Provisional target");
+    }
+
+    add("Main", true);
+    add("Peer", true);
+    Menu menu(path, table);
+    play(peer, 900);
     choose(menu);
     menu.update(skin, {});
     skin.move(1);
