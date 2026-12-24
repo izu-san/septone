@@ -30,6 +30,9 @@ struct Run {
   int notes{};
   SkinFrame aggregate{};
   bool saved = false;
+  std::string reason;
+  int confirmation(int action) const { return stages.empty() ? action : -1; }
+  void interrupt(std::string_view);
   Run(Plan, std::string);
   void record(const history::Record &, float, bool);
   bool save(const std::filesystem::path &);

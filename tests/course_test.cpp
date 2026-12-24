@@ -266,3 +266,26 @@ TEST_F(CourseTest, LocalOptions) {
   EXPECT_EQ(effective.shift, 0);
   EXPECT_EQ(original.mode, 1);
 }
+
+TEST_F(CourseTest, ClosingErrorPreservesSettledStage) {
+  auto slot1 = slot("chart.bms");
+  auto plan = course::check(payload(slot1 + "," + slot1), 0, 0);
+  ASSERT_TRUE(plan);
+  history::Record record{};
+  course::Run run(*plan, "v1");
+  EXPECT_EQ(run.confirmation(1), 1);
+  run.record(record, 90, true);
+  EXPECT_EQ(run.confirmation(1), -1);
+  auto error = run;
+  error.interrupt("Cannot render play stage");
+  EXPECT_EQ(error.outcome, "error");
+  EXPECT_EQ(error.stages.size(), 1u);
+  EXPECT_EQ(error.reason, "Rendering failed");
+  auto failed = run;
+  failed.record(record, 0, true);
+  failed.interrupt("Cannot render play stage");
+  EXPECT_EQ(failed.outcome, "failed");
+  run.record(record, 80, true);
+  run.interrupt("Cannot render play stage");
+  EXPECT_EQ(run.outcome, "passed");
+}

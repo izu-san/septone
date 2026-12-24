@@ -753,8 +753,9 @@ Destination run(SDL_Window *selection, const fs::path &path,
     s = stage.state = next;
     auto &engine = attempt.engine;
     std::optional<audio::Device> device;
+    bool recorded = false;
     auto recordCourse = [&](bool complete) {
-      if (!run || run->outcome != "running")
+      if (!run || recorded || run->outcome != "running")
         return;
       if (next.screen != Screen::Game) {
         run->outcome = "withdrawn";
@@ -782,6 +783,7 @@ Destination run(SDL_Window *selection, const fs::path &path,
       sum.statistics.sumMs += s.skin.statistics.sumMs;
       sum.statistics.squaresMs += s.skin.statistics.squaresMs;
       run->record(rec, life, complete);
+      recorded = true;
     };
     auto leave = [&] {
       recordCourse(s.screen == Screen::Result);
@@ -981,6 +983,8 @@ Destination run(SDL_Window *selection, const fs::path &path,
                 stderr,
                 "Playback ended after %lld frames, %lld non-silent blocks\n",
                 (long long)frames, (long long)device->audible.load());
+            // Settle before the closing animation can fail or receive quit.
+            recordCourse(true);
             end = now;
             device.reset();
             if (attempt.result().stopped)
@@ -1006,7 +1010,6 @@ Destination run(SDL_Window *selection, const fs::path &path,
           s.skin.counts != saved->counts)
         throw std::runtime_error("Divergent replay counts");
       if (run) {
-        recordCourse(true);
         if (run->outcome == "running")
           return Destination::Selection;
         s.unsaved =

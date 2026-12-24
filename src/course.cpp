@@ -236,6 +236,19 @@ void Run::record(const history::Record &r, float life, bool complete) {
   if (life > 0)
     gauge.initial = life;
 }
+void Run::interrupt(std::string_view message) {
+  if (outcome != "running")
+    return;
+  outcome = "error";
+  // Keep paths and backend diagnostics out of the persisted record.
+  reason =
+      message.contains("PipeWire")  ? "Audio unavailable"
+      : message.contains("render")  ? "Rendering failed"
+      : message.contains("changed") ? "Chart changed"
+      : message.contains("Missing course") || message.contains("open chart")
+          ? "Chart missing"
+          : "Chart or stage preparation failed";
+}
 bool Run::save(const std::filesystem::path &path) {
   if (outcome == "running")
     return false;
@@ -250,8 +263,7 @@ bool Run::save(const std::filesystem::path &path) {
     for (auto &stage : stages)
       data["results"].push_back(Json::parse(stage));
     if (outcome == "error")
-      data["error"] = {{"stage", stages.size() + 1},
-                       {"reason", "Stage unavailable"}};
+      data["error"] = {{"stage", stages.size() + 1}, {"reason", reason}};
     history::saveCourse(path, id, data.dump());
     return saved = true;
   } catch (const std::exception &) {

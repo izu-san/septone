@@ -546,17 +546,17 @@ int run_window(Selection *skin, const char *root,
                     auto source = bms::source(song.path);
                     auto id = history::identity(source.bytes, song.digest);
                     quit = play::run(window.get(), song.path, root, source, id,
-                                     options, returnedAt, &editor, confirmation,
-                                     joystick, skin->tableLabel(),
+                                     options, returnedAt, &editor,
+                                     run.confirmation(confirmation), joystick,
+                                     skin->tableLabel(),
                                      output ? &sounds : nullptr, -1,
                                      &run) == play::Destination::Quit;
                     returnedAt = SDL_GetTicksNS();
                     if (quit || run.outcome != "running")
                       break;
                   }
-                } catch (const std::exception &) {
-                  if (run.outcome == "running")
-                    run.outcome = "error";
+                } catch (const std::exception &ex) {
+                  run.interrupt(ex.what());
                   problem = "Course interrupted. Check chart, skin and audio.";
                 }
                 if (!run.saved)
@@ -564,7 +564,7 @@ int run_window(Selection *skin, const char *root,
                            "courses.sqlite3");
                 if (run.saved)
                   pendingCourse.reset();
-                if (quit)
+                if (quit && !pendingCourse)
                   return 0;
               }
             } else {
