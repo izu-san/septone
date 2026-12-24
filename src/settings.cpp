@@ -412,10 +412,17 @@ bool Editor::apply(Edit edit) {
     return false;
   }
 }
+void Editor::checkTrial() {
+  if (deadline && (!screen.notice.empty() || screen.live != draft->display)) {
+    deadline = 0;
+    screen.restorePacing(previous);
+  }
+}
 void Editor::revert() {
   if (deadline) {
     deadline = 0;
-    screen.apply(previous);
+    if (!screen.apply(previous))
+      screen.restorePacing(previous);
   }
 }
 bool Editor::expire(Uint64 now) {

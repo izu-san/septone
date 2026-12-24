@@ -157,6 +157,7 @@ public:
   Uint64 deadline{}, trialShownNs{};
   presentation::Preferences previous;
   void revert();
+  void checkTrial();
   bool expire(Uint64 now);
   std::set<std::string> sinks;
   bool audioPage = false, retryAudio = false;

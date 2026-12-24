@@ -225,6 +225,18 @@ TEST_F(Window, DisplayTrial) {
   EXPECT_EQ(m.live.mode, Windowed);
   EXPECT_FALSE(m.notice.empty());
   EXPECT_EQ(Editor(file).active.display, saved);
+  e.press(SDL_SCANCODE_F2);
+  e.selectTab(8);
+  e.press(SDL_SCANCODE_UP);
+  e.press(SDL_SCANCODE_RETURN);
+  e.press(SDL_SCANCODE_F10);
+  ASSERT_TRUE(e.deadline);
+  ASSERT_EQ(m.live.cap, 30);
+  EXPECT_TRUE(m.event(removal, true, true, saved));
+  e.checkTrial();
+  EXPECT_EQ(e.deadline, 0u);
+  EXPECT_EQ(m.live.cap, saved.cap);
+  e.press(SDL_SCANCODE_ESCAPE);
   auto bad = saved;
   bad.cap = 30;
   bad.sync = false;

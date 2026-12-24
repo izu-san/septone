@@ -219,6 +219,11 @@ bool Manager::set(const Preferences &p) {
 void Manager::publish(const Preferences &p, SDL_DisplayID id) {
   current = id;
   live = p;
+  restorePacing(p);
+}
+void Manager::restorePacing(const Preferences &p) {
+  live.sync = p.sync;
+  live.cap = p.cap;
   if (auto renderer = SDL_GetRenderer(window))
     SDL_SetRenderVSync(renderer, p.sync ? 1 : 0);
 }
@@ -315,12 +320,22 @@ bool Manager::event(const SDL_Event &e, bool accepted, bool editing,
     }
     return true;
   }
-  if ((e.type == SDL_EVENT_WINDOW_RESIZED ||
-       e.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN ||
-       e.type == SDL_EVENT_WINDOW_LEAVE_FULLSCREEN) &&
-      !matches(live, current) && !recovering) {
-    recover();
-    return true;
+  if (e.type == SDL_EVENT_WINDOW_RESIZED ||
+      e.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN ||
+      e.type == SDL_EVENT_WINDOW_LEAVE_FULLSCREEN ||
+      e.type == SDL_EVENT_WINDOW_MOVED) {
+    // A slow WM can complete after SyncWindow times out. Re-arm the
+    // mismatch check once the safe target has actually been observed.
+    if (recovering) {
+      if (current && matches(live, current)) {
+        recovering = false;
+        notice = "Display unavailable. Using a safe window.";
+        return true;
+      }
+    } else if (e.type != SDL_EVENT_WINDOW_MOVED && !matches(live, current)) {
+      recover();
+      return true;
+    }
   }
   return false;
 }

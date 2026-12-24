@@ -49,6 +49,7 @@ public:
   void cycle(Preferences &, int item) const;
   void start(SDL_Window *, const Preferences &);
   bool apply(const Preferences &);
+  void restorePacing(const Preferences &);
   bool event(const SDL_Event &, bool accepted, bool editing,
              const Preferences &);
 };

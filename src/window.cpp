@@ -221,8 +221,11 @@ int run_window(Selection *skin, const char *root,
     if (editor.open()) {
       grade.clear();
       bool shown = preview->settingsScreen(editor);
-      if (shown && editor.deadline && !editor.trialShownNs)
+      if (shown && editor.deadline && !editor.trialShownNs) {
+        // Some backends timestamp pending key events when they are pumped.
+        SDL_PumpEvents();
         editor.trialShownNs = SDL_GetTicksNS();
+      }
       return shown;
     }
     if (panel())
@@ -307,8 +310,7 @@ int run_window(Selection *skin, const char *root,
     focus.observe(event);
     if (skin && editor.screen.event(event, focus.accepts(event, returnedAt),
                                     editor.open(), editor.active.display)) {
-      if (editor.deadline && editor.screen.live != editor.values().display)
-        editor.deadline = 0;
+      editor.checkTrial();
       skin->pointer.reset();
       if (!refresh())
         return fail("Refresh display");
