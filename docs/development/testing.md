@@ -17,7 +17,7 @@ Compare upstream behavior using self-authored fixtures. Do not copy or port upst
 For UI changes, provide both kinds of evidence in PR Verification.
 
 - Use deterministic fixtures with simulated input and explicit time. Assert the intended state change and rendered values, plus the absence of duplicate controls, handlers and overlays. Cover hidden, delayed and settled states, dismissal and relevant failure and recovery paths. Check persistence on reload where applicable.
-- Repeat the interaction with the original skins under [desktop isolation](../../AGENTS.md#mandatory-desktop-protection). Inspect the combined skin and native output for duplicates and obstruction at the same transitions. Record layouts, inputs, timings, observations and limitations. Distinguish source inspection, state traces and visible output. If isolation cannot be verified, skip the affected check and report the gap.
+- Repeat the interaction with the original skins under [desktop isolation](../../AGENTS.md#mandatory-desktop-protection). For a standalone page, exercise the page in isolation and check any adjacent skin offering the same task. If no skin applies, record why. Inspect the combined skin and native output where present for duplicates and obstruction at the same transitions. Record layouts, inputs, timings, observations and limitations. Distinguish source inspection, state traces and visible output. If isolation cannot be verified, skip the affected check and report the gap.
 
 ## Tooling plan
 
