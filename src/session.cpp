@@ -722,7 +722,8 @@ Destination run(SDL_Window *selection, const fs::path &path,
                 bool pad, std::string tableLabel, audio::Sounds *sounds,
                 int slot, course::Run *run,
                 std::span<const history::Match> lineup,
-                history::Matches *writes, ScoreTarget target) {
+                history::Matches *writes, ScoreTarget target,
+                const skins::Set *configured) {
     std::optional<replay::Data> saved, candidate;
     if (run && (slot >= 0 || confirmation == settings::Key5 ||
                 confirmation == settings::Key7))
@@ -813,6 +814,7 @@ Destination run(SDL_Window *selection, const fs::path &path,
         auto &song = *samples;
         bool assisted = timeline.assisted(next.mode, next.options.view.assist);
         Stage stage;
+        stage.configured = configured;
         stage.decided = selected;
         audio::LatencyFile latency(!autoplay && !playback &&
                                    next.screen != Screen::Result);

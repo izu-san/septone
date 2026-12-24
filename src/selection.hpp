@@ -1,4 +1,5 @@
 #pragma once
+#include "skins.hpp"
 #include "history.hpp"
 #include "lane_view.hpp"
 #include "score_target.hpp"
@@ -160,6 +161,11 @@ struct SelectionStart {
     bool deferFirstSample{};
     // Use the reference integer draws for reproducible offline result artwork.
     std::optional<uint32_t> decorationSeed;
+    // Borrowed only during construction.
+    skins::Header *header{};
+    const skins::Values *values{};
+    int expectedType = -1;
+    bool inspect{};
 };
 
 // One owner thread per VM. Items live until the next evaluation.

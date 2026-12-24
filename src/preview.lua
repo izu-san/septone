@@ -1,5 +1,5 @@
 -- Host privileges stay in this chunk. Skin chunks share a separate environment.
-local entry, resolve, emit, snapshot, regular, ex, bp, bestEx, bestBp, depthAtStart, barMovedUs, breaks, randomDecoration,bestCombo = ...
+local entry, resolve, emit, snapshot, regular, ex, bp, bestEx, bestBp, depthAtStart, barMovedUs, breaks, randomDecoration,bestCombo,expected,configure,inspect = ...
 local songs = {"First Light \u{671d}", "Afterglow \u{5915}", "Favorites \u{661f}"}
 local current = 1
 local parents = {}
@@ -229,9 +229,9 @@ local off, unset = math.mininteger, -2147483648
 local timers, events, active, hits, shifts = {}, {}, {}, {}, {}
 local refs, indices, clock, depth, pending = {}, {}, 0, 0
 local gaugeType, gaugeLevel = 0, 0
-local result = entry == "result.luaskin" or entry == "courseResult.luaskin"
-local playing = entry == "play7ac.luaskin"
-local deciding = entry == "decide.json"
+local result = expected==7 or expected==15 or (expected<0 and (entry == "result.luaskin" or entry == "courseResult.luaskin"))
+local playing = expected==0 or (expected<0 and entry == "play7ac.luaskin")
+local deciding = expected==6 or entry == "decide.json"
 if result then refs = {[425]=breaks,[71]=ex,[101]=ex,[177]=bp,[170]=bestEx,[176]=bestBp}
 elseif not playing and not deciding then timers[11] = barMovedUs end
 
@@ -537,23 +537,55 @@ local function decide()
 end
 
 if playing or result then flags[32],flags[160]=true,true end
-local header = deciding and decide() or run()
+if configure then configure("begin") end
+local json=entry:lower():match("%.json$")
+local header = json and decide() or run()
+if inspect then
+    configure("type",assert(math.tointeger(header.type)))
+    return
+end
+if expected>=0 then assert(header.type==expected,"wrong scene type") end
 local choices = {}
 for _, property in ipairs(header.property or {}) do
-    if property.item and property.item[1] then choices[property.name] = property.item[1].op end
+    if property.item and property.item[1] then
+        local op=property.item[1].op
+        if configure and op then
+            configure("property",property.name)
+            for _,v in ipairs(property.item) do
+                if v.op then configure("item",property.name,v.op,v.name or v.op) end
+            end
+            op=tonumber((configure("choose",property.name)))
+        end
+        choices[property.name]=op
+    end
 end
 for _, id in pairs(choices) do chosen[id] = true end
+local files,selected={},{}
+if configure then
+    for _,item in ipairs(header.filepath or {}) do
+        local file=configure("file",item.name,item.path)
+        if file then files[item.name],selected[item.path]=file,file end
+    end
+end
 local offsets = {}
 for _, item in ipairs(header.offset or {}) do
-    offsets[item.name] = {x=0, y=0, w=0, h=0, r=0, g=0, b=0, a=0}
+    local o={x=0, y=0, w=0, h=0, r=0, g=0, b=0, a=0}
+    offsets[item.name]=o
+    if configure then
+        for _,component in ipairs{"x","y","w","h","r","a"} do
+            if item[component] then o[component]=tonumber((configure("offset",item.name,component))) end
+        end
+        if item.id then shifts[item.id]=copy(o) end
+    end
 end
-local config = api("skin_config", {option = choices, offset = offsets, file_path = {}, get_path = function(path)
+local config = api("skin_config", {option = choices, offset = offsets, file_path = files, get_path = function(path)
+    if selected[path] then return selected[path] end
     if playing and path:sub(-5)=="*.png" then
         local file=resolve(path,true)
         if file then return file:match("[^/]+$") end
     end
     return path end})
-local skin = deciding and header or run(config)
+local skin = json and header or run(config)
 local function index(entries, field)
     local result = {}
     for _, item in ipairs(entries or {}) do result[item.id] = field and item[field] or item end
@@ -1379,7 +1411,7 @@ for i,d in ipairs(list.lamp or {}) do
     if ok then lamps[i]=item end
 end
 local direct={}
-for _,id in ipairs{19,316,317,318,40,42,55,59,72,74,75,77,78,79,301,302,303,304,305,306,307,330,331,341} do direct[id]=true end
+for _,id in ipairs{14,19,316,317,318,40,42,55,59,72,74,75,77,78,79,301,302,303,304,305,306,307,330,331,341} do direct[id]=true end
 
 local graph=list.graph
 local source=graph and index(skin.graph)[graph.id]

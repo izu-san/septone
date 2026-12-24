@@ -64,6 +64,123 @@ struct Selection::Script {
     std::vector<Element> pending;
     std::optional<bms::LaneRandom> decorations;
 
+    skins::Header *header{};
+    const skins::Values *values{};
+    std::string answer;
+    std::map<std::string, std::string> files;
+
+    void field(int kind, const char *name, const char *path,
+               const char *label) {
+        auto &fields = header->fields;
+        if (kind == 0) {
+            auto &f = fields.back();
+            f.choices.emplace_back(path);
+            f.labels[path] = label;
+            return;
+        }
+        if (fields.size() > 4096)
+            throw std::runtime_error("Too many skin fields");
+        auto &f = fields.emplace_back();
+        f.label = name;
+        f.key = "option:" + std::string(name);
+        if (kind == 1)
+            return;
+        if (kind == 2) {
+            f.key = "file:" + std::string(path);
+            f.choices.emplace_back("");
+            f.labels[""] = "Auto";
+            fs::path pattern(path);
+            auto dir = pattern.parent_path();
+            auto base = root;
+            if (root.filename() == "decide" &&
+                pattern == "../customize/decide_bg/*.png") {
+                base = root.parent_path();
+                dir = "customize/decide_bg";
+            }
+            if (dir.is_absolute() ||
+                std::ranges::find(dir, "..") != dir.end() ||
+                (pattern.filename() != "*.png" && pattern.filename() != "*") ||
+                !fs::is_directory(base / dir) ||
+                !inside(base, fs::canonical(base / dir))) {
+                fields.pop_back();
+                answer.clear();
+                return;
+            }
+            for (auto &item : fs::directory_iterator(base / dir)) {
+                auto p = item.path();
+                if ((p.extension() == ".png" || p.extension() == ".PNG") &&
+                    fs::is_regular_file(item.symlink_status()))
+                    f.choices.push_back(p.filename().string());
+            }
+            std::ranges::sort(f.choices);
+        } else if (kind == 3) {
+            f.label = std::string(path) + "   " + name;
+            f.key = "offset:" + std::string(path) + ":" + name;
+            f.value = "0";
+        }
+        choose(f);
+        if (kind == 2 && !answer.empty()) {
+            files[path] = answer;
+            auto p = root / fs::path(path).parent_path() / answer;
+            if (!skin::Sheet(p.string()).width)
+                throw std::runtime_error("Broken skin image");
+        }
+    }
+
+    void choose(skins::Field &f) {
+        if (!f.choices.empty())
+            f.value = f.choices.front();
+        if (values && values->contains(f.key)) {
+            f.value = values->at(f.key);
+            if (f.choices.empty()) {
+                auto n = std::stoi(f.value);
+                if (n < -999 || n > 999 || std::to_string(n) != f.value)
+                    throw std::runtime_error("Invalid offset");
+            } else if (std::ranges::find(f.choices, f.value) == f.choices.end())
+                throw std::runtime_error("Missing skin choice");
+        }
+        answer = f.value;
+    }
+
+    static int configure(lua_State *L) {
+        auto &s = self(L);
+        if (!s.header)
+            return luaL_error(L, "Skin configuration closed");
+        static constexpr const char *operations[] = {
+            "item",   "property", "file",  "offset",
+            "choose", "type",     "begin", nullptr};
+        int kind = luaL_checkoption(L, 1, nullptr, operations);
+        if (kind == 6) {
+            lua_sethook(
+                L,
+                [](lua_State *state, lua_Debug *) {
+                    luaL_error(state, "Skin instruction limit");
+                },
+                LUA_MASKCOUNT, 20000000);
+            return 0;
+        }
+        const char *name = luaL_optstring(L, 2, ""),
+                   *path = luaL_optstring(L, 3, ""),
+                   *label = luaL_optstring(L, 4, "");
+        bool failed = false;
+        try {
+            if (kind == 4)
+                s.choose(s.header->fields.back());
+            else if (kind == 5)
+                s.header->type = std::stoi(name);
+            else
+                s.field(kind, name, path, label);
+        } catch (...) {
+            failed = true;
+        }
+        if (failed)
+            return luaL_error(L, "Invalid skin field: %s", name);
+        if (s.answer.empty())
+            return 0;
+        lua_pushstring(L, s.answer.c_str());
+        return 1;
+    }
+
     static int randomDecoration(lua_State *L) {
         int count = lua_gettop(L);
         if (!count) {
@@ -95,10 +212,20 @@ struct Selection::Script {
         bool image = lua_toboolean(L, 2);
         try {
             std::string path(name, length);
-            if (lua_toboolean(L, 3) && path.starts_with("../_font/") &&
-                path.ends_with(".fnt") &&
-                (host.root.filename() == "play" ||
-                 host.root.filename() == "result")) {
+            if (image && host.files.contains(path)) {
+                auto selected =
+                    (fs::path(path).parent_path() / host.files.at(path))
+                        .string();
+                if (host.root.filename() == "decide" &&
+                    path == "../customize/decide_bg/*.png")
+                    host.resolved = resolve(host.root.parent_path(),
+                                            selected.substr(3), false);
+                else
+                    host.resolved = resolve(host.root, selected, false);
+            } else if (lua_toboolean(L, 3) && path.starts_with("../_font/") &&
+                       path.ends_with(".fnt") &&
+                       (host.root.filename() == "play" ||
+                        host.root.filename() == "result")) {
                 auto fonts = host.root.parent_path() / "_font";
                 if (fs::canonical(fonts) != fonts)
                     return 0;
@@ -243,7 +370,14 @@ struct Selection::Script {
         } else
             lua_pushnil(L);
         lua_pushvalue(L, 11);
-        lua_call(L, 14, 1);
+        lua_pushvalue(L, 12);
+        if (script->header) {
+            lua_pushvalue(L, 2);
+            lua_pushcclosure(L, configure, 1);
+        } else
+            lua_pushnil(L);
+        lua_pushvalue(L, 13);
+        lua_call(L, 17, 1);
         return 1;
     }
 
@@ -290,9 +424,18 @@ Selection::Selection(const fs::path &entry, const fs::path &tables,
     lua_pushinteger(L, start.barMovedUs);
     lua_pushinteger(L, scores.breaks);
     lua_pushinteger(L, scores.bestCombo);
-    script->check(lua_pcall(L, 11, 1, 0));
+    script->header = start.header;
+    script->values = start.values;
+    lua_pushinteger(L, start.expectedType);
+    lua_pushboolean(L, start.inspect);
+    script->check(lua_pcall(L, 13, 1, 0));
+    script->header = nullptr;
+    script->values = nullptr;
+    if (start.inspect)
+        return;
     if (!start.deferFirstSample)
         sample({.us = start.us});
+    lua_sethook(L, nullptr, 0, 0);
 }
 
 Selection::~Selection() = default;

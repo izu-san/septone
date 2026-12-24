@@ -80,6 +80,26 @@ bool PreviewRenderer::present(const Selection &skin,
         target.draw(sheet, fitted);
     };
     for (const auto &item : skin.items()) {
+        // Stage commands carry graph colors and sprite cells, not labels.
+        if (item.id == "@timing" || item.id == "@distribution" ||
+            item.id == "@gaugegraph" || item.id.starts_with("@lane:"))
+            continue;
+        if (item.id == "@notes") {
+            for (auto &cell : skin.items()) {
+                if (!cell.id.starts_with("@lane:note") || cell.path.empty())
+                    continue;
+                auto lane = std::ranges::find(skin.items(),
+                                              "@lane:lane" + cell.id.substr(10),
+                                              &Element::id);
+                if (lane == skin.items().end())
+                    continue;
+                auto note = cell;
+                note.y += lane->h * (.12f + .09f * (cell.id.back() - '0'));
+                image(sheets.try_emplace(cell.path, cell.path).first->second,
+                      note);
+            }
+            continue;
+        }
         if (item.graph == 3) {
             static const skin::Sheet empty(0xff000000u);
             target.draw(empty, item);
