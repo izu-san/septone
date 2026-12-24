@@ -66,8 +66,13 @@ struct Canvas {
       if (auto *device = cairo_surface_get_device(output.get()))
         cairo_device_finish(device);
   }
-  void present() {
+  void present(SDL_Point pixels, SDL_Rect view, SDL_Point size) {
+    cairo_xcb_surface_set_size(output.get(), pixels.x, pixels.y);
     Context dst(cairo_create(output.get()), cairo_destroy);
+    cairo_set_source_rgb(dst.get(), 0, 0, 0);
+    cairo_paint(dst.get());
+    cairo_translate(dst.get(), view.x, view.y);
+    cairo_scale(dst.get(), double(view.w) / size.x, double(view.h) / size.y);
     cairo_set_source_surface(dst.get(), buffer.get(), 0, 0);
     cairo_paint(dst.get());
     cairo_surface_flush(output.get());
@@ -185,6 +190,12 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
       start = state;
     }
     auto initial = start.screen;
+    const auto presentationOptions = start.options.display;
+    auto original = size;
+    if (!sink) {
+      auto view = presentation::fit(size.x, size.y);
+      size = {view.w, view.h};
+    }
     std::map<std::string, Element> items;
     start.scores.breaks = start.skin.counts[3] + start.skin.counts[4];
     Selection skin(
@@ -209,7 +220,8 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
     };
     if (initial == Screen::Game && (!sink || gpuCapture)) {
       try {
-        gpu = std::make_unique<skin::Gpu>(sink ? 0 : id, size.x, size.y);
+        gpu = std::make_unique<skin::Gpu>(sink ? 0 : id, size.x, size.y,
+                                          presentationOptions.sync);
         // Preload declared sources before the session starts its song clock.
         for (const auto &path : skin.gameSheets()) {
           if (stop.stop_requested())
@@ -273,9 +285,15 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
         std::lock_guard lock(mutex);
         s = state;
       }
-      if (gpu)
+      auto pixels = output.load();
+      if (pixels.x <= 0 || pixels.y <= 0)
+        pixels = original;
+      auto area = presentation::fit(pixels.x, pixels.y);
+      if (gpu) {
+        if (!sink)
+          gpu->viewport(area.x, pixels.y - area.y - area.h, area.w, area.h);
         gpu->begin();
-      else
+      } else
         canvas.box(0, 0, 1920, 1080, 0);
       int ex = s.courseNotes ? s.scores.ex : s.last ? s.last->ex : 0;
       if (s.displayedGraph)
@@ -637,7 +655,7 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
               size_t(size.x) * size.y},
              skin);
       } else
-        canvas.present();
+        canvas.present(pixels, area, size);
       if (initial == Screen::Result) {
         targets.clear();
         // Ignore an oversized hit list instead of passing a click through
@@ -656,15 +674,19 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root,
         buttons.swap(targets);
       }
       ready = true;
-      if (initial == Screen::Game) {
+      if (!sink || initial == Screen::Game) {
         const auto finished = Clock::now();
         if (!sink)
           milliHz = refreshMilliHz.load();
-        const auto wake =
-            epoch +
-            (gpu && !sink
-                 ? swaps.wake(started - epoch, finished - epoch, milliHz)
-                 : nextFrame(started - epoch, finished - epoch, milliHz));
+        auto wake = finished;
+        if (sink || presentationOptions.sync)
+          wake = epoch +
+                 (gpu && !sink
+                      ? swaps.wake(started - epoch, finished - epoch, milliHz)
+                      : nextFrame(started - epoch, finished - epoch, milliHz));
+        if (!sink && presentationOptions.cap)
+          wake =
+              std::max(wake, started + frameInterval(presentationOptions.cap));
         if (wake > finished)
           std::this_thread::sleep_until(wake);
       } else {

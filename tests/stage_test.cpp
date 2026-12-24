@@ -216,12 +216,17 @@ TEST(Stage, LocalPlayback) {
       history::Lines lines;
       ASSERT_TRUE(rivals.overlay(title, lines));
       ASSERT_TRUE(renderer.present(selection, lines, title, {}, true));
-      EXPECT_EQ(static_cast<uint32_t *>(frame->pixels)[2] & 0xffffff,
-                prism::panel);
+      auto pixels = static_cast<uint32_t *>(frame->pixels);
+      int top = size.y == 768 ? 96 : 0;
+      if (top) {
+        EXPECT_EQ(pixels[2] & 0xffffff, 0u);
+        EXPECT_EQ(pixels[(size.y - 1) * size.x + 2] & 0xffffff, 0u);
+      }
+      EXPECT_EQ(pixels[top * size.x + 2] & 0xffffff, prism::panel);
       rivals.dismiss();
       EXPECT_FALSE(rivals.overlay(title, lines));
       ASSERT_TRUE(renderer.present(selection, lines, title));
-      EXPECT_NE(static_cast<uint32_t *>(frame->pixels)[2] & 0xffffff,
+      EXPECT_NE(pixels[top * size.x + 2] & 0xffffff,
                 prism::panel);
       rivals.press(7, false);
     }

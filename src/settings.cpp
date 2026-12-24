@@ -40,7 +40,13 @@ constexpr Field fields[] = {{"Move up", select},
                             {"Direction", 0},
                             {"Travel (counts)", 0},
                             {"Noise (counts)", 0},
-                            {"Stop (ms)", 0}};
+                            {"Stop (ms)", 0},
+                            {"Monitor", 0},
+                            {"Mode", 0},
+                            {"Resolution", 0},
+                            {"Refresh", 0},
+                            {"VSync", 0},
+                            {"FPS cap", 0}};
 constexpr std::array travels{128, 256, 512, 1024, 2048};
 constexpr std::array noises{0, 16, 32, 64};
 constexpr std::array stops{50, 100, 150, 200};
@@ -49,7 +55,7 @@ bool validGuid(const std::string &id) {
          id.find_first_not_of("0123456789abcdef") == std::string::npos &&
          id.find_first_not_of('0') != std::string::npos;
 }
-static_assert(std::size(fields) == Stop + 1);
+static_assert(std::size(fields) == FrameLimit + 1);
 constexpr int selectionItems[] = {Up, Down, Open, Parent};
 constexpr int playItems[] = {Key1, Key2, Key3, Key4, Key5, Key6, Key7, Scratch};
 constexpr int commands[] = {Start, Select, Leave};
@@ -148,6 +154,10 @@ Options read(const fs::path &file) {
         throw std::runtime_error("Invalid calibration record");
     }
   }
+  auto &d = o.display;
+  if (!(in >> d.monitor >> d.mode >> d.size.w >> d.size.h >> d.size.rate >>
+        d.sync >> d.cap))
+    throw std::runtime_error("Invalid display");
   auto &v = o.view;
   if (!(in >> v.mode >> v.duration >> v.cover >> v.lift >> v.sudden >>
         v.lifted >> v.gauge >> v.shift >> v.fix >> v.speed))
@@ -171,7 +181,13 @@ Options read(const fs::path &file) {
   return o;
 }
 } // namespace
-std::span<const Category> categories(bool controller, bool audioPage) {
+std::span<const Category> categories(bool controller, bool audioPage,
+                                     bool displayPage) {
+  static constexpr int video[] = {Monitor, WindowMode, Resolution,
+                                  Refresh, Sync,       FrameLimit};
+  static constexpr Category pages[] = {{"Display", video}};
+  if (displayPage)
+    return pages;
   static constexpr Category outputs[] = {{"Audio", audioItems}};
   if (audioPage)
     return outputs;
@@ -190,6 +206,8 @@ SDL_Scancode normalize(SDL_Scancode code) {
   return code == SDL_SCANCODE_KP_ENTER ? SDL_SCANCODE_RETURN : code;
 }
 std::string Options::error() const {
+  if (!display.valid())
+    return "Invalid display settings";
   if (calibrations.size() > 16)
     return "Limit of 16 devices. Reset a calibration.";
   for (auto &[guid, c] : calibrations)
@@ -285,6 +303,11 @@ void save(const fs::path &file, const Options &o) {
               std::to_string(c.inverted) + " " + std::to_string(c.travel) +
               " " + std::to_string(c.noise) + " " + std::to_string(c.stopMs);
   }
+  auto &d = o.display;
+  data += " " + std::to_string(d.monitor);
+  for (int value :
+       {d.mode, d.size.w, d.size.h, d.size.rate, int(d.sync), d.cap})
+    data += " " + std::to_string(value);
   auto &v = o.view;
   for (int value :
        {v.mode, v.duration, v.cover, v.lift, int(v.sudden), int(v.lifted),
@@ -358,11 +381,22 @@ bool Editor::apply(Edit edit) {
     return false;
   // Calibration belongs to a model. Editing it does not enable that device.
   Options candidate = *draft;
+  if (edit != Edit::Confirm)
+    candidate.display = active.display;
+  else if (!deadline && (candidate.display != active.display ||
+                         (displayPage && candidate.display != screen.live))) {
+    previous = screen.live;
+    if (!screen.apply(candidate.display))
+      return false;
+    deadline = SDL_GetTicks() + 15000;
+    return false;
+  }
   bool includePad = edit != Edit::Value;
   if (!includePad)
     candidate.pad = active.pad;
   try {
     save(file, candidate);
+    deadline = 0;
     retryAudio |= active.sink != candidate.sink ||
                   active.bufferFrames != candidate.bufferFrames;
     active = std::move(candidate);
@@ -372,9 +406,23 @@ bool Editor::apply(Edit edit) {
     message.clear();
     return true;
   } catch (const std::exception &) {
+    revert();
     message = "Save failed. F10 retries. Esc drops unsaved edits.";
     return false;
   }
+}
+void Editor::revert() {
+  if (deadline) {
+    deadline = 0;
+    screen.apply(previous);
+  }
+}
+bool Editor::expire(Uint64 now) {
+  if (!deadline || now < deadline)
+    return false;
+  revert();
+  message = "Display reverted. F10 retries.";
+  return true;
 }
 void Editor::close() {
   blur();
@@ -411,12 +459,13 @@ void Editor::blur() {
   message.clear();
 }
 void Editor::selectTab(size_t index) {
-  if (!draft || capture || index >= 8)
+  if (!draft || capture || deadline || index >= 9)
     return;
-  bool enterController = !controller && index >= 5;
-  controller = index >= 5;
+  displayPage = index == 8;
+  bool enterController = !controller && index >= 5 && !displayPage;
+  controller = index >= 5 && !displayPage;
   audioPage = index == 4;
-  section = controller ? index - 5 : audioPage ? 0 : index;
+  section = controller ? index - 5 : (audioPage || displayPage) ? 0 : index;
   row = 0;
   if (enterController)
     preselect();
@@ -427,11 +476,20 @@ void Editor::clickTab(float x, float y, int width, int height) {
   double scale = std::min(width / 960., height / 540.);
   double u = (x - width / 2.) / scale + 480,
          v = (y - height / 2.) / scale + 270;
-  if (u >= 14 && u < 196 && v >= 113 && v < 465)
-    selectTab(size_t((v - 113) / 44));
+  if (u >= 14 && u < 196 && v >= 113 && v < 464)
+    selectTab(size_t((v - 113) / 39));
 }
 void Editor::press(SDL_Scancode code) {
   code = normalize(code);
+  if (deadline) {
+    if (expire(SDL_GetTicks()))
+      return;
+    if (code == SDL_SCANCODE_ESCAPE)
+      revert();
+    else if (code == SDL_SCANCODE_F10 && apply(Edit::Confirm))
+      close();
+    return;
+  }
   message.clear();
   if (!draft) {
     if (code == SDL_SCANCODE_F2) {
@@ -441,7 +499,7 @@ void Editor::press(SDL_Scancode code) {
       browsed = false;
       cache.clear();
       controller = false;
-      audioPage = false;
+      displayPage = audioPage = false;
       for (auto &[_, device] : devices.connected) {
         device.button.clear();
         device.axis.clear();
@@ -466,7 +524,7 @@ void Editor::press(SDL_Scancode code) {
     }
     return;
   }
-  auto sections = categories(controller, audioPage);
+  auto sections = categories(controller, audioPage, displayPage);
   auto n = sections.size();
   switch (code) {
   case SDL_SCANCODE_ESCAPE:
@@ -474,7 +532,7 @@ void Editor::press(SDL_Scancode code) {
     break;
   case SDL_SCANCODE_LEFT:
   case SDL_SCANCODE_RIGHT:
-    selectTab((tab() + (code == SDL_SCANCODE_LEFT ? 7 : 1)) % 8);
+    selectTab((tab() + (code == SDL_SCANCODE_LEFT ? 8 : 1)) % 9);
     break;
   case SDL_SCANCODE_UP:
     if (!row) {
@@ -524,6 +582,8 @@ void Editor::press(SDL_Scancode code) {
   case SDL_SCANCODE_RETURN:
     if (controller && !current())
       message = "Use Tab to choose a connected device.";
+    else if (displayPage)
+      screen.cycle(draft->display, selected());
     else if (selected() >= Axis) {
       calibrate();
       apply();

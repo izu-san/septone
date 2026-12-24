@@ -1,5 +1,6 @@
 #pragma once
 #include "lane_view.hpp"
+#include "presentation.hpp"
 #include "turntable.hpp"
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_scancode.h>
@@ -86,6 +87,7 @@ struct Options {
       SDL_SCANCODE_X,         SDL_SCANCODE_D,    SDL_SCANCODE_C,
       SDL_SCANCODE_F,         SDL_SCANCODE_V,    SDL_SCANCODE_A};
   bool operator==(const Options &) const = default;
+  presentation::Preferences display;
   bool visible = true;
   std::string sink;
   int bufferFrames = 256;
@@ -107,14 +109,21 @@ enum Media {
   Direction,
   Travel,
   Noise,
-  Stop
+  Stop,
+  Monitor,
+  WindowMode,
+  Resolution,
+  Refresh,
+  Sync,
+  FrameLimit
 };
 struct Category {
   const char *name;
   std::span<const int> items;
 };
 std::span<const Category> categories(bool controller = false,
-                                     bool audioPage = false);
+                                     bool audioPage = false,
+                                     bool displayPage = false);
 const char *caption(int item);
 class Editor {
   std::filesystem::path file;
@@ -143,6 +152,12 @@ class Editor {
 
 public:
   Options active;
+  presentation::Manager screen;
+  bool displayPage = false;
+  Uint64 deadline{};
+  presentation::Preferences previous;
+  void revert();
+  bool expire(Uint64 now);
   std::set<std::string> sinks;
   bool audioPage = false, retryAudio = false;
   std::string audioStatus, audioClock, audioDelay;
@@ -174,17 +189,18 @@ public:
   void blur();
   void press(SDL_Scancode);
   size_t tab() const {
-    return controller ? 5 + section : audioPage ? 4 : section;
+    return displayPage ? 8 : controller ? 5 + section : audioPage ? 4 : section;
   }
   void selectTab(size_t);
   void clickTab(float x, float y, int width, int height);
   size_t category() const { return section; }
   int selected() const {
-    return categories(controller, audioPage)[section].items[row];
+    return categories(controller, audioPage, displayPage)[section].items[row];
   }
   const Options &values() const { return draft.value(); }
   const std::string &status() const {
-    return message.empty() ? warning : message;
+    return message.empty() ? (warning.empty() ? screen.notice : warning)
+                           : message;
   }
   std::string footer() const;
 };

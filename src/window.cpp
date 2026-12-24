@@ -1,6 +1,7 @@
 #include "window.hpp"
 #include "course.hpp"
 #include "device.hpp"
+#include "frame.hpp"
 #include "menu.hpp"
 #include "menu_records.hpp"
 #include "pcm_budget.hpp"
@@ -46,6 +47,8 @@ int run_window(Selection *skin, const char *root,
   using namespace settings;
   Editor editor(skin ? file : std::filesystem::path{});
 
+  if (skin)
+    editor.screen.start(window.get(), editor.active.display);
   audio::Sounds sounds;
   std::optional<audio::Output<audio::Sounds>> output;
   auto openOutput = [&] {
@@ -112,7 +115,11 @@ int run_window(Selection *skin, const char *root,
     int w, h;
     if (!SDL_GetWindowSize(window.get(), &w, &h) || w <= 0 || h <= 0)
       return {};
-    return SDL_FPoint{x * skin->width() / w, (1 - y / h) * skin->height()};
+    auto point = presentation::pointer(
+        x, y, presentation::fit(w, h, skin->width(), skin->height()));
+    if (!point)
+      return {};
+    return SDL_FPoint{point->x * skin->width(), point->y * skin->height()};
   };
   auto showPanel = [&] {
     auto &v = editor.active.view;
@@ -251,6 +258,8 @@ int run_window(Selection *skin, const char *root,
   bool monitorDirty = false;
   Uint64 lastDraw = 0, lastSkin = SDL_GetTicks();
   for (;;) {
+    if (editor.expire(SDL_GetTicks()) && !refresh())
+      return fail("Restore display");
     if (monitorDirty && SDL_GetTicks() - lastDraw >= 33) {
       if (editor.open() && !refresh())
         return fail("Refresh monitor");
@@ -258,7 +267,11 @@ int run_window(Selection *skin, const char *root,
       lastDraw = SDL_GetTicks();
     }
     if (skin && !editor.open()) {
-      if (SDL_GetTicks() - lastSkin >= 16) {
+      auto interval =
+          std::max<Uint64>(16, std::chrono::ceil<std::chrono::milliseconds>(
+                                   play::frameInterval(editor.screen.live.cap))
+                                   .count());
+      if (SDL_GetTicks() - lastSkin >= interval) {
         lastSkin = SDL_GetTicks();
         int delta = repeat.poll(lastSkin, panel() == 3);
         if (delta && panel() == 3)
@@ -271,9 +284,11 @@ int run_window(Selection *skin, const char *root,
         if (!refresh())
           return fail("Animate selection");
       }
-      if (!SDL_WaitEventTimeout(&event, 16))
+      auto elapsed = SDL_GetTicks() - lastSkin;
+      if (!SDL_WaitEventTimeout(
+              &event, elapsed >= interval ? 0 : int(interval - elapsed)))
         continue;
-    } else if (editor.open() && editor.audioPage) {
+    } else if (editor.open() && (editor.audioPage || editor.deadline)) {
       if (SDL_GetTicks() - lastDraw >= 250) {
         if (!refresh())
           return fail("Refresh audio");
@@ -287,6 +302,15 @@ int run_window(Selection *skin, const char *root,
     } else if (!SDL_WaitEvent(&event))
       break;
     focus.observe(event);
+    if (skin && editor.screen.event(event, focus.accepts(event, returnedAt),
+                                    editor.open(), editor.active.display)) {
+      if (editor.deadline && editor.screen.live != editor.values().display)
+        editor.deadline = 0;
+      skin->pointer.reset();
+      if (!refresh())
+        return fail("Refresh display");
+      continue;
+    }
     bool joystick = event.type >= SDL_EVENT_JOYSTICK_AXIS_MOTION &&
                     event.type <= SDL_EVENT_JOYSTICK_REMOVED;
     int action = -1;

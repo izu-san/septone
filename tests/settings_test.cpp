@@ -98,7 +98,7 @@ TEST_F(Setup, GuidedAfterAudio) {
   Editor e(file);
   editor = &e;
   e.press(SDL_SCANCODE_F2);
-  e.clickTab(90, 311, 960, 540);
+  e.clickTab(90, 289, 960, 540);
   ASSERT_EQ(e.selected(), Sink);
   e.press(SDL_SCANCODE_ESCAPE);
   e.devices.add(1, std::string(32, 'a'), "Virtual deck");
@@ -546,19 +546,19 @@ TEST_F(Profile, SidebarDraftAndCapture) {
   Editor e(file);
   e.press(SDL_SCANCODE_F2);
   e.press(SDL_SCANCODE_RETURN);
-  e.clickTab(90, 311, 960, 540);
+  e.clickTab(90, 289, 960, 540);
   e.press(SDL_SCANCODE_F3);
   EXPECT_TRUE(e.capturing());
   EXPECT_EQ(e.selected(), Up);
   e.press(SDL_SCANCODE_F2);
-  for (int i = 0; i < 8; i++) {
-    e.clickTab(240, (135 + 44 * i) * 8.f / 3, 2560, 1440);
+  for (int i = 0; i < 9; i++) {
+    e.clickTab(240, (132 + 39 * i) * 8.f / 3, 2560, 1440);
     EXPECT_EQ(e.tab(), i);
     ASSERT_TRUE(settings::render(e));
   }
   e.press(SDL_SCANCODE_RIGHT);
   EXPECT_EQ(e.selected(), Up);
-  e.clickTab(96, 428, 1024, 768);
+  e.clickTab(96, 404, 1024, 768);
   ASSERT_EQ(e.selected(), Sink);
   e.sinks = {"Device A"};
   e.press(SDL_SCANCODE_F5);
@@ -572,7 +572,7 @@ TEST_F(Profile, SidebarDraftAndCapture) {
 TEST_F(Profile, AudioSaveFailureAndRecovery) {
   Editor e(file);
   e.press(SDL_SCANCODE_F2);
-  e.clickTab(100, 311, 960, 540);
+  e.clickTab(100, 289, 960, 540);
   e.sinks = {"Device A"};
   std::ofstream(file.parent_path()) << "Blocked";
   e.press(SDL_SCANCODE_RETURN);
@@ -586,11 +586,11 @@ TEST_F(Profile, AudioSaveFailureAndRecovery) {
   Editor restored(file);
   EXPECT_EQ(restored.active.sink, "Device A");
   restored.press(SDL_SCANCODE_F2);
-  restored.clickTab(100, 311, 960, 540);
+  restored.clickTab(100, 289, 960, 540);
   restored.press(SDL_SCANCODE_RETURN);
   EXPECT_TRUE(restored.active.sink.empty());
   for (int frames : {512, 64, 128, 256}) {
-    restored.clickTab(100, 311, 960, 540);
+    restored.clickTab(100, 289, 960, 540);
     restored.press(SDL_SCANCODE_DOWN);
     restored.press(SDL_SCANCODE_RETURN);
     EXPECT_EQ(Editor(file).active.bufferFrames, frames);
@@ -657,7 +657,7 @@ TEST_F(Profile, PreviousCategory) {
   EXPECT_EQ(e.selected(), Volume);
   e.press(SDL_SCANCODE_RIGHT);
   EXPECT_EQ(e.selected(), Sink);
-  for (int i = 0; i < 4; i++)
+  for (int i = 0; i < 5; i++)
     e.press(SDL_SCANCODE_RIGHT);
   EXPECT_EQ(e.selected(), Up);
   e.press(SDL_SCANCODE_RIGHT);
@@ -1605,7 +1605,7 @@ TEST_F(Profile, PlaybackOnlyAdjustsVolume) {
   EXPECT_EQ(items.front(), Volume);
   Editor e(file);
   e.press(SDL_SCANCODE_F2);
-  e.clickTab(100, 260, 960, 540);
+  e.clickTab(100, 249, 960, 540);
   ASSERT_EQ(e.selected(), Volume);
   e.press(SDL_SCANCODE_RETURN);
   EXPECT_EQ(Editor(file).active.volume, 90);
@@ -1629,4 +1629,80 @@ TEST_F(Profile, SingleSettingsLayout) {
     EXPECT_TRUE(line.ends_with(" 0 256 00"));
     EXPECT_EQ(Editor(file).active, o);
   }
+}
+
+TEST_F(Profile, DisplayTab) {
+  Editor e(file);
+  e.press(SDL_SCANCODE_F2);
+  e.press(SDL_SCANCODE_LEFT);
+  EXPECT_EQ(std::string(caption(e.selected())), "Monitor");
+}
+
+TEST_F(Profile, DisplayModes) {
+  using namespace presentation;
+  Editor e(file);
+  auto &m = e.screen;
+  m.outputs = {
+      {1, 11, "First", {1920, 1080, 60000}, {0, 0, 1920, 1080}, {}},
+      {2,
+       22,
+       "Second",
+       {2560, 1440, 144000},
+       {1920, 0, 2560, 1440},
+       {{1920, 1080, 60000}, {1920, 1080, 59940}, {1280, 720, 144000}}}};
+  e.press(SDL_SCANCODE_F2);
+  e.selectTab(8);
+  auto press = [&] { e.press(SDL_SCANCODE_RETURN); };
+  press();
+  press();
+  e.press(SDL_SCANCODE_DOWN);
+  press();
+  press();
+  auto &p = e.values().display;
+  EXPECT_EQ(p.monitor, 22u);
+  EXPECT_EQ(p.mode, Exclusive);
+  e.press(SDL_SCANCODE_DOWN);
+  e.press(SDL_SCANCODE_DOWN);
+  press();
+  EXPECT_EQ(m.label(p, Refresh), "59.94 Hz");
+  std::ranges::reverse(m.outputs);
+  EXPECT_EQ(m.find(p.monitor)->id, 2u);
+  e.press(SDL_SCANCODE_UP);
+  press();
+  EXPECT_EQ(p.size, (Size{1280, 720, 144000}));
+  for (int i = 0; i < 2; ++i)
+    e.press(SDL_SCANCODE_DOWN);
+  press();
+  e.press(SDL_SCANCODE_DOWN);
+  press();
+  EXPECT_FALSE(p.sync);
+  EXPECT_EQ(p.cap, 30);
+  for (auto scale : {2. / 3, 1., 2560. / 960})
+    EXPECT_TRUE(render(e, scale));
+  e.selectTab(3);
+  press();
+  EXPECT_EQ(Editor(file).active.display, Preferences{});
+  auto options = e.values();
+  e.press(SDL_SCANCODE_ESCAPE);
+  EXPECT_EQ(e.active.display, Preferences{});
+  save(file, options);
+  EXPECT_EQ(Editor(file).active.display, options.display);
+  options.display.cap = 1;
+  EXPECT_THROW(save(file, options), std::exception);
+}
+
+TEST(DisplayGeometry, BarsAndEdges) {
+  using namespace presentation;
+  auto r = fit(1024, 768);
+  EXPECT_EQ(r.y, 96);
+  EXPECT_FALSE(pointer(0, 95, r));
+  EXPECT_FALSE(pointer(0, 672, r));
+  EXPECT_FALSE(pointer(1024, 96, r));
+  EXPECT_EQ(pointer(512, 384, r)->y, .5f);
+  EXPECT_EQ(pointer(0, 96, r)->y, 1.f);
+  auto wide = fit(2560, 1080);
+  EXPECT_EQ(wide.x, 320);
+  EXPECT_FALSE(pointer(319, 100, wide));
+  EXPECT_FALSE(pointer(2240, 100, wide));
+  EXPECT_EQ(pointer(1280, 540, wide)->x, .5f);
 }

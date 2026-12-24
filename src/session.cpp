@@ -876,7 +876,9 @@ Destination run(SDL_Window *selection, const fs::path &path,
       retryRefresh = rate ? 0 : SDL_GetTicksNS() + SDL_NS_PER_SECOND;
     };
     updateRefresh();
-    std::jthread renderer([&, mapping](std::stop_token token) {
+    SDL_GetWindowSizeInPixels(selection, &viewport.x, &viewport.y);
+    stage.output = viewport;
+    std::jthread renderer([&, mapping, viewport](std::stop_token token) {
       stage.draw(token, xid, root, dir, timeline, mapping, song.warnings.size(),
                  {}, viewport);
     });
@@ -899,6 +901,17 @@ Destination run(SDL_Window *selection, const fs::path &path,
         attempt.flow.since = audio::capture(pump);
       }
       while (SDL_PollEvent(&e)) {
+        bool handled =
+            editor && editor->screen.event(e, focus.accepts(e, start), false,
+                                           options.display);
+        if (handled || e.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
+          if (SDL_GetWindowSizeInPixels(selection, &viewport.x, &viewport.y) &&
+              viewport.x > 0 && viewport.y > 0)
+            stage.output = viewport;
+          updateRefresh();
+          if (handled)
+            continue;
+        }
         if (e.type == SDL_EVENT_WINDOW_DISPLAY_CHANGED ||
             e.type == SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED ||
             e.type == SDL_EVENT_DISPLAY_DESKTOP_MODE_CHANGED)
@@ -924,8 +937,10 @@ Destination run(SDL_Window *selection, const fs::path &path,
           if (SDL_GetWindowSize(selection, &w, &h) && w > 0 && h > 0 &&
               SDL_GetWindowSizeInPixels(selection, &pw, &ph) &&
               pw == viewport.x && ph == viewport.y)
-            attempt.saveSlot =
-                stage.replayButton(e.button.x / w, 1 - e.button.y / h);
+            if (auto p = presentation::pointer(e.button.x * pw / w,
+                                               e.button.y * ph / h,
+                                               presentation::fit(pw, ph)))
+              attempt.saveSlot = stage.replayButton(p->x, p->y);
         }
         if (attempt.saveSlot >= 0) {
           int index = std::exchange(attempt.saveSlot, -1);
