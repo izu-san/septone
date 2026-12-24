@@ -1,6 +1,7 @@
 #pragma once
 #include "element.hpp"
 #include "sprite.hpp"
+#include <SDL3/SDL_rect.h>
 #include <cstddef>
 #include <memory>
 #include <string>
