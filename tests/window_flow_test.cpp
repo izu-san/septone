@@ -75,6 +75,14 @@ TEST(WindowFlow, PendingCourseTakesPriorityEvenOnReplayConfirmation) {
     EXPECT_FALSE(menu.prepareCourse("next", {settings::Key7}));
     EXPECT_FALSE(menu.pendingCourse);
     EXPECT_EQ(menu.grade.lines.front(), "Course saved.");
+
+    for (bool quit : {false, true}) {
+        menu.pendingCourse.emplace(course::Plan{.gauge = 6}, "version");
+        menu.pendingCourse->withdraw();
+        EXPECT_EQ(menu.settleCourse(quit), quit);
+        EXPECT_FALSE(menu.pendingCourse);
+    }
+
     if (home) {
         setenv("XDG_DATA_HOME", previous.c_str(), 1);
     } else {
