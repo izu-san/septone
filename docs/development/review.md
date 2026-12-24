@@ -25,6 +25,8 @@ Supply the goal, criteria, relevant constraints and specification. For PR review
 | Low | Optional improvement | Author discretion |
 | Nit | Minor presentation detail | Author discretion |
 
+During PR review, compare the planned placement and diff against [size and responsibility](coding-standards.md#size-and-responsibility). Treat unexplained growth beyond a guide as a Medium finding.
+
 Validate findings against the specification, source and reproducible evidence. Record rejected findings with reasons. Escalate unresolved design or correctness disagreements to the owner. List each deferred Medium finding and its rationale for the owner to accept or reject when requesting approval. Record each owner decision in the PR and link a follow-up issue for each accepted deferral before merging. After corrections rerun affected checks and request independent review of the fixes and any material changes. Repeat specification review if required behavior changed.
 
 Record the reviewer, scope, revision, findings, dispositions and remaining gaps in the PR. Resolve review threads and ensure required checks pass. Keep the PR open without auto-merge until the owner explicitly approves that revision in chat. Append the approved SHA and date under Review without quoting private chat. Wait for the resulting policy run to pass before merging. Recheck the head, issue links, checks and threads before merging. Obtain fresh approval if the head changes. Follow [CONTRIBUTING](../../CONTRIBUTING.md) for squash merge.
