@@ -301,3 +301,36 @@ TEST_F(Replay, TimingWatermark) {
     EXPECT_EQ(a.result().trace, b.result().trace);
   }
 }
+
+TEST(ReplayInput, LegacyOffsetClocks) {
+  play::Timeline timeline(
+      bms::parse("#BPM 120\n#00011:00010000\n#000D1:0001\n#00119:01", 0, true));
+  audio::Song song;
+  std::array<float, 2> key{.5f, 0}, mine{0, .25f};
+  song.keys[0][500000].push_back(key);
+  song.mines[0][1000000].push_back(mine);
+  for (int ms : {-500, -30, 30, 500}) {
+    replay::Data legacy;
+    legacy.inputMs = ms;
+    auto raw = [ms](int us) { return us - ms * 1000; };
+    legacy.events.push_back({raw(500001), 0, true, 1});
+    play::Attempt a(timeline, song, bms::layout(bms::Mode::Normal, 0), {},
+                    &legacy);
+    a.engine.mix({}, 0);
+    a.tick(raw(500000));
+    EXPECT_EQ(a.view.held, 0u);
+    a.view.skin.us = 3000000;
+    a.tick(raw(500001));
+    EXPECT_EQ(a.view.skin.presses[0], 3000001);
+    a.tick(raw(1020000));
+    ASSERT_EQ(a.result().trace.size(), 1u);
+    EXPECT_EQ(a.result().trace.front().offset, -1);
+    a.tick(timeline.finish + 30000);
+    ASSERT_EQ(a.result().trace.size(), 2u);
+    EXPECT_EQ(a.view.miss, a.result().trace.back().time - ms * 1000);
+    std::vector<float> pcm(2 * 48000 * 2);
+    a.engine.mix(pcm, 0);
+    EXPECT_EQ(pcm[2 * audio::frame(raw(500001))], .5f);
+    EXPECT_EQ(pcm[2 * audio::frame(raw(1000000)) + 1], .25f);
+  }
+}
