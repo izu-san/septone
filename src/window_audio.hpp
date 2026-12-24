@@ -11,6 +11,7 @@ class WindowAudio {
     std::optional<audio::Output<audio::Sounds>> output;
     bool inAudio = false, discoveryFailed = false;
     void openOutput();
+    void discoverSinks();
 
 public:
     explicit WindowAudio(settings::Editor &editor) : editor(editor) {

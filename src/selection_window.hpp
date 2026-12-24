@@ -1,43 +1,13 @@
 #pragma once
-#include "window.hpp"
-#include "window_audio.hpp"
-#include "course.hpp"
+#include "window_launch.hpp"
 #include "launch.hpp"
 #include "menu.hpp"
-#include "menu_records.hpp"
 #include "preview_renderer.hpp"
-#include "rival_menu.hpp"
 #include <optional>
 
-struct WindowPlay;
 enum class Route { Pass, Handled, Quit, Failed };
 
-struct Confirmation {
-    int action = settings::Open;
-    int slot = -1;
-    bool joystick = false;
-
-    bool manualPlay() const {
-        return action != settings::Key5 && action != settings::Key7 && slot < 0;
-    }
-};
-
-// Main-thread state. The caller keeps the window, preview, editor and selection alive.
-struct SelectionWindow {
-    play::ScoreSaves &scores;
-    SDL_Window *window;
-    Selection *skin;
-    const char *root;
-    Manage *manage;
-    const skins::Set *configured;
-    std::optional<PreviewRenderer> &preview;
-    settings::Editor &editor;
-    WindowAudio music{editor};
-    course::Entry grade;
-    std::optional<course::Run> pendingCourse;
-    std::optional<rivals::Menu> opponents;
-    MenuRecords records;
-    std::string problem;
+struct WindowControls {
     settings::MenuRepeat repeat;
     unsigned modifiers[2]{};
     settings::Turntable wheel;
@@ -52,21 +22,53 @@ struct SelectionWindow {
     unsigned panel() const {
         return modifiers[0] | modifiers[1];
     }
+};
 
-    void move(int step);
-    void showPanel();
-    void option(int id, int step = 1);
+// Main-thread coordinator. The caller keeps the window, preview, editor and selection alive.
+class SelectionWindow {
+    play::ScoreSaves &scores;
+    SDL_Window *window;
+    Selection *skin;
+    const char *root;
+    Manage *manage;
+    const skins::Set *configured;
+    std::optional<PreviewRenderer> &preview;
+    settings::Editor &editor;
+    WindowAudio music{editor};
+    WindowLaunch launches{editor, music};
     bool refresh();
-    Route redraw(const char *operation);
-    Route route(SDL_Event event);
-    Route open(Confirmation request);
-    bool prepareCourse(const std::string &data, Confirmation request);
-    bool launchCourse(const WindowPlay &, const std::string &data);
-    bool launchSong(const WindowPlay &, Confirmation request);
-    bool launchPlay(Confirmation request, bool courseReady, const std::string &data);
-    Route restore();
     bool animate(Uint64 now);
     Route wait(SDL_Event &, Uint64 &lastDraw, Uint64 &lastSkin);
     int loop();
+
+public:
+    WindowControls controls;
+
+    SelectionWindow(play::ScoreSaves &scores, SDL_Window *window, Selection *skin, const char *root,
+                    Manage *manage, const skins::Set *configured,
+                    std::optional<PreviewRenderer> &preview, settings::Editor &editor)
+        : scores(scores), window(window), skin(skin), root(root), manage(manage),
+          configured(configured), preview(preview), editor(editor) {
+    }
+
     int run();
+    Route route(SDL_Event event);
+    Route restore();
+    Route redraw(const char *operation);
+    Route open(Confirmation request);
+    bool managementAvailable() const;
+    bool rivalShortcut(SDL_Scancode code, bool shift);
+    void cycleReplay();
+    void move(int step);
+    void back();
+    void showPanel();
+    void option(int id, int step = 1);
+
+    void clearProblem() {
+        launches.problem.clear();
+    }
+
+    void cue(audio::Sound sound) {
+        music.play(sound);
+    }
 };

@@ -1,5 +1,4 @@
-#include "selection_window.hpp"
-#include "score_saves.hpp"
+#include "window_launch.hpp"
 #include <cstdlib>
 #include <type_traits>
 #include <gtest/gtest.h>
@@ -43,9 +42,8 @@ TEST(WindowFlow, AudioHealthAndDiscoveryPrecedence) {
 TEST(WindowFlow, ReplayAndAutoplayExcludeRivalsAndCourses) {
     using namespace settings;
     Editor editor({});
-    play::ScoreSaves scores;
-    std::optional<PreviewRenderer> preview;
-    SelectionWindow menu{scores, nullptr, nullptr, nullptr, nullptr, nullptr, preview, editor};
+    WindowAudio music(editor);
+    WindowLaunch menu{editor, music};
     EXPECT_TRUE(Confirmation{}.manualPlay());
     for (auto request : {Confirmation{Key5}, Confirmation{Key7, -1, true}, Confirmation{-1, 0}}) {
         EXPECT_FALSE(request.manualPlay());
@@ -63,13 +61,14 @@ TEST(WindowFlow, PendingCourseTakesPriorityEvenOnReplayConfirmation) {
     const std::string previous = home ? home : "";
     ASSERT_EQ(setenv("XDG_DATA_HOME", temp, 1), 0);
     settings::Editor editor({});
-    play::ScoreSaves scores;
-    std::optional<PreviewRenderer> preview;
-    SelectionWindow menu{scores, nullptr, nullptr, nullptr, nullptr, nullptr, preview, editor};
+    WindowAudio music(editor);
+    WindowLaunch menu{editor, music};
     menu.pendingCourse.emplace(course::Plan{.gauge = 6}, "version");
     menu.pendingCourse->withdraw();
     const auto db = history::database().parent_path() / "courses.sqlite3";
     std::filesystem::create_directories(db);
+    EXPECT_FALSE(menu.settleCourse(true));
+    EXPECT_TRUE(menu.pendingCourse);
     EXPECT_FALSE(menu.prepareCourse("next", {settings::Key7}));
     EXPECT_TRUE(menu.pendingCourse);
     std::filesystem::remove(db);

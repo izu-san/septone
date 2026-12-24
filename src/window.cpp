@@ -1,4 +1,5 @@
 #include "selection_window.hpp"
+#include "window_play.hpp"
 #include "score_saves.hpp"
 #include "frame.hpp"
 #include <algorithm>
@@ -54,30 +55,30 @@ int run_window(play::ScoreSaves &scores, Selection *skin, const char *root,
 }
 
 void SelectionWindow::move(int step) {
-    grade.clear();
+    launches.grade.clear();
     music.play(audio::Scratch);
     skin->move(step);
 }
 
 void SelectionWindow::showPanel() {
     auto &v = editor.active.view;
-    records.poll(skin->highlighted());
-    records.updateBars(*skin);
-    if (opponents) {
-        opponents->update(*skin, v);
+    launches.records.poll(skin->highlighted());
+    launches.records.updateBars(*skin);
+    if (launches.opponents) {
+        launches.opponents->update(*skin, v);
     }
-    skin->record = records.current;
-    skin->totals = records.totals;
-    skin->panel(panel(), v, editor.active.visible);
+    skin->record = launches.records.current;
+    skin->totals = launches.records.totals;
+    skin->panel(controls.panel(), v, editor.active.visible);
 }
 
 void SelectionWindow::option(int id, int step) {
-    grade.clear();
+    launches.grade.clear();
     if (std::abs(id) == 77 || std::abs(id) == 79) {
         if (std::abs(id) == 77) {
             skin->target.turn(id > 0 ? 1 : -1, !skin->rivalName.empty());
-        } else if (opponents) {
-            opponents->select(id > 0 ? 1 : -1);
+        } else if (launches.opponents) {
+            launches.opponents->select(id > 0 ? 1 : -1);
         }
         music.play(audio::Change);
         showPanel();
@@ -104,9 +105,9 @@ bool SelectionWindow::refresh() {
     bool showRivals = false;
     history::Lines lines{};
     std::string heading;
-    grade.poll();
+    launches.grade.poll();
     if (editor.open()) {
-        grade.clear();
+        launches.grade.clear();
         bool shown = preview->settingsScreen(editor);
         if (shown && editor.deadline && !editor.trialShownNs) {
             // Some backends timestamp pending key events when they are pumped.
@@ -117,21 +118,21 @@ bool SelectionWindow::refresh() {
         return shown;
     }
 
-    if (panel()) {
+    if (controls.panel()) {
         return preview->present(*skin);
     }
 
-    if (pendingCourse && !pendingCourse->saved) {
+    if (launches.pendingCourse && !launches.pendingCourse->saved) {
         heading = "Course not saved";
         lines = {"Confirm a course to retry saving.", "Exiting discards this attempt."};
-    } else if (!grade.lines.front().empty()) {
+    } else if (!launches.grade.lines.front().empty()) {
         heading = "Grade course";
-        lines = grade.lines;
-    } else if (!problem.empty()) {
+        lines = launches.grade.lines;
+    } else if (!launches.problem.empty()) {
         heading = "Unable to play";
-        lines = {problem};
-    } else if (opponents) {
-        showRivals = opponents->overlay(heading, lines);
+        lines = {launches.problem};
+    } else if (launches.opponents) {
+        showRivals = launches.opponents->overlay(heading, lines);
     }
 
     return SDL_SetWindowTitle(window, ("Septone - " + skin->title()).c_str()) &&
@@ -149,8 +150,8 @@ Route SelectionWindow::redraw(const char *operation) {
 }
 
 bool SelectionWindow::animate(Uint64 now) {
-    int delta = repeat.poll(now, panel() == 3);
-    if (delta && panel() == 3) {
+    int delta = controls.repeat.poll(now, controls.panel() == 3);
+    if (delta && controls.panel() == 3) {
         option(delta < 0 ? -59 : 59, std::abs(delta));
     } else {
         if (delta) {
@@ -192,7 +193,7 @@ Route SelectionWindow::wait(SDL_Event &event, Uint64 &lastDraw, Uint64 &lastSkin
         if (!SDL_WaitEventTimeout(&event, 250)) {
             return Route::Handled;
         }
-    } else if (monitorDirty) {
+    } else if (controls.monitorDirty) {
         if (!SDL_WaitEventTimeout(&event, 33)) {
             return Route::Handled;
         }
@@ -208,7 +209,7 @@ int SelectionWindow::run() {
     music.selectionMusic(root);
     if (skin && root) {
         try {
-            opponents.emplace(history::database(), skin->tableFile);
+            launches.opponents.emplace(history::database(), skin->tableFile);
         } catch (const std::exception &e) {
             std::fprintf(stderr, "Rivals unavailable: %s\n", e.what());
         }
@@ -226,19 +227,19 @@ int SelectionWindow::run() {
 
 int SelectionWindow::loop() {
     SDL_Event event;
-    focus = {SDL_GetWindowID(window), SDL_GetKeyboardFocus() == window};
+    controls.focus = {SDL_GetWindowID(window), SDL_GetKeyboardFocus() == window};
     Uint64 lastDraw = 0, lastSkin = SDL_GetTicks();
     for (;;) {
         if (editor.expire(SDL_GetTicks()) && !refresh()) {
             return fail("Restore display");
         }
 
-        if (monitorDirty && SDL_GetTicks() - lastDraw >= 33) {
+        if (controls.monitorDirty && SDL_GetTicks() - lastDraw >= 33) {
             if (editor.open() && !refresh()) {
                 return fail("Refresh monitor");
             }
 
-            monitorDirty = false;
+            controls.monitorDirty = false;
             lastDraw = SDL_GetTicks();
         }
 
@@ -258,4 +259,95 @@ int SelectionWindow::loop() {
             return 1;
         }
     }
+}
+
+bool SelectionWindow::managementAvailable() const {
+    return (!launches.opponents || !launches.opponents->editorOpen()) &&
+           (!launches.pendingCourse || launches.pendingCourse->saved);
+}
+
+void SelectionWindow::cycleReplay() {
+    showPanel();
+    launches.records.cycleReplay();
+    showPanel();
+}
+
+bool SelectionWindow::rivalShortcut(SDL_Scancode code, bool shift) {
+    if (!launches.opponents) {
+        return false;
+    }
+    if (launches.opponents->editorOpen() && code == SDL_SCANCODE_ESCAPE) {
+        launches.opponents->dismiss();
+        return true;
+    }
+    if (code < SDL_SCANCODE_F7 || code > SDL_SCANCODE_F9) {
+        return false;
+    }
+    launches.problem.clear();
+    launches.opponents->press(code - SDL_SCANCODE_F7 + 7, shift);
+    showPanel();
+    return true;
+}
+
+void SelectionWindow::back() {
+    launches.problem.clear();
+    controls.repeat = {};
+    if (skin->folderDepth()) {
+        music.play(audio::FolderClose);
+    }
+    launches.grade.clear();
+    skin->back();
+}
+
+Route SelectionWindow::restore() {
+    controls.settling = false;
+    controls.wheel = {};
+    music.selectionMusic(root);
+    launches.records.reset();
+    if (launches.opponents) {
+        launches.opponents->resume();
+    }
+    skin->resume(editor.active.view, editor.active.visible);
+
+    if (redraw("Restore selection") == Route::Failed) {
+        return Route::Failed;
+    }
+    controls.returnedAt = SDL_GetTicksNS();
+    controls.focus.active = SDL_GetKeyboardFocus() == window;
+    showPanel();
+    return Route::Handled;
+}
+
+Route SelectionWindow::open(Confirmation request) {
+    launches.problem.clear();
+    controls.repeat = {};
+    int before = skin->folderDepth();
+    skin->open();
+    if (skin->folderDepth() > before) {
+        music.play(audio::FolderOpen);
+    }
+
+    auto data = skin->confirmedCourse();
+
+    const bool ready = launches.prepareCourse(data, request);
+    if (root && (ready || skin->confirmed())) {
+        WindowPlay playWindow{.scores = scores,
+                              .window = window,
+                              .root = root,
+                              .editor = editor,
+                              .skin = *skin,
+                              .returnedAt = controls.returnedAt,
+                              .confirmation = request.action,
+                              .joystick = request.joystick,
+                              .sounds = music.connected(),
+                              .configured = configured};
+
+        if (launches.launchPlay(playWindow, request, ready, data)) {
+            return Route::Quit;
+        }
+        if (restore() == Route::Failed) {
+            return Route::Failed;
+        }
+    }
+    return redraw("Refresh window surface");
 }

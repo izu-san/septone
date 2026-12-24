@@ -45,20 +45,24 @@ void WindowAudio::selectionMusic(const char *root) {
     }
 }
 
+void WindowAudio::discoverSinks() {
+    editor.sinks.clear();
+    discoveryFailed = false;
+    try {
+        for (auto &[name, serial] : audio::discover()) {
+            if (!serial.empty() && name.size() <= 255) {
+                editor.sinks.insert(name);
+            }
+        }
+    } catch (const std::exception &) {
+        discoveryFailed = true;
+    }
+}
+
 bool WindowAudio::monitor() {
     bool visible = editor.open() && editor.audioPage;
     if ((visible && !inAudio) || editor.retryAudio) {
-        editor.sinks.clear();
-        discoveryFailed = false;
-        try {
-            for (auto &[name, serial] : audio::discover()) {
-                if (!serial.empty() && name.size() <= 255) {
-                    editor.sinks.insert(name);
-                }
-            }
-        } catch (const std::exception &) {
-            discoveryFailed = true;
-        }
+        discoverSinks();
     }
     inAudio = visible;
     if (editor.retryAudio) {
