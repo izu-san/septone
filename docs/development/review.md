@@ -33,7 +33,7 @@ Record the reviewer, scope, revision, findings, dispositions and remaining gaps 
 
 ## Reviewing UI changes
 
-During specification review, check the [ownership record](skin-ownership.md) against the original skin and client paths. Include planned placement and before and after line counts for touched units near or over a guide in the review packet, including any pre-extraction baseline. During PR review, compare it with the diff and [regression evidence](testing.md#ui-regression-evidence). Challenge each native element separately. Flag duplicate actions or values, missing wiring presented as a skin limitation, and stale specifications or tests. Require evidence for hidden and delayed states before accepting a fallback. Check that necessary error and recovery paths remain available.
+During specification review, check the [ownership record](skin-ownership.md) against the original skin and client paths. During PR review, compare it with the diff and [regression evidence](testing.md#ui-regression-evidence). Challenge each native element separately. Flag duplicate actions or values, missing wiring presented as a skin limitation, and stale specifications or tests. Require evidence for hidden and delayed states before accepting a fallback. Check that necessary error and recovery paths remain available.
 
 Record the ownership decision and any unresolved gaps in Review. These checks apply only to UI changes and do not change the review matrix.
 
