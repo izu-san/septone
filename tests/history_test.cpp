@@ -365,22 +365,30 @@ TEST_F(History, RejectsChangedSchemaWithoutWriting) {
     auto record = make(0, 0, scoring::Lamp::Failed);
     save(path, record);
     EXPECT_EQ(read(path, "chart").previous, record);
-    sqlite3 *db = nullptr;
-    ASSERT_EQ(sqlite3_open(path.c_str(), &db), SQLITE_OK);
-    ASSERT_EQ(sqlite3_exec(db,
-                           "CREATE TABLE attempt_timing(id TEXT PRIMARY KEY)",
-                           nullptr, nullptr, nullptr),
-              SQLITE_OK);
-    sqlite3_close(db);
     auto bytes = [&] {
         std::ifstream file(path);
         return std::string(std::istreambuf_iterator<char>(file), {});
     };
-    auto original = bytes();
-    EXPECT_THROW(read(path, "chart"), std::runtime_error);
-    EXPECT_THROW(save(path, record), std::runtime_error);
-    EXPECT_THROW(saveCourse(path, "id", "payload"), std::runtime_error);
-    EXPECT_EQ(original, bytes());
+    for (
+        auto sql :
+        {"PRAGMA application_id=1", "PRAGMA user_version=1",
+         "CREATE TABLE attempt_timing(id TEXT PRIMARY KEY)",
+         "DROP INDEX chart_history; CREATE INDEX chart_history ON attempts(chart)",
+         "CREATE TABLE attempts(id TEXT PRIMARY KEY, payload TEXT NOT NULL)"}) {
+        SCOPED_TRACE(sql);
+        std::filesystem::remove(path);
+        if (!std::string_view(sql).starts_with("CREATE TABLE attempts("))
+            save(path, record);
+        sqlite3 *db = nullptr;
+        ASSERT_EQ(sqlite3_open(path.c_str(), &db), SQLITE_OK);
+        ASSERT_EQ(sqlite3_exec(db, sql, nullptr, nullptr, nullptr), SQLITE_OK);
+        sqlite3_close(db);
+        auto original = bytes();
+        EXPECT_THROW(read(path, "chart"), std::runtime_error);
+        EXPECT_THROW(save(path, record), std::runtime_error);
+        EXPECT_THROW(saveCourse(path, "id", "payload"), std::runtime_error);
+        EXPECT_EQ(original, bytes());
+    }
 }
 
 TEST_F(History, StoppedRunCannotImproveBPWithUnjudgedHeads) {

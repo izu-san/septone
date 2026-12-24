@@ -1061,9 +1061,12 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
     skin.back();
     skin.back();
     EXPECT_EQ(skin.title(), "New");
+    const std::string suffix = "\t0123456789abcdef0123456789abcdef\t-";
     for (const auto &bad : std::vector<std::string>{
-             "invalid", "A\tB\tC\n", "A\tB\tC\r\n", "A\tB\t\xff\n",
-             "A\tB\t" + std::string(513, 'c') + "\n"}) {
+             "invalid", "A\tB\tC\n", "A\tB\tC" + suffix + "\r\n",
+             "A\tB\t\xff" + suffix + "\n",
+             "A\tB\t" + std::string(503, 'c') + suffix + "\n",
+             "A\tB\t" + std::string(513, 'c') + suffix + "\n"}) {
         std::ofstream(file) << bad;
         EXPECT_THROW(Selection(entry(), file), std::runtime_error);
     }

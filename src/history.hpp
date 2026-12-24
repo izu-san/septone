@@ -39,7 +39,7 @@ using Lines = std::array<std::string, 4>;
 
 struct Totals {
     int64_t plays{}, clears{}, notes{};
-    std::optional<int64_t> seconds = 0;
+    int64_t seconds{};
 };
 
 Totals totals(const std::filesystem::path &);

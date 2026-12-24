@@ -1,10 +1,10 @@
-#include <span>
 #include "history.hpp"
 #include <algorithm>
 #include <charconv>
 #include <ctime>
 #include <format>
 #include <random>
+#include <span>
 #include <sqlite3.h>
 extern "C" {
 #include <libavutil/hash.h>
@@ -244,8 +244,8 @@ void schema(Database &db,
 Summary summarize(Database &db, const std::string &chart,
                   const std::string &rules, int64_t before) {
     Statement q(
-        db,
-        "SELECT * FROM attempts WHERE chart=? AND rules=? AND completed=1 AND seq<? ORDER BY seq");
+        db, "SELECT * FROM attempts WHERE chart=? AND rules=? AND completed=1 "
+            "AND seq<? ORDER BY seq");
     q.bind(1, chart);
     q.bind(2, rules);
     q.bind(3, before);

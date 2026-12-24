@@ -596,8 +596,7 @@ void Selection::update(int step, const char *action, int panel, float x,
         indexed(28, seconds / 60 % 60);
         indexed(29, seconds % 60);
         if (skin.totals) {
-            if (skin.totals->seconds)
-                integer("playtime", *skin.totals->seconds);
+            integer("playtime", skin.totals->seconds);
             integer("totalPlays", skin.totals->plays);
             integer("totalClears", skin.totals->clears);
             integer("totalNotes", skin.totals->notes);

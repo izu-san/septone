@@ -428,11 +428,7 @@ def prepare(output, sources, folder, legacy=False, offline=False, settings=None)
                 if name not in SOURCES:
                     raise ValueError(f"No cache for {name}. Refresh online or remove source.")
                 rows = recover(visible[name])
-        grades = []
-        if rows is not None:
-            grades, rows = rows["course"], rows["rows"]
-        else:
-            rows = []
+        rows, grades = (rows["rows"], rows["course"]) if rows is not None else ([], [])
         matched = 0
         for row in rows:
             digest = row.get("sha256") or row["md5"]
