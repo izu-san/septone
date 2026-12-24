@@ -1,0 +1,47 @@
+#pragma once
+#include "history.hpp"
+
+namespace rivals {
+struct Bot {
+  std::string name;
+  double base{}, scratch{}, ln{}; // Percentage points.
+};
+struct Target {
+  std::string name;
+  int ex;
+  bool operator==(const Target &) const = default;
+};
+struct Estimate {
+  double baseline{}; // Percent.
+  bool provisional{};
+  std::vector<Target> targets;
+  std::string_view label() const {
+    return provisional ? "Provisional target" : "Target";
+  }
+};
+struct Features {
+  double scratch{}, ln{};
+  static Features from(const bms::Chart &);
+};
+using Level = std::map<std::string, Features>;
+
+// Construct outside gameplay. Each instance owns its history and table
+// snapshot.
+class Generation {
+  struct Sample {
+    int64_t latest{};
+    std::vector<long double> rates;
+  };
+  using Key = std::pair<std::string, std::string>;
+  std::map<Key, Sample> exact, category;
+  std::vector<Level> levels;
+  double provisional;
+  std::vector<Bot> bots;
+
+public:
+  Generation(const std::filesystem::path &, std::vector<Level>, double,
+             std::vector<Bot>);
+  Estimate targets(const std::string &hash, const bms::Chart &, int gauge = 2,
+                   int shift = 0, int bottom = 0) const;
+};
+} // namespace rivals

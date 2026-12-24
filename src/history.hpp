@@ -1,6 +1,7 @@
 #pragma once
 #include "chart.hpp"
 #include "scoring.hpp"
+#include <functional>
 namespace history {
 void saveCourse(const std::filesystem::path &, const std::string &,
                 const std::string &);
@@ -23,6 +24,12 @@ struct Record {
   std::optional<Timing> timing;
   bool operator==(const Record &) const = default;
 };
+std::string competitiveKey(const bms::ChartRules &, int gauge, int shift,
+                           int bottom);
+// Completed regular plays, newest first. The record is borrowed during the
+// call.
+void visitCompetitive(const std::filesystem::path &,
+                      const std::function<void(int64_t, const Record &)> &);
 using Lines = std::array<std::string, 4>;
 struct Totals {
   int64_t plays{}, clears{}, notes{};
