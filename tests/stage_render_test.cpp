@@ -1,0 +1,167 @@
+#include "note_renderer.hpp"
+#include "stage_projection.hpp"
+#include "stage.hpp"
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <gtest/gtest.h>
+#include <unistd.h>
+
+namespace play {
+namespace {
+TEST(StageRender, CaptureOrderRewindAndFailure) {
+    char name[] = "/tmp/septone-XXXXXX";
+    ASSERT_TRUE(mkdtemp(name));
+    const std::filesystem::path root = name, dir = root / "WMII_FHD/play";
+    std::filesystem::create_directories(dir);
+    std::ofstream(dir / "play7ac.luaskin") << R"(
+ local lanes={}
+ for i=1,8 do lanes[i]={x=i*80,y=200,w=80,h=800} end
+ return {type=0,w=1920,h=1080,note={id="notes",dst=lanes},
+ destination={{id="notes"}}}
+ )";
+    Timeline t(bms::parse("#BPM 120\n#000D1:01\n#00019:01\n", 0, true));
+    const auto mapping = bms::layout(bms::Mode::Normal, 0);
+    for (bool gpu : {false, true}) {
+        if (gpu && !std::getenv("SEPTONE_GPU_CAPTURE")) {
+            continue;
+        }
+        Stage stage;
+        stage.state.screen = Screen::Game;
+        stage.state.now = 0;
+        std::stop_source stop;
+        int count = 0;
+        stage.draw(
+            stop.get_token(), 0, root, dir, t, mapping,
+            [&](auto pixels, const Selection &) {
+                EXPECT_TRUE(stage.laneActive);
+                EXPECT_EQ(stage.ready.load(), count != 0);
+                EXPECT_EQ(pixels[435 * 960 + 60] & 0xffffff, count == 1 ? 0 : 0xff3030);
+                stage.state.now = count == 0 ? 500000 : 0;
+                if (++count == 3) {
+                    stop.request_stop();
+                }
+            },
+            {960, 540}, 144000, gpu);
+        EXPECT_EQ(count, 3);
+        EXPECT_TRUE(stage.ready);
+        EXPECT_FALSE(stage.failed);
+    }
+
+    Stage failed;
+    failed.state.screen = Screen::Game;
+    testing::internal::CaptureStderr();
+    failed.draw({}, 0, root, dir, t, mapping,
+                [](auto, const Selection &) { throw std::runtime_error("capture interrupted"); });
+    EXPECT_NE(testing::internal::GetCapturedStderr().find("Stage: capture interrupted"),
+              std::string::npos);
+    EXPECT_TRUE(failed.failed);
+    EXPECT_FALSE(failed.ready);
+    std::filesystem::remove_all(root);
+}
+
+TEST(StageRender, GameProjectionUsesPriorLaneAndDistinctClocks) {
+    Timeline t(bms::parse("#BPM 120\n#00019:01\n", 0, true));
+    t.finish = 1500000;
+    Snapshot s{Screen::Game};
+    s.songOrigin = 300000;
+    s.now = 500000;
+    s.skin.play = 0;
+    s.skin.bombs[0] = 42;
+    s.skin.presses[0] = 1;
+    s.skin.holds[1] = 501;
+    s.skin.releases[2] = 1001;
+    s.manualSpeed = 2.125f;
+    const bms::Mapping mapping{1, 0, 2, 3, 4, 5, 6, 7};
+    const auto first = projectFrame(s, t, s.screen, mapping, {}, false);
+    EXPECT_EQ(first.frame.bpm, 0);
+    EXPECT_EQ(first.frame.laneDuration, 0);
+    const auto next = projectFrame(s, t, s.screen, mapping, {150, 321}, false);
+    const auto &f = next.frame;
+    EXPECT_EQ(f.bpm, 150);
+    EXPECT_EQ(f.laneDuration, 321);
+    EXPECT_EQ(f.progress, .5);
+    EXPECT_EQ(f.remaining, 2);
+    EXPECT_EQ(f.speed, 212);
+    EXPECT_EQ(f.layout[1], 1);
+    EXPECT_EQ(f.bombs[1], 42);
+    EXPECT_EQ(f.bombs[0], 0);
+    EXPECT_EQ(f.presses[0], 300001);
+    EXPECT_EQ(f.holds[1], 300501);
+    EXPECT_EQ(f.releases[2], 301001);
+    EXPECT_EQ(f.releases[0], 0);
+    s.skin.playback = true;
+    EXPECT_EQ(projectFrame(s, t, s.screen, mapping, {}, false).frame.holds[1], 501);
+}
+
+TEST(StageRender, ResultProjectionUsesDisplayedGraphAndCourseTotals) {
+    Timeline t(bms::parse("#BPM 120\n#00019:01\n", 0, true));
+    Snapshot s{Screen::Result};
+    s.graph = 2;
+    s.displayedGraph = 1;
+    s.courseNotes = 37;
+    s.courseGauge = 4;
+    s.scores.ex = 51;
+    s.last.emplace().combo = 6;
+    s.gaugeTick.emplace().levels[1] = 27.5f;
+    const auto result = projectFrame(s, t, s.screen, bms::layout(bms::Mode::Normal, 0), {}, true);
+    EXPECT_EQ(result.graph, 1);
+    EXPECT_EQ(s.graph, 2);
+    EXPECT_EQ(result.frame.gauge, 27.5f);
+    EXPECT_EQ(result.frame.gaugeType, 4);
+    EXPECT_EQ(result.frame.notes, 37);
+    EXPECT_EQ(result.frame.ex, 51);
+    EXPECT_EQ(result.frame.combo, 6);
+    EXPECT_TRUE(result.frame.unsaved);
+}
+
+TEST(StageRender, LaneReadingsFollowMarkersAndRewindRebuildsHolds) {
+    struct Surface final : NoteSurface {
+        int heads{};
+
+        void box(double, double, double, double, unsigned, double) override {
+        }
+
+        void label(int, int, int, const std::string &) override {
+        }
+
+        void finishGuides() override {
+        }
+
+        bool drawTile(const Element &) override {
+            ++heads;
+            return true;
+        }
+
+        void drawMarker(const skin::Sheet &, const Element &) override {
+        }
+    } surface;
+
+    Timeline t(bms::parse("#BPM 120\n#00019:01\n", 0, true));
+    t.scroll = {{0, 120, 0, 120}, {500000, 240, .25, 240}};
+    t.notes = {{0, 0, 600000}, {0, 700000, 900000}};
+    NoteRenderer notes{t, bms::layout(bms::Mode::Normal, 0)};
+    for (int i = 1; i <= 8; ++i) {
+        notes.items["lane" + std::to_string(i)].h = 800;
+    }
+    notes.items["lnstart1"].path = "head";
+    Snapshot s{Screen::Game};
+    s.manualSpeed = 1;
+    s.options.view.sudden = false;
+    auto sample = [&](int64_t us, int bpm, int duration, int heads) {
+        s.now = us;
+        auto projection = projectFrame(s, t, s.screen, notes.mapping, notes.readings, false);
+        EXPECT_EQ(projection.frame.bpm, bpm);
+        EXPECT_EQ(projection.frame.laneDuration, duration);
+        surface.heads = 0;
+        notes.draw(surface, s, projection);
+        EXPECT_EQ(surface.heads, heads);
+    };
+    sample(499999, 0, 0, 2);
+    sample(500000, 120, 2000, 2);
+    sample(800000, 240, 1000, 1);
+    sample(400000, 240, 1000, 2);
+    sample(400000, 120, 2000, 2);
+}
+} // namespace
+} // namespace play
