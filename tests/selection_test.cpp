@@ -886,7 +886,8 @@ TEST(LocalSkin, LuxeFlat) {
         EXPECT_TRUE(SDL_PushEvent(&event));
         EXPECT_EQ(run_window(&skin, nullptr, {}), 0);
         EXPECT_EQ(skin.title(), title);
-        skin.sample({.us = 3000000});
+        // Navigation starts the title animation on the live selection clock.
+        skin.sample({.us = skin.frameTimeUs() + 3'000'000});
         bool folder = skin.title() == "Favorites \u661f";
         EXPECT_EQ(skin.visible("chart_panel"), !folder);
         EXPECT_EQ(skin.visible("chart_count_panel"), folder);
