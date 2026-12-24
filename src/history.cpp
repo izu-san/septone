@@ -247,6 +247,32 @@ std::string conditions(const bms::ChartRules &rules) {
   return "Normal " + holdLabel(rules) + "   " + rules.label();
 }
 
+std::string competitiveKey(const bms::ChartRules &rules, int gauge, int shift,
+                           int bottom) {
+  return (gauge == 2 && !shift ? std::string{}
+                               : std::format("g{}{}-", gauge, shift)) +
+         (shift >= 3 && bottom ? std::format("b{}-", bottom) : std::string{}) +
+         ruleKey(rules);
+}
+
+void visitCompetitive(
+    const fs::path &path,
+    const std::function<void(int64_t, const Record &)> &visit) {
+  if (!fs::exists(path))
+    return;
+  Database db(path, false);
+  db.exec("BEGIN");
+  if (!initialized(db))
+    return;
+  Statement rows(db, "SELECT * FROM attempts WHERE completed=1 AND "
+                     "rules NOT LIKE 'assist-%' ORDER BY seq DESC");
+  while (rows.next()) {
+    auto record = rows.record();
+    describe(record.rules);
+    visit(rows.number(0), record);
+  }
+}
+
 Totals totals(const fs::path &path) {
   if (!fs::exists(path))
     return {};
@@ -379,23 +405,19 @@ Record finish(std::string chart, uint32_t seed, int mode, bms::Mapping mapping,
               const bms::ChartRules &rules, int gauge, int shift, bool assisted,
               size_t heads, int bottom) {
   std::random_device rng;
-  Record r{
-      std::format("{:08x}{:08x}{:08x}{:08x}", rng(), rng(), rng(), rng()),
-      chart,
-      std::time(nullptr),
-      seed,
-      mode,
-      {},
-      loss,
-      result.trace.empty() ? 0 : result.trace.back().ex,
-      0,
-      result.lamp,
-      {},
-      std::string(assisted ? "assist-v2-" : "") +
-          (gauge == 2 && !shift ? std::string{}
-                                : std::format("g{}{}-", gauge, shift)) +
-          (shift >= 3 && bottom ? std::format("b{}-", bottom) : std::string{}) +
-          ruleKey(rules)};
+  Record r{std::format("{:08x}{:08x}{:08x}{:08x}", rng(), rng(), rng(), rng()),
+           chart,
+           std::time(nullptr),
+           seed,
+           mode,
+           {},
+           loss,
+           result.trace.empty() ? 0 : result.trace.back().ex,
+           0,
+           result.lamp,
+           {},
+           std::string(assisted ? "assist-v2-" : "") +
+               competitiveKey(rules, gauge, shift, bottom)};
   for (int lane : mapping)
     r.mapping += char('0' + lane);
   auto &timing = r.timing.emplace();
