@@ -119,6 +119,11 @@ class Journal {
             if (!linkat(out.fd, "", dir.fd, name, AT_EMPTY_PATH)) {
                 return true;
             }
+            // Older kernels require this reference to our own anonymous descriptor.
+            const auto source = std::format("/proc/self/fd/{}", out.fd);
+            if (!linkat(AT_FDCWD, source.c_str(), dir.fd, name, AT_SYMLINK_FOLLOW)) {
+                return true;
+            }
         }
         out.reset(openat(dir.fd, name, O_RDWR | O_APPEND | O_CREAT | O_EXCL, 0600));
         bytes = magic.size();
@@ -132,15 +137,18 @@ class Journal {
         return true;
     }
 
-    bool rotate() {
-        struct stat st{}, current{};
+    bool rotationTarget() const {
+        struct stat st{};
         File old;
         old.reset(openat(dir.fd, previous, O_RDONLY | O_NONBLOCK | O_NOFOLLOW));
-        if (old.fd < 0 ? errno != ENOENT : !recognized(old.fd, st)) {
-            return false;
-        }
-        if (!recognized(out.fd, st) || fstatat(dir.fd, name, &current, AT_SYMLINK_NOFOLLOW) ||
-            current.st_ino != st.st_ino || current.st_dev != st.st_dev) {
+        return old.fd < 0 ? errno == ENOENT : recognized(old.fd, st);
+    }
+
+    bool rotate() {
+        struct stat st{}, current{};
+        if (!rotationTarget() || !recognized(out.fd, st) ||
+            fstatat(dir.fd, name, &current, AT_SYMLINK_NOFOLLOW) || current.st_ino != st.st_ino ||
+            current.st_dev != st.st_dev) {
             return false;
         }
         return !renameat(dir.fd, name, dir.fd, previous) && create();
@@ -170,6 +178,9 @@ public:
     }
 
     bool resume() {
+        if (!rotationTarget()) {
+            return false;
+        }
         out.reset(openat(dir.fd, name, O_RDWR | O_APPEND | O_NONBLOCK | O_NOFOLLOW));
         if (out.fd < 0) {
             return errno == ENOENT && create();

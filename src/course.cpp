@@ -339,6 +339,10 @@ bool Run::save(const std::filesystem::path &path) {
         return false;
     }
 
+    if (!saveAttempt) {
+        saveAttempt = diagnostics::context().attempt;
+    }
+
     try {
         Json data = {{"utc", utc},          {"version", version},
                      {"rules", plan.rules}, {"mode", std::to_underlying(plan.mode)},
@@ -355,10 +359,10 @@ bool Run::save(const std::filesystem::path &path) {
             data["error"] = {{"stage", activeStage}, {"reason", reason}};
         }
         history::saveCourse(path, id, data.dump());
-        diagnostics::record("info course saved");
+        diagnostics::recordFor(*saveAttempt, "info course saved");
         return saved = true;
     } catch (const std::exception &) {
-        diagnostics::record("error course database_save_failed");
+        diagnostics::recordFor(*saveAttempt, "error course database_save_failed");
         return false;
     }
 }

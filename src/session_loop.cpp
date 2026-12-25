@@ -70,7 +70,9 @@ void Generation::saveReplay() {
         s.skin.saved |= 1u << index;
         s.skin.slots |= 1u << index;
     } catch (const std::exception &ex) {
-        diagnostics::record("error replay write_failed_check_storage");
+        diagnostics::record(failure::classify(ex) == failure::Kind::Replay
+                                ? diagnostics::Event{"error replay invalid_replay_data"}
+                                : diagnostics::Event{"error replay write_failed_check_storage"});
         s.replayError = true;
         std::fprintf(stderr, "Replay save failed: %s\n", ex.what());
     }

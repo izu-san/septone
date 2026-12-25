@@ -28,11 +28,16 @@ with tempfile.TemporaryDirectory() as state:
     assert folder.stat().st_mode & 0o777 == 0o700
     launch()
     assert journal.read_text().count("sdl_video_init") == 2
+    def check_secondary():
+        secondary = folder / "secondary.log"
+        before = secondary.read_text().count("sdl_video_init") if secondary.exists() else 0
+        launch()
+        assert secondary.read_text().count("sdl_video_init") == before + 1
+
     for prefix in ("", "# Sept"):
         journal.write_text(prefix)
-        launch()
+        check_secondary()
         assert journal.read_text() == prefix
-        assert "sdl_video_init" in (folder / "secondary.log").read_text()
     journal.write_text("foreign")
     launch()
     assert journal.read_text() == "foreign"
@@ -50,10 +55,13 @@ with tempfile.TemporaryDirectory() as state:
 
     # Resolve the executable before changing directories.
     sys.argv[2] = os.path.abspath(sys.argv[2])
+    env["XDG_DATA_HOME"] = str(Path(state, "blocked"))
+    Path(env["XDG_DATA_HOME"]).write_text("private-profile")
     run_scenario()
     data = journal.read_text()
     events = ["sample_missing", "late_clamped", "command_queue_full value=4",
               "voice_loss value=256", "skipped_buffer_unknown", "long_frame_unknown value=1",
+              "invalid_replay_data", "write_failed_check_storage",
               "history_write_failed", "play retry", "attempt=2", "attempt=1", "exit value=0"]
     tail = data
     for event in events:
@@ -63,6 +71,7 @@ with tempfile.TemporaryDirectory() as state:
     assert data.count("history_write_failed") == 1
     assert "repeated_write_failures value=51" in data
     assert data.count("course database_save_failed") == data.count("course saved") == 1
+    assert "attempt=2 " in next(line for line in data.splitlines() if "course saved" in line)
     session = data.split("session=")[1].split()[0]
     trace, = Path(state).glob(f"latency-{session}-1-*")
     assert trace.read_text().startswith("# anchor=")
@@ -82,6 +91,11 @@ with tempfile.TemporaryDirectory() as state:
     launch()
     assert (folder / "previous.log").read_bytes().startswith(second)
     assert len(list(folder.glob("*.log"))) == 3
+    previous = folder / "previous.log"
+    previous.write_text("foreign")
+    check_secondary()
+    assert previous.read_text() == "foreign"
+    previous.unlink()
 
     def wait_for(predicate):
         for _ in range(300):
@@ -104,8 +118,7 @@ with tempfile.TemporaryDirectory() as state:
     proc = start()
     wait_for(lambda: "checkpoint" in journal.read_text())
     saved = journal.read_bytes()
-    launch()
-    assert "sdl_video_init" in (folder / "secondary.log").read_text()
+    check_secondary()
     proc.kill()
     proc.wait(timeout=2)
     time.sleep(.1)

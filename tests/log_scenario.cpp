@@ -16,7 +16,7 @@ void exercise() {
     const std::filesystem::path path = "private-chart.bms", root = ".";
     bms::Source source{"#BPM 120\n#WAV01 private-sample.wav\n#00019:01\n", false};
     settings::Options options;
-    const std::string id = "private-profile";
+    const std::string id(64, 'a');
     diagnostics::beginAttempt();
     play::Session session({saves, nullptr, path, root, source, id, options, 0});
     session.next.screen = play::Screen::Game;
@@ -38,6 +38,12 @@ void exercise() {
         game.stage.frameInterval(std::chrono::milliseconds(50));
         game.stage.frameInterval(std::chrono::milliseconds(51));
         game.health.sample();
+        session.candidate.emplace();
+        game.attempt.saveSlot = 0;
+        game.saveReplay();
+        session.candidate->utcSeconds = 1;
+        game.attempt.saveSlot = 0;
+        game.saveReplay();
         auto record =
             history::finish("song", 42, bms::Mode::Normal, bms::layout(bms::Mode::Normal, 0), false,
                             {}, bms::ChartRules{.rank = 100, .total = 300});
@@ -50,6 +56,7 @@ void exercise() {
     course::Run run({.gauge = 6}, "private-version");
     run.withdraw();
     run.save(".");
+    diagnostics::selection();
     run.save(std::filesystem::current_path() / "course.db");
     for (int i = 0; i < 3; ++i) {
         diagnostics::record("warn test repeated");
