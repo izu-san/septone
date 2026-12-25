@@ -42,7 +42,7 @@ display:grid;place-items:center;background:repeating-conic-gradient(#aaaac3 0 2d
 #282344 2deg 8deg);border:4px solid #403f57;box-shadow:0 3px 0 #10101d}
 #platter:before{content:"";position:absolute;inset:6px;border-radius:50%;
 background:repeating-radial-gradient(#10101d 0 4px,#222233 4px 6px)}
-#platter:after{content:"";position:absolute;inset:14px;border-radius:50%;
+#platter:after{content:"";position:absolute;inset:18px;border-radius:50%;
 background:radial-gradient(circle,#10101d 4px,#9995bd 5px,#514a77 21px,transparent 22px)}
 #platter.down{border-color:#65ecda;background:#65ecda;box-shadow:0 0 14px #65ecda66}
 #platter.down:after{border:5px solid transparent;border-top-color:#65ecda;
