@@ -9,6 +9,80 @@
 
 namespace play {
 namespace {
+TEST(StageRender, AdjustmentReadoutBelongsToSkin) {
+    char name[] = "/tmp/septone-XXXXXX";
+    ASSERT_TRUE(mkdtemp(name));
+    const std::filesystem::path root = name, dir = root / "WMII_FHD/play";
+    std::filesystem::create_directories(dir);
+    std::ofstream(dir / "play7ac.luaskin") << R"(
+local state=require("main_state")
+local lanes={}
+for i=1,8 do lanes[i]={x=i*50,y=200,w=50,h=800} end
+local function readout()
+    return os.clock()>=1.8 and state.option(270) and state.number(14)==202
+        and state.number(314)==100 and state.number(313)==state.number(312)*3//5
+        and state.number(312)>0
+end
+return {type=0,w=1920,h=1080,note={id="notes",dst=lanes},
+ destination={{id="notes"},
+ {id="enabled",draw=function() return state.option(270) end,dst={{x=0,y=0,w=1,h=1}}},
+ {id="values",draw=readout,dst={{x=100,y=200,w=30,h=20}}}}}
+)";
+    Timeline t(bms::parse("#BPM 120\n#00019:01\n", 0, true));
+    Stage stage;
+    auto &s = stage.state;
+    s.screen = Screen::Game;
+    s.options.view.lifted = true;
+    Flow flow;
+    flow.edge(s, settings::Start, true, true, 0);
+    flow.edge(s, settings::Scratch, true, true, 1);
+    flow.edge(s, settings::Scratch, false, true, 2);
+    flow.advance(s, 3);
+    ASSERT_EQ(s.options.view.cover, 201);
+
+    int frame = 0;
+    std::stop_source stop;
+    stage.draw(stop.get_token(), 0, root, dir, t, bms::layout(bms::Mode::Normal, 0),
+               [&](auto pixels, const Selection &skin) {
+                   // Sample the empty graph column inside the former native panel.
+                   EXPECT_EQ(pixels[65 * 960 + 280] & 0xffffff, 0) << frame;
+                   EXPECT_EQ(skin.visible("enabled"), frame == 2 || frame == 3) << frame;
+                   EXPECT_EQ(skin.visible("values"), frame == 2 || frame == 3) << frame;
+                   switch (++frame) {
+                   case 1:
+                       s.skin.us = 2000000;
+                       break;
+                   case 2:
+                       flow.edge(s, settings::Start, false, true, 2000001);
+                       flow.advance(s, 3500000);
+                       EXPECT_TRUE(s.ready);
+                       s.skin.ready = flow.ready;
+                       flow.edge(s, settings::Start, true, true, 3600000);
+                       flow.edge(s, settings::Scratch, true, true, 3600001);
+                       flow.edge(s, settings::Scratch, false, true, 3600002);
+                       flow.advance(s, 3600003);
+                       s.skin.us = 3600000;
+                       break;
+                   case 3:
+                       s.skin.play = 4700000;
+                       s.skin.us = 5000000;
+                       s.now = -200000;
+                       break;
+                   case 4:
+                       flow.edge(s, settings::Start, false, true, 5000001);
+                       flow.advance(s, 5000001);
+                       s.skin.us = 5000001;
+                       break;
+                   default:
+                       stop.request_stop();
+                   }
+               },
+               {960, 540});
+    EXPECT_EQ(frame, 5);
+    EXPECT_FALSE(stage.failed);
+    std::filesystem::remove_all(root);
+}
+
 void checkCapture(bool gpu) {
     char name[] = "/tmp/septone-XXXXXX";
     ASSERT_TRUE(mkdtemp(name));

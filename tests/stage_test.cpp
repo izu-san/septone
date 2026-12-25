@@ -1663,38 +1663,6 @@ TEST(Stage, CoverPairBoundaries) {
     }
 }
 
-TEST(Stage, CoverFeedbackLifetime) {
-    using namespace settings;
-    for (int mode = 0; mode < 5; ++mode) {
-        Snapshot s{Screen::Game};
-        Flow f;
-        f.edge(s, Start, true, true, 0);
-        f.advance(s, 1);
-        EXPECT_FALSE(s.showAmounts);
-        f.edge(s, Scratch, true, true, 2);
-        f.advance(s, 3);
-        EXPECT_TRUE(s.showAmounts);
-        if (mode == 0) {
-            f.release(true);
-        }
-        if (mode == 1) {
-            f.release(false);
-        }
-        if (mode == 2) {
-            f.edge(s, Select, true, true, 4);
-        }
-        if (mode == 3) {
-            f.edge(s, Start, false, true, 4);
-        }
-        if (mode == 4) {
-            f.begin(4);
-        }
-        f.advance(s, 600000);
-        EXPECT_FALSE(s.showAmounts);
-        EXPECT_EQ(s.options.view.cover, 201);
-    }
-}
-
 TEST(Stage, TimingKeepsAudioClock) {
     Timeline t(bms::parse("#BPM 120\n#00019:01", 0, true));
     std::array<float, 2> impulse{.5, 0}, bgm{0, .25};

@@ -22,7 +22,6 @@ void Flow::prepared(const Snapshot &s) {
 
 void Flow::release(bool pad) {
     held[pad] = 0;
-    showAmounts = false;
     repeatDirection = 0;
     earlyResult &= held[!pad];
     lastStart = both = -1;
@@ -40,7 +39,6 @@ void Flow::begin(int64_t now) {
     cancelled = false;
     fade = ready = both = lastStart = -1;
     released = now;
-    showAmounts = false;
     repeatDirection = 0;
     for (auto &mask : held) {
         mask &= (1u << Start) | (1u << Select);
@@ -63,7 +61,6 @@ void Flow::adjust(Snapshot &s, int direction) {
         v.duration = std::clamp(v.duration + direction, 1, 10000);
         s.manualSpeed = 0;
     } else {
-        showAmounts = true;
         int before = v.effectiveCover();
         if (v.sudden) {
             int next = std::clamp(before + direction, 0, v.coverLimit());
@@ -105,7 +102,6 @@ void Flow::edge(Snapshot &s, int action, bool down, bool pad, int64_t now, bool 
     bool system = action == Start || action == Select;
     if (system) {
         released = now;
-        showAmounts = false;
     }
     bool scratch = action == Scratch || action == SecondScratch;
     if (system || scratch) {
@@ -145,7 +141,6 @@ void Flow::edge(Snapshot &s, int action, bool down, bool pad, int64_t now, bool 
         auto &v = s.options.view;
         if (action == Start && !pressed(Select)) {
             if (startPad == pad && lastStart >= 0 && now >= lastStart && now - lastStart < 500000) {
-                showAmounts = true;
                 int before = v.effectiveCover();
                 v.sudden = !v.sudden;
                 if (before != v.effectiveCover()) {
@@ -251,7 +246,6 @@ Command Flow::advance(Snapshot &s, int64_t now) {
             adjust(s, repeatDirection * (now - repeatStart > 500000 ? 10 : 1));
             repeatStep = now;
         }
-        s.showAmounts = showAmounts;
         s.adjusting = pressed(Start) || pressed(Select);
         if (ready < 0 && !s.adjusting && elapsed > timing.load && now - released > 1000000) {
             ready = now;
