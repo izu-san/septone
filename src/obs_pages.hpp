@@ -42,25 +42,19 @@ display:grid;place-items:center;background:repeating-conic-gradient(#aaaac3 0 2d
 #282344 2deg 8deg);border:4px solid #403f57;box-shadow:0 3px 0 #10101d}
 #platter:before{content:"";position:absolute;inset:6px;border-radius:50%;
 background:repeating-radial-gradient(#10101d 0 4px,#222233 4px 6px)}
-#platter b{position:relative;border-radius:50%;width:64px;height:64px;text-align:center;
-font:bold 17px/64px system-ui;background:#282344;color:#c4c2dc}
-#platter.down{border-color:#65ecda;background:#65ecda}
-#platter.down b{font-size:46px;background:#65ecda;color:#10101d}
-#platter.down:after{content:"";position:absolute;inset:18px;border-radius:50%;
-border:4px solid transparent;border-top-color:#65ecda;animation:turn .7s linear infinite}
+#platter:after{content:"";position:absolute;inset:14px;border-radius:50%;
+background:radial-gradient(circle,#10101d 4px,#9995bd 5px,#514a77 21px,transparent 22px)}
+#platter.down{border-color:#65ecda;background:#65ecda;box-shadow:0 0 14px #65ecda66}
+#platter.down:after{border:5px solid transparent;border-top-color:#65ecda;
+animation:turn .7s linear infinite}
 #platter.reverse:after{animation-direction:reverse}
 @keyframes turn{to{transform:rotate(360deg)}}
-.key{position:absolute;width:44px;height:54px;display:grid;align-content:center;
-justify-items:center;border-radius:5px;background:#d9d7ee;color:#10101d;
-border:2px solid #fff;box-shadow:0 4px 0 #77758a}
-.key:nth-child(even){background:#302e44;color:#f5f4ff;border-color:#57536d;
+.key{position:absolute;width:54px;height:54px;border-radius:5px;
+background:linear-gradient(#fafaff,#d9d7ee);border:2px solid #fff;box-shadow:0 4px 0 #77758a}
+.key:nth-child(even){background:linear-gradient(#403e55,#242334);border-color:#57536d;
 box-shadow:0 4px 0 #10101d}
-.key.down{color:#10101d;background:#65ecda;border-color:#a1fff2;
+.key.down{background:#65ecda;border-color:#a1fff2;
 transform:translateY(3px);box-shadow:0 1px 0 #39a89a,0 0 14px #65ecda66}
-.key b{font-size:21px}
-.key span{font-size:14px;font-weight:600}
-#units{position:absolute;right:12px;top:47px;text-align:center;font-size:13px;
-line-height:1.3;color:#c4c2dc}
 #timeline{top:924px;left:16px;width:1440px;height:140px;padding:9px 24px}
 #timeline header{font-size:17px}
 #timeline canvas{display:block;margin-top:4px}
@@ -97,8 +91,7 @@ tr:first-child td{color:#bbaeff;font-weight:bold}
 <div id="track"><div id="fill"></div><div id="border"></div></div>
 </section>
 <section id="judges"></section>
-<section id="input"><div id="platter"><b id="direction">SCR</b></div>
-<div id="keys"></div><small id="units">AVG<br>HOLD<br>ms</small></section>
+<section id="input"><div id="platter"></div><div id="keys"></div></section>
 <section id="timeline"><header><span>NOTE DENSITY &nbsp; <strong id="peak"></strong></span>
 <span id="progress"></span><span id="legend"></span></header>
 <canvas id="plot" width="1392" height="96"></canvas></section>
@@ -247,24 +240,23 @@ function historyView(data){
 const buttons=Array.from({length:7},(_,i)=>{
  const cell=part(el('keys'),'div');
  cell.className='key';
- cell.style.left=(158+27*i)+'px';
+ cell.style.left=(166+34*i)+'px';
  cell.style.top=(i%2?10:73)+'px';
- part(cell,'b',i+1);
- part(cell,'span','–');
  return cell;
 });
+function light(control,down){
+ if(control.classList.contains('down')===down)return;
+ control.classList.toggle('down',down);
+ control.glow?.cancel();
+ if(!down)control.glow=control.animate([{offset:0,boxShadow:'0 0 14px 3px #65ecda'}],80);
+}
 function keys(data){
  if(historyPage)return;
  const input=data.keys||[];
- buttons.forEach((cell,i)=>{
-  const [,held,average]=input[i]||[0,-1,-1];
-  cell.classList.toggle('down',held>=0);
-  cell.lastChild.textContent=average<0?'–':average>999?'999+':average;
- });
- const forward=input[7]?.[1]>=0,reverse=input[8]?.[1]>=0;
- el('platter').classList.toggle('down',forward||reverse);
+ buttons.forEach((cell,i)=>light(cell,input[i]?.[1]>=0));
+ const reverse=input[8]?.[1]>=0;
+ light(el('platter'),input[7]?.[1]>=0||reverse);
  el('platter').classList.toggle('reverse',reverse);
- text('direction',reverse?'↺':forward?'↻':'SCR');
 }
 function play(l,data){
  const ex=data.score?.exscore??l.exscore;
