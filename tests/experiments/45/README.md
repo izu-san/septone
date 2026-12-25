@@ -168,3 +168,16 @@ independent pilot check. Without it software_checks_passed stays false,
 including for the standard reusable-pulse probe. Evaluate phase coverage,
 marker identity, scheduling stability, format and physical criteria
 separately as specified in the protocol.
+
+Under the same desktop isolation with a fresh private graph, run the
+opt-in scheduling regression with an unprivileged account that can
+leave SCHED_IDLE via RLIMIT_NICE and has no CAP_SYS_NICE. Use the
+generated chords probe chart. The script starts disposable children
+and requires both restoration and denial. It checks the opener and
+loop policies in flight, then compares the trace node and observed
+policy against the independent profiler and scheduler observations.
+
+```sh
+timeout 45 python3 -B tests/experiments/45/check_output.py \
+  "$output/client/audio_device" "$run/input/probe.bms"
+```
