@@ -9,7 +9,9 @@ inline std::string page(bool history) {
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{margin:0;width:1920px;height:1080px;overflow:hidden;color:#f5f4ff;
-font:21px/1.2 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+--text:"Adwaita Sans","Noto Sans","Noto Sans CJK JP",system-ui,sans-serif;
+font:21px/1.2 var(--text);font-variant-numeric:tabular-nums}
+#ex,#delta,#rate,#combo,#progress{font-family:Oxanium,var(--text)}
 section{position:absolute;left:1624px;width:280px;background:#131321;
 padding:0 14px;overflow:hidden}
 header,.pair{display:flex;align-items:center;justify-content:space-between}
@@ -29,10 +31,10 @@ display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hi
 #score{top:288px;height:340px}
 #score header,#past header{border-top:2px solid #484162;padding-top:12px;font-size:19px}
 #rate{font-size:23px}
-#ex{font-weight:850;letter-spacing:-.045em;line-height:1.08;height:101px;
-display:flex;align-items:center;font-style:italic}
+#ex{font-weight:750;letter-spacing:-.025em;line-height:1.08;height:101px;
+display:flex;align-items:center}
 #pace{height:58px;border-bottom:1px solid #393650}
-#delta{font-size:40px;font-weight:800;letter-spacing:-1px}
+#delta{font-size:40px;font-weight:700;letter-spacing:-.5px}
 #delta.ahead{color:#65ecda}
 #delta.behind{color:#ff998e}
 #chain{height:54px}
@@ -40,9 +42,8 @@ display:flex;align-items:center;font-style:italic}
 #life{font-size:19px;margin-top:6px}
 #track{height:19px;background:#34324a;margin-top:8px;position:relative}
 #fill{height:100%;background:#a998ff}
-#track:after{content:"";position:absolute;inset:0;
-background:repeating-linear-gradient(90deg,transparent 0 calc(5% - 2px),#131321 0 5%)}
-#border{position:absolute;top:-4px;height:27px;width:3px;background:#fff;z-index:1}
+#border{position:absolute;top:-4px;height:27px;width:3px;background:#fff;
+transform:translateX(-100%)}
 #judges{top:628px;height:288px;padding-bottom:12px}
 .judge{height:46px;display:grid;grid-template-columns:86px 1fr 76px;align-items:center}
 .judge b{font-size:18px}
@@ -64,7 +65,7 @@ animation:turn .7s linear infinite}
 @keyframes turn{to{transform:rotate(360deg)}}
 .key{position:absolute;width:54px;height:54px;border-radius:5px;
 background:linear-gradient(#fafaff,#d9d7ee);border:2px solid #fff;box-shadow:0 4px 0 #77758a}
-.key{display:grid;place-content:center;text-align:center;font:bold 22px/1 system-ui;
+.key{display:grid;place-content:center;text-align:center;font:bold 22px/1 var(--text);
 font-variant-numeric:tabular-nums;color:#151520}
 .key:not(:empty):after{content:"ms";font-size:13px}
 .key:nth-child(even){color:#f5f4ff;background:linear-gradient(#403e55,#242334);border-color:#57536d;
@@ -84,7 +85,7 @@ vertical-align:middle;background:currentColor;margin-right:9px}
 display:flex;gap:4px;border-radius:5px}
 #layout:empty{display:none}
 #layout b{width:36px;height:36px;background:#d9d7ee;color:#10101d;text-align:center;
-font:bold 24px/36px system-ui;border-radius:3px}
+font:bold 24px/36px var(--text);border-radius:3px}
 #layout b.even{background:#403f57;color:#fff}
 #past{top:288px;height:628px}
 #summary{font-size:19px;color:#c4c2dc;margin:14px 0}
@@ -130,6 +131,7 @@ tr:first-child td{color:#bbaeff;font-weight:bold}
 </section>
 <script>
 const historyPage=document.body.className==='history';
+const textFace=getComputedStyle(document.body).fontFamily;
 const el=id=>document.getElementById(id);
 const text=(id,value)=>el(id).textContent=value;
 const lamps=['No play','Failed','Assist','Light','Easy','Clear','Hard',
@@ -190,9 +192,9 @@ function timeline(l){
 function trend(values,title,color,y){
  const ctx=el('scores').getContext('2d');
  const high=Math.max(...values),low=Math.min(...values);
- ctx.fillStyle=color;ctx.font='bold 15px system-ui';ctx.textAlign='left';
+ ctx.fillStyle=color;ctx.font='bold 15px '+textFace;ctx.textAlign='left';
  ctx.fillText(title,0,y+16);ctx.textAlign='right';ctx.fillText(values.at(-1),252,y+16);
- ctx.fillStyle='#aaaac3';ctx.font='14px system-ui';
+ ctx.fillStyle='#aaaac3';ctx.font='14px '+textFace;
  ctx.fillText(high,43,y+37);
  if(low!==high)ctx.fillText(low,43,y+78);
  const points=values.map((v,i)=>[values.length===1?152:54+192*i/(values.length-1),
