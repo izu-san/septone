@@ -15,33 +15,6 @@ using detail::StageDisplay;
 namespace fs = std::filesystem;
 using Clock = std::chrono::steady_clock;
 
-std::string number(int v) {
-    return std::to_string(v);
-}
-
-void amounts(Canvas &canvas, const Selection &skin, const settings::LaneView &v, int duration) {
-    // Top of the graph column in the seven-key layout.
-    constexpr int x = 550, y = 120, w = 270, h = 120;
-    for (const auto &e : skin.items()) {
-        if (e.kind != ElementKind::Lane && !e.id.starts_with("gauge") && e.id != "bga") {
-            continue;
-        }
-
-        if (e.x < x + w && e.x + e.w > x && e.y < 1080 - y && e.y + e.h > 1080 - y - h) {
-            return;
-        }
-    }
-    canvas.box(x, y, w, h, prism::panel);
-    auto row = [&](int index, const char *name, std::string value, unsigned color) {
-        int baseline = y + 32 + index * 35;
-        canvas.label(x + 12, baseline, 22, name, color);
-        canvas.label(x + 106, baseline, 22, value, color);
-    };
-    row(0, "Cover", v.sudden ? number(v.effectiveCover()) : number(v.cover) + " Off", prism::text);
-    row(1, "Lift", v.lifted ? number(v.effectiveLift()) : number(v.lift) + " Off", prism::text);
-    row(2, "Green", number(int64_t(duration) * 3 / 5), prism::spectrum.front());
-}
-
 [[nodiscard]] int sceneIndex(const Snapshot &start) {
     // Skin profile slots follow the order in launch::stages, starting at one.
     constexpr int decide = 1, game = 2, result = 3, courseResult = 4;
@@ -238,7 +211,7 @@ struct StageRenderer {
         }
     }
 
-    void diagnostics(const Selection &skin, const Snapshot &s, const Projection &projection) {
+    void diagnostics(const Selection &skin, const Snapshot &s) {
         cairo_surface_mark_dirty(canvas.buffer.get());
         if (initial == Screen::Result && s.rival) {
             // A stopped run can have a positive gap even though it was abandoned.
@@ -266,11 +239,6 @@ struct StageRenderer {
             !skin.visible("laneframe")) {
             canvas.box(760, 565, 740, 60, prism::panel);
             canvas.label(780, 606, 30, "Release START and SELECT to continue");
-        }
-
-        if (initial == Screen::Game && s.showAmounts) {
-            amounts(canvas, skin, s.options.view,
-                    t.durationAt(projection.display, projection.speed, projection.cover));
         }
 
         if (s.loss) {
@@ -357,7 +325,7 @@ struct StageRenderer {
         }
 
         compose(skin, s, projection);
-        diagnostics(skin, s, projection);
+        diagnostics(skin, s);
         output.present(pixels, area, skin);
         publish(skin);
     }

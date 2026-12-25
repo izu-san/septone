@@ -106,7 +106,6 @@ void Generation::publish() {
 }
 
 std::optional<LoopResult> Generation::closing(int64_t now) {
-    s.showAmounts = false;
     auto &timing = attempt.flow.timing;
     bool failed = attempt.result().stopped;
     auto elapsed = now - end - (failed ? 0 : timing.margin);

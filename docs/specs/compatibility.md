@@ -126,15 +126,20 @@ quick retry and results. Earlier exit discards unsaved changes. Keep the
 initial replay view and exclude replay sessions from profile writes.
 Autoplay and playback ignore adjustments.
 
-The standard WMII_FHD play7ac layout does not display the white and
-green pair. While holding START after a scratch adjustment or second
-START press, show a native readout at (550, 120), 270 × 120 in 1920 ×
-1080 top-left design units. Use effective white amounts or stored amounts
-marked Off. Compute green immediately from current visual time, including
-preload. Keep the skin sample order unchanged. Suppress the panel if
-a relocated lane, gauge or BGA intersects it. Close on START release,
-SELECT, focus or device loss and scene changes. START alone and a tap
-released before the next frame leave no overlay.
+WMII_FHD play7ac owns the adjustment readouts (#135). While START or
+SELECT is held, set option 270 only once READY has started. Clear it
+when both are released. Keep the loading release prompt independent.
+Never add a native value panel during the delay or alongside the skin.
+
+In `lane_ac.lua`, each destination waits 1800 ms from its first evaluation
+and requires 270. Supply cover (14) to `lanecover-value` and lift (314)
+to `lift-value`. Both `oraja-duration` destinations use the previous lane
+sample in milliseconds (312). Supply its green number (313, rounded
+down after multiplying by 3/5) to `lanecover-duration` and `lift-duration`.
+Preserve the skin offsets. With zero effective cover the upper row is
+above the viewport. The lower row still shows lift and duration. The
+skin has no separate Off labels or readout of both inactive stored
+amounts. Leave these out even when the stored cover changes offscreen.
 
 ### Judgment and display timing (#44, #130)
 

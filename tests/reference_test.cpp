@@ -1080,7 +1080,7 @@ TEST(Reference, LocalCoverFeedback) {
         play::Stage stage;
         auto &s = stage.state;
         s.screen = play::Screen::Game;
-        s.skin.us = 3500000;
+        s.skin.us = 0;
         play::Flow flow;
         flow.edge(s, settings::Start, true, false, 0);
         flow.edge(s, settings::Scratch, true, false, 1);
@@ -1088,24 +1088,20 @@ TEST(Reference, LocalCoverFeedback) {
         std::stop_source stop;
         int frame = 0;
         stage.draw(stop.get_token(), 0, root, directory, t, bms::layout(bms::Mode::Normal, 0),
-                   [&](auto pixels, const Selection &) {
-                       int green = 0, white = 0;
+                   [&](auto pixels, const Selection &skin) {
+                       int green = 0;
                        for (int y = int(120 * scale); y < 240 * scale; ++y) {
                            for (int x = int(550 * scale); x < 820 * scale; ++x) {
                                auto color = pixels[y * width + x] & 0xffffff;
                                if (color == 0x65ecda) {
                                    ++green;
                                }
-                               if (color == 0xf5f4ff) {
-                                   ++white;
-                               }
                            }
                        }
-                       if (frame < 2) {
-                           EXPECT_GT(green, 10);
-                           EXPECT_GT(white, 10);
-                       } else {
-                           EXPECT_EQ(green, 0);
+                       EXPECT_EQ(green, 0);
+                       for (auto id : {"lanecover-value", "lanecover-duration", "lift-value",
+                                       "lift-duration", "oraja-duration"}) {
+                           EXPECT_EQ(skin.visible(id), frame == 1) << id;
                        }
                        if (++frame == 1) {
                            s.skin.ready = 3501000;
