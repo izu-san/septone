@@ -53,7 +53,7 @@ qualified. The mode controls use left/right halves for direction.
 | Play, autoplay (op 2 or 3) | 15, 16 | Launch selected song in respective mode | Both failed | Lane 1 or 5 |
 | Readme | 17 | Open documentation | Failed, document availability unverified | — |
 | Practice (op 2) | 315 | Practice | Unsupported, failed safely | — |
-| Replay 1–4 | 19, 316–318 | Request exact slot | Confirmed via replay::button and open, playback unverified | Lane 6 cycles occupied slots, 7 launches selection |
+| Replay 1–4 | 19, 316–318 | Request exact slot | Confirmed via replay::button and open, playback unverified | Lane 6 or keyboard 4 cycles occupied slots, 7 launches selection |
 | Layout, gauge, speed fix in status strip | 42, 40, 55 | Cycle option | Working, mode 0→1, gauge 0→1, fix 3→4 | START lanes 1/2, 3, 5 |
 | Second layout, DP | 43, 54 | Change 2P layout or DP option | Unsupported, both failed | — |
 | Favorite song, chart (hover op 2) | 89, 90 | Change favorite state | Both failed | — |
@@ -65,7 +65,7 @@ Text 30 is distinct from number 30 (play count). Network indicators
 (op 50 offline seen, 51 online untested) overwrite nominal 89/90 with
 a placeholder callback. They are separate from the favorite buttons.
 Taskbar, scroll frame and panel backgrounds call an undefined placeholder.
-Scroll slider type 1 drag was not tested. Use scratch or navigation keys.
+Scroll slider type 1 drag is outside this click audit. Use scratch or navigation keys.
 
 Replay presence uses 197/1197/1200/1203 and selection 1205–1208.
 Dim empty buttons remain hits. Empty 19 confirmed on all three songs.
@@ -75,7 +75,7 @@ Break on SelectionWindow::open in GDB and print request.slot and
 request.action. Occupied runs returned slots 0, 1, 2, 3 respectively
 and action −1. Empty explicit requests must fail validation without
 manual fallback. Slot validation, replay reads, Decide and playback
-were outside this probe.
+were outside this probe. Keep replay launch checks with #191.
 
 For the lane alternatives, WindowInput::navigate consumes lane 6 via
 cycleReplay before navigation. It retains 5 or 7 as confirmation while

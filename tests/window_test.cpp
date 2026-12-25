@@ -1,3 +1,4 @@
+#include "replay.hpp"
 #include "history.hpp"
 #include "selection_window.hpp"
 #include "session.hpp"
@@ -444,7 +445,7 @@ TEST_F(Window, SelectionClickForwarding) {
     const std::filesystem::path root = dir;
     const auto entry = root / "music_select.luaskin";
     std::ofstream(entry) << R"(
-local row={dst={{x=0,y=0,w=100,h=100}}}
+local row={dst={{x=0,y=0,w=60,h=100}}}
 return {type=5,w=100,h=100,songlist={center=0,clickable={0},liston={row},listoff={row}},
 image={{id="option",act=330},{id="practice",act=315},{id="slot",act=317}},
 text={{id="title",ref=12}},destination={{id="title",dst=row.dst},
@@ -463,15 +464,14 @@ text={{id="title",ref=12}},destination={{id="title",dst=row.dst},
                                   << "\n";
     Selection skin(entry, root / "songs", {}, {.folderDepth = 2});
     ASSERT_TRUE(skin.highlighted());
-    EXPECT_EQ(skin.click(75, 80), 317);
+    EXPECT_EQ(replay::button(skin.click(75, 80)), 2);
     std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window(
         SDL_CreateWindow("Selection", 500, 500, 0), SDL_DestroyWindow);
     ASSERT_TRUE(window);
     std::optional<PreviewRenderer> preview(std::in_place, window.get());
     settings::Editor editor(root / "settings");
     play::ScoreSaves scores(root / "scores");
-    Manage manage = Manage::None;
-    SelectionWindow menu{scores, window.get(), &skin, nullptr, &manage, nullptr, preview, editor};
+    SelectionWindow menu{scores, window.get(), &skin, nullptr, nullptr, nullptr, preview, editor};
     menu.controls.focus = {SDL_GetWindowID(window.get()), true};
     auto click = [&](float x) {
         SDL_Event event{};
