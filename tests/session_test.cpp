@@ -99,6 +99,26 @@ struct Lifecycle : testing::Test {
     }
 };
 
+TEST_F(Lifecycle, AdjustmentReleaseDuringClose) {
+    ScoreSaves scores;
+    Session session(request(scores));
+    session.next.screen = Screen::Game;
+    session.reload();
+    Generation game(session);
+    auto &flow = game.attempt.flow;
+    flow.edge(game.s, settings::Start, true, false, 0);
+    flow.advance(game.s, 1);
+    ASSERT_TRUE(game.s.adjusting);
+    finish(game);
+    game.end = 100;
+    flow.timing.fade = 100000;
+    ASSERT_FALSE(game.closing(101));
+    EXPECT_TRUE(game.s.adjusting);
+    flow.edge(game.s, settings::Start, false, false, 102);
+    ASSERT_FALSE(game.closing(103));
+    EXPECT_FALSE(game.s.adjusting);
+}
+
 TEST_F(Lifecycle, ScoreCapacityPrecedesReload) {
     ScoreSaves scores(temp);
     Session session(request(scores));

@@ -106,6 +106,9 @@ void Generation::publish() {
 }
 
 std::optional<LoopResult> Generation::closing(int64_t now) {
+    // Closing skips Flow::advance. Dismiss an existing readout without opening one for retry.
+    s.adjusting = s.adjusting &&
+                  (attempt.flow.pressed(settings::Start) || attempt.flow.pressed(settings::Select));
     auto &timing = attempt.flow.timing;
     bool failed = attempt.result().stopped;
     auto elapsed = now - end - (failed ? 0 : timing.margin);

@@ -128,7 +128,9 @@ Autoplay and playback ignore adjustments.
 
 WMII_FHD play7ac owns the adjustment readouts (#135). While START or
 SELECT is held, set option 270 only once READY has started. Clear it
-when both are released. Keep the loading release prompt independent.
+when neither remains held across input routes, including after focus or
+device loss. During close, dismiss an existing readout on release without
+opening one for retry. Keep the loading release prompt independent.
 Never add a native value panel during the delay or alongside the skin.
 
 In `lane_ac.lua`, each destination waits 1800 ms from its first evaluation

@@ -66,7 +66,7 @@ return {type=0,w=1920,h=1080,note={id="notes",dst=lanes},
                    case 3:
                        s.skin.play = 4700000;
                        s.skin.us = 5000000;
-                       s.now = 300000;
+                       s.now = -200000;
                        break;
                    case 4:
                        flow.edge(s, settings::Start, false, true, 5000001);
