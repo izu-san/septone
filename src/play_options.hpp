@@ -44,10 +44,10 @@ struct AssistAction {
     Assist flag;
 };
 
-inline constexpr AssistAction assistActions[]{{301, Assist::WidenJudgment}, {302, Assist::Constant},
-                                              {303, Assist::JudgmentGuide}, {304, Assist::Legacy},
-                                              {305, Assist::ShowProcessed}, {306, Assist::BpmGuide},
-                                              {307, Assist::RemoveMines}};
+inline constexpr AssistAction assistActions[]{
+    {301, Assist::WidenJudgment}, {302, Assist::Constant},      {303, Assist::JudgmentGuide},
+    {304, Assist::Legacy},        {305, Assist::ShowProcessed}, {306, Assist::BpmGuide},
+    {307, Assist::RemoveMines},   {400, Assist::Constant}};
 
 constexpr Assist operator^(Assist a, Assist b) {
     return Assist(std::to_underlying(a) ^ std::to_underlying(b));
