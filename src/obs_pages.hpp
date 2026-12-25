@@ -23,7 +23,7 @@ gap:8px;transform:skewX(-12deg);opacity:.075}
 #mark i{width:14px}
 #identity{position:relative;height:192px;display:flex;flex-direction:column;
 justify-content:center;gap:5px}
-h1{margin:0;font-size:40px;line-height:1.08;letter-spacing:-.7px;overflow-wrap:anywhere;
+h1{margin:0;font-size:40px;line-height:1.08;letter-spacing:-.7px;
 text-wrap:balance;display:-webkit-box;-webkit-line-clamp:3;
 -webkit-box-orient:vertical;overflow:hidden;flex:none}
 #subtitle,#artist,#meta span,#level,#option{white-space:nowrap;overflow:hidden;
@@ -355,7 +355,8 @@ function songInfo(song,live){
   title.textContent=song.title||'';
   for(const size of [40,34,28]){
    title.style.fontSize=size+'px';
-   if(title.scrollHeight<=116)break;
+   title.style.overflowWrap=size===28?'anywhere':'normal';
+   if(title.scrollWidth<=title.clientWidth&&title.scrollHeight<=116)break;
   }
  }
  text('subtitle',song.subtitle||'');
