@@ -99,6 +99,7 @@ function selection.metadata(f)
     for _,id in ipairs{74,90,91,1163,1164} do
         refs[id]=data and data[id] or nil
     end
+    refs[72]=refs[74] and 2*refs[74] or nil
     local analyzed=resource or data and host.songs.loaded and host.songs.loaded[host.current]
     for _,id in ipairs{92,350,351,352,353,360,362,364,368} do
         refs[id]=analyzed and data[id] or nil
@@ -133,7 +134,13 @@ for _,g in ipairs(skin.judgegraph or {}) do
 end
 for _,g in ipairs(skin.bpmgraph or {}) do graphs[g.id]="tempo" end
 for id,slider in pairs(sliders) do
-    if slider.type==1 then images[id]=slider end
+    if slider.type==1 then
+        images[id]=slider
+    elseif not images[id] and (slider.type==17 or slider.type==18 or slider.type==19) then
+        -- Volume controls have artwork but no level or drag binding yet.
+        images[id]={id=id,src=slider.src,x=slider.x,y=slider.y,w=slider.w,h=slider.h,
+                    divx=slider.divx,divy=slider.divy}
+    end
 end
 local elements = {}
 local has_title,has_list = false,false

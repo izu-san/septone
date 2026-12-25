@@ -247,7 +247,7 @@ local function properties(f)
         refs[id],refs[id+1]=f.fastCounts[i],f.counts[i]-f.fastCounts[i]
     end
     for i=1,5 do refs[79+i],refs[109+i]=f.counts[i],f.counts[i] end
-    refs[420],refs[423],refs[424]=f.counts[6],f.early,f.late
+    refs[420],refs[423],refs[424]=f.counts[6],f.liveEarly,f.liveLate
     refs[425]=f.counts[4]+f.counts[5]
     if result then
         for i,n in pairs({[372]=f.meanDuration,[374]=f.meanTiming,[376]=f.deviation}) do

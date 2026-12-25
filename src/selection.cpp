@@ -750,8 +750,8 @@ void Selection::update(int step, const char *action, int panel, float x, float y
         integer("remaining", f.remaining);
         integer("grade", f.grade);
         integer("judgment", f.judgment);
-        integer("early", f.early);
-        integer("late", f.late);
+        integer("liveEarly", f.early);
+        integer("liveLate", f.late);
         flag("unsaved", f.unsaved);
         flag("failed", f.failed);
         flag("scratch", f.scratch);
