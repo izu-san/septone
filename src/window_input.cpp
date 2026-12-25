@@ -1,5 +1,4 @@
 #include "selection_window.hpp"
-#include "replay.hpp"
 #include <algorithm>
 #include <SDL3/SDL.h>
 
@@ -40,7 +39,7 @@ struct WindowInput {
     bool down = event.type == SDL_EVENT_KEY_DOWN;
     bool analog = event.type == SDL_EVENT_JOYSTICK_AXIS_MOTION;
     int source = 0;
-    int confirmation = Open, clickedSlot = -1;
+    int confirmation = Open;
 
     bool idle() const {
         return manage && !editor.open() && !input.panel() && s.managementAvailable() &&
@@ -210,6 +209,7 @@ struct WindowInput {
             return Route::Handled;
         }
 
+        const auto row = skin->highlighted();
         int id = skin->click(skin->pointer->x, skin->pointer->y,
                              event.button.button == SDL_BUTTON_RIGHT);
         if (id == 14 || id == -14) {
@@ -227,13 +227,17 @@ struct WindowInput {
             return Route::Handled;
         }
 
-        clickedSlot = replay::button(id < 0 && id >= -318 ? -id : id);
-        if (clickedSlot >= 0 && (!input.focus.accepts(event, input.returnedAt) || input.panel() ||
-                                 !skin->highlighted())) {
-            return Route::Handled;
+        if (const auto request = Confirmation::songButton(id)) {
+            if (!input.focus.accepts(event, input.returnedAt) || input.panel() ||
+                !s.managementAvailable() || !row || row != skin->highlighted()) {
+                return Route::Handled;
+            }
+
+            input.movement = SDL_SCANCODE_UNKNOWN;
+            return s.open(*request);
         }
 
-        if (clickedSlot >= 0 || id == Selection::OpenBar || id == Selection::CloseBar) {
+        if (id == Selection::OpenBar || id == Selection::CloseBar) {
             confirmation = -1;
             event = {};
             event.type = SDL_EVENT_KEY_DOWN;
@@ -381,7 +385,7 @@ struct WindowInput {
             }
             s.move(code == keys[Down] ? 1 : -1);
         } else if (code == keys[Open]) {
-            return s.open({confirmation, clickedSlot, joystick});
+            return s.open({.action = confirmation, .joystick = joystick});
         } else if (code == keys[Parent]) {
             s.back();
         } else {

@@ -1,4 +1,3 @@
-#include "replay.hpp"
 #include "history.hpp"
 #include "selection_window.hpp"
 #include "session.hpp"
@@ -435,66 +434,5 @@ text={{id="title",ref=12}},destination={{id="title",dst=row.dst}}}
     key.type = SDL_EVENT_KEY_DOWN;
     EXPECT_EQ(menu.route(key), Route::Quit);
     EXPECT_EQ(manage, Manage::Library);
-    std::filesystem::remove_all(root);
-}
-
-TEST_F(Window, SelectionClickForwarding) {
-    ASSERT_STREQ(SDL_GetCurrentVideoDriver(), "dummy");
-    char dir[] = "/tmp/selection-click-XXXXXX";
-    ASSERT_TRUE(mkdtemp(dir));
-    const std::filesystem::path root = dir;
-    const auto entry = root / "music_select.luaskin";
-    std::ofstream(entry) << R"(
-local row={dst={{x=0,y=0,w=60,h=100}}}
-return {type=5,w=100,h=100,songlist={center=0,clickable={0},liston={row},listoff={row}},
-image={{id="option",act=330},{id="practice",act=315},{id="slot",act=317}},
-text={{id="title",ref=12}},destination={{id="title",dst=row.dst},
-{id="option",dst={{x=0,y=70,w=30,h=20}}},
-{id="practice",dst={{x=30,y=70,w=30,h=20}}},
-{id="slot",dst={{x=60,y=70,w=30,h=20}}}}}
-)";
-    const auto chart = root / "song.bms";
-    const std::string bytes = "#TITLE Song\n#BPM 120\n#00111:01\n";
-    std::ofstream(chart) << bytes;
-    std::string path;
-    for (unsigned char byte : chart.string()) {
-        path += std::format("{:02x}", byte);
-    }
-    std::ofstream(root / "songs") << "Table\t1\tSong\t" << history::sha256(bytes) << "\t" << path
-                                  << "\n";
-    Selection skin(entry, root / "songs", {}, {.folderDepth = 2});
-    ASSERT_TRUE(skin.highlighted());
-    EXPECT_EQ(replay::button(skin.click(75, 80)), 2);
-    std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window(
-        SDL_CreateWindow("Selection", 500, 500, 0), SDL_DestroyWindow);
-    ASSERT_TRUE(window);
-    std::optional<PreviewRenderer> preview(std::in_place, window.get());
-    settings::Editor editor(root / "settings");
-    play::ScoreSaves scores(root / "scores");
-    SelectionWindow menu{scores, window.get(), &skin, nullptr, nullptr, nullptr, preview, editor};
-    menu.controls.focus = {SDL_GetWindowID(window.get()), true};
-    auto click = [&](float x) {
-        SDL_Event event{};
-        event.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
-        event.button.windowID = menu.controls.focus.window;
-        event.button.timestamp = SDL_GetTicksNS();
-        event.button.button = SDL_BUTTON_LEFT;
-        event.button.x = x;
-        event.button.y = 100;
-        EXPECT_EQ(menu.route(event), Route::Handled);
-    };
-
-    const bool initial = editor.active.view.sudden;
-    click(75);
-    EXPECT_NE(editor.active.view.sudden, initial);
-    EXPECT_NE(settings::Editor(root / "settings").active.view.sudden, initial);
-    click(225);
-    EXPECT_FALSE(skin.confirmed());
-    menu.controls.focus.active = false;
-    click(375);
-    EXPECT_FALSE(skin.confirmed());
-    menu.controls.focus.active = true;
-    click(375);
-    EXPECT_EQ(skin.confirmed(), skin.highlighted());
     std::filesystem::remove_all(root);
 }

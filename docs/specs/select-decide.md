@@ -59,3 +59,21 @@ A setup error must report failure and leave selection usable. Track system
 button changes during fade even after committing to a destination. Releasing
 one source leaves the other active. Apply the loading chord rule from #64
 to the remaining levels. Never synthesize a lane press on entry.
+
+## Song buttons (#191)
+
+Use the [original play and autoplay buttons](selection-actions.md) for single
+songs. Either direction of 15 or 16 requests lane 1 or 5 behavior respectively,
+without a held lane in Decide. Preserve manual history, autoplay exclusion and
+the existing retry and return rules. A direct replay click requests only the
+specified slot. Never substitute manual play for practice or a missing replay.
+
+Use the top painted interactive hit, including during popup transitions.
+Consume these button hits through the positive skin input delay in milliseconds
+since entry or resume. Use the last sampled frame and accept strictly after the
+delay. Absent or zero delays allow immediate clicks. Separate bar navigation
+keeps its existing timing.
+Require a focused, current event outside the editor, modifier panels, rival
+editor and pending course recovery. Require the same available song across hit
+resolution. Consume rejected button hits without opening bars, folders or
+courses. Retain chart identity and mode validation at launch.

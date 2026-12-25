@@ -359,6 +359,7 @@ Route SelectionWindow::play(Confirmation request, std::optional<course::Plan> pl
                           .returnedAt = controls.returnedAt,
                           .confirmation = request.action,
                           .joystick = request.joystick,
+                          .pointer = request.pointer,
                           .sounds = music.connected(),
                           .configured = configured};
 

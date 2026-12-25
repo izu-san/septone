@@ -19,6 +19,7 @@ struct WindowPlay {
     Uint64 &returnedAt;
     int confirmation;
     bool joystick;
+    bool pointer;
     audio::Sounds *sounds;
     const skins::Set *configured;
 
@@ -67,6 +68,7 @@ struct WindowPlay {
                           .returnedAt = returnedAt,
                           .editor = &editor,
                           .confirmation = confirmation,
+                          .pointer = pointer,
                           .pad = joystick,
                           .tableLabel = skin.tableLabel(),
                           .sounds = sounds,
