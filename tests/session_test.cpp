@@ -1,3 +1,4 @@
+#include "window_launch.hpp"
 #include "session_state.hpp"
 #include <cstdlib>
 #include <type_traits>
@@ -98,6 +99,75 @@ struct Lifecycle : testing::Test {
         game.attempt.tick(game.timeline.finishUs + 30000);
     }
 };
+
+TEST_F(Lifecycle, SongButtonsEnterDecideWithoutHoldingALane) {
+    ScoreSaves scores;
+    for (int event : {16, -15, -16, 15}) {
+        const auto button = Confirmation::songButton(event);
+        ASSERT_TRUE(button);
+        const bool autoplay = std::abs(event) == 16;
+        EXPECT_EQ(button->manualPlay(), !autoplay);
+        EXPECT_EQ(button->action, autoplay ? settings::Key5 : settings::Key1);
+        EXPECT_FALSE(button->joystick);
+        auto input = request(scores);
+        input.confirmation = button->action;
+        input.pointer = button->pointer;
+        input.slot = button->slot;
+        Session session(input);
+        Generation decide(session);
+        decide.begin();
+        auto &flow = decide.attempt.flow;
+        flow.since = 0;
+        flow.timing = {1000, 10000, 1000};
+        EXPECT_EQ(decide.s.screen, Screen::Decide);
+        EXPECT_EQ(decide.s.skin.autoplay, autoplay);
+        EXPECT_FALSE(decide.advanceFlow(2000));
+        EXPECT_EQ(flow.fade, -1);
+        if (event < 0) {
+            flow.edge(decide.s, settings::Start, true, false, 3000);
+            flow.edge(decide.s, settings::Select, true, false, 3000);
+            EXPECT_FALSE(decide.advanceFlow(3000));
+            EXPECT_EQ(decide.advanceFlow(5000), LoopResult(Destination::Selection));
+            continue;
+        }
+        EXPECT_FALSE(decide.advanceFlow(11000));
+        EXPECT_EQ(decide.advanceFlow(13000), LoopResult(Transition::Restart));
+        EXPECT_FALSE(decide.handoff(Transition::Restart, 13000000));
+        session.reload();
+        Generation game(session);
+        EXPECT_EQ(game.s.screen, Screen::Game);
+        EXPECT_EQ(game.s.skin.autoplay, autoplay);
+        if (autoplay) {
+            game.end = 1;
+            EXPECT_EQ(game.closing(60000000), LoopResult(Destination::Selection));
+            EXPECT_FALSE(session.candidate);
+        } else {
+            restart(game.s, session.seeds, Command::Retry, false, false, session.rng);
+            EXPECT_FALSE(game.handoff(Transition::Restart, 14000000));
+            Generation retry(session);
+            EXPECT_FALSE(retry.s.skin.autoplay);
+            EXPECT_FALSE(retry.attempt.flow.pressed(settings::Key1));
+        }
+    }
+}
+
+TEST_F(Lifecycle, ExplicitSlotCannotFallBackToManual) {
+    ScoreSaves scores;
+    EXPECT_FALSE(Confirmation::songButton(315));
+    EXPECT_FALSE(Confirmation::songButton(-315));
+    for (int slot = 0; slot < 4; ++slot) {
+        const int event = slot == 0 ? 19 : 315 + slot;
+        for (int idValue : {event, -event}) {
+            const auto button = Confirmation::songButton(idValue);
+            ASSERT_TRUE(button);
+            EXPECT_EQ(button->slot, slot);
+            EXPECT_FALSE(button->manualPlay());
+            auto input = request(scores);
+            input.slot = button->slot;
+            EXPECT_THROW(Session{input}, std::exception);
+        }
+    }
+}
 
 TEST_F(Lifecycle, AdjustmentReleaseDuringClose) {
     ScoreSaves scores;

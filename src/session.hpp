@@ -44,6 +44,7 @@ struct SessionRequest {
     uint64_t returnedAt;
     settings::Editor *editor = nullptr;
     int confirmation = -1;
+    bool pointer = false;
     bool pad = false;
     std::string tableLabel;
     audio::Sounds *sounds = nullptr;

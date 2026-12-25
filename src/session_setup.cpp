@@ -156,7 +156,7 @@ void Generation::begin() {
     attempt.flow = session.flow;
     attempt.flow.begin(audio::capture(start));
     attempt.flow.configureSpeed(timeline, s.options.view);
-    if (s.screen == Screen::Decide) {
+    if (s.screen == Screen::Decide && !request.pointer) {
         attempt.flow.edge(s, request.confirmation, true, request.pad, audio::capture(start));
     }
     attempt.flow.since = INT64_MAX;

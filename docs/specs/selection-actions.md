@@ -14,7 +14,7 @@ Keep the original controls under [#132](../development/skin-ownership.md).
    a fresh profile, the installed unmodified selection entry and a temporary
    one-row TSV without a cursor. Take the first existing row per extension
    BME, BMS and BML from the SP snapshot. Repeat separately. Use the
-   `Window.SelectionClickForwarding` setup with a 960 × 540 window, original
+   `SelectionButtons.ClickForwarding` setup with a 960 × 540 window, original
    entry, folder depth 2 and null play root. Populate `record.details` from
    `bms::load(highlighted()->path, 0, true)`. Stop at confirmation.
 2. Set focus active and set `controls.modifiers[0]` and `Selection::sample`
