@@ -74,7 +74,9 @@ with tempfile.TemporaryDirectory() as state:
     assert "attempt=2 " in next(line for line in data.splitlines() if "course saved" in line)
     session = data.split("session=")[1].split()[0]
     trace, = Path(state).glob(f"latency-{session}-1-*")
-    assert trace.read_text().startswith("# anchor=")
+    output, anchors = trace.read_text().split("\n", 1)
+    assert output == "# output=4294967295,-1,-1,0"
+    assert anchors.startswith("# anchor=")
     del env["SEPTONE_LATENCY_DIR"]
 
     with journal.open("ab") as out:
