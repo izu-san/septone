@@ -17,22 +17,31 @@ padding:0 14px;overflow:hidden}
 header,.pair{display:flex;align-items:center;justify-content:space-between}
 header,small,th{font-weight:650;font-size:17px;color:#c4c2dc}
 strong{color:#bbaeff}
-#song{top:16px;height:272px;padding-top:17px;background:linear-gradient(#242039,#131321)}
-h1{margin:0 0 8px;font-size:34px;line-height:1.08;letter-spacing:-.8px;overflow-wrap:anywhere;
-display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
-#subtitle,#artist,#meta,#level,#option{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#artist{color:#c4c2dc;font-size:19px}
-#chart{position:absolute;bottom:18px;left:14px;right:14px;font-size:19px}
-#subtitle{font-size:21px;font-weight:700;margin-bottom:7px;color:#c1b2ff}
-#subtitle:empty{display:none}
+#song{top:16px;height:272px;background:linear-gradient(155deg,#25213d,#131321 82%)}
+#mark{position:absolute;right:22px;top:0;height:190px;display:flex;align-items:center;
+gap:8px;transform:skewX(-12deg);opacity:.075}
+#mark i{width:14px}
+#identity{position:relative;height:192px;display:flex;flex-direction:column;
+justify-content:center;gap:5px}
+h1{margin:0;font-size:40px;line-height:1.08;letter-spacing:-.7px;overflow-wrap:anywhere;
+text-wrap:balance;display:-webkit-box;-webkit-line-clamp:3;
+-webkit-box-orient:vertical;overflow:hidden;flex:none}
+#subtitle,#artist,#meta span,#level,#option{white-space:nowrap;overflow:hidden;
+text-overflow:ellipsis}
+#artist{color:#d0cee5;font-size:20px}
+#subtitle{font-size:21px;font-weight:700;color:#c1b2ff}
+#identity :empty{display:none}
+#chart{border-top:1px solid #393650;padding-top:8px;font-size:20px}
+#chart .pair{min-height:25px;gap:5px}
 #level{font-weight:750;color:#c1b2ff}
-#option{font-size:17px}
-#meta{margin-top:6px;font-size:17px}
+#option{font-size:17px;flex:none}
+#options[hidden]+#meta{height:51px}
+#meta{margin-top:3px;font-size:17px;color:#d0cee5}
 #score{top:288px;height:340px}
 #score header,#past header{border-top:2px solid #484162;padding-top:12px;font-size:19px}
 #rate{font-size:23px}
 #ex{font-weight:750;letter-spacing:-.025em;line-height:1.08;height:101px;
-display:flex;align-items:center}
+display:flex;align-items:center;justify-content:flex-end}
 #pace{height:58px;border-bottom:1px solid #393650}
 #delta{font-size:40px;font-weight:700;letter-spacing:-.5px}
 #delta.ahead{color:#65ecda}
@@ -47,7 +56,7 @@ transform:translateX(-100%)}
 #judges{top:628px;height:288px;padding-bottom:12px}
 .judge{height:46px;display:grid;grid-template-columns:86px 1fr 76px;align-items:center}
 .judge b{font-size:18px}
-.judge span{text-align:right;font-size:22px;font-weight:650}
+.judge span{text-align:right;font-size:23px;font-weight:650}
 .judge div{background:#313144;height:8px}
 .judge i{height:100%;display:block}
 #input{left:1464px;top:924px;width:440px;height:140px;padding:0}
@@ -67,7 +76,7 @@ animation:turn .7s linear infinite}
 background:linear-gradient(#fafaff,#d9d7ee);border:2px solid #fff;box-shadow:0 4px 0 #77758a}
 .key{display:grid;place-content:center;text-align:center;font:bold 22px/1 var(--text);
 font-variant-numeric:tabular-nums;color:#151520}
-.key:not(:empty):after{content:"ms";font-size:13px}
+.key:not(:empty):after{content:"ms";font-size:15px;font-weight:600}
 .key:nth-child(even){color:#f5f4ff;background:linear-gradient(#403e55,#242334);border-color:#57536d;
 box-shadow:0 4px 0 #10101d}
 .key.down{color:#10101d;background:#65ecda;border-color:#a1fff2;
@@ -88,24 +97,27 @@ display:flex;gap:4px;border-radius:5px}
 font:bold 24px/36px var(--text);border-radius:3px}
 #layout b.even{background:#403f57;color:#fff}
 #past{top:288px;height:628px}
-#summary{font-size:19px;color:#c4c2dc;margin:14px 0}
-#scores{display:block;margin-bottom:14px}
+#summary{font-size:19px;color:#c4c2dc;margin:10px 0}
+#scores{display:block;margin-bottom:9px}
 table{width:100%;border-collapse:collapse;table-layout:fixed;text-align:right}
-th,td{font-size:15px;white-space:nowrap;height:46px;overflow:hidden;text-overflow:ellipsis;
-border-bottom:1px solid #313144}
-th{font-size:15px;height:24px;letter-spacing:.2px}
-td:first-child,th:first-child{text-align:left;width:81px}
-td:nth-child(2),th:nth-child(2){width:62px}
-td:nth-child(4),th:nth-child(4){width:43px}
-td small{display:block;font-size:12px;letter-spacing:0;overflow:hidden;text-overflow:ellipsis}
-tr:first-child td{color:#bbaeff;font-weight:bold}
+th,td{font-size:16px;white-space:nowrap;height:46px;border-bottom:1px solid #313144;padding:0}
+th{font-size:16px;height:27px}
+td:first-child,th:first-child{text-align:left}
+th:first-child{width:78px}
+th:nth-child(2){width:65px}
+th:nth-child(4){width:47px}
+td small{display:block;font-size:15px;font-weight:500;color:#bdbbd4}
+td:not(:first-child){font-weight:650}
+tbody tr:first-child{background:#26233e;color:#e0d9ff}
 </style><body class=")html") +
            (history ? "history" : "live") + R"html(">
 <section id="song" hidden>
-<h1 id="title"></h1><div id="artist"></div>
-<div id="chart"><div id="subtitle"></div>
-<div class="pair"><span id="level"></span><b id="option"></b></div>
-<div id="meta"></div></div></section>
+<div id="mark" aria-hidden="true"></div>
+<div id="identity"><h1 id="title"></h1><div id="subtitle"></div><div id="artist"></div></div>
+<div id="chart">
+<div class="pair" id="options"><span id="level"></span><b id="option"></b></div>
+<div class="pair" id="meta"><span id="tempo"></span><span id="notes"></span></div>
+</div></section>
 <div id="live" hidden>
 <section id="score">
 <header>EX SCORE<strong id="rate"></strong></header><div id="ex"></div>
@@ -124,7 +136,7 @@ tr:first-child td{color:#bbaeff;font-weight:bold}
 </div>
 <section id="past" hidden>
 <header>History<strong id="total"></strong></header>
-<div id="summary"></div>
+<div id="summary" class="pair"></div>
 <div id="records" hidden><canvas id="scores" width="252" height="176"></canvas>
 <table><thead><tr><th>Date</th><th>Clear</th><th>EX</th><th>BP</th></tr></thead>
 <tbody id="rows"></tbody></table></div>
@@ -192,25 +204,29 @@ function timeline(l){
 function trend(values,title,color,y){
  const ctx=el('scores').getContext('2d');
  const high=Math.max(...values),low=Math.min(...values);
- ctx.fillStyle=color;ctx.font='bold 15px '+textFace;ctx.textAlign='left';
+ ctx.fillStyle=color;ctx.font='bold 17px '+textFace;ctx.textAlign='left';
  ctx.fillText(title,0,y+16);ctx.textAlign='right';ctx.fillText(values.at(-1),252,y+16);
- ctx.fillStyle='#aaaac3';ctx.font='14px '+textFace;
- ctx.fillText(high,43,y+37);
- if(low!==high)ctx.fillText(low,43,y+78);
+ ctx.fillStyle='#aaaac3';ctx.font='15px '+textFace;
+ ctx.fillText(high,48,y+37,48);
+ if(low!==high)ctx.fillText(low,48,y+78,48);
  const points=values.map((v,i)=>[values.length===1?152:54+192*i/(values.length-1),
   y+53+(high===low?0:22-44*(v-low)/(high-low))]);
- ctx.strokeStyle='#403f57';ctx.lineWidth=1;ctx.strokeRect(53,y+26,196,54);
- ctx.beginPath();ctx.strokeStyle=color;ctx.lineWidth=2;
+ ctx.fillStyle='#343148';
+ for(const offset of [31,75])ctx.fillRect(54,y+offset,192,1);
+ ctx.beginPath();ctx.strokeStyle=color;ctx.lineWidth=2.5;
  for(const point of points)ctx.lineTo(...point);
  ctx.stroke();ctx.fillStyle=color;
- for(const point of points){ctx.beginPath();ctx.arc(...point,2.6,0,7);ctx.fill();}
+ if(points.length<36){
+  for(const point of points){ctx.beginPath();ctx.arc(...point,2,0,7);ctx.fill();}
+ }
+ ctx.beginPath();ctx.arc(...points.at(-1),4.5,0,7);ctx.fill();
 }
 function drawHistory(plays){
  el('records').hidden=!plays.length;
  text('total',plays.length+' '+(plays.length===1?'play':'plays'));
- text('summary',plays.length?'Best EX  '+
-  Math.max(...plays.map(p=>p.exscore)):'No saved plays');
+ text('summary',plays.length?'Best EX':'No saved plays');
  if(!plays.length)return;
+ part(el('summary'),'b',Math.max(...plays.map(p=>p.exscore)));
  el('scores').getContext('2d').clearRect(0,0,252,176);
  trend(plays.map(p=>p.exscore),'EX SCORE','#65ecda',0);
  trend(plays.map(p=>p.minbp),'MIN BP','#ffab97',88);
@@ -220,9 +236,12 @@ function drawHistory(plays){
   const d=new Date(p.date*1000);
   const stamp=[d.getFullYear(),d.getMonth()+1,d.getDate()].map(v=>String(v).padStart(2,'0'));
   const date=row.insertCell();
-  date.textContent=stamp.join('/').slice(2);
+  date.colSpan=2;
+  const info=part(date,'div');info.className='pair';
+  part(info,'span',stamp.join('/').slice(2));
+  part(info,'span',lamps[p.clear]);
   part(date,'small',p.randomOption);
-  for(const v of [lamps[p.clear],p.exscore,p.minbp])row.insertCell().textContent=v;
+  for(const v of [p.exscore,p.minbp])row.insertCell().textContent=v;
  }
 }
 let firstLoad=true;
@@ -325,21 +344,40 @@ function play(l,data){
  }
  timeline(l);keys(data);
 }
+const spectrum=['#65ecda','#5edcff','#629bff','#9989ff','#c586ff','#f08dca','#ffab97'];
+[11,19,30,24,14,22,10].forEach((height,i)=>{
+ const bar=part(el('mark'),'i');
+ bar.style.background=spectrum[i];bar.style.height=height*6+'px';
+});
+function songInfo(song,live){
+ const title=el('title');
+ if(title.textContent!==(song.title||'')){
+  title.textContent=song.title||'';
+  for(const size of [40,34,28]){
+   title.style.fontSize=size+'px';
+   if(title.scrollHeight<=116)break;
+  }
+ }
+ text('subtitle',song.subtitle||'');
+ text('artist',song.artist||'');
+ text('level',live?live.tableLevel||(song.level!=null?'Level '+song.level:''):'');
+ text('option',live?.randomOption||'');
+ el('options').hidden=!el('level').textContent&&!el('option').textContent;
+ const info=live||song;
+ const min=info.bpmMin,max=info.bpmMax;
+ const bpm=min!=null&&max!=null&&min!==max?min+'–'+max:min??max;
+ const notes=info.totalNotes??info.notes;
+ text('tempo',bpm!=null?bpm+' BPM':'');
+ text('notes',notes!=null?notes+' notes':'');
+}
 function show(data){
  if(historyPage)return historyView(data);
  const playing=['PLAY','RESULT','COURSERESULT'].includes(data.state);
  const song=playing?data.song:data.state==='MUSICSELECT'?data.selectedSong:null;
- const l=playing?data.live:song;
  el('live').hidden=!playing;
  el('song').hidden=!song;
- text('title',song?.title||'');
- text('subtitle',song?.subtitle||'');
- text('artist',song?.artist||'');
- text('level',playing?l.tableLevel||'Level '+song.level:'');
- text('option',playing?l.randomOption:'');
- const bpm=l?.bpmMin===l?.bpmMax?l?.bpmMin:l?.bpmMin+'–'+l?.bpmMax;
- text('meta',song?bpm+' BPM   ·   '+(l.totalNotes??l.notes)+' notes':'');
- if(playing)play(l,data);
+ if(song)songInfo(song,playing?data.live:null);
+ if(playing)play(data.live,data);
 }
 let stale;
 function connect(){
