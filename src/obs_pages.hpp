@@ -185,6 +185,7 @@ function drawHistory(plays){
   }
  }
 }
+let firstLoad=true;
 let hash='',serial=0,next=0,busy=false,source,delay=500,controller,backoff=250;
 async function refresh(){
  if(!hash||busy||Date.now()<next)return;
@@ -198,7 +199,8 @@ async function refresh(){
   if(!response.ok)throw Error();
   const data=await response.json();
   if(ticket!==serial||data.sha256.toLowerCase()!==hash)return;
-  interval=next?5000:1000;
+  interval=firstLoad?1000:5000;
+  firstLoad=false;
   backoff=250;
   drawHistory(data.plays);
  }catch{
@@ -216,7 +218,7 @@ function historyView(data){
  const id=data.state==='MUSICSELECT'?data.selected||'':'';
  el('past').hidden=!id;
  if(hash!==id){
-  hash=id;serial++;controller?.abort();busy=false;next=0;backoff=250;
+  firstLoad=true;hash=id;serial++;controller?.abort();busy=false;next=0;backoff=250;
   el('records').hidden=true;
   text('total','');text('summary','Loading history…');
  }
@@ -241,7 +243,7 @@ function play(l,data){
  text('rate',l.totalNotes?(ex*50/l.totalNotes).toFixed(2)+'%':'');
  text('comboLabel',data.score?'MAX COMBO':'COMBO');
  text('combo',data.score?.combo??l.combo);
- text('delta',l.best?signed(ex-l.bestNow):'No best');
+ text('delta',l.best?signed(ex-l.bestNow):'—');
  text('gauge',(gauges[l.gaugeType]||'Course')+' gauge');
  text('percent',l.gauge.toFixed(1)+'%');
  el('fill').style.width=l.gauge+'%';
