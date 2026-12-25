@@ -26,7 +26,9 @@ SongRecord MenuRecords::load(const ConfirmedChart &chart, const std::filesystem:
         history::Summary best;
         try {
             best = history::read(database.empty() ? history::database() : database, id, true);
+            data.historyKnown = true;
         } catch (const std::exception &) {
+            data.historyError = true;
             // A broken history database must not hide chart metadata.
         }
 

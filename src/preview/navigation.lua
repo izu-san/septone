@@ -98,6 +98,7 @@ if snapshot ~= "" then
         local row = {digest=digest, occurrence=n}
         if path:sub(1,7) == "course:" then
             assert(#path > 7 and #path <= 600007, "invalid course row")
+            tracks.hasCourse = true
             row.course = path:sub(8)
             row.missing = row.course:find('"-"', 1, true) ~= nil
         else
@@ -163,7 +164,29 @@ function host.highlightCourse()
 end
 host.highlightCourse()
 
+function host.query(f)
+    if not live or #parents~=2 then return end
+    local source=host.songs.source or host.songs
+    if source.hasCourse then return end
+    if f.collect then
+        for i,row in ipairs(source.charts) do
+            f.collect(source[i],row.path,row.digest)
+        end
+    end
+    if f.order then
+        local current=host.songs.charts[host.current]
+        local view={source=source,charts={}}
+        host.current=1
+        for i,n in ipairs(f.order) do
+            view[i],view.charts[i]=source[n],source.charts[n]
+            if view.charts[i]==current then host.current=i end
+        end
+        host.songs=view
+    end
+end
+
 local function selectionText(id)
+    if id==30 then return host.search or "" end
     if type(id)=="number" and id>=150 and id<=159 then
         return details and details[id-149] or ""
     end

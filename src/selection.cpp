@@ -1,4 +1,5 @@
 #include "selection.hpp"
+#include "chart_query.hpp"
 #include "lane_random.hpp"
 #include "preview_host.hpp"
 #include "preview_frame.hpp"
@@ -502,6 +503,9 @@ int Selection::click(float x, float y, bool right) {
 
 void Selection::update(int step, const char *action, int panel, float x, float y, bool right,
                        bool sampled) {
+    if (std::string_view(action) == "back") {
+        query.reset();
+    }
     activePanel = panel;
     if (!sampled && std::string_view(action) != "click") {
         frame.us = std::chrono::duration_cast<std::chrono::microseconds>(
@@ -550,11 +554,7 @@ void Selection::update(int step, const char *action, int panel, float x, float y
             lua_pushboolean(L, value);
             lua_setfield(L, -2, name);
         };
-        lua_newtable(L);
-        for (const auto &path : skin.containerPaths) {
-            flag(path.c_str(), true);
-        }
-        lua_setfield(L, -2, "containers");
+        pushQueryView(L, skin.query.get(), skin.containerPaths);
         lua_newtable(L);
         for (const auto &summary : skin.summaries) {
             lua_newtable(L);

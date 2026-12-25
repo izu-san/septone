@@ -221,7 +221,7 @@ for i,d in ipairs(list.lamp or {}) do
     local ok,item=pcall(layout,d,d.id)
     if ok then lamps[i]=item end
 end
-local delayedButton={[13]=true,[400]=true,[15]=true,[16]=true,[19]=true,[316]=true,[317]=true,[318]=true}
+local delayedButton={[12]=true,[13]=true,[400]=true,[15]=true,[16]=true,[19]=true,[316]=true,[317]=true,[318]=true}
 local inputDelay=tonumber(host.header.input or skin.input) or 0
 local direct={}
 for _,id in ipairs{14,40,42,55,59,72,74,75,77,78,79,301,302,303,304,305,306,307,330,331,341} do direct[id]=true end
@@ -317,6 +317,7 @@ return function(f,step,action,x,y,direction)
     settings(f,selection)
     local pending
     local now,activePanel=host.clock,f.panel
+    local searchable=live and #parents==2 and not host.songs.hasCourse
     if action=="click" then
         local handled=false
         for i=#host.hits,1,-1 do
@@ -328,7 +329,11 @@ return function(f,step,action,x,y,direction)
                 elseif click==2 then direction=x>=item.x+item.w/2 and 1 or -1
                 elseif click==3 then direction=y>=item.y+item.h/2 and 1 or -1 end
                 -- Only a direct click binding can change stored client options.
-                if delayedButton[target.act] then
+                if target.search then
+                    if direction>0 and (inputDelay<=0 or now/1000>inputDelay) then pending=30 end
+                elseif target.act==12 and not searchable then
+                    -- No chart ordering on folders or courses.
+                elseif delayedButton[target.act] then
                     if inputDelay<=0 or now/1000>inputDelay then pending=target.act*direction end
                 elseif direct[target.act] then pending=target.act*direction
                 else invoke(dispatch,target.act,direction) end
@@ -356,6 +361,7 @@ return function(f,step,action,x,y,direction)
     end
     local previous, index = host.songs,host.current
     local selected, prefix = nil, ""
+    host.query(f)
     if snapshot ~= "" and action == "open" and folder(host.current) then
         descend()
     elseif live and action == "open" then
@@ -388,6 +394,7 @@ return function(f,step,action,x,y,direction)
         local stats=distribution(f,host.current)
         refs[300]=stats and stats.count or 0
     end
+    host.indices[12],host.search=f.sort or 0,f.search
     tick()
     if row and not row.path and f.missing then prefix="[Missing] " end
     local display = host.songs[host.current]
@@ -415,6 +422,17 @@ return function(f,step,action,x,y,direction)
         if v and type(v.value)=="function" then v.sample=invoke(v.value) end
         item.observe=f.observe
         if visible(item,true) and hovered(item) then
+            if live and #parents==2 and not host.songs.hasCourse and host.panel==0 and
+               item.rect.a>0 and
+               (item.ref==30 or item.id=="default_search_window") then
+                local hit=item
+                if item.id=="default_search_window" then
+                    hit={x=item.x+18,y=item.y+19,w=350,h=50}
+                elseif item.id=="default_search_search" then
+                    hit={x=item.x,y=item.y,w=math.min(item.w,272),h=item.h}
+                end
+                host.hits[#host.hits+1]={item=hit,target={search=true}}
+            end
             local slider=sliders[item.key]
             if slider and slider.type==1 and slider.angle==2 then
                 item.kind=item.kind or "slider"

@@ -74,6 +74,7 @@ SongDetails::SongDetails(const bms::Chart &chart, bool graphs) {
     }
 
     auto bpm = [](double value) { return static_cast<int>(std::min(value, 1e9)); };
+    tempoChange = timeline.base[4] != timeline.base[2];
     minimum = bpm(timeline.base[4]);
     maximum = bpm(timeline.base[2]);
     mainBpm = bpm(timeline.base[3]);

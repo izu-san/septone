@@ -92,6 +92,7 @@ struct SongDetails {
     std::array<int, 4> types{};
     std::string title, subtitle, artist, subartist, genre, tableLabel;
     int chartDifficulty{};
+    bool tempoChange{};
     void loadStage(const bms::Chart &, const std::filesystem::path &);
     explicit SongDetails(const bms::Chart &, bool graphs = true);
 };
@@ -102,6 +103,7 @@ struct SongRecord {
     std::array<int64_t, 6> counts{};
     std::optional<SongDetails> details;
     bool available{};
+    bool historyKnown{}, historyError{};
     int64_t combo = -1, early = -1, late = -1;
     unsigned slots{};
     int selectedSlot = -1;
@@ -157,6 +159,7 @@ public:
     explicit Selection(const std::filesystem::path &entry, const std::filesystem::path &tables = {},
                        ResultScores = {}, SelectionStart = {});
     ~Selection();
+    std::unique_ptr<struct QueryView> query;
     SkinTiming timing;
     std::filesystem::path tableFile;
     std::optional<history::Match> rival;
