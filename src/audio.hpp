@@ -1,4 +1,5 @@
 #pragma once
+#include "output_policy.hpp"
 #include "chart.hpp"
 #include <algorithm>
 #include <atomic>
@@ -114,6 +115,8 @@ static_assert(std::atomic<unsigned>::is_always_lock_free &&
 // The input thread owns events. The callback writes only mixed, indexed
 // by a published command. Read both arrays only after stopping playback.
 struct LatencyTrace {
+    OutputPolicy output;
+
     // Microseconds use CLOCK_MONOTONIC except for the selected song timestamp.
     struct Stamp {
         uint64_t rawSdlNs, beforeSdlNs, afterSdlNs;
@@ -264,6 +267,12 @@ public:
     void inputStamp(LatencyTrace::Stamp value) {
         if (trace) {
             stamp = value;
+        }
+    }
+
+    void finishOutput(OutputPolicy policy) {
+        if (trace) {
+            trace->output = policy;
         }
     }
 

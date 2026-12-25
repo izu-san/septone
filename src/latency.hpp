@@ -85,6 +85,9 @@ public:
         }
 
         sample();
+        const auto &output = data->output;
+        fprintf(file, "# output=%u,%d,%d,%d\n", output.node, output.before, output.after,
+                output.error);
         for (auto &point : anchors) {
             fprintf(file, "# anchor=%" PRIu64 ",%" PRIu64 ",%" PRId64 "\n", point.beforeSdlNs,
                     point.afterSdlNs, point.monotonicNs);

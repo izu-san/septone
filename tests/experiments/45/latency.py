@@ -138,12 +138,18 @@ def compare_schedule(rows, ledger):
             "max_frame_spread": max_frames, "split_chords": split, "max_relative_deviation_us": deviation}
 
 
-def software(lines, ledger=None, *, diagnostic=False):
+def software(lines, ledger=None, *, diagnostic=False, profile=None, pilot_gaps=None):
     """Report stages for observed attacks only, grouped by retry generation."""
     import csv
     import re
 
+    import profiler
+
     lines = list(lines)
+    output = None
+    if lines and lines[0].startswith("# output="):
+        node, before, after, error = map(int, lines.pop(0)[9:].split(","))
+        output = dict(node=node, before=before, after=after, error=error)
     anchors = []
     for line in lines:
         if not line.startswith("# anchor="):
@@ -239,7 +245,24 @@ def software(lines, ledger=None, *, diagnostic=False):
         if any(result["measured"]["1"][stage]["matched"] != len(measured)
                for stage in ("delivery", "dispatch", "queue", "graph", "estimated")):
             issues.append("incomplete_stages")
+    if output is not None:
+        result["output"] = output
+        if not profiler.ordinary(output):
+            issues.append("unverified_output_policy")
+    if profile is not None:
+        if not output or not anchors or not records or not counters[4]:
+            raise ValueError("Missing profiler correlation data")
+        observed = profiler.observations(
+            profiler.cycles(profile), output["node"], anchors[0][2] // 1000,
+            int(counters[4]), max(r["consumed_us"] for r in records), anchors[-1][2] // 1000)
+        result["profiler"] = observed
+        if observed["peak"]:
+            issues.append("follower_xruns")
+        if not observed["covered"]:
+            issues.append("incomplete_profiler")
     result["valid"] = not issues
+    result["pilot_gaps"] = pilot_gaps
+    result["software_checks_passed"] = profiler.software_checks(result, pilot_gaps)
     result["issues"] = issues
     return result
 
@@ -301,7 +324,9 @@ if __name__ == "__main__":
     parser.add_argument("--ledger", type=argparse.FileType("r"))
     parser.add_argument("--diagnostic", action="store_true",
                         help="Report slow clock drift even outside the uncertainty budget")
+    parser.add_argument("--profiler", type=argparse.FileType("r"))
+    parser.add_argument("--pilot-gaps", type=int, help="Gap count from a complete independent pilot check")
     args = parser.parse_args()
     print(json.dumps(software(sys.stdin, json.load(args.ledger) if args.ledger else None,
-                              diagnostic=args.diagnostic),
+                              diagnostic=args.diagnostic, profile=args.profiler, pilot_gaps=args.pilot_gaps),
                      indent=2))

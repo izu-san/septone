@@ -84,6 +84,17 @@ class LatencyTest(unittest.TestCase):
             "# skipped=1 rejected=0 voice_loss=0 start_us=100 warmup_skips=1\n",
             "# events=1000 dropped=0\n"]
         self.assertTrue(software(lines, ledger)["valid"])
+        traced = ["# output=8,5,0,0\n"] + lines
+        self.assertFalse(software(traced, ledger)["software_checks_passed"])
+        profile = []
+        for t in range(0, 501000000, 25000):
+            profile.append(f'{{"type":"clock","nsec":{t*1000}}},')
+            profile.append('{"type":"follower","id":8,"name":"Septone","xrun_count":0},')
+        profile[0] = "[" + profile[0]
+        profile.append('{}]')
+        self.assertTrue(software(traced, ledger, profile=profile, pilot_gaps=0)["software_checks_passed"])
+        profile[-2] = profile[-2].replace('count":0', 'count":1')
+        self.assertIn("follower_xruns", software(traced, ledger, profile=profile)["issues"])
         lines[-2] = lines[-2].replace("warmup_skips=1", "warmup_skips=0")
         self.assertFalse(software(lines, ledger)["valid"])
         report = data["1"]
