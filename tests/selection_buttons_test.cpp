@@ -331,6 +331,7 @@ destination={{id="title",dst=row.dst},{id="play",dst=box},
 {id="second",dst={{x=50,y=70,w=40,h=30}}},
 {id="shield",timer=10001,dst=box},{id="shield",timer=10002,dst=box},
 {id="level",timer=10001,dst=box},
+{id="play",timer=10001,dst={{x=0,y=40,w=10,h=20}}},
 {id="ready",timer=10001,draw=function() return s.timer_elapsed_ms(10001)>=200 end,dst=box}}}
 )";
     std::ofstream(root / "sheet.png") << "metadata only";
@@ -351,9 +352,10 @@ destination={{id="title",dst=row.dst},{id="play",dst=box},
     EXPECT_EQ(knob->levelId, 17);
     EXPECT_TRUE(knob->vertical);
     EXPECT_EQ(knob->y, 40);
+    EXPECT_EQ(skin.click(5, 50), 15);
     settings::Editor editor(root / "settings");
     LevelDrag drag;
-    ASSERT_TRUE(drag.begin(editor, {10, 50}, items));
+    ASSERT_TRUE(drag.begin(editor, {10, 50}, items, 17));
     EXPECT_TRUE(drag.move(editor, {10, 22}, items));
     EXPECT_EQ(editor.active.volume, 30);
     drag.observe(SDL_EVENT_WINDOW_FOCUS_LOST, editor);
@@ -361,7 +363,7 @@ destination={{id="title",dst=row.dst},{id="play",dst=box},
     EXPECT_EQ(settings::Editor(root / "settings").active.volume, 30);
     skin.levels[0] = 30;
     EXPECT_FALSE(skin.visible("ready"));
-    EXPECT_EQ(skin.click(20, 20), 0);
+    EXPECT_EQ(skin.click(20, 55), 10017);
     skin.sample({.us = 201000});
     EXPECT_TRUE(skin.visible("ready"));
     ASSERT_EQ(std::ranges::count(skin.items(), 17, &Element::levelId), 1);

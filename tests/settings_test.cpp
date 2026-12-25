@@ -1660,6 +1660,17 @@ TEST_F(Profile, TimingPersistenceAndReset) {
     EXPECT_EQ(Editor(file).active, Options{});
 }
 
+TEST_F(Profile, RejectInvalidLevels) {
+    save(file, Options{});
+    std::string line;
+    std::getline(std::ifstream(file), line);
+    for (auto suffix : {" fade 0", " fade 110 10 20 0", " fade 10 15 20 0", " fade 10 20 30 2",
+                        " dead 0 0 0 0"}) {
+        std::ofstream(file) << line << suffix;
+        EXPECT_FALSE(Editor(file).warning.empty());
+    }
+}
+
 TEST_F(Profile, PlaybackLevelsPersist) {
     auto items = categories()[3].items;
     ASSERT_EQ(items.size(), 5u);

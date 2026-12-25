@@ -11,9 +11,7 @@ class WindowAudio {
     audio::Sounds sounds;
     std::optional<audio::Output<audio::Sounds>> output;
     audio::PreviewWorker worker;
-    std::filesystem::path highlighted;
-    std::string digest;
-    Uint64 due{};
+    audio::PreviewCursor cursor;
     void install(audio::Audition);
     bool inAudio = false, discoveryFailed = false;
     void openOutput();

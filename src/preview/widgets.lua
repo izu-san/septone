@@ -95,7 +95,11 @@ end
 local out, empty = {}, {}
 local function paint(item, text, selected, relative)
     local target=selectors[item.key] or images[item.key] or item.image
-    if not result and not playing and target and target.act then host.hits[#host.hits+1]={item=item,target=target} end
+    if item.levelId then
+        host.hits[#host.hits+1]={item=item,target={level=item.levelId}}
+    elseif not result and not playing and target and target.act then
+        host.hits[#host.hits+1]={item=item,target=target}
+    end
     local style = relative or item.label
     local r = item.rect
     local box = relative and style.rect or r

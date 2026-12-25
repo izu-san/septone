@@ -183,7 +183,7 @@ struct WindowInput {
             event.motion.windowID == input.focus.window) {
             skin->pointer = skinPointer(window, *skin, event.motion.x, event.motion.y);
             if (skin->pointer && input.drag.move(editor, *skin->pointer, skin->items())) {
-                return s.redraw("Adjust playback level");
+                return Route::Handled;
             }
         }
 
@@ -268,14 +268,15 @@ struct WindowInput {
             return Route::Handled;
         }
 
-        if (event.button.button == SDL_BUTTON_LEFT &&
-            input.focus.accepts(event, input.returnedAt) &&
-            input.drag.begin(editor, *skin->pointer, skin->items())) {
-            return Route::Handled;
-        }
         const auto row = skin->highlighted();
         int id = skin->click(skin->pointer->x, skin->pointer->y,
                              event.button.button == SDL_BUTTON_RIGHT);
+        if (id >= 10017 && id <= 10019) {
+            if (input.focus.accepts(event, input.returnedAt)) {
+                input.drag.begin(editor, *skin->pointer, skin->items(), id - 10000);
+            }
+            return Route::Handled;
+        }
         if (auto result = shortcutClick(id); result != Route::Pass) {
             return result;
         }

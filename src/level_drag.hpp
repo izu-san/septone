@@ -4,16 +4,16 @@
 #include <algorithm>
 #include <cmath>
 #include <span>
+#include <utility>
 
 // One capture for the visible selection skin. Geometry uses bottom-left coordinates.
 class LevelDrag {
-    int slider{}, field{};
+    int slider{}, field{}, initial{};
     float start{}, range{};
     bool vertical{};
 
     void finish(settings::Editor &editor) {
-        if (slider) {
-            slider = 0;
+        if (std::exchange(slider, 0) && editor.active.level(field) != initial) {
             editor.saveActive();
         }
     }
@@ -33,10 +33,11 @@ public:
         }
     }
 
-    bool begin(const settings::Editor &editor, SDL_FPoint point, std::span<const Element> items) {
+    bool begin(const settings::Editor &editor, SDL_FPoint point, std::span<const Element> items,
+               int target) {
         for (auto it = items.rbegin(); it != items.rend(); ++it) {
             const auto &item = *it;
-            if (!item.levelId || !item.tint.a || std::abs(item.levelRange) < 1) {
+            if (item.levelId != target || !item.tint.a || std::abs(item.levelRange) < 1) {
                 continue;
             }
             const SDL_FRect box{item.x, item.y, item.w, item.h};
@@ -47,7 +48,8 @@ public:
                                        : settings::Music;
                 range = item.levelRange;
                 vertical = item.vertical;
-                start = (vertical ? point.y : point.x) - editor.active.level(field) * range / 100;
+                initial = editor.active.level(field);
+                start = (vertical ? point.y : point.x) - initial * range / 100;
                 return true;
             }
         }

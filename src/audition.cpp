@@ -58,7 +58,7 @@ Audition render(const Song &song, std::stop_token stop) {
         const size_t offset = 2 * (at - start);
         const size_t n = std::min(clip.size(), 2 * duration - offset);
         if (n / 2 > remaining) {
-            throw std::runtime_error("Preview mix too dense");
+            return;
         }
         remaining -= n / 2;
         auto &out = key ? result.keys : result.music;
@@ -86,7 +86,9 @@ std::vector<float> dedicated(const bms::Chart &chart, assets::Resolver &resolver
             continue;
         }
         try {
-            const auto path = resolver.resolve(name, {""});
+            const auto path = name == chart.preview
+                                  ? resolver.resolve(name, {"", ".wav", ".ogg", ".flac", ".mp3"})
+                                  : resolver.resolve(name, {""});
             if (!path.empty()) {
                 PcmBudget budget(8);
                 auto pcm = decode(path, budget, stop, true);
@@ -129,17 +131,12 @@ float chartGain(const Song &song) {
 }
 
 Audition previewSong(const std::filesystem::path &path, std::stop_token stop) {
-    std::stop_source fallback(std::nostopstate);
-    if (!stop.stop_possible()) {
-        fallback = std::stop_source{};
-        stop = fallback.get_token();
-    }
     auto chart = bms::load(path, 0, true);
     assets::Resolver resolver{std::filesystem::canonical(path.parent_path())};
     Audition result{dedicated(chart, resolver, stop)};
     if (result.music.empty()) {
         chart.events.clear();
-        result = render(prepare(chart, resolver.root, stop), stop);
+        result = render(prepare(chart, resolver.root, stop, true), stop);
     }
     Meter meter;
     for (size_t i = 0; i < result.music.size(); i++) {

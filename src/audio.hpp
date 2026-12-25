@@ -70,7 +70,8 @@ struct Song {
 };
 
 int64_t frame(int64_t us);
-Song prepare(const bms::Chart &, const std::filesystem::path &, std::stop_token stop = {});
+Song prepare(const bms::Chart &, const std::filesystem::path &, std::stop_token stop = {},
+             bool preview = false);
 std::array<int, 26> bindings(std::string_view);
 int64_t origin(int64_t nowUs, int64_t delay, unsigned num, unsigned den, int64_t queued,
                int64_t submitted);

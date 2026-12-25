@@ -9,6 +9,23 @@ namespace {
 using namespace audio;
 namespace fs = std::filesystem;
 
+TEST(Audition, CursorDebouncesOnlyStarts) {
+    PreviewCursor cursor;
+    EXPECT_TRUE(cursor.change("a", "1", 0));
+    EXPECT_FALSE(cursor.start(349));
+    EXPECT_TRUE(cursor.change("b", "2", 349));
+    EXPECT_TRUE(cursor.change("a", "1", 350));
+    EXPECT_FALSE(cursor.start(699));
+    EXPECT_TRUE(cursor.start(700));
+    EXPECT_FALSE(cursor.start(701));
+    EXPECT_FALSE(cursor.change("a", "1", 702));
+    EXPECT_TRUE(cursor.change("a", "3", 703));
+    EXPECT_TRUE(cursor.change({}, {}, 704));
+    EXPECT_FALSE(cursor.start(5000));
+    EXPECT_TRUE(cursor.change("a", "1", 5000));
+    EXPECT_TRUE(cursor.start(5350));
+}
+
 TEST(Audition, IndependentStemsAndResume) {
     Sounds scene;
     scene.pcm[Select] = {.5f, .5f};
@@ -76,6 +93,27 @@ protected:
         ASSERT_EQ(sf_writef_float(file.get(), &value, 1), 1);
     }
 };
+
+TEST_F(PreviewFiles, BmsonAndFullSongCancellation) {
+    auto path = dir / "song.bmson";
+    std::ofstream(path) << R"({"version":"1.0.0",
+"info":{"preview_music":"demo.wav","resolution":240,"init_bpm":120},
+"sound_channels":[{"name":"bad.wav","notes":[{"x":0,"y":0}]},
+{"name":"key.wav","notes":[{"x":7,"y":0},{"x":7,"y":9600}]}]})";
+    write("demo.wav", .5f);
+    write("key.wav", .25f);
+    EXPECT_EQ(previewSong(path, {}).music, std::vector<float>(2, .5f));
+    fs::remove(dir / "demo.wav");
+    std::ofstream(dir / "bad.wav") << "bad";
+    EXPECT_EQ(previewSong(path, {}).keys, std::vector<float>(2, .25f));
+    fs::remove(dir / "bad.wav");
+    auto chart = bms::load(path, 0, true);
+    std::stop_source stop;
+    auto full = prepare(chart, dir, stop.get_token());
+    EXPECT_EQ(full.keys[6].size(), 2u);
+    stop.request_stop();
+    EXPECT_THROW(prepare(chart, dir, stop.get_token()), std::runtime_error);
+}
 
 TEST_F(PreviewFiles, PriorityMalformedFallbackAndCancellation) {
     auto chart = dir / "song.bms";

@@ -12,7 +12,7 @@ Use BMS #PREVIEW or bmson info.preview_music then local preview.wav/ogg/flac/mp3
 containment and case fallback), then scheduled BGM and keys from the first playable event.
 Skip invalid candidates. Limit each file to 256 MiB of input for audition, dedicated previews to
 15 seconds at 48 kHz and generated source PCM to 256 MiB. Limit generated mixing to 64 million
-stereo frame additions. Keep two stereo stems for up to 15 seconds. Dedicated audio is music.
+stereo frame additions. Decode only the first 15 seconds of each source and skip over-budget layers. Keep two stereo stems for up to 15 seconds. Dedicated audio is music.
 Sounds pauses Select for one audition and resumes it on completion or cancellation. Failure leaves
 Select available. Effects include other system cues. System trim only affects system assets.
 

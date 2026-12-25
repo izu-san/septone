@@ -19,8 +19,8 @@ int64_t frame(int64_t us) {
 }
 
 std::vector<float> decode(const fs::path &path, PcmBudget &budget, std::stop_token stop,
-                          bool dedicated) {
-    if ((stop.stop_possible() || dedicated) && fs::file_size(path) > 256 * PcmBudget::mib) {
+                          bool preview) {
+    if (preview && fs::file_size(path) > 256 * PcmBudget::mib) {
         throw std::runtime_error("Preview input too large");
     }
     if (fs::file_size(path) == 0) {
@@ -65,7 +65,7 @@ std::vector<float> decode(const fs::path &path, PcmBudget &budget, std::stop_tok
     }
 
     uint64_t frames = (info.frames * sampleRateHz + info.samplerate - 1) / info.samplerate;
-    if (dedicated) {
+    if (preview) {
         frames = std::min<uint64_t>(frames, 15 * sampleRateHz);
     }
     budget.charge(frames);
@@ -102,10 +102,10 @@ std::vector<float> decode(const fs::path &path, PcmBudget &budget, std::stop_tok
     return pcm;
 }
 
-Song prepare(const bms::Chart &chart, const fs::path &dir, std::stop_token stop) {
+Song prepare(const bms::Chart &chart, const fs::path &dir, std::stop_token stop, bool preview) {
     assets::Resolver resolver{fs::canonical(dir.empty() ? "." : dir), {}};
     Song s;
-    PcmBudget budget(stop.stop_possible() ? 256 : chart.bmson && sizeof(size_t) >= 8 ? 2560 : 1024);
+    PcmBudget budget(preview ? 256 : chart.bmson && sizeof(size_t) >= 8 ? 2560 : 1024);
     std::map<int, Clip> loaded;
     std::optional<int64_t> previewEnd;
     auto load = [&](const bms::SoundEvent &e, Group *group) {
@@ -134,11 +134,9 @@ Song prepare(const bms::Chart &chart, const fs::path &dir, std::stop_token stop)
                 } else if (auto path = resolver.resolve(it->second); !path.empty()) {
                     if (!s.pcm.contains(path)) {
                         try {
-                            s.pcm.emplace(path, decode(path, budget, stop));
-                        } catch (const PcmError &) {
-                            throw;
+                            s.pcm.emplace(path, decode(path, budget, stop, preview));
                         } catch (const std::runtime_error &) {
-                            if (!stop.stop_possible() || stop.stop_requested()) {
+                            if (!preview || stop.stop_requested()) {
                                 throw;
                             }
                             s.pcm.try_emplace(path);
@@ -181,7 +179,7 @@ Song prepare(const bms::Chart &chart, const fs::path &dir, std::stop_token stop)
                 clip = clip.first(std::min(clip.size(), size_t(frame(*e.durationUs)) * 2));
             }
 
-            if (stop.stop_possible() && !previewEnd && !clip.empty()) {
+            if (preview && !previewEnd && !clip.empty()) {
                 previewEnd = e.timeUs + 15000000;
             }
             if (!group) {

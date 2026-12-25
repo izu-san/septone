@@ -61,6 +61,7 @@ void SelectionWindow::move(int step) {
 }
 
 void SelectionWindow::showPanel() {
+    skin->levels = {editor.active.volume, editor.active.keysound, editor.active.music};
     auto &v = editor.active.view;
     launches.records.poll(skin->highlighted());
     launches.records.updateBars(*skin);

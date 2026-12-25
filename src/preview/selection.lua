@@ -335,7 +335,11 @@ return function(f,step,action,x,y,direction)
                 elseif click==2 then direction=x>=item.x+item.w/2 and 1 or -1
                 elseif click==3 then direction=y>=item.y+item.h/2 and 1 or -1 end
                 -- Only a direct click binding can change stored client options.
-                if target.search then
+                if target.level then
+                    if direction>0 and (inputDelay<=0 or now/1000>inputDelay) then
+                        pending=10000+target.level
+                    end
+                elseif target.search then
                     if direction>0 and (inputDelay<=0 or now/1000>inputDelay) then pending=30 end
                 elseif target.act==12 and not searchable then
                     -- No chart ordering on folders or courses.

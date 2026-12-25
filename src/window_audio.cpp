@@ -16,16 +16,12 @@ void WindowAudio::install(audio::Audition clip) {
 
 void WindowAudio::highlight(const std::filesystem::path &path, std::string_view identity) {
     const auto now = SDL_GetTicks();
-    if (highlighted != path || digest != identity) {
+    if (cursor.change(path, identity, now)) {
         install({});
         worker.request({});
-        highlighted = path;
-        digest = identity;
-        due = path.empty() ? 0 : now + 350;
     }
-    if (due && now >= due && output) {
+    if (output && cursor.start(now)) {
         worker.request(path);
-        due = 0;
     }
     if (auto clip = worker.take()) {
         install(std::move(*clip));

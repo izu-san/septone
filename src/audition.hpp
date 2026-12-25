@@ -6,7 +6,7 @@
 namespace audio {
 class PcmBudget;
 std::vector<float> decode(const std::filesystem::path &, PcmBudget &, std::stop_token stop = {},
-                          bool dedicated = false);
+                          bool preview = false);
 
 inline float limitSample(float x) {
     const float excess = std::abs(x) - .9f;
