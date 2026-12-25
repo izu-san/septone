@@ -222,7 +222,7 @@ TEST(Stage, LocalPlayback) {
             std::string title;
             history::Lines lines;
             ASSERT_TRUE(rivals.overlay(title, lines));
-            ASSERT_TRUE(renderer.present(selection, lines, title, {}, true));
+            ASSERT_TRUE(renderer.present(selection, lines, title));
             auto pixels = static_cast<uint32_t *>(frame->pixels);
             int top = size.y == 768 ? 96 : 0;
             if (top) {
@@ -1909,10 +1909,13 @@ TEST(Stage, RivalResultNotices) {
                    [&](auto pixels, const Selection &) {
                        auto pixel = [&](int x, int y) { return pixels[y * 960 + x] & 0xffffff; };
                        EXPECT_EQ(pixel(950, 40), 0);
-                       EXPECT_EQ(pixel(440, 80) == prism::panel, early || stage.state.matchPending);
-                       EXPECT_EQ(pixel(410, early ? 104 : 80) == prism::panel,
-                                 stage.state.matchPending);
+                       // Each active condition has its own opaque row, even over a blank skin.
+                       int rows = (early ? 1 : 0) + (frame == 2 ? 0 : 2) + (frame == 1 ? 1 : 0);
+                       for (int row = 0; row < 5; ++row) {
+                           EXPECT_EQ(pixel(324, 77 + 26 * row) == prism::panel, row < rows);
+                       }
                        stage.state.matchPending = ++frame == 1;
+                       stage.state.unsaved = stage.state.replayError = frame < 2;
                        if (frame == 3) {
                            stop.request_stop();
                        }

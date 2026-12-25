@@ -1,5 +1,6 @@
 #pragma once
 #include "rivals.hpp"
+#include "notices.hpp"
 #include "selection.hpp"
 #include <atomic>
 #include <future>
@@ -73,7 +74,7 @@ class Menu {
     bool editing = false, invalidFile = false;
     std::optional<ConfirmedChart> row;
     settings::LaneView view;
-    std::string warning;
+    enum class Problem { None, Refresh, Save, Invalid } problem{};
     std::optional<std::string> original;
     void start(bool);
     void poll();
@@ -90,6 +91,7 @@ public:
     }
 
     void select(int direction);
+    prism::Notices notices() const;
     bool overlay(std::string &, history::Lines &) const;
 
     bool editorOpen() const {

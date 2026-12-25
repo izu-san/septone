@@ -5,8 +5,7 @@ Evaluate duplicate destinations independently on each snapshot, including
 draw predicates, offsets, timers, digit sheets, text and sprite animation.
 Insert BGA and notes at their destinations. Clip mapped tap, scratch and LN
 art to the visible lane with lift and cover. Drive gauge, feedback and
-combo from the published attempt. Keep diagnostics for loss, adjustment
-blocking and save errors separate. Missing optional artwork must not
+combo from the published attempt. Log loss without drawing it. Keep [adjustment blocking and save errors](notices.md) separate. Missing optional artwork must not
 terminate a frame or expose stale state.
 
 Use scene microseconds for READY, play, failure, result updates and fade.

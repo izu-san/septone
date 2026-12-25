@@ -50,6 +50,7 @@ struct WindowLaunch {
     };
 
     std::optional<CourseStart> intent;
+    bool monitorAudio();
     void prepareCourse(const std::string &data, Confirmation request, const std::string &version);
     std::optional<course::Plan> takeCourse(const std::string &version, bool available);
     bool settleCourse(bool quit);

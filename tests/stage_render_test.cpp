@@ -32,6 +32,7 @@ return {type=0,w=1920,h=1080,note={id="notes",dst=lanes},
     Stage stage;
     auto &s = stage.state;
     s.screen = Screen::Game;
+    s.loss = true;
     s.options.view.lifted = true;
     Flow flow;
     flow.edge(s, settings::Start, true, true, 0);
@@ -44,6 +45,10 @@ return {type=0,w=1920,h=1080,note={id="notes",dst=lanes},
     std::stop_source stop;
     stage.draw(stop.get_token(), 0, root, dir, t, bms::layout(bms::Mode::Normal, 0),
                [&](auto pixels, const Selection &skin) {
+                   if (frame >= 2) {
+                       EXPECT_EQ(pixels[460 * 960 + 440] & 0xffffff, 0);
+                       EXPECT_EQ(pixels[12 * 960 + 440] & 0xffffff, 0);
+                   }
                    // Sample the empty graph column inside the former native panel.
                    EXPECT_EQ(pixels[65 * 960 + 280] & 0xffffff, 0) << frame;
                    EXPECT_EQ(skin.visible("enabled"), frame == 2 || frame == 3) << frame;

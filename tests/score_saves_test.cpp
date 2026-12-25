@@ -1,5 +1,6 @@
 #include "score_saves.hpp"
 #include "stage.hpp"
+#include "prism.hpp"
 #include <fstream>
 #include <gtest/gtest.h>
 #include <sqlite3.h>
@@ -37,9 +38,9 @@ struct ScoreRetry : testing::Test {
                    [&](auto pixels, const Selection &skin) {
                        if (root == dir) {
                            bool notice = false;
-                           for (int y = 28; y < 48; ++y) {
-                               for (int x = 10; x < 180; ++x) {
-                                   notice |= (pixels[y * 960 + x] & 0xffffff) != 0;
+                           for (int y = 76; y < 98; ++y) {
+                               for (int x = 400; x < 640; ++x) {
+                                   notice |= (pixels[y * 960 + x] & 0xffffff) == prism::text;
                                }
                            }
                            EXPECT_EQ(notice, frame == 0);

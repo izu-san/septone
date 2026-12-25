@@ -160,7 +160,7 @@ void Menu::start(bool save) {
                             });
     } catch (const std::exception &e) {
         std::fprintf(stderr, "Rival refresh: %s\n", e.what());
-        warning = "Refresh failed. F9 retry.";
+        problem = Problem::Refresh;
     }
 }
 
@@ -191,17 +191,17 @@ void Menu::poll() {
             try {
                 saveRoster();
             } catch (const std::exception &) {
-                warning = "rivals.conf not saved. Check file, note edits and restart.";
+                problem = Problem::Save;
                 return;
             }
         }
 
         generation = std::move(ready);
         active = std::move(building);
-        warning = invalidFile ? "Invalid rivals.conf. Fix it and restart. Using defaults." : "";
+        problem = invalidFile ? Problem::Invalid : Problem::None;
     } catch (const std::exception &e) {
         std::fprintf(stderr, "Rival refresh: %s\n", e.what());
-        warning = "Refresh failed. F9 retry.";
+        problem = Problem::Refresh;
     }
 }
 
@@ -212,23 +212,31 @@ void Menu::resume() {
     row.reset();
 }
 
-bool Menu::overlay(std::string &title, history::Lines &body) const {
-    body = {};
-    title.clear();
-    if (editing) {
-        title = heading;
-        body = lines;
-        if (writes.pending()) {
-            body[3] = "Match not saved. F9 retry before quitting.";
-        }
-    } else if (writes.pending()) {
-        title = "Match not saved";
-        body[0] = "F9 Retry   Pending matches expire on quit.";
-    } else if (!warning.empty()) {
-        title = generation ? "Rival settings" : "Rivals unavailable";
-        body[0] = warning;
+prism::Notices Menu::notices() const {
+    using enum prism::Severity;
+    prism::Notices result;
+    if (writes.retryable()) {
+        result.add(Error, "Unsaved matches lost on quit. F9 retries and may save edits.");
+    }
+    if (writes.conflicted()) {
+        result.add(Error, "Match ID conflict. Conflicting results cannot be saved.");
+    }
+    if (problem == Problem::Refresh) {
+        result.add(Warning, worker.valid()        ? "Retrying rival refresh."
+                            : writes.conflicted() ? "Rival refresh blocked by match conflict."
+                                                  : "Rival refresh failed. F9 retries.");
+    } else if (problem == Problem::Save) {
+        result.add(Error, "rivals.conf not saved. Check file, note edits and restart.");
+    } else if (problem == Problem::Invalid) {
+        result.add(Warning, "Invalid rivals.conf. Fix it and restart. Using defaults.");
     }
 
+    return result;
+}
+
+bool Menu::overlay(std::string &title, history::Lines &body) const {
+    body = editing ? lines : history::Lines{};
+    title = editing ? heading : "";
     return !body[0].empty();
 }
 
@@ -381,14 +389,18 @@ void Menu::update(Selection &skin, const settings::LaneView &v) {
             if (!rotating()) {
                 auto &b = draft.bots[choice];
                 constexpr const char *labels[] = {"Name", "Base", "Scratch", "LN", "Fallback"};
-                heading = "F7 Field   F8 Change   Shift Reverse   F9 Save all   Esc Close";
+                heading = "F7 Field   F8 Change   Shift Reverse   ";
+                if (!invalidFile && !worker.valid() && !writes.pending()) {
+                    heading += "F9 Save all   ";
+                }
+                heading += "Esc Close";
                 lines[0] =
                     std::format("{}   Base {:+}   Scratch {:+}   LN {:+}   Fallback {}%   > {}{}",
                                 b.name, b.base, b.scratch, b.ln, draft.fallback, labels[field],
                                 draft == active ? "" : " (pending)");
             }
             lines[1] = row ? "Reading chart..." : "Select a chart";
-            lines[3] = worker.valid() ? "Loading rivals... F9 after scan." : warning;
+            lines[3] = worker.valid() ? "Loading rivals... F9 after scan." : "";
             requested = row.has_value();
         }
     }

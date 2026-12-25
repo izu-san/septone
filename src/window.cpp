@@ -1,10 +1,12 @@
 #include "selection_window.hpp"
 #include "obs.hpp"
+#include "failure.hpp"
 #include "window_play.hpp"
 #include "score_saves.hpp"
 #include "frame.hpp"
 #include <algorithm>
 #include <cstdio>
+#include <format>
 #include <memory>
 #include <SDL3/SDL.h>
 
@@ -60,6 +62,7 @@ int run_window(play::ScoreSaves &scores, Selection *skin, const char *root,
 }
 
 void SelectionWindow::move(int step) {
+    launches.problem.clear();
     launches.grade.clear();
     music.play(audio::Scratch);
     skin->move(step);
@@ -119,10 +122,8 @@ bool SelectionWindow::refresh() {
     } else {
         music.highlight();
     }
-    bool inactive = music.monitor();
-    bool showRivals = false;
-    history::Lines lines{};
-    std::string heading;
+    const bool inactive = launches.monitorAudio();
+
     if (editor.open()) {
         launches.grade.clear();
         bool shown = preview->settingsScreen(editor);
@@ -139,24 +140,41 @@ bool SelectionWindow::refresh() {
         return preview->present(*skin);
     }
 
-    auto footer = inactive ? "Audio inactive. F2   Audio   Reconnect" : editor.footer();
-    if (launches.pendingCourse && !launches.pendingCourse->saved) {
-        heading = "Course not saved";
-        lines = {"Confirm a course to retry saving.", "Exiting discards this attempt."};
-    } else if (launches.grade.checking()) {
-        footer = "Checking all songs...    Back to cancel";
-    } else if (!launches.grade.lines.front().empty()) {
-        heading = "Grade course";
-        lines = launches.grade.lines;
-    } else if (!launches.problem.empty()) {
-        heading = "Unable to play";
-        lines = {launches.problem};
-    } else if (launches.opponents) {
-        showRivals = launches.opponents->overlay(heading, lines);
+    history::Lines lines{};
+    std::string heading;
+    if (launches.opponents) {
+        launches.opponents->overlay(heading, lines);
     }
 
     return SDL_SetWindowTitle(window, ("Septone - " + skin->title()).c_str()) &&
-           preview->present(*skin, lines, heading, footer, showRivals);
+           preview->present(*skin, lines, heading, notices(inactive));
+}
+
+prism::Notices SelectionWindow::notices(bool inactive) const {
+    using enum prism::Severity;
+    auto result = launches.opponents ? launches.opponents->notices() : prism::Notices{};
+    if (scores.pendingCount()) {
+        result.add(Error, std::format("Unsaved scores ({}). Quit risks loss. Fix history. {}",
+                                      scores.pendingCount(),
+                                      scores.full() ? "Retry play." : "Auto-retry on Result."));
+    }
+    if (launches.pendingCourse && !launches.pendingCourse->saved) {
+        result.add(Error, "Unsaved course lost on quit. Confirm a course to retry.");
+    }
+    if (!launches.problem.empty()) {
+        result.add(Error, "Cannot play. " + launches.problem);
+    }
+    if (inactive) {
+        result.add(Error, failure::audioRecovery);
+    }
+    if (launches.grade.checking()) {
+        result.add(Info, "Checking all songs. Back to cancel.");
+    } else {
+        const auto &grade = launches.grade.lines.front();
+        result.add(grade == "Course saved." ? Info : Warning, grade);
+    }
+    result.add(editor.status().empty() ? Info : Warning, editor.footer());
+    return result;
 }
 
 Route SelectionWindow::redraw(const char *operation) {

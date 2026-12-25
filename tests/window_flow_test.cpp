@@ -1,3 +1,4 @@
+#include "failure.hpp"
 #include "window_launch.hpp"
 #include <fstream>
 #include <format>
@@ -143,4 +144,16 @@ TEST(WindowFlow, CourseLaunchConsumesOnlyCurrentSuccessfulCheck) {
     EXPECT_TRUE(menu.grade.lines.front().empty());
     EXPECT_FALSE(menu.takeCourse("A", true));
     std::filesystem::remove_all(temp);
+}
+
+TEST(WindowFlow, AudioRecoveryClearsOnlyTheMatchingLaunchError) {
+    settings::Editor editor({});
+    WindowAudio music(editor);
+    WindowLaunch menu{editor, music};
+    menu.problem = failure::audioRecovery;
+    EXPECT_TRUE(menu.monitorAudio());
+    EXPECT_TRUE(menu.problem.empty());
+    menu.problem = "Chart unavailable";
+    EXPECT_TRUE(menu.monitorAudio());
+    EXPECT_EQ(menu.problem, "Chart unavailable");
 }

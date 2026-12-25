@@ -252,8 +252,9 @@ TEST_F(Rivals, LockedExits) {
     std::string heading;
     history::Lines lines;
     menu.press(9, false);
-    EXPECT_TRUE(menu.overlay(heading, lines));
-    EXPECT_EQ(heading, "Match not saved");
+    EXPECT_FALSE(menu.overlay(heading, lines));
+    ASSERT_EQ(menu.notices().items().size(), 1u);
+    EXPECT_TRUE(menu.notices().items().front().message.contains("F9"));
     sqlite3_close(db);
     menu.press(9, false);
     EXPECT_FALSE(menu.overlay(heading, lines));
@@ -281,6 +282,8 @@ TEST_F(Rivals, FirstExitAndConflict) {
     match.target++;
     queue.submit(path, r, match);
     EXPECT_TRUE(queue.pending());
+    EXPECT_TRUE(queue.conflicted());
+    EXPECT_FALSE(queue.retryable());
     EXPECT_EQ(history::lastMatch(path, "a"), "Bot 2 EX   Early exit -2");
     r.id += "b";
     queue.submit(path, r, match);
@@ -439,16 +442,17 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
     std::filesystem::remove(table);
     restart.press(9, false);
     EXPECT_EQ(wait(restart).target, 162);
-    EXPECT_TRUE(restart.lines[3].contains("failed"));
+    ASSERT_FALSE(restart.notices().items().empty());
+    EXPECT_TRUE(restart.notices().items().front().message.contains("failed"));
+    EXPECT_FALSE(restart.lines[3].contains("failed"));
     std::ofstream(root / "rivals.conf") << "invalid";
     testing::internal::CaptureStderr();
     Menu broken(path, table);
     broken.select(1);
-    std::string heading;
-    history::Lines lines;
     for (int i = 0; i < 500; i++) {
         broken.update(skin, {});
-        if (broken.overlay(heading, lines) && lines[0].contains("failed")) {
+        if (!broken.notices().items().empty() &&
+            broken.notices().items().front().message.contains("failed")) {
             break;
         }
 
@@ -456,7 +460,8 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
     }
     EXPECT_FALSE(skin.rival);
     EXPECT_FALSE(skin.rivalsAvailable);
-    EXPECT_TRUE(lines[0].contains("failed"));
+    ASSERT_FALSE(broken.notices().items().empty());
+    EXPECT_TRUE(broken.notices().items().front().message.contains("failed"));
     const auto log = testing::internal::GetCapturedStderr();
     EXPECT_TRUE(log.contains("Rival profile: Missing opponent"));
     EXPECT_TRUE(log.contains("Rival refresh: Cannot read rival tables"));
@@ -465,7 +470,9 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
     broken.press(9, false);
     choose(broken);
     EXPECT_EQ(wait(broken).name, "Pulse");
-    EXPECT_TRUE(broken.lines[3].contains("Invalid"));
+    ASSERT_FALSE(broken.notices().items().empty());
+    EXPECT_TRUE(broken.notices().items().front().message.contains("Invalid"));
+    EXPECT_FALSE(broken.lines[3].contains("Invalid"));
     broken.press(9, false);
     EXPECT_EQ(wait(broken).name, "Pulse");
     std::string content;
@@ -475,13 +482,13 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
     restart.press(9, false);
     for (int i = 0; i < 500; i++) {
         restart.update(skin, {});
-        if (!restart.overlay(heading, lines)) {
+        if (restart.notices().items().empty()) {
             break;
         }
 
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
-    EXPECT_FALSE(restart.overlay(heading, lines));
+    EXPECT_TRUE(restart.notices().items().empty());
     restart.select(1);
     EXPECT_EQ(wait(restart).name, "Nova");
     EXPECT_TRUE(restart.lines[3].contains("Pulse 142 EX"));

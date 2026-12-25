@@ -8,6 +8,15 @@
 
 using namespace settings;
 
+bool WindowLaunch::monitorAudio() {
+    const bool inactive = music.monitor();
+    // Once disconnected, the monitor owns the warning through reconnection.
+    if (inactive && problem == failure::audioRecovery) {
+        problem.clear();
+    }
+    return inactive;
+}
+
 void WindowLaunch::prepareCourse(const std::string &data, Confirmation request,
                                  const std::string &version) {
     const auto &view = editor.active.view;
@@ -93,18 +102,14 @@ bool WindowLaunch::launchSong(const WindowPlay &playWindow, Confirmation request
 
     std::vector<history::Match> lineup;
     if (opponents && playWindow.skin.target.rank == ScoreTarget::rival && request.manualPlay()) {
-        problem = "Rivals unavailable. F9 refresh or choose MAX.";
+        problem = opponents->writes.conflicted() ? "Rivals unavailable. Choose MAX."
+                                                 : "Rivals unavailable. F9 refresh or choose MAX.";
         lineup = opponents->confirm(playWindow.skin.target, id, source.decode(0, true), view);
     }
     problem.clear();
     music.play(audio::Silence);
     auto destination = playWindow.song(row.path, source, id, slot, lineup,
                                        lineup.empty() ? nullptr : &opponents->writes);
-    if (destination == play::Destination::HistoryFull) {
-        problem = "8 unsaved scores. Unlock or repair history and retry. "
-                  "Exiting loses unsaved scores.";
-    }
-
     return destination == play::Destination::Quit;
 }
 
@@ -119,8 +124,10 @@ bool WindowLaunch::launchPlay(const WindowPlay &playWindow, Confirmation request
         return plan ? launchCourse(playWindow, std::move(*plan)) : launchSong(playWindow, request);
     } catch (const audio::PcmError &ex) {
         problem = ex.what();
+        std::fprintf(stderr, "Play: %s\n", ex.what());
     } catch (const play::UnsupportedRules &ex) {
         problem = ex.what();
+        std::fprintf(stderr, "Play: %s\n", ex.what());
     } catch (const std::exception &ex) {
         if (problem.empty()) {
             problem = failure::guidance(ex);

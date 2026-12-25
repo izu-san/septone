@@ -1,5 +1,6 @@
 #pragma once
 #include "history.hpp"
+#include "notices.hpp"
 #include "sprite.hpp"
 #include "text.hpp"
 #include <SDL3/SDL.h>
@@ -25,13 +26,14 @@ public:
     explicit PreviewRenderer(SDL_Surface &target);
     bool settingsScreen(const settings::Editor &);
     bool present(const Selection &skin, const history::Lines &lines = {},
-                 const std::string &heading = {}, const std::string &footer = {},
-                 bool rivals = false);
+                 const std::string &heading = {}, const prism::Notices & = {});
 
 private:
     using Texture = std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)>;
     std::unique_ptr<SDL_Renderer, decltype(&SDL_DestroyRenderer)> renderer;
     settings::Frame surface{nullptr, SDL_DestroySurface};
+    std::unique_ptr<cairo_t, decltype(&cairo_destroy)> overlay{nullptr, cairo_destroy};
+    prism::NoticeLayer messages;
     TextRenderer text;
     std::shared_ptr<const TempoGraph> tempo;
     skin::Sheet graph{0u};

@@ -24,6 +24,15 @@ public:
     ScoreSaves(const ScoreSaves &) = delete;
     ScoreSaves &operator=(const ScoreSaves &) = delete;
     ~ScoreSaves();
+
+    size_t pendingCount() const {
+        return pending.size();
+    }
+
+    bool full() const {
+        return pending.size() == capacity;
+    }
+
     bool available();
     void submit(Snapshot &, history::Record, uint64_t now);
     void poll(Snapshot &, uint64_t now);

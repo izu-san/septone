@@ -26,6 +26,8 @@ inline Kind classify(const std::exception &error) {
     return cause ? cause->kind : Kind::Preparation;
 }
 
+inline constexpr auto audioRecovery = "Audio unavailable. F2   Audio   Reconnect.";
+
 inline const char *guidance(const std::exception &error) {
     switch (classify(error)) {
     case Kind::Replay:
@@ -33,7 +35,7 @@ inline const char *guidance(const std::exception &error) {
     case Kind::X11:
         return "Start with X11 or XWayland enabled.";
     case Kind::AudioOutput:
-        return "Audio unavailable. F2   Audio   Reconnect.";
+        return audioRecovery;
     case Kind::Rendering:
         return "Check the play skin and its image files.";
     default:

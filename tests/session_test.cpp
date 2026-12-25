@@ -445,3 +445,29 @@ TEST_F(Lifecycle, LocalReload) {
 }
 } // namespace
 } // namespace play
+
+TEST(Session, LossLoggedOnlyOnLeavingAffectedGame) {
+    using namespace play;
+    testing::internal::CaptureStderr();
+    for (auto screen : {Screen::Game, Screen::Result}) {
+        Snapshot view{screen};
+        LossLog log(view);
+        view.loss = screen == Screen::Result;
+    }
+    EXPECT_TRUE(testing::internal::GetCapturedStderr().empty());
+    for (bool retry : {false, true}) {
+        testing::internal::CaptureStderr();
+        {
+            Snapshot view{Screen::Game};
+            LossLog log(view);
+            view.loss = true;
+            if (retry) {
+                log.beforeTransition();
+                log.beforeTransition();
+                view = Snapshot{Screen::Game};
+            }
+        }
+        EXPECT_EQ(testing::internal::GetCapturedStderr(),
+                  "Play: late input or audio loss detected.\n");
+    }
+}
