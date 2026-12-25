@@ -12,7 +12,7 @@ class MenuRecords {
     std::optional<ConfirmedChart> requested;
     bool dirty = false;
     unsigned cycles{};
-    static SongRecord load(const ConfirmedChart &, const std::filesystem::path &, bool full);
+
     // At most one additional read for the visible neighbors. Never cache
     // images or full records for these rows.
     std::future<BarSummary> nearby;
@@ -26,6 +26,7 @@ class MenuRecords {
     bool refresh = true;
 
 public:
+    static SongRecord load(const ConfirmedChart &, const std::filesystem::path &, bool full);
     std::optional<history::Totals> totals;
     SongRecord current;
     void updateBars(Selection &skin, const std::filesystem::path &database = {});

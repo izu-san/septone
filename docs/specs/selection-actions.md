@@ -218,3 +218,62 @@ For both shortcuts, use the last painted actionable hit after the scene input
 delay. Reject stale pre-return events, inactive focus, rival editing and
 unsaved course results. See SelectionButtons.ClickForwarding for overlap,
 timing, editor priority and reload checks.
+
+## Chart queries (#123)
+
+In a local folder or table level containing only chart rows, left-click
+the skin search field or press F3 (unless bound). Type a title or artist,
+including Japanese. For example, `#unplayed #scratch #noln sky` finds
+unplayed charts with scratches and without holds matching "sky".
+
+| Leading terms | Meaning |
+| --- | --- |
+| `#unplayed`, `#uncleared` | No completed play, or played without a clear |
+| `#failed`, `#assist`, `#lightassist`, `#easy`, `#normal`, `#hard`, `#exhard`, `#fc`, `#perfect`, `#max` | Exact best lamp |
+| `#scratch`, `#noscratch` | Require or exclude scratch notes |
+| `#ln`, `#noln` | Require or exclude long notes including scratch holds |
+| `#bpmchange`, `#nobpmchange` | Require or exclude changes in positive BPM |
+
+Separate terms with ASCII spaces. The last record choice wins, as does the
+last choice for each feature. The first unrecognized word starts the literal
+substring. Prefix a reserved word or backslash with a backslash to search for
+it literally. The 128-byte UTF-8 query matches the list title, decoded title
+with subtitle or artist with subartist. ASCII case is ignored. No Unicode
+normalization is applied.
+
+Left and Right preview the sort. Enter applies the draft, Escape cancels,
+Delete restores all rows in source order and Backspace removes one code point.
+Composition owns editing keys until committed or cancelled. Empty results or
+read errors keep the previous view and the editable draft. Type to continue.
+Escape can also cancel a running search. Leaving the list drops the query.
+Returning from play keeps the view until the next apply.
+
+Use the same latest competitive rules and completed plays as the selection
+record. A failed play with zero EX counts as played. Decode with seed zero.
+Unknowns fail dependent filters and sort last. Missing charts can still
+match list titles. A history read error blocks history-dependent queries.
+
+Outside editing, each split sort click reapplies the current filters. Stable
+keys in sprite order are name, artist, main BPM, duration in seconds, chart
+level, lamp, best EX and best BP. Only EX is descending. Ties retain source
+order. The initial artwork stays unchanged for source order. The first forward
+step selects name and the first backward step selects BP. Keep the highlighted
+source occurrence if included, otherwise focus the first match. Persist the
+original cursor identity. Confirmation uses the visible row's path and digest.
+
+### Ownership and verification
+
+Luxe_Flat default_search owns the window and text 30. The hover rectangle
+is a separate destination. Register search in paint order on chart lists.
+Use only text 30 for the draft, composition, caret, brief status and applied
+query. The default_modechange split button owns action and index 12. Mode
+11 is a key-mode selector. No native controls, fallback fields or notices.
+If text 30 is absent or hidden, disable or cancel editing. Split sorting
+still works and releases input on failure.
+
+WindowInput routes focused events to QueryEditor. One worker reads copied
+ChartEntry values through MenuRecords and returns source indices. The editor
+blocks navigation, drops cancelled results and joins on shutdown. The trusted
+navigation module retains the source rows and maps visible indices to them.
+Exercise delayed hits, composition, empty recovery, duplicate identities,
+order and confirmation in QueryTest and repeat with the original skin.

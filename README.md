@@ -43,6 +43,8 @@ Use F5 to apply and rescan offline or F10 to apply and refresh online. Failed fe
 
 To choose different paths, move `launch.conf` aside next to `settings.conf` in `$XDG_CONFIG_HOME/septone` (default `~/.config/septone`) and restart. If the launch file cannot be read, Enter launches once and leaves it intact. Explicit command lines bypass [daily launch](docs/specs/daily-launch.md) and leave those paths unchanged.
 
+In a chart list, press **F3** or click the search box to [search, sort and filter](docs/specs/selection-actions.md#chart-queries-123). Type a title or artist, optionally preceded by filters such as `#unplayed #scratch #noln`. Use Left and Right to change the sort. Enter applies, Escape cancels and Delete clears all filters and restores the original order.
+
 ### Preview a selection skin
 
 Run `./build/linux/septone --skin /path/to/skin/Luxe_Flat/music_select.luaskin` with your own trusted local copy. Keep the folder name and contents intact while running. The preview only reads the skin tree. Texture caches stay in memory and Lua log output is discarded. Scripts run on the main thread without CPU or memory isolation.

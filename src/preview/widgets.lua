@@ -109,6 +109,7 @@ local function paint(item, text, selected, relative)
     out.sw,out.sh=firstCell(src.w,src.divx),firstCell(src.h,src.divy)
     out.selected,out.fit=not not selected,not not item.fit
     out.action=target and target.act and math.tointeger(target.act) or 0
+    if host.scene==5 and item.ref==30 then out.action=30 end
     out.transformed=r.angle~=0 or item.pivot~=0 or item.blend~=0 or item.filter~=0
     if out.transformed then
         out.angle,out.center,out.blend,out.filter=r.angle,item.pivot,item.blend,item.filter
@@ -129,6 +130,11 @@ local function paint(item, text, selected, relative)
     if out.separateBox then
         out.textX,out.textY=box.x+(relative and item.x or 0),box.y+(relative and item.y or 0)
         out.textW,out.textH=box.w,box.h
+    end
+    -- The default text extends beyond its 350-unit search background.
+    if out.action==30 and item.id=="default_search_search" and style then
+        out.separateBox,out.overflow=true,1
+        out.textX,out.textY,out.textW,out.textH=box.x,box.y,math.min(box.w,350-64-14),box.h
     end
     if relative then
         out.textR,out.textG=field(item,box,"r",255),field(item,box,"g",255)

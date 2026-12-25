@@ -150,6 +150,12 @@ Route SelectionWindow::redraw(const char *operation) {
 }
 
 bool SelectionWindow::animate(Uint64 now) {
+    // Consume modal input already in the queue before enabling confirmation.
+    if (!SDL_HasEvents(SDL_EVENT_KEY_DOWN, SDL_EVENT_KEY_UP) &&
+        !SDL_HasEvent(SDL_EVENT_MOUSE_BUTTON_DOWN) &&
+        !SDL_HasEvent(SDL_EVENT_JOYSTICK_BUTTON_DOWN)) {
+        search.poll(*skin);
+    }
     int delta = controls.repeat.poll(now, controls.panel() == 3);
     if (delta && controls.panel() == 3) {
         option(delta < 0 ? -59 : 59, std::abs(delta));
@@ -158,6 +164,7 @@ bool SelectionWindow::animate(Uint64 now) {
             move(delta);
         }
         showPanel();
+        search.checkVisible(*skin);
     }
 
     return refresh();

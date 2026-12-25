@@ -1,5 +1,6 @@
 #pragma once
 #include "window_launch.hpp"
+#include "chart_query.hpp"
 #include "launch.hpp"
 #include "menu.hpp"
 #include "preview_renderer.hpp"
@@ -45,6 +46,7 @@ class SelectionWindow {
 
 public:
     WindowControls controls;
+    QueryEditor search;
 
     SelectionWindow(play::ScoreSaves &scores, SDL_Window *window, Selection *skin, const char *root,
                     Manage *manage, const skins::Set *configured,
@@ -55,6 +57,7 @@ public:
 
     int run();
     Route route(SDL_Event event);
+    Route queryInput(const SDL_Event &, bool joystick);
     Route restore();
     Route redraw(const char *operation);
     Route open(Confirmation request);

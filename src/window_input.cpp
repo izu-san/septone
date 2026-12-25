@@ -220,15 +220,23 @@ struct WindowInput {
         return s.redraw("Skin shortcut");
     }
 
-    Route click() {
-        skin->pointer = skinPointer(window, *skin, event.button.x, event.button.y);
-        if (!skin->pointer) {
-            return Route::Handled;
+    Route search(int direction = 0) {
+        if (!editor.open() && !input.panel() && input.focus.accepts(event, input.returnedAt) &&
+            s.managementAvailable() && s.search.begin(window, *skin, direction)) {
+            input.repeat = {};
+            input.movement = SDL_SCANCODE_UNKNOWN;
+            input.wheel = {};
+            s.cancelCourse();
+            s.clearProblem();
+            return s.redraw("Chart search");
         }
+        return Route::Handled;
+    }
 
-        const auto row = skin->highlighted();
-        int id = skin->click(skin->pointer->x, skin->pointer->y,
-                             event.button.button == SDL_BUTTON_RIGHT);
+    Route shortcutClick(int id) {
+        if (id == 30 || std::abs(id) == 12) {
+            return search(id == 30 ? 0 : id / 12);
+        }
         if (std::abs(id) == 13 || std::abs(id) == 400) {
             return selectionShortcut(std::abs(id));
         }
@@ -246,6 +254,22 @@ struct WindowInput {
         if ((id == 79 || id == -79) &&
             (input.panel() || !input.focus.accepts(event, input.returnedAt))) {
             return Route::Handled;
+        }
+
+        return Route::Pass;
+    }
+
+    Route click() {
+        skin->pointer = skinPointer(window, *skin, event.button.x, event.button.y);
+        if (!skin->pointer) {
+            return Route::Handled;
+        }
+
+        const auto row = skin->highlighted();
+        int id = skin->click(skin->pointer->x, skin->pointer->y,
+                             event.button.button == SDL_BUTTON_RIGHT);
+        if (auto result = shortcutClick(id); result != Route::Pass) {
+            return result;
         }
 
         if (const auto request = Confirmation::songButton(id)) {
@@ -384,6 +408,10 @@ struct WindowInput {
         }
 
         input.movement = SDL_SCANCODE_UNKNOWN;
+        if (code == SDL_SCANCODE_F3 && !editor.open() &&
+            std::ranges::find(keys, code) == keys.end()) {
+            return search();
+        }
         if ((code == SDL_SCANCODE_F6 || code == SDL_SCANCODE_F4) && idle() &&
             std::ranges::find(keys, code) == std::end(keys)) {
             skin->save();
@@ -415,6 +443,10 @@ struct WindowInput {
         return s.redraw("Refresh window surface");
     }
 
+    Route queryInput() {
+        return s.queryInput(event, joystick);
+    }
+
     Route route() {
         if (resetHeld && event.type == SDL_EVENT_WINDOW_FOCUS_GAINED &&
             event.window.windowID == input.focus.window) {
@@ -436,7 +468,8 @@ struct WindowInput {
             return s.redraw("Refresh display");
         }
 
-        for (auto step : {&WindowInput::buttons, &WindowInput::pointer, &WindowInput::navigate}) {
+        for (auto step : {&WindowInput::queryInput, &WindowInput::buttons, &WindowInput::pointer,
+                          &WindowInput::navigate}) {
             const auto result = (this->*step)();
             if (result != Route::Pass) {
                 return result;
