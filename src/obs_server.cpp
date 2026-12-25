@@ -142,7 +142,8 @@ struct Network {
     std::array<Client, 16> clients;
     Status status;
     std::future<std::string> query;
-    std::future<int> lookup;
+    std::future<std::optional<int>> lookup;
+    Clock::time_point retry{};
     uint64_t bestGeneration{};
     uint64_t id{};
     Clock::time_point tick{};
@@ -160,19 +161,24 @@ struct Network {
             if (lookup.wait_for(0s) != std::future_status::ready) {
                 return;
             }
-            int value = lookup.get();
+            auto value = lookup.get();
             if (bestGeneration == status.frame.generation) {
-                status.best = value;
+                if (value) {
+                    status.best = *value;
+                    status.bestHash.clear();
+                } else {
+                    retry = Clock::now() + 250ms;
+                }
             }
         }
-        if (!status.bestHash.empty() && !status.frame.result) {
+        if (!status.bestHash.empty() && !status.frame.result &&
+            (bestGeneration != status.frame.generation || Clock::now() >= retry)) {
             bestGeneration = status.frame.generation;
             try {
                 lookup = std::async(std::launch::async, bestScore, feed.database, status.bestHash);
             } catch (const std::system_error &) {
-                status.best = 0;
+                retry = Clock::now() + 250ms;
             }
-            status.bestHash.clear();
         }
     }
 

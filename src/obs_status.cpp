@@ -1,5 +1,6 @@
 #include "obs.hpp"
 #include "session_state.hpp"
+#include "time_units.hpp"
 #include <algorithm>
 #include <cmath>
 
@@ -44,13 +45,13 @@ bool Channel::pop(Frame &f) {
     return true;
 }
 
-Server::Server(bool enabled, int port) {
+Server::Server(bool enabled, int port, const std::filesystem::path &database) {
     if (!enabled || port < 1024 || port > 65535) {
         return;
     }
     try {
         feed = std::make_unique<Feed>();
-        feed->database = history::database();
+        feed->database = database.empty() ? history::database() : database;
         worker = std::jthread(serve, port, std::ref(*feed));
     } catch (const std::exception &) {
         feed.reset();
@@ -110,17 +111,26 @@ void describe(Metadata &m, const play::Generation &g) {
     m.song = {{"sha256", m.hash},   {"title", d.title},          {"subtitle", d.subtitle},
               {"artist", d.artist}, {"subartist", d.subartist},  {"genre", d.genre},
               {"level", d.level},   {"difficulty", d.difficulty}};
-    std::vector<int> density(d.seconds + 1);
+    std::vector<int> density(1);
     int64_t last = 0;
+    auto count = [&](int64_t us) {
+        if (us < 0 || us > bms::maxDurationUs) {
+            return;
+        }
+        const size_t second = us / 1000000;
+        if (second >= density.size()) {
+            density.resize(second + 1);
+        }
+        ++density[second];
+    };
     for (const auto &n : g.timeline.notes) {
-        ++density.at(n.startUs / 1000000);
+        count(n.startUs);
         last = std::max(last, n.endUs.value_or(n.startUs));
     }
     for (const auto &mine : g.timeline.mines) {
-        if (mine.timeUs >= 0 && size_t(mine.timeUs / 1000000) < density.size()) {
-            ++density[mine.timeUs / 1000000];
-        }
+        count(mine.timeUs);
     }
+    density.resize(std::max(density.size(), size_t(d.seconds) + 1));
     m.live = {{"mainBpm", d.mainBpm},
               {"bpmMin", d.minimum},
               {"bpmMax", d.maximum},
@@ -172,7 +182,7 @@ void Server::begin(const play::Generation &g) {
     try {
         describe(*m, g);
     } catch (const std::exception &) {
-        feed->failed = true;
+        replace(std::make_shared<Metadata>());
         return;
     }
     replace(std::move(m));
@@ -237,11 +247,16 @@ void Server::edge(int lane, bool down, int direction, bool focus) {
     if (!running()) {
         return;
     }
-    if (focus) {
-        return clear();
-    }
     const auto now = millis();
     auto &key = frame.keys[lane == 7 && direction < 0 ? 8 : lane];
+    if (focus) {
+        if (key.since >= 0) {
+            key.since = -1;
+            ++frame.sequence;
+            publish();
+        }
+        return;
+    }
     if (lane == 7 && down) {
         frame.keys[direction < 0 ? 7 : 8].since = -1;
     }
@@ -361,8 +376,9 @@ void Status::update() {
     } else if (!m.hash.empty()) {
         data["selected"] = m.hash;
     }
-    data.update(keysJson(frame));
-    keys = "event: keys\ndata: " + keysJson(frame).dump() + "\n\n";
+    const auto input = keysJson(frame);
+    data.update(input);
+    keys = "event: keys\ndata: " + input.dump() + "\n\n";
     json = data.dump(-1, ' ', false, Json::error_handler_t::replace);
 }
 } // namespace obs

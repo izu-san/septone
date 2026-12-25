@@ -51,26 +51,34 @@ nlohmann::json plays(sqlite3 *db, const std::string &hash) {
 }
 }
 
-int bestScore(const std::filesystem::path &path, const std::string &hash) {
+std::optional<int> bestScore(const std::filesystem::path &path, const std::string &hash) {
+    std::error_code error;
+    if (!std::filesystem::exists(path, error) && !error) {
+        return 0;
+    }
     sqlite3 *raw = nullptr;
     auto deadline = Clock::now() + std::chrono::milliseconds(100);
     auto code =
         sqlite3_open_v2(path.c_str(), &raw, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOFOLLOW, nullptr);
     std::unique_ptr<sqlite3, decltype(&sqlite3_close)> db(raw, sqlite3_close);
     if (code != SQLITE_OK) {
-        return 0;
+        return std::nullopt;
     }
     sqlite3_progress_handler(raw, 500, expired, &deadline);
     constexpr auto sql = "SELECT max(ex) FROM attempts INDEXED BY chart_history "
-                         "WHERE chart=? AND completed=1 AND rules NOT LIKE 'assist-%'";
+                         "WHERE chart=?1 AND completed=1 AND rules=(SELECT rules FROM attempts "
+                         "INDEXED BY chart_history WHERE chart=?1 AND completed=1 AND "
+                         "rules NOT LIKE 'assist-%' ORDER BY seq DESC LIMIT 1)";
     sqlite3_stmt *stmt = nullptr;
     if (sqlite3_prepare_v2(raw, sql, -1, &stmt, nullptr) != SQLITE_OK) {
-        return 0;
+        return std::nullopt;
     }
     std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> statement(stmt, sqlite3_finalize);
     sqlite3_bind_text(stmt, 1, hash.c_str(), -1, SQLITE_STATIC);
-    return sqlite3_step(stmt) == SQLITE_ROW ? std::clamp(sqlite3_column_int(stmt, 0), 0, 2000000)
-                                            : 0;
+    if (sqlite3_step(stmt) != SQLITE_ROW) {
+        return std::nullopt;
+    }
+    return std::clamp(sqlite3_column_int(stmt, 0), 0, 2000000);
 }
 
 nlohmann::json historyJson(const std::filesystem::path &path, std::string hash) {

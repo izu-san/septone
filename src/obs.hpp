@@ -6,6 +6,7 @@
 #include <string_view>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <nlohmann/json_fwd.hpp>
 #include <string>
 #include <thread>
@@ -29,7 +30,7 @@ Route route(std::string_view, int);
 nlohmann::json historyJson(const std::filesystem::path &, std::string);
 std::string_view option(int);
 int clearId(int);
-int bestScore(const std::filesystem::path &, const std::string &);
+std::optional<int> bestScore(const std::filesystem::path &, const std::string &);
 
 struct Key {
     int64_t count{}, since = -1, sum{}, releases{};
@@ -96,7 +97,7 @@ class Server {
     void replace(std::shared_ptr<Metadata>);
 
 public:
-    Server(bool, int);
+    Server(bool, int, const std::filesystem::path &database = {});
     bool running() const;
     void menu(bool, std::string, const SongDetails *, int);
     void begin(const play::Generation &);

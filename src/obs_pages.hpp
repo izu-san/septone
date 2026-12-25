@@ -41,6 +41,7 @@ const el=id=>document.getElementById(id);
 const text=(id,value)=>el(id).textContent=value;
 const lamps=['No play','Failed','Assist','Light assist','Easy','Clear','Hard',
 'EX Hard','FC','Perfect','Max'];
+let backoff=250;
 let hash='',state='',serial=0,next=0,busy=false,source,delay=500,controller;
 function graph(id,values){
  const c=el(id),ctx=c.getContext('2d'),w=c.width/values.length;
@@ -52,6 +53,7 @@ function graph(id,values){
 async function refresh(){
  if(!hash||busy||Date.now()<next)return;
  const ticket=serial;
+ let interval=0;
  busy=true;
  controller=new AbortController();
  const request=controller;
@@ -61,6 +63,8 @@ async function refresh(){
   if(!response.ok)throw Error();
   const data=await response.json();
   if(ticket!==serial||data.sha256.toLowerCase()!==hash)return;
+  interval=state.endsWith('RESULT')?1000:5000;
+  backoff=250;
   const plays=data.plays;
   graph('scores',plays.map(p=>p.notes?p.exscore/(2*p.notes):0));
   text('summary',plays.length?plays.length+(plays.length===1?' play':' plays')+'   /   Best EX '+
@@ -73,7 +77,8 @@ async function refresh(){
   }
  }catch{if(ticket===serial&&!el('rows').children.length)text('summary','History unavailable');}
  finally{clearTimeout(timer);if(ticket===serial){busy=false;
-  next=Date.now()+(state.endsWith('RESULT')?1000:5000);}}
+  next=Date.now()+(interval||backoff);
+  if(!interval)backoff=Math.min(4000,2*backoff);}}
 }
 function keys(data){
  el('keys').replaceChildren();
@@ -94,7 +99,7 @@ function show(data){
  if(historyPage){
   if(hash!==id||state!==data.state){
    if(hash!==id){text('summary','');text('rows','');graph('scores',[]);}
-   hash=id;state=data.state;serial++;controller?.abort();busy=false;next=0;
+   hash=id;state=data.state;backoff=250;serial++;controller?.abort();busy=false;next=0;
   }
   refresh();return;
  }

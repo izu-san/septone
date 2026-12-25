@@ -2,6 +2,7 @@
 #include "storage.hpp"
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cstdio>
 #include <sstream>
 
@@ -214,10 +215,13 @@ Options parse(std::string_view raw) {
     }
     if (!(in >> std::ws).eof()) {
         std::string tag;
-        if (!(in >> tag >> o.overlay >> o.port) || tag != "feed") {
+        std::string port;
+        if (!(in >> tag >> o.overlay >> port) || tag != "feed") {
             throw std::runtime_error("Invalid OBS settings");
         }
-        if (o.port < 1024 || o.port > 65535) {
+        const auto end = port.data() + port.size();
+        auto [ptr, ec] = std::from_chars(port.data(), end, o.port);
+        if (ptr != end || ec != std::errc{} || o.port < 1024 || o.port > 65535) {
             std::fprintf(stderr, "Invalid OBS port. Using 8765.\n");
             o.port = 8765;
         }
