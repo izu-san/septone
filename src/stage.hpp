@@ -8,6 +8,7 @@
 #include "sounds.hpp"
 #include <SDL3/SDL_events.h>
 #include <atomic>
+#include <chrono>
 #include <functional>
 #include <mutex>
 #include <thread>
@@ -141,6 +142,7 @@ class Attempt {
 public:
     obs::Server *overlay{};
     replay::Data recording;
+    uint64_t lateEdges{}, replayRejected{};
     bool overflow{};
     int saveSlot = -1;
     Flow flow;
@@ -190,6 +192,14 @@ struct Stage {
     // Main thread publishes display changes without touching the render context.
     bool displayEvent(SDL_Window *, settings::Editor *, const SDL_Event &, bool accepted);
     std::atomic<SDL_Point> output{};
+    std::atomic<uint64_t> longFrames{};
+
+    void frameInterval(std::chrono::steady_clock::duration interval) {
+        if (interval > std::chrono::milliseconds(50)) {
+            ++longFrames;
+        }
+    }
+
     std::atomic<int> refreshMilliHz{};
     // The lane supplies BPM only after its first draw.
     std::atomic<bool> laneActive{};

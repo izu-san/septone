@@ -1,3 +1,4 @@
+#include "diagnostics.hpp"
 #include "time_units.hpp"
 #include "window_audio.hpp"
 #include <cstdio>
@@ -31,9 +32,11 @@ void WindowAudio::highlight(const std::filesystem::path &path, std::string_view 
 void WindowAudio::openOutput() {
     editor.audioStatus = "Connecting";
     try {
+        diagnostics::record("info audio pipewire_request_frames", editor.active.bufferFrames);
         output.emplace(sounds).open(editor.active.sink, editor.active.bufferFrames);
     } catch (const std::exception &) {
         output.reset();
+        diagnostics::record("error audio open_failed_reconnect");
         editor.audioStatus = "Output unavailable. Retry.";
     }
 }
@@ -64,6 +67,7 @@ void WindowAudio::selectionMusic(const char *root) {
             openOutput();
         }
     } catch (const std::exception &e) {
+        diagnostics::record("warn assets scene_sounds_unavailable");
         output.reset();
         editor.audioStatus = "Scene audio unavailable. Retry.";
         std::fprintf(stderr, "Scene sounds unavailable: %s\n", e.what());
@@ -80,6 +84,7 @@ void WindowAudio::discoverSinks() {
             }
         }
     } catch (const std::exception &) {
+        diagnostics::record("warn audio sink_scan_failed");
         discoveryFailed = true;
     }
 }
@@ -102,10 +107,19 @@ bool WindowAudio::monitor() {
     }
 
     auto info = output->read();
+    if (observedRate != info.rate || observedGraph != info.graph ||
+        observedQuantum != info.quantum) {
+        diagnostics::record("info audio stream_hz", observedRate = info.rate);
+        diagnostics::record("info audio graph_hz", observedGraph = info.graph);
+        diagnostics::record("info audio quantum_frames", observedQuantum = info.quantum);
+    }
     auto state = info.state(output->failed, output->opened, SDL_GetTicks());
     if (!reportAudio(editor, info, state, discoveryFailed)) {
         return false;
     }
+    diagnostics::record(state == audio::Health::Failed
+                            ? diagnostics::Event{"error audio disconnected"}
+                            : diagnostics::Event{"error audio stalled"});
     output.reset();
     return true;
 }

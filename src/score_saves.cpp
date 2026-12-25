@@ -1,3 +1,4 @@
+#include "diagnostics.hpp"
 #include "score_saves.hpp"
 #include "stage.hpp"
 #include <algorithm>
@@ -57,9 +58,42 @@ Status writeScore(Snapshot *view, const history::Record &record,
 }
 } // namespace
 
+void ScoreSaves::Pending::summary() {
+    if (repeats) {
+        diagnostics::recordFor(attempt,
+                               conflict ? diagnostics::Event{"error score repeated_conflicts"}
+                                        : diagnostics::Event{"error score repeated_write_failures"},
+                               repeats);
+        repeats = 0;
+    }
+}
+
+void ScoreSaves::Pending::failure(bool isConflict) {
+    const auto now = std::chrono::steady_clock::now();
+    if (reported && conflict == isConflict) {
+        ++repeats;
+        if (now - lastReport >= std::chrono::minutes(1)) {
+            summary();
+            lastReport = now;
+        }
+        return;
+    }
+    summary();
+    conflict = isConflict;
+    reported = true;
+    lastReport = now;
+    diagnostics::recordFor(
+        attempt, conflict ? diagnostics::Event{"error score attempt_conflict"}
+                          : diagnostics::Event{"error score history_write_failed_check_database"});
+}
+
 ScoreSaves::~ScoreSaves() {
     retry();
+    for (auto &item : pending) {
+        item.summary();
+    }
     if (!pending.empty()) {
+        diagnostics::recordFor(0, "error score unsaved", pending.size());
         std::fprintf(stderr, "Exiting with %zu unsaved scores\n", pending.size());
     }
 }
@@ -81,8 +115,9 @@ void ScoreSaves::submit(Snapshot &view, history::Record record, uint64_t now) {
         throw std::logic_error("Score submitted without a free slot");
     }
 
-    pending.push_back(std::move(record));
-    unavailable(view, pending.back());
+    diagnostics::record("info score submitting");
+    pending.push_back({std::move(record), diagnostics::context().attempt});
+    unavailable(view, pending.back().record);
     retry(&view);
     next = now + retryInterval.count();
 }
@@ -102,15 +137,18 @@ void ScoreSaves::retry(Snapshot *current) noexcept {
     size_t count = 0;
     for (auto it = pending.begin(); it != pending.end();) {
         const auto end = blocked.begin() + count;
-        if (std::find(blocked.begin(), end, it->chart) == end) {
-            auto status = writeScore(&*it == &pending.back() ? current : nullptr, *it, path);
+        if (std::find(blocked.begin(), end, it->record.chart) == end) {
+            auto status = writeScore(&*it == &pending.back() ? current : nullptr, it->record, path);
             if (status == Status::Saved) {
+                it->summary();
+                diagnostics::recordFor(it->attempt, "info score saved");
                 it = pending.erase(it);
                 continue;
             }
 
+            it->failure(status == Status::Conflict);
             if (status == Status::Failed) {
-                blocked[count++] = it->chart;
+                blocked[count++] = it->record.chart;
             }
         }
         ++it;

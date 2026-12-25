@@ -1,3 +1,4 @@
+#include "diagnostics.hpp"
 #include "course.hpp"
 #include "failure.hpp"
 #include "play.hpp"
@@ -338,6 +339,10 @@ bool Run::save(const std::filesystem::path &path) {
         return false;
     }
 
+    if (!saveAttempt) {
+        saveAttempt = diagnostics::context().attempt;
+    }
+
     try {
         Json data = {{"utc", utc},          {"version", version},
                      {"rules", plan.rules}, {"mode", std::to_underlying(plan.mode)},
@@ -354,8 +359,10 @@ bool Run::save(const std::filesystem::path &path) {
             data["error"] = {{"stage", activeStage}, {"reason", reason}};
         }
         history::saveCourse(path, id, data.dump());
+        diagnostics::recordFor(*saveAttempt, "info course saved");
         return saved = true;
     } catch (const std::exception &) {
+        diagnostics::recordFor(*saveAttempt, "error course database_save_failed");
         return false;
     }
 }

@@ -14,6 +14,8 @@ class WindowAudio {
     audio::PreviewCursor cursor;
     void install(audio::Audition);
     bool inAudio = false, discoveryFailed = false;
+    unsigned observedRate{}, observedGraph{};
+    uint64_t observedQuantum{};
     void openOutput();
     void discoverSinks();
 

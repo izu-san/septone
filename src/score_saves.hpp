@@ -1,5 +1,6 @@
 #pragma once
 #include "history.hpp"
+#include <chrono>
 #include <cstdint>
 #include <list>
 #include <utility>
@@ -13,7 +14,18 @@ enum class Screen;
 class ScoreSaves {
     static constexpr size_t capacity = 8;
     std::filesystem::path path;
-    std::list<history::Record> pending;
+
+    struct Pending {
+        history::Record record;
+        uint64_t attempt;
+        std::chrono::steady_clock::time_point lastReport{};
+        uint64_t repeats{};
+        bool conflict{}, reported{};
+        void failure(bool isConflict);
+        void summary();
+    };
+
+    std::list<Pending> pending;
     uint64_t next{};
     void retry(Snapshot *current = nullptr) noexcept;
 

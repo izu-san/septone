@@ -1,3 +1,4 @@
+#include "diagnostics.hpp"
 #include "settings.hpp"
 #include <SDL3/SDL_stdinc.h>
 #include <SDL3/SDL_timer.h>
@@ -150,6 +151,7 @@ int Editor::joystick(const SDL_Event &event, bool focused, bool selection) {
     auto before = current();
     switch (event.type) {
     case SDL_EVENT_JOYSTICK_ADDED: {
+        diagnostics::record("info input joystick_added");
         auto id = event.jdevice.which;
         if (devices.connected.contains(id)) {
             return 0;
@@ -184,6 +186,7 @@ int Editor::joystick(const SDL_Event &event, bool focused, bool selection) {
     }
 
     case SDL_EVENT_JOYSTICK_REMOVED:
+        diagnostics::record("info input joystick_removed");
         devices.remove(event.jdevice.which);
         break;
     case SDL_EVENT_JOYSTICK_AXIS_MOTION:

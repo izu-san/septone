@@ -1,3 +1,4 @@
+#include "diagnostics.hpp"
 #include "stage_display.hpp"
 #include <cstdio>
 #include <numbers>
@@ -10,6 +11,7 @@ Canvas::Canvas(uint32_t window, SDL_Point size, bool overlay)
                                         size.y),
              cairo_surface_destroy) {
     if (cairo_status(c)) {
+        diagnostics::record("error video framebuffer_failed");
         throw std::runtime_error("cannot create frame buffer");
     }
 
@@ -21,12 +23,14 @@ Canvas::Canvas(uint32_t window, SDL_Point size, bool overlay)
     connection.reset(xcb_connect(nullptr, nullptr));
     auto x = connection.get();
     if (!x || xcb_connection_has_error(x)) {
+        diagnostics::record("error video x11_connect_failed");
         throw std::runtime_error("X11 unavailable");
     }
 
     std::unique_ptr<xcb_get_window_attributes_reply_t, decltype(&free)> attr(
         xcb_get_window_attributes_reply(x, xcb_get_window_attributes(x, window), nullptr), free);
     if (!attr) {
+        diagnostics::record("error video x11_window_unavailable");
         throw std::runtime_error("window unavailable");
     }
 
@@ -41,6 +45,7 @@ Canvas::Canvas(uint32_t window, SDL_Point size, bool overlay)
             }
         }
     }
+    diagnostics::record("error video x11_visual_missing");
     throw std::runtime_error("missing X11 visual");
 }
 
@@ -64,6 +69,7 @@ void Canvas::present(SDL_Point pixels, SDL_Rect view, SDL_Point size) {
     cairo_paint(dst.get());
     cairo_surface_flush(output.get());
     if (cairo_status(c) || cairo_status(dst.get()) || xcb_flush(connection.get()) <= 0) {
+        diagnostics::record("error video x11_present_failed");
         throw std::runtime_error("display failed");
     }
 }
@@ -154,12 +160,14 @@ bool Backend::prepare(std::stop_token stop, uint32_t id, SDL_Point size, bool sy
 
             loadSheet(path);
         }
+        diagnostics::record("info video gpu");
     } catch (const std::exception &error) {
         gpu.reset();
         if (sink) {
             throw;
         }
 
+        diagnostics::record("warn video gpu_failed_using_software");
         std::fprintf(stderr, "GPU unavailable, using software: %s\n", error.what());
     }
     return true;
@@ -216,6 +224,7 @@ bool StageDisplay::drawTile(const Element &e) {
     auto &sheet = backend.loadSheet(e.path);
     if (sheet.pixels.empty()) {
         if (missing.insert(e.path).second) {
+            diagnostics::record("warn assets lane_sheet_missing");
             std::fprintf(stderr, "Missing lane sheet for %s\n", e.id.c_str());
         }
 
@@ -240,11 +249,13 @@ void StageDisplay::sprite(const Element &e, Screen initial) {
     if (sheet.pixels.empty()) {
         if (e.id != "bg") {
             if (missing.insert(path).second) {
+                diagnostics::record("warn assets skin_sheet_missing");
                 std::fprintf(stderr, "Missing skin sheet for %s\n", e.id.c_str());
             }
             return;
         }
 
+        diagnostics::record("error assets required_background_missing");
         throw std::runtime_error("missing skin image: " + e.id);
     }
 

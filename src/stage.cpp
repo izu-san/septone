@@ -1,3 +1,4 @@
+#include "diagnostics.hpp"
 #include "stage.hpp"
 #include "launch.hpp"
 #include "frame.hpp"
@@ -327,9 +328,12 @@ struct StageRenderer {
 
     void run(std::stop_token stop, SDL_Point original, int milliHz) {
         const auto epoch = Clock::now();
+        auto previous = epoch;
         while (!stop.stop_requested()) {
             const auto started = Clock::now();
             auto s = snapshot(stage);
+            stage.frameInterval(started - previous);
+            previous = started;
             render(s, original);
             pace(epoch, started, milliHz);
         }
@@ -377,6 +381,7 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root, const 
         StageRenderer renderer{*this, scene, outputFrame, t, dir, {t, mapping}};
         renderer.run(stop, original, milliHz);
     } catch (const std::exception &e) {
+        diagnostics::record("error video stage_failed_check_skin_or_display");
         std::fprintf(stderr, "Stage: %s\n", e.what());
         failed = true;
     }

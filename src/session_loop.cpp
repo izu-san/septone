@@ -1,3 +1,4 @@
+#include "diagnostics.hpp"
 #include "session_state.hpp"
 #include "obs.hpp"
 #include "frame.hpp"
@@ -11,7 +12,9 @@ namespace play {
 void Generation::updateRefresh() {
     auto mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(request.selection));
     const int rate = displayRate(mode ? mode->refresh_rate : 0);
-    stage.refreshMilliHz = rate;
+    if (stage.refreshMilliHz.exchange(rate) != rate || !retryRefresh) {
+        diagnostics::record("info video refresh_millihz", rate);
+    }
     retryRefresh = rate ? 0 : SDL_GetTicksNS() + SDL_NS_PER_SECOND;
 }
 
@@ -19,6 +22,10 @@ void Generation::startRenderer() {
     updateRefresh();
     SDL_GetWindowSizeInPixels(request.selection, &session.viewport.x, &session.viewport.y);
     stage.output = session.viewport;
+    diagnostics::record("info video width", session.viewport.x);
+    diagnostics::record("info video height", session.viewport.y);
+    diagnostics::record("info video sync", s.options.display.sync);
+    diagnostics::record("info video cap", s.options.display.cap);
 
     renderer = std::jthread([this, dir = request.path.parent_path(), mapping = session.mapping,
                              viewport = session.viewport](std::stop_token token) {
@@ -56,11 +63,16 @@ void Generation::saveReplay() {
     }
 
     try {
+        diagnostics::record("info replay saving");
         replay::save(history::database().parent_path(), request.chartId, index, *session.candidate);
+        diagnostics::record("info replay saved");
         s.replayError = false;
         s.skin.saved |= 1u << index;
         s.skin.slots |= 1u << index;
     } catch (const std::exception &ex) {
+        diagnostics::record(failure::classify(ex) == failure::Kind::Replay
+                                ? diagnostics::Event{"error replay invalid_replay_data"}
+                                : diagnostics::Event{"error replay write_failed_check_storage"});
         s.replayError = true;
         std::fprintf(stderr, "Replay save failed: %s\n", ex.what());
     }
@@ -82,6 +94,7 @@ std::optional<Destination> Generation::events() {
         if (e.type == SDL_EVENT_WINDOW_DISPLAY_CHANGED ||
             e.type == SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED ||
             e.type == SDL_EVENT_DISPLAY_DESKTOP_MODE_CHANGED) {
+            diagnostics::record("info video display_changed");
             updateRefresh();
         }
 
@@ -185,6 +198,7 @@ std::optional<LoopResult> Generation::advanceFlow(int64_t now) {
 
         remember();
         device.emplace(attempt.engine);
+        diagnostics::record("info audio pipewire_request_frames", request.options.bufferFrames);
         device->open(request.options.sink, request.options.bufferFrames);
         last = SDL_GetTicks();
     }
@@ -196,12 +210,20 @@ bool Generation::advanceAudio(Uint64 pump, int64_t now) {
         return false;
     }
 
+    const auto rate = device->streamRate.load(std::memory_order_relaxed);
+    if (rate != streamRate) {
+        streamRate = rate;
+        diagnostics::record("info audio stream_hz", rate);
+    }
+
     if (device->frames != frames) {
         frames = device->frames;
         last = SDL_GetTicks();
     }
 
     if (device->failed || SDL_GetTicks() - last > 5000) {
+        diagnostics::record(device->failed ? diagnostics::Event{"error audio disconnected"}
+                                           : diagnostics::Event{"error audio stalled_5s"});
         throw failure::Error(failure::Kind::AudioOutput, "PipeWire playback unavailable");
     }
 
@@ -217,6 +239,9 @@ bool Generation::advanceAudio(Uint64 pump, int64_t now) {
     }
     s.advanceTimers(timeline, stage.laneActive);
     if (attempt.flow.closing) {
+        diagnostics::record(attempt.result().stopped ? diagnostics::Event{"info play stopped"}
+                                                     : diagnostics::Event{"info play completed"},
+                            frames);
         std::fprintf(stderr, "Playback ended after %lld frames, %lld non-silent blocks\n",
                      (long long)frames, (long long)device->audible.load());
         // Settle before the closing animation can fail or receive quit.
@@ -229,6 +254,28 @@ bool Generation::advanceAudio(Uint64 pump, int64_t now) {
         return true;
     }
     return false;
+}
+
+void HealthLog::sample() {
+    const auto &e = attempt.engine;
+    const std::array<uint64_t, 8> current{
+        attempt.lateEdges,      attempt.replayRejected, e.rejected,       e.voiceLoss.load(),
+        e.clockOverflow.load(), e.bgmDeferred.load(),   e.skipped.load(), stage.longFrames.load()};
+    static constexpr diagnostics::Event events[]{
+        "warn input late_clamped",           "warn replay rejected_limit_or_time",
+        "warn audio command_queue_full",     "warn audio voice_loss",
+        "warn audio clock_queue_full",       "warn audio bgm_deferred_blocks",
+        "warn audio skipped_buffer_unknown", "warn video long_frame_unknown"};
+    for (size_t i = 0; i < current.size(); ++i) {
+        if (current[i] != previous[i]) {
+            diagnostics::record(events[i], current[i] - previous[i]);
+        }
+    }
+    previous = current;
+}
+
+HealthLog::~HealthLog() {
+    sample();
 }
 
 LossLog::~LossLog() {
@@ -246,6 +293,10 @@ LoopResult Generation::loop(ScoreStage &scoreStage) {
 
         latency.poll();
         auto pump = SDL_GetTicksNS();
+        if (pump >= health.next) {
+            health.next = pump + SDL_NS_PER_SECOND;
+            health.sample();
+        }
         scoreStage.poll(s, pump / SDL_NS_PER_MS);
         if (retryRefresh && pump >= retryRefresh) {
             updateRefresh();
@@ -288,12 +339,26 @@ LoopResult Generation::loop(ScoreStage &scoreStage) {
     }
 }
 
+void Session::logScreen() const {
+    if (next.screen == Screen::Game && generation) {
+        diagnostics::record("info play retry");
+        diagnostics::beginAttempt();
+    }
+    diagnostics::record(next.screen == Screen::Decide ? diagnostics::Event{"info screen decide"}
+                        : next.screen == Screen::Game ? diagnostics::Event{"info screen game"}
+                        : next.course ? diagnostics::Event{"info screen course_result"}
+                                      : diagnostics::Event{"info screen result"});
+}
+
 std::optional<Destination> Session::advance() {
     ScoreStage scoreStage(request.scores, next.screen, request.run != nullptr, autoplay, playback);
+
     if (!scoreStage.allowed()) {
+        diagnostics::record("error score backlog_full");
         return Destination::HistoryFull;
     }
 
+    logScreen();
     reload();
     Generation current(*this);
     current.begin();
@@ -335,6 +400,7 @@ Destination run(SessionRequest request) {
     session.prepareDisplay();
     for (;;) {
         if (auto exit = session.advance()) {
+            diagnostics::record("info play destination", int(*exit));
             return *exit;
         }
     }

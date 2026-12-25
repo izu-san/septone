@@ -1,3 +1,4 @@
+#include "diagnostics.hpp"
 #include "session_state.hpp"
 #include "failure.hpp"
 #include <algorithm>
@@ -107,6 +108,7 @@ void Generation::settleSong() {
     try {
         s.skin.slots = replay::slots(history::database().parent_path(), request.chartId);
     } catch (const std::exception &ex) {
+        diagnostics::record("warn replay slots_read_failed");
         std::fprintf(stderr, "Replay slots: %s\n", ex.what());
     }
 

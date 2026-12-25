@@ -1,6 +1,8 @@
 #pragma once
 #include "scoring.hpp"
 #include "selection.hpp"
+#include <cstdint>
+#include <optional>
 #include <exception>
 #include <expected>
 #include <future>
@@ -41,6 +43,7 @@ struct Run {
     int notes{};
     SkinFrame aggregate{};
     bool saved = false;
+    std::optional<uint64_t> saveAttempt;
     std::string reason;
     size_t activeStage = 1;
 

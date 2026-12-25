@@ -1,3 +1,4 @@
+#include "diagnostics.hpp"
 #include "session_state.hpp"
 #include "failure.hpp"
 #include <algorithm>
@@ -32,6 +33,7 @@ Session::Session(SessionRequest input) : request(std::move(input)) {
     }
 
     if (request.slot >= 0) {
+        diagnostics::record("info replay load");
         saved = replay::load(history::database().parent_path(), request.chartId, request.slot);
     }
 
@@ -41,6 +43,7 @@ Session::Session(SessionRequest input) : request(std::move(input)) {
     seed = request.run || match ? 0 : saved ? saved->branch : freshSeed;
     std::seed_seq lanes{freshSeed, 0x4c414e45u};
     rng.seed(lanes);
+    diagnostics::record("info assets decode_chart");
     chart = request.source.decode(seed, true,
                                   request.run ? request.run->plan.fallback() : bms::Hold::LN);
     if (saved && chart.choices != saved->choices) {
@@ -95,7 +98,21 @@ void Session::reload() {
     mapping = arrange(placed, next.mode, seeds.placement, next.options.view.assist);
     prepared.emplace(placed, next.options.view.assist, autoplay);
     samples.reset();
-    samples.emplace(audio::prepare(placed, request.path.parent_path()));
+    try {
+        samples.emplace(audio::prepare(placed, request.path.parent_path()));
+    } catch (...) {
+        diagnostics::record("error assets sample_decode_or_prepare_failed");
+        throw;
+    }
+    if (samples->missing) {
+        diagnostics::record("warn assets sample_missing", samples->missing);
+    }
+    if (samples->empty) {
+        diagnostics::record("warn assets sample_empty", samples->empty);
+    }
+    if (samples->undefined) {
+        diagnostics::record("warn assets sample_undefined", samples->undefined);
+    }
     for (auto &warning : samples->warnings) {
         std::fprintf(stderr, "Warning: %s\n", warning.c_str());
     }

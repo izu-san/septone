@@ -1,3 +1,4 @@
+#include "diagnostics.hpp"
 #include "audio.hpp"
 #include "chart.hpp"
 #include "launch.hpp"
@@ -96,26 +97,39 @@ struct SdlLifetime {
 };
 } // namespace
 
+int graphical(int argc, char **argv);
+
 int main(int argc, char **argv) {
     if (argc >= 2 && std::string_view(argv[1]) == "--prepare") {
         return prepare(argc, argv);
     }
 
-    SdlLifetime sdl;
     if (argc >= 2 && std::string_view(argv[1]) == "--audio") {
+        SdlLifetime sdl;
         return audio::probe(argc, argv);
     }
 
+    diagnostics::SessionLog log;
+    SdlLifetime sdl;
+    log.status = graphical(argc, argv);
+    return log.status;
+}
+
+int graphical(int argc, char **argv) {
     bool play = argc == 7 && std::string_view(argv[5]) == "--play" && argv[6][0];
     if (play || argc == 1) {
         SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "x11");
     }
 
     if (!SDL_Init(SDL_INIT_VIDEO)) {
+        diagnostics::record("error startup sdl_video_init_check_driver_display");
         std::fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
         return 1;
     }
 
+    diagnostics::record(std::string_view(SDL_GetCurrentVideoDriver()) == "x11"
+                            ? diagnostics::Event{"info video x11"}
+                            : diagnostics::Event{"info video other"});
     bool tables = (argc == 5 || play) && std::string_view(argv[3]) == "--tables" && argv[4][0];
     if (argc > 1 && ((!tables && argc != 3) || std::string_view(argv[1]) != "--skin")) {
         std::fprintf(stderr, "Usage: septone [--skin ENTRY [--tables FILE [--play SKIN_ROOT]]]\n");
@@ -124,6 +138,7 @@ int main(int argc, char **argv) {
 
     try {
         if (!SDL_InitSubSystem(SDL_INIT_JOYSTICK)) {
+            diagnostics::record("warn input joystick_init_disabled");
             std::fprintf(stderr, "Controller input unavailable.\n");
         }
 
@@ -131,9 +146,11 @@ int main(int argc, char **argv) {
             return launch::daily();
         }
 
+        diagnostics::record("info startup load_selection_skin_tables");
         Selection skin(argv[2], tables ? argv[4] : "");
         return run_window(&skin, play ? argv[6] : nullptr);
     } catch (const std::exception &error) {
+        diagnostics::record("error startup selection_or_window_unknown");
         std::fprintf(stderr, "%s: %s\n", argc == 1 ? "Startup" : argv[2], error.what());
         return 1;
     }

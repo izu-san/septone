@@ -1,3 +1,4 @@
+#include "diagnostics.hpp"
 #pragma once
 #include "course.hpp"
 #include "failure.hpp"
@@ -25,6 +26,7 @@ struct WindowPlay {
 
     bool courseStages(course::Run &run, const settings::Options &options) const {
         for (const auto &song : run.plan.songs) {
+            diagnostics::beginAttempt();
             run.beginStage();
             if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(song.path))) {
                 throw failure::Error(failure::Kind::Missing, "Missing course stage");
