@@ -94,6 +94,7 @@ TEST(WindowGpu, CompleteSoftwareFrames) {
     std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window(
         SDL_CreateWindow("Software presentation", 960, 540, 0), SDL_DestroyWindow);
     ASSERT_TRUE(window);
+    ASSERT_TRUE(SDL_SetWindowPosition(window.get(), 0, 0));
     ASSERT_TRUE(SDL_SyncWindow(window.get()));
     auto xid = SDL_GetNumberProperty(SDL_GetWindowProperties(window.get()),
                                      SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0);
@@ -155,6 +156,7 @@ TEST(WindowGpu, DestroyedDrawableStopsPresentation) {
     ASSERT_TRUE(SDL_Init(SDL_INIT_VIDEO));
     auto window = SDL_CreateWindow("Lost drawable", 960, 540, 0);
     ASSERT_TRUE(window);
+    ASSERT_TRUE(SDL_SetWindowPosition(window, 0, 0));
     auto renderer = SDL_CreateRenderer(window, nullptr);
     ASSERT_TRUE(renderer);
     auto parent = SDL_GetNumberProperty(SDL_GetWindowProperties(window),
