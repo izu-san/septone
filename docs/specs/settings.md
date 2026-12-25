@@ -9,7 +9,7 @@ F2 opens an opaque settings screen in the selection window. Scale the 960 by 540
 | Song selection | Move up, Move down, Open, Parent folder |
 | Play keys | Keys 1 through 7, Scratch |
 | Commands | START, SELECT, Leave song |
-| Playback | Master volume |
+| Playback | Master volume, Music, Keysounds, Effects, Normalize charts (see [audition](audition.md)) |
 | Audio | Output, Request, Reconnect |
 | Display (after Turntable) | Monitor, Mode, Resolution, Refresh, VSync, FPS cap |
 
@@ -39,7 +39,7 @@ count and records, display fields (below), play mode, duration, cover, lift, SUD
 gauge, shift, HS-FIX, speed, assist flags, display timing plus 500,
 auto timing, automatic BGA and gauge floor. Always include the requested
 audio buffer size and a 00 prefix followed by the lowercase hex bytes of
-the UTF-8 node name. The prefix alone means system default.
+the UTF-8 node name. The prefix alone means system default. Append `fade` and music, keysound, effects and normalization values when any differ from 100, 100, 100 and 0 respectively.
 
 Reject other formats. Use defaults and warn that changes cannot be saved
 until the file is moved aside and the client restarted. Selection options

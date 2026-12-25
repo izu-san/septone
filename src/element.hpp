@@ -47,6 +47,9 @@ struct Element {
     bool fit{};
     float sliderRange{}, sliderPosition{};
     int action{};
+    int levelId{};
+    float levelRange{};
+    bool vertical{};
 
     SDL_FPoint pivot() const {
         int key = center >= 1 && center <= 9 ? center - 1 : 4;

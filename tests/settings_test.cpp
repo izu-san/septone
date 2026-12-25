@@ -426,7 +426,8 @@ TEST_F(Profile, RestoredPlay) {
     pcm = {.5, .5};
     song.keys[layout[0]][0].push_back(pcm);
     song.bgm.emplace_back(0, pcm);
-    play::applyVolume(song, 50);
+    options.volume = 50;
+    play::applyVolume(song, options);
     for (int i = 0; i < 2; ++i) {
         play::Attempt a(timeline, song, layout);
         a.view = view;
@@ -448,8 +449,15 @@ TEST_F(Profile, RestoredPlay) {
 
         EXPECT_TRUE(view.hidden);
     }
-    play::applyVolume(song, 0);
-    EXPECT_EQ(pcm.front(), 0);
+    options.volume = 0;
+    play::applyVolume(song, options);
+    EXPECT_EQ(song.keyGain, 0);
+    EXPECT_EQ(song.musicGain, 0);
+    EXPECT_EQ(pcm.front(), .5f);
+    audio::Engine muted(song);
+    std::array<float, 2> block;
+    muted.mix(block, 0);
+    EXPECT_EQ(block[0], 0);
 }
 } // namespace
 
@@ -690,7 +698,7 @@ TEST_F(Profile, PreviousCategory) {
     Editor e(file);
     e.press(SDL_SCANCODE_F2);
     e.press(SDL_SCANCODE_UP);
-    EXPECT_EQ(e.selected(), Volume);
+    EXPECT_EQ(e.selected(), Normalize);
     e.press(SDL_SCANCODE_RIGHT);
     EXPECT_EQ(e.selected(), Sink);
     for (int i = 0; i < 5; i++) {
@@ -1652,9 +1660,9 @@ TEST_F(Profile, TimingPersistenceAndReset) {
     EXPECT_EQ(Editor(file).active, Options{});
 }
 
-TEST_F(Profile, PlaybackOnlyAdjustsVolume) {
+TEST_F(Profile, PlaybackLevelsPersist) {
     auto items = categories()[3].items;
-    ASSERT_EQ(items.size(), 1u);
+    ASSERT_EQ(items.size(), 5u);
     EXPECT_EQ(items.front(), Volume);
     Editor e(file);
     e.press(SDL_SCANCODE_F2);
@@ -1663,8 +1671,20 @@ TEST_F(Profile, PlaybackOnlyAdjustsVolume) {
     e.press(SDL_SCANCODE_RETURN);
     EXPECT_EQ(Editor(file).active.volume, 90);
     EXPECT_TRUE(render(e, 1));
+    for (int i = 0; i < 4; ++i) {
+        e.press(SDL_SCANCODE_DOWN);
+        e.press(SDL_SCANCODE_RETURN);
+        EXPECT_TRUE(render(e, 1));
+    }
+    EXPECT_EQ(Editor(file).active, e.active);
+    EXPECT_EQ(e.active.music, 90);
+    EXPECT_EQ(e.active.keysound, 90);
+    EXPECT_EQ(e.active.effects, 90);
+    EXPECT_TRUE(e.active.normalizeCharts);
+    for (int i = 0; i < 4; ++i) {
+        e.press(SDL_SCANCODE_UP);
+    }
     e.press(SDL_SCANCODE_DOWN);
-    EXPECT_EQ(e.selected(), Up);
     e.press(SDL_SCANCODE_UP);
     EXPECT_EQ(e.selected(), Volume);
     e.press(SDL_SCANCODE_UP);

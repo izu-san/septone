@@ -348,7 +348,7 @@ TEST(PreviewFrame, ReusedElementRecord) {
     lua_setglobal(L, "emit");
     ASSERT_EQ(luaL_dostring(L, R"(
 r={kind="slider",id="test",text="",path="",x=1,y=2,w=3,h=4,sx=5,sy=6,sw=7,sh=8,
-   selected=false,fit=false,action=17,transformed=false,clipped=false,
+   selected=false,fit=false,levelId=0,action=17,transformed=false,clipped=false,
    r=1,g=2,b=3,a=4,styled=false,separateBox=false,relative=false,
    sliderRange=91,sliderPosition=0.75,distributionType=2,delayMs=100,reverse=1}
 emit(r)

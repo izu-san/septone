@@ -190,6 +190,7 @@ public:
     std::vector<BarSummary> summaries;
     unsigned generation{};
     std::optional<history::Totals> totals;
+    std::array<int, 3> levels{100, 100, 100};
     std::optional<SDL_FPoint> pointer;
     // A script failure is terminal. Discard the preview if move throws.
     void move(int step);

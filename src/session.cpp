@@ -1,3 +1,4 @@
+#include "audition.hpp"
 #include "time_units.hpp"
 #include "failure.hpp"
 #include "device.hpp"
@@ -65,7 +66,7 @@ void scheduleAutoplay(audio::Song &song, const Timeline &timeline) {
         auto &groups = song.keys.at(timeline.notes[index].lane + 8 * tail);
         if (auto it = groups.find(time); it != groups.end()) {
             for (auto clip : it->second) {
-                song.bgm.emplace_back(audio::frame(time), clip);
+                song.bgm.emplace_back(audio::frame(time), clip, true);
             }
         }
     }
@@ -780,14 +781,11 @@ Command sessionEvent(Attempt &attempt, settings::Editor *editor, settings::Input
                     carried);
 }
 
-void applyVolume(audio::Song &song, int volume) {
-    if (volume != 100) {
-        for (auto &[_, pcm] : song.pcm) {
-            for (float &v : pcm) {
-                v *= volume / 100.f;
-            }
-        }
-    }
+void applyVolume(audio::Song &song, const settings::Options &levels) {
+    const float gain =
+        levels.volume / 100.f * (levels.normalizeCharts ? audio::chartGain(song) : 1.f);
+    song.keyGain = gain * levels.keysound / 100.f;
+    song.musicGain = gain * levels.music / 100.f;
 }
 
 void restart(Snapshot &s, RetrySeeds &seeds, Command command, bool assisted, bool branches,

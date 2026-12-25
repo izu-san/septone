@@ -1,5 +1,5 @@
 #pragma once
-#include "audio.hpp"
+#include "audition.hpp"
 #include <random>
 
 namespace audio {
@@ -26,7 +26,9 @@ struct Sounds {
     std::array<std::vector<float>, Count> pcm;
     bool loopResult = false;
     unsigned volume = 50;
-    std::atomic<unsigned> master{100};
+    std::atomic<unsigned> master{100}, music{100}, keys{100}, effectsLevel{100};
+    std::atomic<bool> normalize{};
+    Audition audition;
     void replace(Sounds &fresh, bool continuous) noexcept;
     bool load(const std::filesystem::path &root, std::mt19937 &);
     void play(Sound) noexcept;

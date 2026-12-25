@@ -177,7 +177,7 @@ with Selection::click without launching it. Also route a settled click there.
 | --- | --- | --- |
 | Replay policies 321–324 | Click each original slot | All visible, four unsupported event diagnostics, no policy change |
 | Judge algorithm 340 | Click the original selector | Visible, unsupported event diagnostic, no algorithm change |
-| Master 17, keysound 18, BGM 19 | Press each knob, move right 180 skin units and release | Original sprites visible at authored positions. No level binding, drag or persistence. Numbers 57–59 and actual volume support remain with [#124](https://github.com/izu-san/septone/issues/124) |
+| Master 17, keysound 18, BGM 19 | Press each knob, move right 180 skin units and release | Historical result superseded by [audition bindings](audition.md) |
 
 These are isolated software renders and destination traces with simulated
 clicks and a synthetic offline record. No pixel parity claim, device input,

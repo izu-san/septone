@@ -13,7 +13,7 @@ SKIN_ROOT/Luxe_Flat/sound. Fall back per file to defaultsound in the working
 directory. Try wav, flac, ogg, mp3 in order. Missing or invalid clips are
 silent. SEPTONE_SYSTEM_VOLUME is a percentage (default 50), scaled by master
 volume. SEPTONE_LOOP_RESULT=1 enables result looping (off by default).
-No song previews, course cues, device selection or latency measurement.
+See [song previews](audition.md). No course cues, device selection or latency measurement.
 
 - Loop select until leaving selection. Overlay scratch on moves, f-open
   and f-close on folder navigation, o-open on the first panel and o-close

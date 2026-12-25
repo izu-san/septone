@@ -102,6 +102,8 @@ local function paint(item, text, selected, relative)
     local src = item.image or empty
     if playing and item.id=="-110" then src={w=1,h=1} end
 
+    out.levelId=item.levelId or 0
+    if item.levelId then out.levelRange,out.vertical=item.levelRange,item.levelAxis=="y" end
     out.kind=item.kind or "drawable"
     out.id,out.text,out.path=item.id,text or "",item.path or ""
     out.x,out.y,out.w,out.h=item.x,item.y,item.w,item.h

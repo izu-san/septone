@@ -139,6 +139,11 @@ struct Record {
 
     void read(Element &item) const {
         payload(item);
+        if (auto level = integer("levelId"); level >= 17 && level <= 19) {
+            item.levelId = int(level);
+            item.levelRange = number("levelRange");
+            item.vertical = flag("vertical");
+        }
         text("id", item.id);
         text("text", item.text);
         text("path", item.path);

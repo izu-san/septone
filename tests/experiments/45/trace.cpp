@@ -11,7 +11,7 @@ TEST(Latency, FirstMixedFrameAndRetry) {
     engine.mix(block, 1000);
     engine.edge(0, false, 1125, 0);
     engine.mix(block, 1083);
-    EXPECT_EQ(block[4], 1);
+    EXPECT_EQ(block[4], .95f);
     ASSERT_EQ(trace->count, 1u);
     EXPECT_EQ(trace->events[0].captureUs, 1125);
     EXPECT_EQ(trace->events[0].selectedSongUs, 125);
@@ -52,7 +52,7 @@ TEST(Latency, QueueLossAndTraceSaturationAreIndependent) {
     }
     engine.edge(0, false, 42, 0);
     engine.mix(block, 63);
-    EXPECT_EQ(block[0], 1);
+    EXPECT_EQ(block[0], .95f);
     EXPECT_FALSE(engine.lost);
     EXPECT_EQ(trace->dropped, 1u);
     EXPECT_EQ(trace->count, trace->capacity);

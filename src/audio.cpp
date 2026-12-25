@@ -1,5 +1,5 @@
 #include "time_units.hpp"
-#include "audio.hpp"
+#include "audition.hpp"
 #include "pcm_budget.hpp"
 #include "resolver.hpp"
 #include "sounds.hpp"
@@ -18,8 +18,11 @@ int64_t frame(int64_t us) {
     return std::llround(us * (sampleRateHz / 1e6));
 }
 
-namespace {
-std::vector<float> decode(const fs::path &path, PcmBudget &budget) {
+std::vector<float> decode(const fs::path &path, PcmBudget &budget, std::stop_token stop,
+                          bool dedicated) {
+    if ((stop.stop_possible() || dedicated) && fs::file_size(path) > 256 * PcmBudget::mib) {
+        throw std::runtime_error("Preview input too large");
+    }
     if (fs::file_size(path) == 0) {
         return {};
     }
@@ -36,6 +39,9 @@ std::vector<float> decode(const fs::path &path, PcmBudget &budget) {
     size_t index = 0, count = 0;
     auto read = [&]() -> std::optional<std::array<float, 2>> {
         if (index == count) {
+            if (stop.stop_requested()) {
+                throw std::runtime_error("Cancelled");
+            }
             count = sf_readf_float(file.get(), block.data(), 4096);
             index = 0;
             if (count > 4096 || sf_error(file.get()) != SF_ERR_NO_ERROR) {
@@ -59,6 +65,9 @@ std::vector<float> decode(const fs::path &path, PcmBudget &budget) {
     }
 
     uint64_t frames = (info.frames * sampleRateHz + info.samplerate - 1) / info.samplerate;
+    if (dedicated) {
+        frames = std::min<uint64_t>(frames, 15 * sampleRateHz);
+    }
     budget.charge(frames);
     std::vector<float> pcm(frames * 2);
 
@@ -92,14 +101,20 @@ std::vector<float> decode(const fs::path &path, PcmBudget &budget) {
 
     return pcm;
 }
-} // namespace
 
-Song prepare(const bms::Chart &chart, const fs::path &dir) {
+Song prepare(const bms::Chart &chart, const fs::path &dir, std::stop_token stop) {
     assets::Resolver resolver{fs::canonical(dir.empty() ? "." : dir), {}};
     Song s;
-    PcmBudget budget(chart.bmson && sizeof(size_t) >= 8 ? 2560 : 1024);
+    PcmBudget budget(stop.stop_possible() ? 256 : chart.bmson && sizeof(size_t) >= 8 ? 2560 : 1024);
     std::map<int, Clip> loaded;
+    std::optional<int64_t> previewEnd;
     auto load = [&](const bms::SoundEvent &e, Group *group) {
+        if (previewEnd && e.timeUs >= *previewEnd) {
+            return;
+        }
+        if (stop.stop_requested()) {
+            throw std::runtime_error("Cancelled");
+        }
         auto it = chart.wav.find(e.channel);
         auto label = "channel " + std::to_string(e.channel);
         if (it != chart.wav.end()) {
@@ -118,7 +133,16 @@ Song prepare(const bms::Chart &chart, const fs::path &dir) {
                     s.warnings.push_back(label + " undefined");
                 } else if (auto path = resolver.resolve(it->second); !path.empty()) {
                     if (!s.pcm.contains(path)) {
-                        s.pcm.emplace(path, decode(path, budget));
+                        try {
+                            s.pcm.emplace(path, decode(path, budget, stop));
+                        } catch (const PcmError &) {
+                            throw;
+                        } catch (const std::runtime_error &) {
+                            if (!stop.stop_possible() || stop.stop_requested()) {
+                                throw;
+                            }
+                            s.pcm.try_emplace(path);
+                        }
                     }
                     entry->second = s.pcm.at(path);
                     if (entry->second.empty()) {
@@ -157,6 +181,9 @@ Song prepare(const bms::Chart &chart, const fs::path &dir) {
                 clip = clip.first(std::min(clip.size(), size_t(frame(*e.durationUs)) * 2));
             }
 
+            if (stop.stop_possible() && !previewEnd && !clip.empty()) {
+                previewEnd = e.timeUs + 15000000;
+            }
             if (!group) {
                 s.bgm.emplace_back(frame(e.timeUs), clip);
             } else {
@@ -328,7 +355,7 @@ void Engine::endpoint(int lane, bool up, int64_t scheduledSongUs, int64_t songUs
     }
 }
 
-void Engine::start(Clip clip, const Group *group) {
+void Engine::start(Clip clip, const Group *group, bool key) {
     if (clip.empty()) {
         return;
     }
@@ -339,7 +366,7 @@ void Engine::start(Clip clip, const Group *group) {
         }
         overloaded = true;
     } else {
-        voices[live++] = {clip, group};
+        voices[live++] = {clip, group, false, (key || group) ? song.keyGain : song.musicGain};
     }
 }
 
@@ -402,7 +429,8 @@ void Engine::mix(std::span<float> stereo, int64_t presentationUs) {
             if (trace && song.bgm[background].frame < submitted) {
                 ++trace->lateBgm;
             }
-            start(song.bgm[background++].clip);
+            const auto &event = song.bgm[background++];
+            start(event.clip, nullptr, event.key);
             ++bg;
         }
 
@@ -461,8 +489,8 @@ void Engine::mix(std::span<float> stereo, int64_t presentationUs) {
         for (size_t j = 0; j < live;) {
             auto &v = voices[j].clip;
             if (!voices[j].muted) {
-                l += v[0];
-                r += v[1];
+                l += v[0] * voices[j].gain;
+                r += v[1] * voices[j].gain;
             }
 
             auto &phase = voices[j].phase;
@@ -475,8 +503,8 @@ void Engine::mix(std::span<float> stereo, int64_t presentationUs) {
                 ++j;
             }
         }
-        stereo[i] = std::clamp(l, -1.f, 1.f);
-        stereo[i + 1] = std::clamp(r, -1.f, 1.f);
+        stereo[i] = limitSample(l);
+        stereo[i + 1] = limitSample(r);
     }
 }
 
@@ -650,15 +678,19 @@ void Sounds::mix(std::span<float> out, int64_t) {
         menu.pop();
     }
 
+    const auto musicLevel = music.load() / 100.f, keyLevel = keys.load() / 100.f,
+               effectLevel = effectsLevel.load() / 100.f;
     auto render = [&](Voice &voice) {
         auto &samples = voice.tail ? tails[voice.cue - Decide] : pcm[voice.cue];
         if (samples.empty()) {
-            voice = {};
+            if (voice.cue != Select) {
+                voice = {};
+            }
             return;
         }
 
         for (auto &x : out) {
-            x += samples[voice.offset++];
+            x += samples[voice.offset++] * (voice.cue == Select ? musicLevel : effectLevel);
             if (voice.offset == samples.size()) {
                 if (!voice.loop) {
                     voice = {};
@@ -669,7 +701,9 @@ void Sounds::mix(std::span<float> out, int64_t) {
             }
         }
     };
-    render(foreground);
+    if (foreground.cue != Select || audition.offset >= audition.music.size()) {
+        render(foreground);
+    }
     for (auto &voice : transitions) {
         render(voice);
     }
@@ -677,9 +711,16 @@ void Sounds::mix(std::span<float> out, int64_t) {
     for (auto &voice : effects) {
         render(voice);
     }
-    float gain = volume * master.load() / 10000.f;
+    const float gain = master.load() / 100.f;
+    const float factor = normalize.load() ? audition.gain : 1.f;
     for (auto &x : out) {
-        x = std::clamp(x * gain, -1.f, 1.f);
+        x *= volume / 100.f;
+        if (foreground.cue == Select && audition.offset < audition.music.size()) {
+            auto i = audition.offset++;
+            x += factor * (musicLevel * audition.music[i] +
+                           (audition.keys.empty() ? 0 : keyLevel * audition.keys[i]));
+        }
+        x = limitSample(x * gain);
     }
 }
 } // namespace audio

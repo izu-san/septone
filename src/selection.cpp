@@ -568,6 +568,9 @@ void Selection::update(int step, const char *action, int panel, float x, float y
             lua_setfield(L, -2, summary.row.path.c_str());
         }
         lua_setfield(L, -2, "bars");
+        integer("masterLevel", skin.levels[0]);
+        integer("keyLevel", skin.levels[1]);
+        integer("musicLevel", skin.levels[2]);
         if (skin.pointer) {
             number("mouseX", skin.pointer->x);
             number("mouseY", skin.pointer->y);

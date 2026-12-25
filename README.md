@@ -188,6 +188,8 @@ root=~/.local/share/septone/skin
   --tables ~/.local/share/septone/tables/sp/tables.tsv --play "$root"
 ```
 
+With `--play`, highlight a song for 350 ms to hear up to 15 seconds of its [preview](docs/specs/audition.md). If there is no preview file, Septone mixes the opening from the chart. Use F2 → Playback to adjust master, music, keysound and effect levels or enable per-chart normalization. The selection skin's volume knobs share these settings.
+
 With `--play`, [scene sounds](docs/specs/scene-sounds.md) use the `Luxe_Flat/bgm` and `Luxe_Flat/sound` directories under the skin root. Set `SEPTONE_BGM` and `SEPTONE_SOUND` to choose other directories. Set `SEPTONE_SYSTEM_VOLUME` from 0 to 100 (default 50) relative to master volume. Set `SEPTONE_LOOP_RESULT=1` to repeat clear and fail sounds.
 
 With one controller and no settings file, press any controller button in selection to start [quick setup](docs/specs/controller-ux.md). Release it, then press START, SELECT and keys 1 through 7 as prompted. Turn the platter to assign both directions, or press two separate scratch buttons. Setup saves each step and returns to selection automatically. Press the assigned START again to finish early.

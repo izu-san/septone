@@ -100,7 +100,10 @@ struct Options {
     bool visible = true;
     std::string sink;
     int bufferFrames = 256;
-    int volume = 100;
+    int volume = 100, music = 100, keysound = 100, effects = 100;
+    bool normalizeCharts = false;
+    int &level(int id);
+    int level(int id) const;
     std::string error() const;
     std::string label(int) const;
     std::string lanes() const;
@@ -113,6 +116,10 @@ void save(const std::filesystem::path &, const Options &);
 // Display order is independent of the binding slots.
 enum Media {
     Volume = SecondScratch + 1,
+    Music,
+    Keysound,
+    Effects,
+    Normalize,
     Sink,
     Buffer,
     RetryAudio,
@@ -220,6 +227,7 @@ public:
         return capture;
     }
 
+    void saveActive();
     void remember(LaneView, bool bga);
     void blur();
     void press(SDL_Scancode, Uint64 timestamp = UINT64_MAX);

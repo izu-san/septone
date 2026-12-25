@@ -101,6 +101,13 @@ bool SelectionWindow::refresh() {
         return present(window);
     }
 
+    skin->levels = {editor.active.volume, editor.active.keysound, editor.active.music};
+    const auto &row = skin->highlighted();
+    if (row && !editor.open() && !skin->folder()) {
+        music.highlight(row->path, row->digest);
+    } else {
+        music.highlight();
+    }
     bool inactive = music.monitor();
     bool showRivals = false;
     history::Lines lines{};
@@ -361,6 +368,7 @@ Route SelectionWindow::pollCourse() {
 }
 
 Route SelectionWindow::play(Confirmation request, std::optional<course::Plan> plan) {
+    music.highlight();
     WindowPlay playWindow{.scores = scores,
                           .window = window,
                           .root = root,
