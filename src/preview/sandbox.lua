@@ -145,6 +145,8 @@ local function offset(id)
 end
 local function run(config)
     local state = api("main_state", {
+        -- Acknowledge optional cues without resolving paths or accessing audio devices.
+        audio_play = function() return true end,
         option = option, offset = function(id) return copy(offset(id)) end,
         select_pressed = function() return host.panel == 2 or host.panel == 3 end,
         start_pressed = function() return host.panel == 1 or host.panel == 3 end,

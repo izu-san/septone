@@ -113,7 +113,7 @@ Editor::remember → showPanel and sandbox indices. The synthetic window
 test checks reload for 330, and SelectionTest.LuxeFlatPlayOptions covers
 reload after combined edits. No independent restart per other field.
 
-## Popups
+## Popups at the original audit revision
 
 The three normal toolbar callbacks use separate custom on/off timer pairs
 and 200 ms transitions. Recheck after 600 ms with no panel.
@@ -134,11 +134,60 @@ physical input, sound output, real history or network access. All three
 charts parsed with timing enabled. Metadata-only loading lacked note times
 for SongDetails. A saved cursor plus explicit depth also invalidates setup.
 
+## Popup recheck (#192)
+
+The shared sandbox acknowledges `main_state.audio_play` with one true value,
+matching the return convention of the pinned `SkinAudioLuaApiExporter.java`.
+This acknowledges a request only. Even malformed or unavailable cues do
+no path lookup, logging, queuing or playback. Other missing APIs still
+report errors. The skin owns the toolbar, windows, pages and close targets.
+No client overlay, shortcut, setting or persistence was added.
+
+Repeat the setup above from a fresh normal view on each of the three formats.
+Route toolbar, page and close clicks through SelectionWindow. Selection::click
+scans painted hits in reverse order in preview/selection.lua. The sandbox
+dispatches the skin function and its timer writes drive the next destinations.
+Inspect PreviewRenderer output and item bounds, alpha and sprite cells at
+0, 50, 100, 199, 200, 250 and 600 ms. Probe Play at (67,610) in skin space
+with Selection::click without launching it. Also route a settled click there.
+
+- Settings and Score shield their painted windows, leaving the toolbar
+  accessible. Switch both ways and from each to Help. Help shields the
+  whole screen, including both toolbar targets. Close Help before switching
+  back. All 12 page buttons showed the corresponding text. Each close
+  restored ordinary hits. The skin's placeholder callbacks report undefined
+  `xxxx` but consume the click. No covered Play click confirmed a chart.
+- At opening time zero the transparent window has no hit. During the fade
+  the painted bounds apply, including the shrinking coverage on dismissal.
+  Outgoing and incoming artwork can crossfade. At 200 ms there was one
+  settled window and one close target, or neither after dismissal. There
+  was no additional native control or duplicate handler.
+- In Score without history, play, clear and fail counts showed zero and
+  score digits were absent. Seed SongRecord with EX 42, BP 7, combo 15,
+  plays 6, clears 4, counts 20/2/3/4/1/2 and early/late 8/9. The offline
+  digits showed these values, two failures, five breaks and twice the
+  chart note count for maximum EX. Check the popup coordinates separately
+  from the underlying summary. Number 71 uses the player score destination.
+  Selection metadata binds numbers 72 and 74 together and clears both
+  without details (no digits, number 72 reads zero). Numbers 75–84, 420
+  and 423–425 use the record. Play and Result use separate live timing keys.
+  Action and image index 72 retain their existing meanings.
+
+| Settled Settings target | Probe | Observed support |
+| --- | --- | --- |
+| Replay policies 321–324 | Click each original slot | All visible, four unsupported event diagnostics, no policy change |
+| Judge algorithm 340 | Click the original selector | Visible, unsupported event diagnostic, no algorithm change |
+| Master 17, keysound 18, BGM 19 | Press each knob, move right 180 skin units and release | Original sprites visible at authored positions. No level binding, drag or persistence. Numbers 57–59 and actual volume support remain with [#124](https://github.com/izu-san/septone/issues/124) |
+
+These are isolated software renders and destination traces with simulated
+clicks and a synthetic offline record. No pixel parity claim, device input,
+sound output, network or user history is involved.
+
 ## Follow-up order
 
 1. [#191](https://github.com/izu-san/septone/issues/191) covers 15/16 and
    launch safeguards. [#192](https://github.com/izu-san/septone/issues/192)
-   covers callback failures, popup isolation and rechecking hidden children.
+   records the popup recheck above.
 2. [#193](https://github.com/izu-san/septone/issues/193) covers 13 and 400.
    Preserve the working [#122](https://github.com/izu-san/septone/issues/122)
    entry and the rival correction.
