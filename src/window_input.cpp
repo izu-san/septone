@@ -203,6 +203,23 @@ struct WindowInput {
         return Route::Pass;
     }
 
+    Route selectionShortcut(int id) {
+        const unsigned panel = id == 400 ? 3 : 0;
+        if (input.panel() != panel || !s.managementAvailable() ||
+            !input.focus.accepts(event, input.returnedAt)) {
+            return Route::Handled;
+        }
+
+        if (id == 13) {
+            input.movement = SDL_SCANCODE_UNKNOWN;
+            settingsKey(SDL_SCANCODE_F2);
+        } else {
+            s.option(id);
+        }
+
+        return s.redraw("Skin shortcut");
+    }
+
     Route click() {
         skin->pointer = skinPointer(window, *skin, event.button.x, event.button.y);
         if (!skin->pointer) {
@@ -212,6 +229,10 @@ struct WindowInput {
         const auto row = skin->highlighted();
         int id = skin->click(skin->pointer->x, skin->pointer->y,
                              event.button.button == SDL_BUTTON_RIGHT);
+        if (std::abs(id) == 13 || std::abs(id) == 400) {
+            return selectionShortcut(std::abs(id));
+        }
+
         if (id == 14 || id == -14) {
             if (!idle()) {
                 return Route::Handled;
@@ -334,7 +355,7 @@ struct WindowInput {
     void settingsKey(SDL_Scancode code) {
         input.repeat = {};
         bool captured = editor.capturing();
-        editor.press(code, event.key.timestamp);
+        editor.press(code, event.common.timestamp);
         input.settling = false;
         input.wheel = {};
         if (!editor.open()) {

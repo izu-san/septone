@@ -199,3 +199,22 @@ sound output, network or user history is involved.
 No current feature commitment inferred for documents, favorites, LN mode 308,
 hidden cover 332, auto speed adjustment 342, additional chart modifiers, replay policies, judge algorithms, IR, DP or practice.
 Keep unsupported hits from activating underlying songs.
+
+## Binding and constant shortcuts (#193)
+
+The audit above records the original failures. On the default selection strip,
+the unconditional 69-square key configuration button at (394,996) opens the
+existing F2 editor. Both signs of 13 require focused idle selection, even
+without a management output. Keep 14 and unbound F4 for skin management.
+While editing, pointer input belongs to settings. Enter starts key capture,
+F2 cancels capture and Escape returns from the editor to the same selection.
+
+The combined panel owns act/ref 400 at (1375,601), 225 by 45, from 300 ms
+on op/timer 23. Require a painted hit and both modifiers still held. Read
+and toggle the same Constant flag as SELECT lane 2 and ref 302. Persist
+through the existing option path. Add no native selection controls.
+
+For both shortcuts, use the last painted actionable hit after the scene input
+delay. Reject stale pre-return events, inactive focus, rival editing and
+unsaved course results. See SelectionButtons.ClickForwarding for overlap,
+timing, editor priority and reload checks.

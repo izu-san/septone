@@ -35,12 +35,20 @@ TEST(SelectionButtons, ClickForwarding) {
 local s=require("main_state")
 local row={dst={{x=0,y=0,w=60,h=100}}}
 return {type=5,input=500,w=100,h=100,songlist={center=0,clickable={0},liston={row},listoff={row}},
-image={{id="manual",act=15},{id="auto",act=16},{id="cover",act=315},
+image={{id="skins",act=14},{id="bindings",act=13},{id="constant",act=400,ref=400},
+{id="manual",act=15},{id="auto",act=16},{id="cover",act=315},
 {id="option",act=330},{id="practice",act=315},{id="slot",act=317}},
 text={{id="title",ref=12}},destination={{id="title",dst=row.dst},
 {id="timing",dst=row.dst,draw=function() return s.number(423)==8 and s.number(424)==9 end},
 {id="maximum",dst=row.dst,draw=function() return s.number(72)==2 end},
 {id="cleared",dst=row.dst,draw=function() return s.number(72)==0 end},
+{id="skins",dst={{x=65,y=10,w=10,h=20}}},
+{id="bindings",dst={{x=80,y=10,w=10,h=20}}},
+{id="constant",op={23},timer=23,loop=300,dst={{time=300,x=80,y=10,w=10,h=20}}},
+{id="bothOn",
+ draw=function() return s.event_index(302)==1 and s.event_index(400)==1 end,dst=row.dst},
+{id="bothOff",
+ draw=function() return s.event_index(302)==0 and s.event_index(400)==0 end,dst=row.dst},
 {id="manual",dst={{x=0,y=40,w=30,h=20}}},
 {id="auto",dst={{x=30,y=40,w=30,h=20}}},
 {id="cover",timer=21,dst={{time=0,x=0,y=40,w=60,h=20}}},
@@ -106,6 +114,118 @@ text={{id="title",ref=12}},destination={{id="title",dst=row.dst},
         event.button.y = y;
         EXPECT_EQ(menu.route(event), Route::Handled);
     };
+
+    auto key = [&](SDL_Scancode code) {
+        SDL_Event event{};
+        event.type = SDL_EVENT_KEY_DOWN;
+        event.key.windowID = menu.controls.focus.window;
+        event.key.timestamp = SDL_GetTicksNS();
+        event.key.scancode = code;
+        EXPECT_EQ(menu.route(event), Route::Handled);
+    };
+    auto panel = [&](unsigned value, int64_t us) {
+        menu.controls.modifiers[0] = value;
+        skin.sample({.us = us}, value, editor.active.view, editor.active.visible);
+    };
+    auto constant = [&](bool on) {
+        EXPECT_EQ(enabled(editor.active.view.assist, play::Assist::Constant), on);
+        EXPECT_EQ(settings::Editor(root / "settings").active.view.assist,
+                  editor.active.view.assist);
+        EXPECT_EQ(skin.visible("bothOn"), on);
+        EXPECT_EQ(skin.visible("bothOff"), !on);
+    };
+
+    panel(0, 500000);
+    click(425, 400);
+    EXPECT_FALSE(editor.open());
+    panel(0, 600000);
+    EXPECT_EQ(std::ranges::count(skin.items(), 13, &Element::action), 1);
+    menu.controls.returnedAt = UINT64_MAX;
+    click(425, 400);
+    EXPECT_FALSE(editor.open());
+    menu.controls.returnedAt = 0;
+    menu.controls.focus.active = false;
+    click(425, 400);
+    menu.controls.focus.active = true;
+    for (unsigned modifier : {1, 2, 3}) {
+        menu.controls.modifiers[0] = modifier;
+        click(425, 400);
+        EXPECT_FALSE(editor.open());
+    }
+    panel(0, 700000);
+    click(425, 400);
+    ASSERT_TRUE(editor.open());
+    key(SDL_SCANCODE_RETURN);
+    ASSERT_TRUE(editor.capturing());
+    click(425, 400);
+    EXPECT_TRUE(editor.capturing());
+    key(SDL_SCANCODE_F2);
+    EXPECT_FALSE(editor.capturing());
+    EXPECT_TRUE(editor.open());
+    key(SDL_SCANCODE_ESCAPE);
+    EXPECT_FALSE(editor.open());
+    EXPECT_FALSE(skin.confirmed());
+
+    panel(3, 1000000);
+    panel(3, 1299000);
+    EXPECT_FALSE(skin.visible("constant"));
+    click(425, 400);
+    constant(false);
+    panel(3, 1300000);
+    EXPECT_EQ(std::ranges::count(skin.items(), 400, &Element::action), 1);
+    menu.controls.modifiers[0] = 0;
+    click(425, 400);
+    constant(false);
+    EXPECT_FALSE(editor.open());
+    menu.controls.modifiers[0] = 3;
+    menu.controls.focus.active = false;
+    click(425, 400);
+    constant(false);
+    menu.controls.focus.active = true;
+    menu.controls.returnedAt = UINT64_MAX;
+    click(425, 400);
+    menu.controls.returnedAt = 0;
+    constant(false);
+    click(425, 400);
+    constant(true);
+    EXPECT_FALSE(editor.open());
+    panel(2, 1600000);
+    EXPECT_FALSE(skin.visible("constant"));
+    key(editor.active.keys[settings::Key2]);
+    constant(false);
+    key(editor.active.keys[settings::Key2]);
+    constant(true);
+    panel(3, 2000000);
+    panel(3, 2600000);
+    click(425, 400, true);
+    constant(false);
+    panel(0, 3000000);
+    EXPECT_FALSE(skin.visible("constant"));
+    click(425, 400, true);
+    EXPECT_TRUE(editor.open());
+    key(SDL_SCANCODE_ESCAPE);
+    panel(0, 3100000);
+
+    Manage manage = Manage::None;
+    SelectionWindow daily{scores, window.get(), &skin, nullptr, &manage, nullptr, preview, editor};
+    daily.controls.focus = menu.controls.focus;
+    SDL_Event settings{};
+    settings.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+    settings.button.windowID = daily.controls.focus.window;
+    settings.button.button = SDL_BUTTON_LEFT;
+    settings.button.timestamp = SDL_GetTicksNS();
+    settings.button.x = 350;
+    settings.button.y = 400;
+    EXPECT_EQ(daily.route(settings), Route::Quit);
+    EXPECT_EQ(manage, Manage::Skins);
+    manage = Manage::None;
+    settings = {};
+    settings.type = SDL_EVENT_KEY_DOWN;
+    settings.key.windowID = daily.controls.focus.window;
+    settings.key.timestamp = SDL_GetTicksNS();
+    settings.key.scancode = SDL_SCANCODE_F4;
+    EXPECT_EQ(daily.route(settings), Route::Quit);
+    EXPECT_EQ(manage, Manage::Skins);
 
     const bool initial = editor.active.view.sudden;
     click(75);

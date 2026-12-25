@@ -221,7 +221,7 @@ for i,d in ipairs(list.lamp or {}) do
     local ok,item=pcall(layout,d,d.id)
     if ok then lamps[i]=item end
 end
-local songButton={[15]=true,[16]=true,[19]=true,[316]=true,[317]=true,[318]=true}
+local delayedButton={[13]=true,[400]=true,[15]=true,[16]=true,[19]=true,[316]=true,[317]=true,[318]=true}
 local inputDelay=tonumber(host.header.input or skin.input) or 0
 local direct={}
 for _,id in ipairs{14,40,42,55,59,72,74,75,77,78,79,301,302,303,304,305,306,307,330,331,341} do direct[id]=true end
@@ -328,7 +328,7 @@ return function(f,step,action,x,y,direction)
                 elseif click==2 then direction=x>=item.x+item.w/2 and 1 or -1
                 elseif click==3 then direction=y>=item.y+item.h/2 and 1 or -1 end
                 -- Only a direct click binding can change stored client options.
-                if songButton[target.act] then
+                if delayedButton[target.act] then
                     if inputDelay<=0 or now/1000>inputDelay then pending=target.act*direction end
                 elseif direct[target.act] then pending=target.act*direction
                 else invoke(dispatch,target.act,direction) end
