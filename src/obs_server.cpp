@@ -270,6 +270,11 @@ struct Network {
         if (incoming.fd < 0) {
             return;
         }
+        // Bound kernel buffering too. Slow readers should reach the application deadline.
+        const int capacity = 64 * 1024;
+        if (setsockopt(incoming.fd, SOL_SOCKET, SO_SNDBUF, &capacity, sizeof capacity)) {
+            return;
+        }
         for (auto &c : clients) {
             if (c.fd < 0) {
                 c.input.clear();

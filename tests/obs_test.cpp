@@ -338,6 +338,9 @@ TEST(Overlay, HeaderDeadlineAndSlowReaderRecovery) {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
     }
+    // Sanitizers can make the producer overflow before enough events reach the socket.
+    // Keep the reader stalled through the absolute write deadline in that case.
+    std::this_thread::sleep_for(std::chrono::milliseconds(5400));
     std::array<char, 8192> buf;
     ssize_t count;
     const auto deadline = obs::Clock::now() + std::chrono::seconds(4);
