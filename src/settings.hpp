@@ -14,6 +14,10 @@
 #include <span>
 #include <string>
 
+namespace obs {
+class Server;
+}
+
 namespace settings {
 enum Action {
     Up,
@@ -100,6 +104,8 @@ struct Options {
     bool visible = true;
     std::string sink;
     int bufferFrames = 256;
+    bool overlay{};
+    int port = 8765;
     int volume = 100, music = 100, keysound = 100, effects = 100;
     bool normalizeCharts = false;
     int &level(int id);
@@ -123,6 +129,8 @@ enum Media {
     Sink,
     Buffer,
     RetryAudio,
+    Overlay,
+    Port,
     Axis,
     Direction,
     Travel,
@@ -174,6 +182,11 @@ class Editor {
 
 public:
     Options active;
+    obs::Server *server{};
+    int serverPort = 8765;
+    bool serverEnabled{};
+    std::array<std::string, 6> overlayInfo() const;
+    bool editOverlay(SDL_Scancode);
     presentation::Manager screen;
     bool displayPage = false;
     Uint64 deadline{}, trialShownNs{};

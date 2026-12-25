@@ -41,6 +41,8 @@ constexpr Field fields[] = {{"Move up", select},
                             {"Output", 0},
                             {"Request", 0},
                             {"Reconnect", 0},
+                            {"OBS overlay", 0},
+                            {"OBS port", 0},
                             {"Axis", 0},
                             {"Direction", 0},
                             {"Travel (counts)", 0},
@@ -66,7 +68,7 @@ constexpr int selectionItems[] = {Up, Down, Open, Parent};
 constexpr int playItems[] = {Key1, Key2, Key3, Key4, Key5, Key6, Key7, Scratch};
 constexpr int commands[] = {Start, Select, Leave};
 constexpr int media[] = {Volume, Music, Keysound, Effects, Normalize};
-constexpr int audioItems[] = {Sink, Buffer, RetryAudio};
+constexpr int audioItems[] = {Sink, Buffer, RetryAudio, Overlay, Port};
 constexpr Category groups[] = {{"Song selection", selectionItems},
                                {"Play keys", playItems},
                                {"Commands", commands},
@@ -210,6 +212,16 @@ Options parse(std::string_view raw) {
             throw std::runtime_error("Invalid mixer settings");
         }
     }
+    if (!(in >> std::ws).eof()) {
+        std::string tag;
+        if (!(in >> tag >> o.overlay >> o.port) || tag != "feed") {
+            throw std::runtime_error("Invalid OBS settings");
+        }
+        if (o.port < 1024 || o.port > 65535) {
+            std::fprintf(stderr, "Invalid OBS port. Using 8765.\n");
+            o.port = 8765;
+        }
+    }
     if (!(in >> std::ws).eof() || !o.error().empty()) {
         throw std::runtime_error("Invalid settings");
     }
@@ -314,6 +326,9 @@ std::string Options::error() const {
         }
     }
 
+    if (port < 1024 || port > 65535) {
+        return "Invalid OBS port";
+    }
     for (int value : {volume, music, keysound, effects}) {
         if (value < 0 || value > 100 || value % 10) {
             return "Invalid volume";
@@ -409,9 +424,13 @@ static std::string encode(const Options &o) {
             data += hex[c % 16];
         }
     }
-    if (o.music != 100 || o.keysound != 100 || o.effects != 100 || o.normalizeCharts) {
+    if (o.overlay || o.port != 8765 || o.music != 100 || o.keysound != 100 || o.effects != 100 ||
+        o.normalizeCharts) {
         data += " fade " + std::to_string(o.music) + " " + std::to_string(o.keysound) + " " +
                 std::to_string(o.effects) + " " + std::to_string(o.normalizeCharts);
+    }
+    if (o.overlay || o.port != 8765) {
+        data += " feed " + std::to_string(o.overlay) + " " + std::to_string(o.port);
     }
     data += "\n";
     if (data.size() > profileLimit) {
@@ -684,6 +703,9 @@ void Editor::press(SDL_Scancode code, Uint64 timestamp) {
         return;
     }
 
+    if (audioPage && editOverlay(code)) {
+        return;
+    }
     auto sections = categories(controller, audioPage, displayPage);
     auto n = sections.size();
     switch (code) {

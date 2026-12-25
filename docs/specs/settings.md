@@ -168,3 +168,7 @@ A manual change disables auto timing. Luxe_Flat also exposes SUDDEN+ (330),
 LIFT (331) and gauge floor (341) as clickable controls. Keep these controls
 in selection and save changes via the normal profile path. See
 [timing compatibility](compatibility.md#judgment-and-display-timing-44-130).
+
+## OBS browser sources
+
+Under F2 → Audio, Enter toggles OBS overlay or increments OBS port. Backspace decrements the port. Hold Shift for steps of 100. Settings autosave and take effect after restarting Septone. The status and URLs refer to the current server while running. Use two transparent 1920 × 1080 browser sources, one per URL. If OBS starts first, refresh both sources after Septone starts. See [local OBS browser sources](obs.md) for the protocol and failure behavior.

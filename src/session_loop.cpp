@@ -1,4 +1,5 @@
 #include "session_state.hpp"
+#include "obs.hpp"
 #include "frame.hpp"
 #include "failure.hpp"
 #include <algorithm>
@@ -101,6 +102,9 @@ std::optional<Destination> Generation::events() {
 }
 
 void Generation::publish() {
+    if (request.editor && request.editor->server) {
+        request.editor->server->sample(*this);
+    }
     std::lock_guard lock(stage.mutex);
     stage.state = s;
 }
@@ -283,8 +287,18 @@ std::optional<Destination> Session::advance() {
     reload();
     Generation current(*this);
     current.begin();
+    if (request.editor && request.editor->server) {
+        auto *server = request.editor->server;
+        server->begin(current);
+        if (!playback && !autoplay && current.s.screen == Screen::Game && server->running()) {
+            current.attempt.overlay = server;
+        }
+    }
     current.startRenderer();
     const auto result = current.loop(scoreStage);
+    if (current.attempt.overlay) {
+        current.attempt.overlay->clear();
+    }
     if (auto exit = std::get_if<Destination>(&result)) {
         return *exit;
     }
