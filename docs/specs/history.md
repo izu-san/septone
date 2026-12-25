@@ -28,7 +28,7 @@ The client session owns one main-thread `play::ScoreSaves` queue across songs, s
 
 Try each pending score once in completion order on scoring Result entry, every two seconds on that Result and on leaving it, including song retry and reroll. Use monotonic time without catch-up. Never retry in active play. Use SQLite's default zero lock wait. Disk work can still delay a pass. Defer later attempts on the same chart after an error to preserve insertion order, except for a confirmed ID conflict, which remains pending without blocking later attempts. Release successful records immediately. Retry once more at client shutdown after gameplay stops, log the remaining count and release memory. Exit loses any remaining records. There is no recovery across restarts.
 
-Show the existing score error only for a failed or deferred current attempt. Recovery clears it and restores prior comparisons without changing match, course or replay status. Selection refresh follows the leaving pass. No new controls or notice design.
+Show the existing score error only for a failed or deferred current attempt. Recovery clears it and restores prior comparisons without changing match, course or replay status. Selection refresh follows the leaving pass. Selection reports the [pending queue](notices.md) without adding controls.
 
 ### Skin ownership and verification
 

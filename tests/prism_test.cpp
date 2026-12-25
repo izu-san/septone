@@ -1,4 +1,5 @@
 #include "prism.hpp"
+#include "notices.hpp"
 #include <algorithm>
 #include <cmath>
 #include <gtest/gtest.h>
@@ -33,3 +34,80 @@ TEST(Prism, TextContrast) {
     check(background, lightKey);
 }
 } // namespace
+
+TEST(Prism, CurrentConditions) {
+    using enum prism::Severity;
+    prism::Notices notices;
+    notices.add(Info, "Early exit");
+    notices.add(Error, "Score not saved");
+    notices.add(Warning, "Late input");
+    notices.add(Error, "Replay failed");
+    notices.add(Error, "Score not saved");
+    notices.add(Info, "");
+    ASSERT_EQ(notices.items().size(), 4u);
+    EXPECT_EQ(notices.items()[0].message, "Score not saved");
+    EXPECT_EQ(notices.items()[1].message, "Replay failed");
+    EXPECT_EQ(notices.items()[2].level, Warning);
+    EXPECT_EQ(notices.items()[3].level, Info);
+}
+
+TEST(Prism, StackedSelectionAndInterruption) {
+    using enum prism::Severity;
+    prism::Notices notices;
+    for (int i = 0; i < 9; ++i) {
+        notices.add(Error, std::to_string(i) +
+                               " Unsaved matches lost on quit. F9 retries and may save edits.");
+    }
+    prism::NoticeLayer layer;
+    for (int scale : {1, 2}) {
+        const int width = 960 * scale;
+        std::vector<uint32_t> pixels(width * 540 * scale);
+        std::unique_ptr<cairo_surface_t, decltype(&cairo_surface_destroy)> buffer(
+            cairo_image_surface_create_for_data(reinterpret_cast<unsigned char *>(pixels.data()),
+                                                CAIRO_FORMAT_RGB24, width, 540 * scale, width * 4),
+            cairo_surface_destroy);
+        std::unique_ptr<cairo_t, decltype(&cairo_destroy)> c(cairo_create(buffer.get()),
+                                                             cairo_destroy);
+        auto paint = [&](const prism::Notices &current, uint32_t background) {
+            std::ranges::fill(pixels, background);
+            cairo_surface_mark_dirty(buffer.get());
+            layer.paint(c.get(), prism::Region::Selection, current);
+            cairo_surface_flush(buffer.get());
+        };
+        for (uint32_t background : {0u, 0xffffffu}) {
+            paint(notices, background);
+            const auto first = pixels;
+            paint(notices, background);
+            EXPECT_EQ(first, pixels);
+            auto sample = [&](int x, int y) { return pixels[(y * width + x) * scale] & 0xffffff; };
+            EXPECT_EQ(sample(14, 106), prism::panel);
+            EXPECT_EQ(sample(612, 58), prism::panel);
+            EXPECT_EQ(sample(612, 324), prism::panel);
+            EXPECT_EQ(sample(80, 240), background);
+            EXPECT_EQ(sample(680, 270), background);
+            paint({}, background);
+            EXPECT_TRUE(std::ranges::all_of(pixels, [&](auto p) { return p == background; }));
+        }
+    }
+}
+
+TEST(Prism, DisplayTrialCountdown) {
+    std::vector<uint32_t> pixels(960 * 540);
+    std::unique_ptr<cairo_surface_t, decltype(&cairo_surface_destroy)> buffer(
+        cairo_image_surface_create_for_data(reinterpret_cast<unsigned char *>(pixels.data()),
+                                            CAIRO_FORMAT_RGB24, 960, 540, 960 * 4),
+        cairo_surface_destroy);
+    std::unique_ptr<cairo_t, decltype(&cairo_destroy)> c(cairo_create(buffer.get()), cairo_destroy);
+    auto draw = [&](int now) {
+        prism::displayTrial(c.get(), 15000, now);
+        cairo_surface_flush(buffer.get());
+        return pixels;
+    };
+    const auto first = draw(0);
+    EXPECT_TRUE(first == draw(999));
+    EXPECT_FALSE(first == draw(1000));
+    const auto expired = draw(15000);
+    EXPECT_TRUE(expired == draw(15001));
+    EXPECT_EQ(first[480 * 960 + 3] & 0xffffff, prism::focus);
+    EXPECT_EQ(first[495 * 960 + 630] & 0xffffff, prism::keycap);
+}

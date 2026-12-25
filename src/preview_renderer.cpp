@@ -22,7 +22,7 @@ PreviewRenderer::PreviewRenderer(SDL_Surface &target)
 }
 
 bool PreviewRenderer::present(const Selection &skin, const history::Lines &lines,
-                              const std::string &heading, const std::string &footer, bool rivals) {
+                              const std::string &heading, const prism::Notices &notices) {
     auto *r = renderer.get();
     int width, height;
     if (!SDL_GetRenderOutputSize(r, &width, &height)) {
@@ -42,11 +42,18 @@ bool PreviewRenderer::present(const Selection &skin, const history::Lines &lines
     width = view.w;
     height = view.h;
     if (!frame || frame->w != width || frame->h != height) {
+        overlay.reset();
         frame.reset();
         surface.reset(SDL_CreateSurface(width, height, SDL_PIXELFORMAT_XRGB8888));
         if (!surface) {
             return false;
         }
+
+        auto *buffer =
+            cairo_image_surface_create_for_data(static_cast<unsigned char *>(surface->pixels),
+                                                CAIRO_FORMAT_RGB24, width, height, surface->pitch);
+        overlay.reset(cairo_create(buffer));
+        cairo_surface_destroy(buffer);
 
         frame.reset(SDL_CreateTexture(r, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING,
                                       width, height));
@@ -154,7 +161,7 @@ bool PreviewRenderer::present(const Selection &skin, const history::Lines &lines
         text.draw(item.text, item.style, target, item.clip);
     }
 
-    if (rivals && !lines.front().empty()) {
+    if (!lines.front().empty()) {
         auto scale = std::min(width / 960., height / 540.);
         auto panel = target;
         panel.scaleX = panel.scaleY = scale;
@@ -176,36 +183,16 @@ bool PreviewRenderer::present(const Selection &skin, const history::Lines &lines
         }
     }
 
+    if (!notices.items().empty()) {
+        auto *buffer = cairo_get_target(overlay.get());
+        cairo_surface_mark_dirty(buffer);
+        messages.paint(overlay.get(), prism::Region::Selection, notices);
+        cairo_surface_flush(buffer);
+    }
+
     if (!SDL_UpdateTexture(frame.get(), nullptr, surface->pixels, surface->pitch) ||
         !SDL_RenderTexture(r, frame.get(), nullptr, nullptr)) {
         return false;
-    }
-
-    if (!rivals && !lines.front().empty()) {
-        SDL_FRect panel{0, 0, float(width), 92};
-        if (!SDL_SetRenderDrawColor(r, 10, 17, 34, 255) || !SDL_RenderFillRect(r, &panel) ||
-            !SDL_SetRenderDrawColor(r, 238, 244, 255, 255)) {
-            return false;
-        }
-
-        if (!SDL_RenderDebugText(r, 16, 10, heading.c_str())) {
-            return false;
-        }
-
-        for (size_t i = 0; i < lines.size(); i++) {
-            if (!SDL_RenderDebugText(r, 16, 29 + i * 16, lines[i].c_str())) {
-                return false;
-            }
-        }
-    }
-
-    if (!footer.empty()) {
-        SDL_FRect bar{0, float(height - 22), float(width), 22};
-        if (!SDL_SetRenderDrawColor(r, 10, 17, 34, 255) || !SDL_RenderFillRect(r, &bar) ||
-            !SDL_SetRenderDrawColor(r, 238, 244, 255, 255) ||
-            !SDL_RenderDebugText(r, 16, height - 15, footer.c_str())) {
-            return false;
-        }
     }
 
     return SDL_RenderPresent(r);

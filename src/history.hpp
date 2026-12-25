@@ -83,6 +83,14 @@ class Matches {
     std::deque<Entry> queue, conflicts;
 
 public:
+    bool retryable() const {
+        return !queue.empty();
+    }
+
+    bool conflicted() const {
+        return !conflicts.empty();
+    }
+
     bool pending() const {
         return !queue.empty() || !conflicts.empty();
     }

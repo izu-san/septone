@@ -2,7 +2,7 @@
 #include "launch.hpp"
 #include "frame.hpp"
 #include "gpu.hpp"
-#include "prism.hpp"
+#include "notices.hpp"
 #include "result_graph.hpp"
 #include "selection.hpp"
 #include "stage_display.hpp"
@@ -96,6 +96,7 @@ struct StageRenderer {
     const Screen initial = scene.initial;
     Canvas &canvas = output.canvas;
     skin::Target &target = output.target;
+    prism::NoticeLayer messages;
     ResultGraphs plots;
     TextRenderer text;
     std::vector<Stage::Button> targets;
@@ -213,38 +214,30 @@ struct StageRenderer {
 
     void diagnostics(const Selection &skin, const Snapshot &s) {
         cairo_surface_mark_dirty(canvas.buffer.get());
-        if (initial == Screen::Result && s.rival) {
-            // A stopped run can have a positive gap even though it was abandoned.
-            if (s.rival->early) {
-                canvas.box(870, 150, 180, 48, prism::panel);
-                canvas.label(886, 184, 28, "Early exit", prism::text);
+        using enum prism::Severity;
+        prism::Notices current;
+        if (initial == Screen::Result) {
+            if (s.unsaved) {
+                current.add(Error, s.course ? "Course not saved. Retry in selection."
+                                            : "Score not saved. Auto-retrying.");
             }
-
-            if (s.matchPending) {
-                int y = s.rival->early ? 198 : 150;
-                canvas.box(810, y, 300, 48, prism::panel);
-                canvas.label(826, y + 34, 28, "Unsaved matches", prism::warning);
+            if (s.rival && s.matchPending) {
+                current.add(Error, "Unsaved matches. See selection.");
+            }
+            if (s.replayError) {
+                current.add(Error, "Replay failed. Retry the slot.");
+            }
+            if (s.rival && s.rival->early) {
+                current.add(Info, "Early exit");
             }
         }
-
-        if (initial == Screen::Result && s.replayError) {
-            canvas.label(25, 130, 32, "Replay save failed. Try again.");
-        }
-
-        if (initial == Screen::Result && s.unsaved) {
-            canvas.label(25, 90, 32, "Score save failed");
-        }
-
         if (initial == Screen::Game && s.adjusting && s.now < 0 && !s.ready &&
             !skin.visible("laneframe")) {
-            canvas.box(760, 565, 740, 60, prism::panel);
-            canvas.label(780, 606, 30, "Release START and SELECT to continue");
+            current.add(Info, "Release START (" + s.options.label(settings::Start) +
+                                  ") and SELECT (" + s.options.label(settings::Select) + ")");
         }
-
-        if (s.loss) {
-            canvas.box(0, 0, 1920, 65, 0x962235);
-            canvas.label(25, 45, 32, "Late input or audio loss");
-        }
+        const auto region = initial == Screen::Result ? prism::Region::Result : prism::Region::Play;
+        canvas.dirty |= messages.paint(canvas.c, region, current);
     }
 
     void publish(const Selection &skin) {

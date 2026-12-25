@@ -210,6 +210,11 @@ TEST_F(Window, DisplayTrial) {
     EXPECT_EQ(m.live.mode, Borderless);
     EXPECT_FALSE(std::filesystem::exists(file));
     e.trialShownNs = 100;
+    auto focus = e.selected();
+    e.press(SDL_SCANCODE_RETURN, 101);
+    e.clickTab(36, 130, 960, 540);
+    EXPECT_EQ(e.selected(), focus);
+    EXPECT_NE(e.deadline, 0u);
     e.press(SDL_SCANCODE_F10, 99);
     ASSERT_TRUE(e.open());
     EXPECT_FALSE(std::filesystem::exists(file));
@@ -220,6 +225,8 @@ TEST_F(Window, DisplayTrial) {
     e.press(SDL_SCANCODE_ESCAPE);
     EXPECT_EQ(m.live.mode, Windowed);
     EXPECT_TRUE(e.open());
+    EXPECT_EQ(e.selected(), focus);
+    EXPECT_EQ(e.values().display.mode, Borderless);
     e.press(SDL_SCANCODE_F10);
     e.press(SDL_SCANCODE_F10);
     EXPECT_FALSE(e.open());

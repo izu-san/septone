@@ -40,6 +40,7 @@ class SelectionWindow {
     settings::Editor &editor;
     WindowAudio music{editor};
     WindowLaunch launches{editor, music};
+    prism::Notices notices(bool inactive) const;
     bool refresh();
     bool animate(Uint64 now);
     Route wait(SDL_Event &, Uint64 &lastDraw, Uint64 &lastSkin);

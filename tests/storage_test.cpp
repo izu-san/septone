@@ -68,7 +68,9 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
     std::ofstream(file) << "foreign";
     save();
     EXPECT_EQ(contents(file), "foreign");
-    EXPECT_TRUE(menu.lines[3].contains("restart"));
+    ASSERT_FALSE(menu.notices().items().empty());
+    EXPECT_TRUE(menu.notices().items().front().message.contains("restart"));
+    EXPECT_FALSE(menu.lines[3].contains("restart"));
     fs::remove(file);
     save();
     auto saved = contents(file);
@@ -78,7 +80,9 @@ text={{id="title",ref=10}},destination={{id="title",dst=row.dst,op={2}}}}
         std::ofstream(file) << edit;
         save();
         EXPECT_EQ(contents(file), edit);
-        EXPECT_TRUE(menu.lines[3].contains("restart"));
+        ASSERT_FALSE(menu.notices().items().empty());
+        EXPECT_TRUE(menu.notices().items().front().message.contains("restart"));
+        EXPECT_FALSE(menu.lines[3].contains("restart"));
         EXPECT_TRUE(menu.lines[0].contains("pending"));
         EXPECT_EQ(skin.rivalName, "Pulse");
     }

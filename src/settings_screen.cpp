@@ -1,6 +1,7 @@
 #include "time_units.hpp"
 #include "preview_renderer.hpp"
 #include "prism.hpp"
+#include "notices.hpp"
 #include "settings.hpp"
 #include <algorithm>
 #include <cairo.h>
@@ -105,12 +106,12 @@ struct Prism {
         label(228, 40, 92, 19, "Settings", text, true);
         bool dirty = editor.dirty();
         label(928, 39, 158, 15,
-              dirty                     ? "Unsaved changes"
+              editor.deadline           ? "Display trial"
+              : dirty                   ? "Unsaved changes"
               : !editor.warning.empty() ? "Read only"
               : editor.displayPage      ? "F10 to test"
                                         : "Autosave on",
               dirty ? focus : secondary, false, Right);
-        auto conflict = draft.error();
         auto status = editor.status();
         if (status.empty() && editor.resetting()) {
             status = "F10 resets all settings including play options. Esc cancels.";
@@ -118,8 +119,7 @@ struct Prism {
                    !editor.active.pad.guid.empty()) {
             status = "F10 removes the controller map. Esc keeps it.";
         }
-        label(544, status.empty() ? 39 : 26, 428, 14, conflict, warning, true, Center);
-        label(544, conflict.empty() ? 39 : 48, 428, 14, status, warning, false, Center);
+        inlineStatus(c, draft.error(), status, editor.status().empty());
     }
 
     void navigation() {
@@ -225,7 +225,7 @@ struct Prism {
         box(544, 94, 1, 360, divider);
         for (size_t i = 0; i < group.items.size(); ++i) {
             int id = group.items[i], y = 155 + (group.items.size() == 9 ? 38 : 40) * int(i);
-            bool current = id == item;
+            bool current = id == item && !editor.deadline;
             if (current) {
                 label(519, 113, 72, 13, std::format("{:02}   /   {:02}", i + 1, group.items.size()),
                       secondary, false, Right);
@@ -365,6 +365,9 @@ struct Prism {
                   value(Refresh) + "   /   VSync " + value(Sync) + "   /   " + value(FrameLimit) +
                       " FPS",
                   secondary);
+            if (editor.deadline) {
+                return;
+            }
             label(568, 348, 350, 15, "Enter cycles available choices.", text);
             label(568, 378, 350, 15, "Exclusive mode selects a refresh rate.", secondary);
             label(568, 408, 350, 15, "F10 tests changes for 15 seconds.", secondary);
@@ -451,18 +454,13 @@ struct Prism {
     }
 
     void footer() {
-        box(0, 480, 960, 60, panel);
-        box(0, 480, 960, 1, divider);
         if (editor.deadline) {
-            auto now = SDL_GetTicks();
-            auto remaining = (editor.deadline - std::min(editor.deadline, now) + 999) / 1000;
-            label(24, 517, 520, 17,
-                  std::format("Keep display settings? Reverting in {} s.", remaining), text, true);
-            hint(650, 45, "Esc", "Revert");
-            hint(824, 46, "F10", "Keep");
+            displayTrial(c, editor.deadline, SDL_GetTicks());
             return;
         }
 
+        box(0, 480, 960, 60, panel);
+        box(0, 480, 960, 1, divider);
         if (editor.capturing()) {
             hint(23, 42, "F2", "Cancel");
             if (editor.controller) {

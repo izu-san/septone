@@ -4,6 +4,7 @@
 #include "failure.hpp"
 #include <algorithm>
 #include <utility>
+#include <cstdio>
 
 namespace play {
 
@@ -230,7 +231,14 @@ bool Generation::advanceAudio(Uint64 pump, int64_t now) {
     return false;
 }
 
+LossLog::~LossLog() {
+    if (game && (observed || view.loss)) {
+        std::fputs("Play: late input or audio loss detected.\n", stderr);
+    }
+}
+
 LoopResult Generation::loop(ScoreStage &scoreStage) {
+    LossLog loss(s);
     for (;;) {
         if (stage.failed) {
             throw failure::Error(failure::Kind::Rendering, "Cannot render play stage");
@@ -258,6 +266,8 @@ LoopResult Generation::loop(ScoreStage &scoreStage) {
             continue;
         }
 
+        // A retry replaces the snapshot before the loop returns.
+        loss.beforeTransition();
         auto now = audio::capture(SDL_GetTicksNS());
         s.skin.us = now - attempt.flow.since;
         if (end >= 0) {

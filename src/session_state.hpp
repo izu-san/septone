@@ -38,6 +38,24 @@ struct Session {
 enum class Transition { Restart, Settle };
 using LoopResult = std::variant<Transition, Destination>;
 
+// Borrow the main-thread snapshot until the loop returns, including exception unwinding.
+class LossLog {
+    const Snapshot &view;
+    const bool game;
+    bool observed{};
+
+public:
+    explicit LossLog(const Snapshot &s) : view(s), game(s.screen == Screen::Game) {
+    }
+
+    LossLog(const LossLog &) = delete;
+    ~LossLog();
+
+    void beforeTransition() {
+        observed |= view.loss;
+    }
+};
+
 struct Generation {
     Session &session;
     const SessionRequest &request;
