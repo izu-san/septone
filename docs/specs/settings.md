@@ -173,4 +173,4 @@ in selection and save changes via the normal profile path. See
 
 Under F2 → Audio, Enter toggles OBS overlay or increments OBS port. Backspace decrements the port. Hold Shift for steps of 100. Settings autosave and take effect after restarting Septone. The status and URLs refer to the current server while running. Use two transparent 1920 × 1080 browser sources, one per URL. If OBS starts first, refresh both sources after Septone starts. See [local OBS browser sources](obs.md) for the protocol and failure behavior.
 
-Place the game capture at (24, 24) scaled to 1440 × 810. Place both browser sources at (0, 0) with history above live. The history panel appears in the right column only when a chart is selected. During play this space shows score and judgments. The seven pre-play lane numbers assume the reference 1P layout.
+Place the game capture at (16, 16) scaled to 1600 × 900. Place both browser sources at (0, 0) with history above live. The history panel appears in the right column only when a chart is selected. During play this space shows score and judgments. The seven pre-play lane numbers assume the reference 1P layout.
