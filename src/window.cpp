@@ -122,7 +122,7 @@ bool SelectionWindow::refresh() {
     } else {
         music.highlight();
     }
-    bool inactive = music.monitor();
+    const bool inactive = launches.monitorAudio();
 
     if (editor.open()) {
         launches.grade.clear();
@@ -161,7 +161,7 @@ prism::Notices SelectionWindow::notices(bool inactive) const {
     if (launches.pendingCourse && !launches.pendingCourse->saved) {
         result.add(Error, "Unsaved course lost on quit. Confirm a course to retry.");
     }
-    if (!launches.problem.empty() && !(inactive && launches.problem == failure::audioRecovery)) {
+    if (!launches.problem.empty()) {
         result.add(Error, "Cannot play. " + launches.problem);
     }
     if (inactive) {

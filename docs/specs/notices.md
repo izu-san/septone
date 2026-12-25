@@ -45,10 +45,12 @@ Build one prism::Notices snapshot per view from current conditions. Add a
 severity and concise text. Identical text appears once. Errors precede
 warnings and information, preserving insertion order within a level.
 Replace immediately on change, without a fade, independent timer or backlog.
-Modifier panels hide selection notices without draining queues. A screen
+Modifier panels hide selection notices without draining queues. During
+dismissal, Luxe_Flat slides panel destinations 1–3 offscreen on timers
+31–33 over 300 ms. Wait until the panel leaves the viewport. A screen
 change discards local messages and projects remaining risks from their owners.
 
-Use an opaque panel, leading rail and written severity, 14-unit sans labels
+Use an opaque panel, leading rail (double for errors) and written severity, 14-unit sans labels
 and 22–26 unit rows in 960 × 540 coordinates. Cache the raster per renderer,
 region, target size and content. Place Result rows over central artwork
 between the data columns. Keep the start instruction below the BGA. Place

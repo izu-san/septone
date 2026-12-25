@@ -7,6 +7,16 @@
 #include <cstdio>
 #include <stdexcept>
 
+namespace {
+// Luxe_Flat keeps drawing the outgoing modifier panel on timers 31–33 after release.
+bool panelInView(const Selection &skin) {
+    return std::ranges::any_of(skin.items(), [&](const Element &item) {
+        return item.id.starts_with("default_optionpanel_option_panel") && item.tint.a &&
+               item.x < skin.width() && item.x + item.w > 0;
+    });
+}
+} // namespace
+
 PreviewRenderer::PreviewRenderer(SDL_Window *window)
     : renderer(SDL_CreateRenderer(window, nullptr), SDL_DestroyRenderer) {
     if (!renderer) {
@@ -183,7 +193,7 @@ bool PreviewRenderer::present(const Selection &skin, const history::Lines &lines
         }
     }
 
-    if (!notices.items().empty()) {
+    if (!notices.items().empty() && !panelInView(skin)) {
         auto *buffer = cairo_get_target(overlay.get());
         cairo_surface_mark_dirty(buffer);
         messages.paint(overlay.get(), prism::Region::Selection, notices);

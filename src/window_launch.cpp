@@ -8,6 +8,15 @@
 
 using namespace settings;
 
+bool WindowLaunch::monitorAudio() {
+    const bool inactive = music.monitor();
+    // Once disconnected, the monitor owns the warning through reconnection.
+    if (inactive && problem == failure::audioRecovery) {
+        problem.clear();
+    }
+    return inactive;
+}
+
 void WindowLaunch::prepareCourse(const std::string &data, Confirmation request,
                                  const std::string &version) {
     const auto &view = editor.active.view;

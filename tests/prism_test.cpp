@@ -1,3 +1,8 @@
+#include "selection.hpp"
+#include "preview_renderer.hpp"
+#include <filesystem>
+#include <fstream>
+#include <cstdlib>
 #include "prism.hpp"
 #include "notices.hpp"
 #include <algorithm>
@@ -80,9 +85,9 @@ TEST(Prism, StackedSelectionAndInterruption) {
             paint(notices, background);
             EXPECT_EQ(first, pixels);
             auto sample = [&](int x, int y) { return pixels[(y * width + x) * scale] & 0xffffff; };
-            EXPECT_EQ(sample(14, 106), prism::panel);
-            EXPECT_EQ(sample(612, 58), prism::panel);
-            EXPECT_EQ(sample(612, 324), prism::panel);
+            EXPECT_EQ(sample(14, 106), prism::warning);
+            EXPECT_EQ(sample(615, 58), prism::panel);
+            EXPECT_EQ(sample(615, 324), prism::panel);
             EXPECT_EQ(sample(80, 240), background);
             EXPECT_EQ(sample(680, 270), background);
             paint({}, background);
@@ -110,4 +115,33 @@ TEST(Prism, DisplayTrialCountdown) {
     EXPECT_TRUE(expired == draw(15001));
     EXPECT_EQ(first[480 * 960 + 3] & 0xffffff, prism::focus);
     EXPECT_EQ(first[495 * 960 + 630] & 0xffffff, prism::keycap);
+}
+
+TEST(Prism, SelectionWaitsForPanelDismissal) {
+    char path[] = "/tmp/panel-XXXXXX";
+    ASSERT_TRUE(mkdtemp(path));
+    const std::filesystem::path root = path;
+    auto entry = root / "music_select.luaskin";
+    std::ofstream(entry) << R"(
+local row={dst={{x=0,y=0,w=40,h=10}}}
+return {type=5,w=960,h=540,songlist={center=0,clickable={0},liston={row},listoff={row}},
+ text={{id="title",ref=10}},destination={{id="title",dst=row.dst},
+ {id="default_optionpanel_option_panel1",op={-21},timer=31,loop=300,
+ dst={{time=0,x=0,y=0,w=960,h=540},{time=300,x=-960}}}}}
+)";
+    Selection skin(entry, {});
+    settings::Frame frame(SDL_CreateSurface(960, 540, SDL_PIXELFORMAT_XRGB8888),
+                          SDL_DestroySurface);
+    ASSERT_TRUE(frame);
+    PreviewRenderer renderer(*frame);
+    prism::Notices notices;
+    notices.add(prism::Severity::Error, "Pending");
+    skin.sample({.us = 1000000}, 1);
+    for (int elapsed : {0, 150000, 300000}) {
+        skin.sample({.us = 1400000 + elapsed});
+        ASSERT_TRUE(renderer.present(skin, {}, {}, notices));
+        auto pixel = static_cast<uint32_t *>(frame->pixels)[106 * 960 + 17] & 0xffffff;
+        EXPECT_EQ(pixel == prism::panel, elapsed == 300000);
+    }
+    std::filesystem::remove_all(root);
 }

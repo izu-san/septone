@@ -1912,7 +1912,7 @@ TEST(Stage, RivalResultNotices) {
                        // Each active condition has its own opaque row, even over a blank skin.
                        int rows = (early ? 1 : 0) + (frame == 2 ? 0 : 2) + (frame == 1 ? 1 : 0);
                        for (int row = 0; row < 5; ++row) {
-                           EXPECT_EQ(pixel(320, 77 + 26 * row) == prism::panel, row < rows);
+                           EXPECT_EQ(pixel(324, 77 + 26 * row) == prism::panel, row < rows);
                        }
                        stage.state.matchPending = ++frame == 1;
                        stage.state.unsaved = stage.state.replayError = frame < 2;

@@ -110,6 +110,9 @@ void Notices::draw(cairo_t *c, Region region) const {
         const int height = pitch + (lines[1].empty() ? 0 : 18);
         fill(c, x, y, w, height - 1, panel);
         fill(c, x, y, 3, height - 1, accent);
+        if (level == Severity::Error) {
+            fill(c, x + 5, y, 2, height - 1, accent);
+        }
         label(c, x + 82, y + 17, w - 92, lines[0], text);
         if (!lines[1].empty()) {
             label(c, x + 82, y + 35, w - 92, lines[1], text);
