@@ -1,3 +1,4 @@
+#include "diagnostics.hpp"
 #include "time_units.hpp"
 #include "audition.hpp"
 #include "pcm_budget.hpp"
@@ -130,6 +131,7 @@ Song prepare(const bms::Chart &chart, const fs::path &dir, std::stop_token stop,
             auto [entry, first] = loaded.try_emplace(e.channel);
             if (first) {
                 if (it == chart.wav.end()) {
+                    ++s.undefined;
                     s.warnings.push_back(label + " undefined");
                 } else if (auto path = resolver.resolve(it->second); !path.empty()) {
                     if (!s.pcm.contains(path)) {
@@ -144,9 +146,11 @@ Song prepare(const bms::Chart &chart, const fs::path &dir, std::stop_token stop,
                     }
                     entry->second = s.pcm.at(path);
                     if (entry->second.empty()) {
+                        ++s.empty;
                         s.warnings.push_back(label + ": empty audio");
                     }
                 } else {
+                    ++s.missing;
                     s.warnings.push_back(label + ": missing file");
                 }
             }
@@ -281,6 +285,7 @@ void Engine::submit(Command cmd, int64_t selectedSongUs, int lane) {
     }
 
     if (!accepted) {
+        ++rejected;
         lost = true;
         if (trace) {
             ++trace->rejected;
@@ -362,6 +367,7 @@ void Engine::start(Clip clip, const Group *group, bool key) {
         if (trace) {
             ++trace->voiceLoss;
         }
+        voiceLoss.fetch_add(1, std::memory_order_relaxed);
         overloaded = true;
     } else {
         voices[live++] = {clip, group, false, (key || group) ? song.keyGain : song.musicGain};
@@ -413,6 +419,7 @@ void Engine::mix(std::span<float> stereo, int64_t presentationUs) {
         if (clocks.push({presentationUs, songUs, rate, gen})) {
             step = rate;
         } else {
+            clockOverflow.fetch_add(1, std::memory_order_relaxed);
             overloaded = true;
         }
     } else {
@@ -433,6 +440,7 @@ void Engine::mix(std::span<float> stereo, int64_t presentationUs) {
         }
 
         if (bg == 256 && background < song.bgm.size() && song.bgm[background].frame <= submitted) {
+            bgmDeferred.fetch_add(1, std::memory_order_relaxed);
             overloaded = true;
             if (trace) {
                 ++trace->deferredBgm;
@@ -587,6 +595,7 @@ bool Sounds::load(const fs::path &root, std::mt19937 &rng) {
             fresh.pcm[i] = decode(path, remaining);
             budget = remaining;
         } catch (const std::exception &e) {
+            diagnostics::record("warn assets system_sound_decode_failed");
             std::fprintf(stderr, "Cannot decode system sound %s: %s\n", names[i], e.what());
         }
     }

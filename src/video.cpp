@@ -1,3 +1,4 @@
+#include "diagnostics.hpp"
 #include "video.hpp"
 #include "resolver.hpp"
 #include <fstream>
@@ -241,6 +242,7 @@ void Video::decode(std::stop_token stop) {
         } catch (const std::exception &ex) {
             job->latest.store(nullptr);
             if (!job->cancel.stop_requested()) {
+                diagnostics::record("warn assets bga_load_failed_omitted");
                 std::fprintf(stderr, "BGA %u omitted: %s\n", job->id, ex.what());
             }
         }

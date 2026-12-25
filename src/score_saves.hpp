@@ -13,7 +13,13 @@ enum class Screen;
 class ScoreSaves {
     static constexpr size_t capacity = 8;
     std::filesystem::path path;
-    std::list<history::Record> pending;
+
+    struct Pending {
+        history::Record record;
+        uint64_t attempt;
+    };
+
+    std::list<Pending> pending;
     uint64_t next{};
     void retry(Snapshot *current = nullptr) noexcept;
 

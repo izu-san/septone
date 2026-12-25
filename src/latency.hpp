@@ -1,3 +1,4 @@
+#include "diagnostics.hpp"
 #pragma once
 #include "audio.hpp"
 #include <SDL3/SDL_timer.h>
@@ -6,6 +7,7 @@
 #include <cstdlib>
 #include <ctime>
 #include <memory>
+#include <string>
 #include <stdexcept>
 #include <unistd.h>
 
@@ -48,7 +50,12 @@ public:
         data = std::make_unique<LatencyTrace>();
         anchors.reserve(8192);
         sample();
-        auto path = std::string(dir) + "/latency-XXXXXX";
+        const auto id = diagnostics::context();
+        auto path = std::string(dir) + "/latency-";
+        if (id.session) {
+            path += std::to_string(id.session) + "-" + std::to_string(id.attempt) + "-";
+        }
+        path += "XXXXXX";
         int fd = mkstemp(path.data());
         if (fd < 0) {
             throw std::runtime_error("Cannot create latency trace");

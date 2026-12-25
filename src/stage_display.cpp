@@ -1,3 +1,4 @@
+#include "diagnostics.hpp"
 #include "stage_display.hpp"
 #include <cstdio>
 #include <numbers>
@@ -154,12 +155,14 @@ bool Backend::prepare(std::stop_token stop, uint32_t id, SDL_Point size, bool sy
 
             loadSheet(path);
         }
+        diagnostics::record("info video gpu");
     } catch (const std::exception &error) {
         gpu.reset();
         if (sink) {
             throw;
         }
 
+        diagnostics::record("warn video gpu_failed_using_software");
         std::fprintf(stderr, "GPU unavailable, using software: %s\n", error.what());
     }
     return true;
@@ -216,6 +219,7 @@ bool StageDisplay::drawTile(const Element &e) {
     auto &sheet = backend.loadSheet(e.path);
     if (sheet.pixels.empty()) {
         if (missing.insert(e.path).second) {
+            diagnostics::record("warn assets lane_sheet_missing");
             std::fprintf(stderr, "Missing lane sheet for %s\n", e.id.c_str());
         }
 
@@ -240,6 +244,7 @@ void StageDisplay::sprite(const Element &e, Screen initial) {
     if (sheet.pixels.empty()) {
         if (e.id != "bg") {
             if (missing.insert(path).second) {
+                diagnostics::record("warn assets skin_sheet_missing");
                 std::fprintf(stderr, "Missing skin sheet for %s\n", e.id.c_str());
             }
             return;

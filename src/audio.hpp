@@ -52,6 +52,7 @@ using Group = std::vector<Clip>;
 
 struct Song {
     float musicGain = 1, keyGain = 1;
+    unsigned undefined{}, empty{}, missing{};
     std::vector<std::string> warnings;
     std::map<std::filesystem::path, std::vector<float>> pcm;
 
@@ -275,6 +276,7 @@ public:
     }
 
     void skippedBuffer() {
+        skipped.fetch_add(1, std::memory_order_relaxed);
         if (trace) {
             trace->skip();
         }
@@ -295,6 +297,9 @@ public:
     }
 
     std::atomic<bool> overloaded{};
+    static_assert(std::atomic<uint64_t>::is_always_lock_free);
+    std::atomic<uint64_t> skipped{}, voiceLoss{}, clockOverflow{}, bgmDeferred{};
+    uint64_t rejected{};
     bool lost = false;
 
     unsigned generation() const {

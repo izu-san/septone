@@ -1,3 +1,4 @@
+#include "diagnostics.hpp"
 #include "selection_window.hpp"
 #include "obs.hpp"
 #include "failure.hpp"
@@ -14,6 +15,7 @@ using namespace settings;
 
 namespace {
 int fail(const char *operation) {
+    diagnostics::record("error video window_operation_unknown");
     std::fprintf(stderr, "%s: %s\n", operation, SDL_GetError());
     return 1;
 }
@@ -249,6 +251,7 @@ Route SelectionWindow::wait(SDL_Event &event, Uint64 &lastDraw, Uint64 &lastSkin
 }
 
 int SelectionWindow::run() {
+    diagnostics::selection();
     music.selectionMusic(root);
     if (skin && root) {
         try {
@@ -347,6 +350,7 @@ void SelectionWindow::back() {
 }
 
 Route SelectionWindow::restore() {
+    diagnostics::selection();
     if (skin->query) {
         skin->query->invalidate();
     }

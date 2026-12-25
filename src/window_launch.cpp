@@ -1,3 +1,4 @@
+#include "diagnostics.hpp"
 #include "window_launch.hpp"
 #include "window_play.hpp"
 #include "failure.hpp"
@@ -63,6 +64,7 @@ bool WindowLaunch::launchCourse(const WindowPlay &playWindow, course::Plan plan)
     try {
         quit = playWindow.courseStages(run, options);
     } catch (const std::exception &ex) {
+        diagnostics::record("error course stage_failed_kind", int(failure::classify(ex)));
         run.interrupt(ex);
         std::fprintf(stderr, "Course: %s\n", ex.what());
         problem = "Course interrupted. Check chart, skin and audio.";
@@ -82,6 +84,7 @@ bool WindowLaunch::settleCourse(bool quit) {
     }
 
     if (run.saved) {
+        diagnostics::record("info course saved");
         pendingCourse.reset();
     }
 
@@ -91,6 +94,8 @@ bool WindowLaunch::settleCourse(bool quit) {
 bool WindowLaunch::launchSong(const WindowPlay &playWindow, Confirmation request) {
     const auto &view = editor.active.view;
     auto &row = *playWindow.skin.confirmed();
+    diagnostics::beginAttempt();
+    diagnostics::record("info assets read_chart");
     auto source = bms::source(row.path);
     auto id = history::identity(source.bytes, row.digest);
     int slot = request.slot;
@@ -123,12 +128,18 @@ bool WindowLaunch::launchPlay(const WindowPlay &playWindow, Confirmation request
 
         return plan ? launchCourse(playWindow, std::move(*plan)) : launchSong(playWindow, request);
     } catch (const audio::PcmError &ex) {
+        diagnostics::record("error audio pcm_budget_exceeded");
         problem = ex.what();
         std::fprintf(stderr, "Play: %s\n", ex.what());
     } catch (const play::UnsupportedRules &ex) {
+        diagnostics::record("error play unsupported_rules");
         problem = ex.what();
         std::fprintf(stderr, "Play: %s\n", ex.what());
     } catch (const std::exception &ex) {
+        diagnostics::record("error play failed_kind", int(failure::classify(ex)));
+        if (problem == "Chart unavailable or changed. Rescan tables.") {
+            diagnostics::record("error assets chart_unreadable_or_changed_rescan");
+        }
         if (problem.empty()) {
             problem = failure::guidance(ex);
         }

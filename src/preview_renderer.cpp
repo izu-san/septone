@@ -1,3 +1,4 @@
+#include "diagnostics.hpp"
 #include "preview_renderer.hpp"
 #include "presentation.hpp"
 #include "prism.hpp"
@@ -159,6 +160,7 @@ bool PreviewRenderer::present(const Selection &skin, const history::Lines &lines
         } else if (!item.path.empty()) {
             auto [it, added] = sheets.try_emplace(item.path, item.path);
             if (added && it->second.pixels.empty()) {
+                diagnostics::record("warn assets skin_png_load_failed");
                 std::fprintf(stderr, "Cannot load skin PNG: %s\n", item.path.c_str());
             }
             image(it->second, item);

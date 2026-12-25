@@ -1,3 +1,4 @@
+#include "diagnostics.hpp"
 #include "session_state.hpp"
 #include "failure.hpp"
 #include <algorithm>
@@ -107,6 +108,7 @@ void Generation::settleSong() {
     try {
         s.skin.slots = replay::slots(history::database().parent_path(), request.chartId);
     } catch (const std::exception &ex) {
+        diagnostics::record("warn replay slots_read_failed");
         std::fprintf(stderr, "Replay slots: %s\n", ex.what());
     }
 
@@ -139,6 +141,8 @@ std::optional<Destination> Generation::settle() {
     }
 
     s.unsaved = !request.run->save(history::database().parent_path() / "courses.sqlite3");
+    diagnostics::record(s.unsaved ? diagnostics::Event{"error course database_save_failed"}
+                                  : diagnostics::Event{"info course saved"});
     s.skin = request.run->aggregate;
     s.skin.counts = request.run->counts;
     s.lamp = request.run->outcome == "failed" ? scoring::Lamp::Failed

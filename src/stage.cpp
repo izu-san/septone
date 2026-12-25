@@ -327,9 +327,12 @@ struct StageRenderer {
 
     void run(std::stop_token stop, SDL_Point original, int milliHz) {
         const auto epoch = Clock::now();
+        auto previous = epoch;
         while (!stop.stop_requested()) {
             const auto started = Clock::now();
             auto s = snapshot(stage);
+            stage.frameInterval(started - previous);
+            previous = started;
             render(s, original);
             pace(epoch, started, milliHz);
         }

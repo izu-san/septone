@@ -1,3 +1,4 @@
+#include "diagnostics.hpp"
 #include "settings.hpp"
 #include "storage.hpp"
 #include <algorithm>
@@ -472,6 +473,7 @@ Editor::Editor(fs::path path) : file(std::move(path)) {
         }
     } catch (const std::exception &e) {
         std::fprintf(stderr, "Settings: %s\n", e.what());
+        diagnostics::record("warn startup settings_invalid_using_defaults");
         warning = "Defaults in use. Move settings.conf aside and restart to save.";
     }
 }

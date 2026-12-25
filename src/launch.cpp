@@ -1,3 +1,4 @@
+#include "diagnostics.hpp"
 #include "launch.hpp"
 #include "prism.hpp"
 #include "score_saves.hpp"
@@ -438,6 +439,7 @@ std::unique_ptr<Selection> Setup::prepare(const fs::path &file, const Profile &o
     try {
         active.read(skinFile);
     } catch (const std::exception &e) {
+        diagnostics::record("warn assets skin_config_invalid_using_defaults");
         std::fprintf(stderr, "Using default skins: %s\n", e.what());
     }
     error.clear();
@@ -470,6 +472,9 @@ std::unique_ptr<Selection> Setup::prepare(const fs::path &file, const Profile &o
         return skin;
     } catch (const std::exception &e) {
         std::fprintf(stderr, "Launch: %s\n", e.what());
+        diagnostics::record(
+            skin ? diagnostics::Event{"error startup config_write_check_permissions"}
+                 : diagnostics::Event{"error assets selection_skin_or_tables_invalid"});
         error = skin ? "Cannot save launch.conf. Check permissions or changes, retry or use F10."
                      : "Cannot load selection. Check the skin and table snapshot, then retry.";
         return {};
@@ -479,6 +484,7 @@ std::unique_ptr<Selection> Setup::prepare(const fs::path &file, const Profile &o
 namespace {
 std::unique_ptr<Selection> configure(Setup &setup, const fs::path &file, Profile &original,
                                      std::unique_ptr<Selection> previous = {}) {
+    diagnostics::record("info screen setup");
     std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window(
         SDL_CreateWindow("Septone setup", 960, 540, SDL_WINDOW_RESIZABLE), SDL_DestroyWindow);
     std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> frame(
@@ -572,6 +578,7 @@ int daily() {
         original = read(file);
     } catch (const std::exception &e) {
         std::fprintf(stderr, "Launch: %s\n", e.what());
+        diagnostics::record("warn startup config_read_using_setup");
         setup.protection =
             file.empty()
                 ? "Set HOME or XDG_CONFIG_HOME to an absolute path and restart to save."

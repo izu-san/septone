@@ -5,6 +5,7 @@
 #include "latency.hpp"
 #include "score_saves.hpp"
 #include "stage.hpp"
+#include <array>
 #include <variant>
 
 namespace play {
@@ -56,6 +57,16 @@ public:
     }
 };
 
+// Destruction follows renderer and device joins and precedes destruction of both sources.
+struct HealthLog {
+    const Attempt &attempt;
+    const Stage &stage;
+    Uint64 next{};
+    std::array<uint64_t, 8> previous{};
+    void sample();
+    ~HealthLog();
+};
+
 struct Generation {
     Session &session;
     const SessionRequest &request;
@@ -65,10 +76,12 @@ struct Generation {
     audio::LatencyFile latency;
     Attempt attempt;
     Snapshot &s;
+    HealthLog health{attempt, stage};
     std::optional<audio::Device> device;
     bool recorded = false;
     const Uint64 start;
     Uint64 retryRefresh{}, last{};
+    unsigned streamRate{};
     int64_t frames{}, end = -1;
     bool visible = false;
     // Last member joins first, before device shutdown and engine/trace destruction.

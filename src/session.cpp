@@ -148,6 +148,7 @@ void Attempt::edge(int lane, bool down, int64_t captureUs, bool focus, int direc
                    bool otherHeld) {
     if (auto time = engine.edge(source[lane], !down, captureUs, 0, false)) {
         if (*time <= watermark) {
+            ++lateEdges;
             view.loss = true;
         }
         replay::Event e{std::max(*time, watermark + 1), lane, down, direction, focus, otherHeld};
@@ -155,6 +156,7 @@ void Attempt::edge(int lane, bool down, int64_t captureUs, bool focus, int direc
             e.timeUs <= bms::maxDurationUs) {
             recording.events.push_back(e);
         } else {
+            ++replayRejected;
             overflow = true;
         }
 
