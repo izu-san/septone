@@ -1,4 +1,5 @@
 #include "selection_window.hpp"
+#include "obs.hpp"
 #include "window_play.hpp"
 #include "score_saves.hpp"
 #include "frame.hpp"
@@ -45,6 +46,10 @@ int run_window(play::ScoreSaves &scores, Selection *skin, const char *root,
 
     Editor editor(skin ? file : std::filesystem::path{});
 
+    obs::Server overlay(editor.active.overlay, editor.active.port);
+    editor.server = &overlay;
+    editor.serverPort = editor.active.port;
+    editor.serverEnabled = editor.active.overlay;
     if (skin) {
         editor.screen.start(window.get(), editor.active.display);
     }
@@ -104,6 +109,11 @@ bool SelectionWindow::refresh() {
 
     skin->levels = {editor.active.volume, editor.active.keysound, editor.active.music};
     const auto &row = skin->highlighted();
+    if (editor.server && editor.server->running()) {
+        const auto &details = skin->record.details;
+        editor.server->menu(editor.open(), row && !skin->folder() ? row->digest : "",
+                            details ? &*details : nullptr, int(editor.active.view.mode));
+    }
     if (row && !editor.open() && !skin->folder()) {
         music.highlight(row->path, row->digest);
     } else {

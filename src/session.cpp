@@ -5,6 +5,7 @@
 #include "frame.hpp"
 #include "latency.hpp"
 #include "stage.hpp"
+#include "obs.hpp"
 #include <algorithm>
 #include <utility>
 
@@ -162,6 +163,9 @@ void Attempt::edge(int lane, bool down, int64_t captureUs, bool focus, int direc
         }
         apply(e);
         engine.endAttack();
+        if (overlay) {
+            overlay->edge(lane, down, direction, focus);
+        }
     }
 }
 

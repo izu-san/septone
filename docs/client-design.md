@@ -106,6 +106,6 @@ A bot tracks recent skill and may fall below the personal best. Beating a bot an
 | 6 | Verify sustained play with ordinary songs and retries | Measure latency and stability during sustained play and verify saved options and scores after restart |
 | 7 | Verify grade courses and record consistency | Handle passes, mid-song failures, quits, missing songs and unsupported key counts correctly. Exclude course data from single-song estimates |
 | 8 | Register multiple bots and connect selection to results | Play with empty history, keep targets stable on retry and preserve past outcomes when skill updates at next launch |
-| 9 | Configure daily play and optional local OBS overlays | Restore the display and library, change skins, find and preview songs, verify radar and BPM warnings, then check live play and history in OBS browser sources on loopback. |
+| 9 | Configure daily play and optional local OBS overlays | Restore the display and library, change skins, find and preview songs, then check live play and history in OBS browser sources on loopback. |
 
 Track remaining work and verification in the [project milestones](https://github.com/izu-san/septone/milestones).

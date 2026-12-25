@@ -157,6 +157,12 @@ struct Prism {
     }
 
     std::string value(int id) const {
+        if (id == Overlay) {
+            return draft.overlay ? "On" : "Off";
+        }
+        if (id == Port) {
+            return std::to_string(draft.port);
+        }
         if (id >= Monitor) {
             return editor.screen.label(draft.display, id);
         }
@@ -366,6 +372,15 @@ struct Prism {
             return;
         }
 
+        if (item == Overlay || item == Port) {
+            label(568, 111, 350, 12, "OBS   /   BROWSER SOURCES", secondary, true);
+            int y = 172;
+            for (const auto &line : editor.overlayInfo()) {
+                label(579, y, 338, 15, line, y == 172 ? focus : text, y == 172);
+                y += 47;
+            }
+            return;
+        }
         if (item >= Sink && item <= RetryAudio) {
             label(568, 111, 350, 12, "LIVE OUTPUT   /   PIPEWIRE", secondary, true);
             label(584, 169, 326, 18, editor.audioStatus,

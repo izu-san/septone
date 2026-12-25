@@ -139,6 +139,7 @@ class Attempt {
     void emptyKey(int lane, int64_t time);
 
 public:
+    obs::Server *overlay{};
     replay::Data recording;
     bool overflow{};
     int saveSlot = -1;

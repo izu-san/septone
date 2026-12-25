@@ -168,3 +168,11 @@ A manual change disables auto timing. Luxe_Flat also exposes SUDDEN+ (330),
 LIFT (331) and gauge floor (341) as clickable controls. Keep these controls
 in selection and save changes via the normal profile path. See
 [timing compatibility](compatibility.md#judgment-and-display-timing-44-130).
+
+## OBS browser sources
+
+Under F2 → Audio, Enter toggles OBS overlay or increments OBS port. Backspace decrements the port. Hold Shift for steps of 100. Settings autosave and take effect after restarting Septone. The status and URLs refer to the current server while running. Use two transparent 1920 × 1080 browser sources, one per URL. If OBS starts first, refresh both sources after Septone starts. See [local OBS browser sources](obs.md) for the protocol and failure behavior.
+
+Place the game capture at (16, 16) scaled to 1600 × 900. Place both browser sources at (0, 0) with history above live. The history panel appears in the right column only when a chart is selected. During play this space shows score and judgments. The seven pre-play lane numbers assume the reference 1P layout.
+
+For the display digits, install [Oxanium](https://fonts.google.com/specimen/Oxanium) locally on the OBS computer and restart OBS. This is optional. The overlay falls back to Adwaita Sans, Noto Sans and system fonts. Install Noto Sans CJK JP for Japanese titles if needed. The browser sources make no external font requests.
