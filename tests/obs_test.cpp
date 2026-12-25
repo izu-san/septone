@@ -329,7 +329,7 @@ TEST(Overlay, HeaderDeadlineAndSlowReaderRecovery) {
     }
     Connection stalled;
     int small = 1024;
-    setsockopt(stalled.fd, SOL_SOCKET, SO_RCVBUF, &small, sizeof small);
+    ASSERT_EQ(setsockopt(stalled.fd, SOL_SOCKET, SO_RCVBUF, &small, sizeof small), 0);
     ASSERT_TRUE(stalled.open(port, "/events"));
     ASSERT_EQ(stalled.read()["state"], "MUSICSELECT");
     for (int n = 0; n < 40000; ++n) {
@@ -341,6 +341,10 @@ TEST(Overlay, HeaderDeadlineAndSlowReaderRecovery) {
     // Sanitizers can make the producer overflow before enough events reach the socket.
     // Keep the reader stalled through the absolute write deadline in that case.
     std::this_thread::sleep_for(std::chrono::milliseconds(5400));
+    // Reopen the TCP window for the drain. A tiny window can delay the queued FIN
+    // until a persist probe even after the server has closed its socket.
+    int drain = 256 * 1024;
+    ASSERT_EQ(setsockopt(stalled.fd, SOL_SOCKET, SO_RCVBUF, &drain, sizeof drain), 0);
     std::array<char, 8192> buf;
     ssize_t count;
     const auto deadline = obs::Clock::now() + std::chrono::seconds(4);

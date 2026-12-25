@@ -166,15 +166,21 @@ function timeline(l){
    y-=height;
   });
  });
+ function trace(color,width){
+  ctx.lineWidth=width+4;ctx.strokeStyle='#131321';ctx.stroke();
+  ctx.lineWidth=width;ctx.strokeStyle=color;ctx.stroke();
+ }
  if(l.diffs.length){
   let scale=10;
   for(let i=1;i<l.diffs.length;i+=2)scale=Math.max(scale,Math.abs(l.diffs[i]));
-  ctx.strokeStyle='#c4c2dc';ctx.lineWidth=1;ctx.setLineDash([6,6]);
-  ctx.beginPath();ctx.moveTo(0,h/2);ctx.lineTo(w,h/2);ctx.stroke();ctx.setLineDash([]);
-  ctx.strokeStyle='#ffcf84';ctx.lineWidth=3;ctx.beginPath();
+  ctx.setLineDash([8,8]);
+  ctx.beginPath();ctx.moveTo(0,h/2);ctx.lineTo(w,h/2);
+  trace('#c4c2dc',2);ctx.setLineDash([]);
+  ctx.beginPath();
   for(let i=0;i<l.diffs.length;i+=2)ctx.lineTo(x(l.diffs[i]),h/2-50*l.diffs[i+1]/scale);
-  ctx.stroke();
+  trace('#ffcf84',3);
  }
+ ctx.fillStyle='#131321';ctx.fillRect(pos-2,0,7,h);
  ctx.fillStyle='#fff';ctx.fillRect(pos,0,3,h);
  text('peak',l.peakDensity+' notes/s peak');
  text('progress',clock(Math.min(n,Math.max(0,l.timeMs/1000))));
