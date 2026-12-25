@@ -144,6 +144,7 @@ struct Network {
     std::future<std::string> query;
     std::future<std::optional<int>> lookup;
     Clock::time_point retry{};
+    std::chrono::milliseconds backoff{250};
     uint64_t bestGeneration{};
     uint64_t id{};
     Clock::time_point tick{};
@@ -167,12 +168,16 @@ struct Network {
                     status.best = *value;
                     status.bestHash.clear();
                 } else {
-                    retry = Clock::now() + 250ms;
+                    retry = Clock::now() + backoff;
+                    backoff = std::min(4000ms, backoff * 2);
                 }
             }
         }
         if (!status.bestHash.empty() && !status.frame.result &&
             (bestGeneration != status.frame.generation || Clock::now() >= retry)) {
+            if (bestGeneration != status.frame.generation) {
+                backoff = 250ms;
+            }
             bestGeneration = status.frame.generation;
             try {
                 lookup = std::async(std::launch::async, bestScore, feed.database, status.bestHash);

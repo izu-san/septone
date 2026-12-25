@@ -130,10 +130,16 @@ struct Connection {
     bool open(int port, std::string path, bool complete = true) {
         address.sin_port = htons(port);
         timeval limit{2, 0};
-        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof limit);
-        if (connect(fd, reinterpret_cast<sockaddr *>(&address), sizeof address)) {
-            return false;
+        const auto deadline = obs::Clock::now() + std::chrono::seconds(2);
+        while (connect(fd, reinterpret_cast<sockaddr *>(&address), sizeof address)) {
+            if (errno != ECONNREFUSED || obs::Clock::now() >= deadline) {
+                return false;
+            }
+            close(fd);
+            fd = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof limit);
         auto request =
             "GET " + path + " HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(port) + "\r\n\r\n";
         if (!complete) {
@@ -206,7 +212,6 @@ TEST(Overlay, LiveSceneAndAudioParity) {
     session.selected.emplace(session.chart, false);
     session.selected->tableLabel = "Level";
     server.menu(false, hash, &*session.selected, 2);
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
     Connection events;
     ASSERT_TRUE(events.open(port, "/events"));
     auto menu = events.until([](auto &d) { return d["state"] == "MUSICSELECT"; });
@@ -264,6 +269,12 @@ TEST(Overlay, LiveSceneAndAudioParity) {
     EXPECT_EQ(events.read(true)["keys"][8][1], -1);
     server.edge(7, true, 1, false);
     EXPECT_GE(events.read(true)["keys"][7][1].get<int>(), 0);
+    server.edge(3, true, 1, false);
+    EXPECT_GE(events.read(true)["keys"][3][1].get<int>(), 0);
+    server.edge(3, false, 1, true);
+    auto silent = events.read(true);
+    EXPECT_GE(silent["keys"][7][1].get<int>(), 0);
+    EXPECT_EQ(silent["keys"][3][1], -1);
     server.clear();
     EXPECT_EQ(events.read(true)["keys"][7][1], -1);
     server.sample(g);
@@ -298,7 +309,6 @@ TEST(Overlay, HeaderDeadlineAndSlowReaderRecovery) {
     }
     obs::Server server(true, port);
     server.menu(false, "", nullptr, 0);
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
     std::array<Connection, 16> clients;
     for (auto &c : clients) {
         ASSERT_TRUE(c.open(port, "/", false));
@@ -307,7 +317,8 @@ TEST(Overlay, HeaderDeadlineAndSlowReaderRecovery) {
     Connection excess;
     excess.open(port, "/");
     char byte{};
-    EXPECT_LE(recv(excess.fd, &byte, 1, 0), 0);
+    const auto denied = recv(excess.fd, &byte, 1, 0);
+    EXPECT_TRUE(denied == 0 || (denied < 0 && errno == ECONNRESET));
     std::this_thread::sleep_for(std::chrono::seconds(3));
     for (auto &c : clients) {
         send(c.fd, "x", 1, MSG_NOSIGNAL);
@@ -329,10 +340,11 @@ TEST(Overlay, HeaderDeadlineAndSlowReaderRecovery) {
     }
     std::array<char, 8192> buf;
     ssize_t count;
+    const auto deadline = obs::Clock::now() + std::chrono::seconds(4);
     do {
         count = recv(stalled.fd, buf.data(), buf.size(), 0);
-    } while (count > 0);
-    EXPECT_TRUE(count == 0 || errno == ECONNRESET);
+    } while (count > 0 && obs::Clock::now() < deadline);
+    EXPECT_TRUE(count == 0 || (count < 0 && errno == ECONNRESET));
     Connection next;
     ASSERT_TRUE(next.open(port, "/events"));
     EXPECT_EQ(next.read()["keys"][0][1], -1);
