@@ -51,9 +51,12 @@ animation:turn .7s linear infinite}
 @keyframes turn{to{transform:rotate(360deg)}}
 .key{position:absolute;width:54px;height:54px;border-radius:5px;
 background:linear-gradient(#fafaff,#d9d7ee);border:2px solid #fff;box-shadow:0 4px 0 #77758a}
-.key:nth-child(even){background:linear-gradient(#403e55,#242334);border-color:#57536d;
+.key{display:grid;place-content:center;text-align:center;font:bold 22px/1 system-ui;
+font-variant-numeric:tabular-nums;color:#151520}
+.key:not(:empty):after{content:"ms";font-size:13px}
+.key:nth-child(even){color:#f5f4ff;background:linear-gradient(#403e55,#242334);border-color:#57536d;
 box-shadow:0 4px 0 #10101d}
-.key.down{background:#65ecda;border-color:#a1fff2;
+.key.down{color:#10101d;background:#65ecda;border-color:#a1fff2;
 transform:translateY(3px);box-shadow:0 1px 0 #39a89a,0 0 14px #65ecda66}
 #timeline{top:924px;left:16px;width:1440px;height:140px;padding:9px 24px}
 #timeline header{font-size:17px}
@@ -253,7 +256,14 @@ function light(control,down){
 function keys(data){
  if(historyPage)return;
  const input=data.keys||[];
- buttons.forEach((cell,i)=>light(cell,input[i]?.[1]>=0));
+ buttons.forEach((cell,i)=>{
+  const [,held,mean]=input[i]||[];
+  light(cell,held>=0);
+  const value=mean>=0?String(mean):'';
+  if(cell.textContent===value)return;
+  cell.textContent=value;
+  cell.style.fontSize=Math.min(22,68/(value.length||1))+'px';
+ });
  const reverse=input[8]?.[1]>=0;
  light(el('platter'),input[7]?.[1]>=0||reverse);
  el('platter').classList.toggle('reverse',reverse);
