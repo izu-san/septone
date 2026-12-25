@@ -88,7 +88,7 @@ struct Chart {
     std::vector<Picture> visuals;
     std::optional<BmsonInfo> bmson;
     std::vector<SoundEvent> timed;
-    std::string stageFile, title, subtitle, artist, subartist, genre;
+    std::string preview, stageFile, title, subtitle, artist, subartist, genre;
     int level{}, difficulty{};
     bool playerWarning = false;
     std::vector<uint32_t> choices;

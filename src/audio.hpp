@@ -4,6 +4,7 @@
 #include <atomic>
 #include <limits>
 #include <span>
+#include <stop_token>
 
 namespace audio {
 constexpr unsigned pollDelayMs(bool active, bool autoplay, bool replay) {
@@ -50,12 +51,14 @@ using Clip = std::span<const float>;
 using Group = std::vector<Clip>;
 
 struct Song {
+    float musicGain = 1, keyGain = 1;
     std::vector<std::string> warnings;
     std::map<std::filesystem::path, std::vector<float>> pcm;
 
     struct Background {
         int64_t frame;
         Clip clip;
+        bool key = false;
     };
 
     std::vector<Background> bgm;
@@ -67,7 +70,8 @@ struct Song {
 };
 
 int64_t frame(int64_t us);
-Song prepare(const bms::Chart &, const std::filesystem::path &);
+Song prepare(const bms::Chart &, const std::filesystem::path &, std::stop_token stop = {},
+             bool preview = false);
 std::array<int, 26> bindings(std::string_view);
 int64_t origin(int64_t nowUs, int64_t delay, unsigned num, unsigned den, int64_t queued,
                int64_t submitted);
@@ -243,12 +247,13 @@ class Engine {
         Clip clip;
         const Group *group;
         bool muted = false;
+        float gain = 1;
         unsigned phase = 0;
     };
 
     std::array<Voice, 512> voices{};
     size_t live = 0;
-    void start(Clip, const Group *group = nullptr);
+    void start(Clip, const Group *group = nullptr, bool key = false);
 
 public:
     explicit Engine(const Song &s, bool autoplay = false, LatencyTrace *record = nullptr)

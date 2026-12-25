@@ -182,6 +182,9 @@ struct WindowInput {
         if (skin && event.type == SDL_EVENT_MOUSE_MOTION &&
             event.motion.windowID == input.focus.window) {
             skin->pointer = skinPointer(window, *skin, event.motion.x, event.motion.y);
+            if (skin->pointer && input.drag.move(editor, *skin->pointer, skin->items())) {
+                return Route::Handled;
+            }
         }
 
         if (skin && editor.open() && event.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
@@ -268,6 +271,12 @@ struct WindowInput {
         const auto row = skin->highlighted();
         int id = skin->click(skin->pointer->x, skin->pointer->y,
                              event.button.button == SDL_BUTTON_RIGHT);
+        if (id >= 10017 && id <= 10019) {
+            if (input.focus.accepts(event, input.returnedAt)) {
+                input.drag.begin(editor, *skin->pointer, skin->items(), id - 10000);
+            }
+            return Route::Handled;
+        }
         if (auto result = shortcutClick(id); result != Route::Pass) {
             return result;
         }
@@ -457,6 +466,7 @@ struct WindowInput {
             return Route::Handled;
         }
 
+        input.drag.observe(event.type, editor);
         input.focus.observe(event);
         if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST && !input.focus.active) {
             s.cancelCourse();

@@ -3,6 +3,7 @@
 #include "chart_query.hpp"
 #include "launch.hpp"
 #include "menu.hpp"
+#include "level_drag.hpp"
 #include "preview_renderer.hpp"
 #include <optional>
 
@@ -10,6 +11,8 @@ enum class Route { Pass, Handled, Quit, Failed };
 
 struct WindowControls {
     settings::MenuRepeat repeat;
+
+    LevelDrag drag;
     unsigned modifiers[2]{};
     settings::Turntable wheel;
     SDL_Scancode movement = SDL_SCANCODE_UNKNOWN;

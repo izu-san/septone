@@ -277,7 +277,7 @@ TEST(Stage, LocalPlayback) {
     options.keys[settings::Scratch] = SDL_SCANCODE_SPACE;
     options.keys[settings::Open] = SDL_SCANCODE_O;
     options.volume = 50;
-    applyVolume(song, options.volume);
+    applyVolume(song, options);
     auto mapping = bms::layout(bms::Mode::Random, 42);
     Attempt live(t, song, mapping);
     live.view.mode = bms::Mode::Random;

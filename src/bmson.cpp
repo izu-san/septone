@@ -485,6 +485,7 @@ Chart parseBmson(std::string_view text, Hold fallback) {
             }
         };
         text("title", chart.title);
+        text("preview_music", chart.preview);
         text("subtitle", chart.subtitle);
         text("artist", chart.artist);
         text("genre", chart.genre);

@@ -133,11 +133,17 @@ for _,g in ipairs(skin.judgegraph or {}) do
     if g.type==0 then graphs[g.id]="density" end
 end
 for _,g in ipairs(skin.bpmgraph or {}) do graphs[g.id]="tempo" end
+local meters={}
+for _,g in ipairs(skin.graph or {}) do
+    if g.type==17 or g.type==18 or g.type==19 then
+        meters[g.id]=g.type
+        images[g.id]=g
+    end
+end
 for id,slider in pairs(sliders) do
     if slider.type==1 then
         images[id]=slider
     elseif not images[id] and (slider.type==17 or slider.type==18 or slider.type==19) then
-        -- Volume controls have artwork but no level or drag binding yet.
         images[id]={id=id,src=slider.src,x=slider.x,y=slider.y,w=slider.w,h=slider.h,
                     divx=slider.divx,divy=slider.divy}
     end
@@ -329,7 +335,11 @@ return function(f,step,action,x,y,direction)
                 elseif click==2 then direction=x>=item.x+item.w/2 and 1 or -1
                 elseif click==3 then direction=y>=item.y+item.h/2 and 1 or -1 end
                 -- Only a direct click binding can change stored client options.
-                if target.search then
+                if target.level then
+                    if direction>0 and (inputDelay<=0 or now/1000>inputDelay) then
+                        pending=10000+target.level
+                    end
+                elseif target.search then
                     if direction>0 and (inputDelay<=0 or now/1000>inputDelay) then pending=30 end
                 elseif target.act==12 and not searchable then
                     -- No chart ordering on folders or courses.
@@ -394,6 +404,7 @@ return function(f,step,action,x,y,direction)
         local stats=distribution(f,host.current)
         refs[300]=stats and stats.count or 0
     end
+    refs[57],refs[58],refs[59]=f.masterLevel,f.keyLevel,f.musicLevel
     host.indices[12],host.search=f.sort or 0,f.search
     tick()
     if row and not row.path and f.missing then prefix="[Missing] " end
@@ -434,7 +445,20 @@ return function(f,step,action,x,y,direction)
                 host.hits[#host.hits+1]={item=hit,target={search=true}}
             end
             local slider=sliders[item.key]
-            if slider and slider.type==1 and slider.angle==2 then
+            local meter=meters[item.key]
+            if meter then
+                item=copy(item)
+                item.w=item.w*refs[meter+40]/100
+            elseif slider and (slider.type==17 or slider.type==18 or slider.type==19)
+                and type(slider.range)=="number" and slider.range>0 and slider.range<=100000
+                and (slider.angle==1 or slider.angle==2 or slider.angle==0 or slider.angle==3) then
+                item=copy(item)
+                local sign=(slider.angle==2 or slider.angle==3) and -1 or 1
+                item.levelRange=sign*slider.range
+                item.levelAxis=(slider.angle==1 or slider.angle==3) and "x" or "y"
+                item.levelId=slider.type
+                item[item.levelAxis]=item[item.levelAxis]+item.levelRange*refs[slider.type+40]/100
+            elseif slider and slider.type==1 and slider.angle==2 then
                 item.kind=item.kind or "slider"
                 item.sliderRange,item.sliderPosition=slider.range,(host.current-1)/#host.songs
             end

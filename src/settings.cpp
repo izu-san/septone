@@ -34,6 +34,10 @@ constexpr Field fields[] = {{"Move up", select},
                             {"Scratch 2", game},
 
                             {"Master volume", 0},
+                            {"Music", 0},
+                            {"Keysounds", 0},
+                            {"Effects", 0},
+                            {"Normalize charts", 0},
                             {"Output", 0},
                             {"Request", 0},
                             {"Reconnect", 0},
@@ -61,7 +65,7 @@ static_assert(std::size(fields) == FrameLimit + 1);
 constexpr int selectionItems[] = {Up, Down, Open, Parent};
 constexpr int playItems[] = {Key1, Key2, Key3, Key4, Key5, Key6, Key7, Scratch};
 constexpr int commands[] = {Start, Select, Leave};
-constexpr int media[] = {Volume};
+constexpr int media[] = {Volume, Music, Keysound, Effects, Normalize};
 constexpr int audioItems[] = {Sink, Buffer, RetryAudio};
 constexpr Category groups[] = {{"Song selection", selectionItems},
                                {"Play keys", playItems},
@@ -199,6 +203,13 @@ Options parse(std::string_view raw) {
         }
     }
 
+    if (!(in >> std::ws).eof()) {
+        std::string tag;
+        if (!(in >> tag >> o.music >> o.keysound >> o.effects >> o.normalizeCharts) ||
+            tag != "fade") {
+            throw std::runtime_error("Invalid mixer settings");
+        }
+    }
     if (!(in >> std::ws).eof() || !o.error().empty()) {
         throw std::runtime_error("Invalid settings");
     }
@@ -303,8 +314,10 @@ std::string Options::error() const {
         }
     }
 
-    if (volume < 0 || volume > 100 || volume % 10) {
-        return "Invalid volume";
+    for (int value : {volume, music, keysound, effects}) {
+        if (value < 0 || value > 100 || value % 10) {
+            return "Invalid volume";
+        }
     }
 
     for (int i = 0; i < Count; ++i) {
@@ -395,6 +408,10 @@ static std::string encode(const Options &o) {
             data += hex[c >> 4];
             data += hex[c % 16];
         }
+    }
+    if (o.music != 100 || o.keysound != 100 || o.effects != 100 || o.normalizeCharts) {
+        data += " fade " + std::to_string(o.music) + " " + std::to_string(o.keysound) + " " +
+                std::to_string(o.effects) + " " + std::to_string(o.normalizeCharts);
     }
     data += "\n";
     if (data.size() > profileLimit) {
@@ -745,8 +762,12 @@ void Editor::press(SDL_Scancode code, Uint64 timestamp) {
             apply();
         } else if (selected() == RetryAudio) {
             retryAudio = true;
-        } else if (selected() == Volume) {
-            draft->volume = draft->volume ? draft->volume - 10 : 100;
+        } else if (selected() == Normalize) {
+            draft->normalizeCharts = !draft->normalizeCharts;
+            apply();
+        } else if (selected() >= Volume && selected() <= Effects) {
+            auto &level = draft->level(selected());
+            level = level ? level - 10 : 100;
             apply();
         } else {
             startCapture();
@@ -769,6 +790,27 @@ void Editor::remember(LaneView view, bool bga) {
 
     active.visible = bga;
     active.view = view;
+    saveActive();
+}
+
+int &Options::level(int id) {
+    switch (id) {
+    case Music:
+        return music;
+    case Keysound:
+        return keysound;
+    case Effects:
+        return effects;
+    default:
+        return volume;
+    }
+}
+
+int Options::level(int id) const {
+    return id == Music ? music : id == Keysound ? keysound : id == Effects ? effects : volume;
+}
+
+void Editor::saveActive() {
     if (!warning.empty() || file.empty()) {
         return;
     }

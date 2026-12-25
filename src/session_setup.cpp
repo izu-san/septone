@@ -106,10 +106,11 @@ void Session::reload() {
         }
     }
 
+    applyVolume(*samples, request.options);
     if (autoplay) {
         scheduleAutoplay(*samples, *prepared);
     }
-    applyVolume(*samples, request.options.volume);
+
     seeds.reload = false;
 }
 

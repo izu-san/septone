@@ -707,6 +707,8 @@ Chart parse(View text, uint32_t branchSeed, bool playback, Hold fallback) {
 
         if (cmd == "TITLE") {
             chart.title = arg;
+        } else if (cmd == "PREVIEW") {
+            chart.preview = arg;
         } else if (cmd == "SUBTITLE") {
             chart.subtitle = arg;
         } else if (cmd == "ARTIST") {

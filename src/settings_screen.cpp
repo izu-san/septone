@@ -189,8 +189,11 @@ struct Prism {
             }
         }
 
-        if (id == Volume) {
-            return std::to_string(draft.volume) + "%";
+        if (id == Normalize) {
+            return draft.normalizeCharts ? "On" : "Off";
+        }
+        if (id >= Volume && id <= Effects) {
+            return std::to_string(draft.level(id)) + "%";
         }
 
         if (id == item && editor.capturing()) {
@@ -383,11 +386,11 @@ struct Prism {
 
         if (item >= Key1 && item <= Scratch) {
             controller();
-        } else if (item == Volume) {
+        } else if (item >= Volume && item <= Normalize) {
             label(568, 111, 310, 12, "PLAYBACK DEFAULTS", secondary, true);
             label(746, 222, 290, 42, value(item), text, true, Center);
-            for (int i = 0; i < 10; ++i) {
-                box(610 + i * 28, 252, 21, 14, i < draft.volume / 10 ? focus : divider, 3);
+            for (int i = 0; item != Normalize && i < 10; ++i) {
+                box(610 + i * 28, 252, 21, 14, i < draft.level(item) / 10 ? focus : divider, 3);
             }
         } else {
             label(568, 111, 320, 12, "PHYSICAL KEYBOARD   /   US", secondary, true);
@@ -401,7 +404,9 @@ struct Prism {
             help = "Press a key to bind it, or F2 to cancel.";
         }
 
-        if (item == Volume) {
+        if (item == Normalize) {
+            help = "Enter toggles automatic level adjustment per chart.";
+        } else if (item >= Volume && item <= Effects) {
             help = "Enter lowers volume by 10%. Zero wraps to 100%.";
         }
         label(568, 379, 358, 15, help, secondary);

@@ -309,7 +309,8 @@ TEST(SceneSounds, BankAndConcurrentBursts) {
         s.play(Scratch);
     }
     s.mix(block, 0);
-    EXPECT_EQ(block, (std::array<float, 6>{1, 1, 1, 1, .5, .5}));
+    EXPECT_EQ(block, (std::array<float, 6>{limitSample(16.5f), limitSample(16.5f),
+                                           limitSample(8.25f), limitSample(8.25f), .5, .5}));
     {
         std::jthread worker([&](std::stop_token token) {
             while (!token.stop_requested()) {
@@ -376,7 +377,9 @@ TEST(Audio, AutoplayRateAndOverflow) {
         int first = (4 + step - 1) / step;
         for (int i = 0; i < 24; ++i) {
             int index = (i - first) * step / 4;
-            EXPECT_EQ(out[2 * i], i < first || index >= 4 ? 0.f : clip[2 * index]);
+            EXPECT_EQ(out[2 * i], i < first || index >= 4 ? 0.f
+                                  : index == 3            ? .95f
+                                                          : clip[2 * index]);
         }
     }
     Engine changing(song, true);

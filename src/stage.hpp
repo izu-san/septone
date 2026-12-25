@@ -14,8 +14,8 @@
 
 namespace play {
 void scheduleAutoplay(audio::Song &, const Timeline &);
-// Scale fresh PCM once on the main thread before any attempts borrow it.
-void applyVolume(audio::Song &, int volume);
+// Set bus gains before scheduling autoplay or lending the song to attempts.
+void applyVolume(audio::Song &, const settings::Options &);
 enum class Screen { Decide, Game, Result };
 
 struct Snapshot {

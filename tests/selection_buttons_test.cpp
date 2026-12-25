@@ -323,7 +323,7 @@ local box={{x=0,y=0,w=100,h=60}}
 return {type=5,w=100,h=100,songlist={center=0,liston={row},listoff={row}},
 text={{id="title",ref=12}},
 source={{id=1,path="sheet.png"}},
-slider={{id="level",type=17,src=1,x=15,y=170,w=15,h=15,act=15}},
+slider={{id="level",type=17,range=40,angle=0,src=1,x=15,y=170,w=15,h=15,act=15}},
 image={{id="play",act=15},{id="first",act=toggle(10001,10002)},
 {id="second",act=toggle(10002,10001)},{id="shield",act=function() end}},
 destination={{id="title",dst=row.dst},{id="play",dst=box},
@@ -331,6 +331,7 @@ destination={{id="title",dst=row.dst},{id="play",dst=box},
 {id="second",dst={{x=50,y=70,w=40,h=30}}},
 {id="shield",timer=10001,dst=box},{id="shield",timer=10002,dst=box},
 {id="level",timer=10001,dst=box},
+{id="play",timer=10001,dst={{x=0,y=40,w=10,h=20}}},
 {id="ready",timer=10001,draw=function() return s.timer_elapsed_ms(10001)>=200 end,dst=box}}}
 )";
     std::ofstream(root / "sheet.png") << "metadata only";
@@ -348,11 +349,27 @@ destination={{id="title",dst=row.dst},{id="play",dst=box},
     EXPECT_EQ(knob->path, root / "sheet.png");
     EXPECT_EQ(knob->sx, 15);
     EXPECT_EQ(knob->sy, 170);
+    EXPECT_EQ(knob->levelId, 17);
+    EXPECT_TRUE(knob->vertical);
+    EXPECT_EQ(knob->y, 40);
+    EXPECT_EQ(skin.click(5, 50), 15);
+    settings::Editor editor(root / "settings");
+    LevelDrag drag;
+    ASSERT_TRUE(drag.begin(editor, {10, 50}, items, 17));
+    EXPECT_TRUE(drag.move(editor, {10, 22}, items));
+    EXPECT_EQ(editor.active.volume, 30);
+    drag.observe(SDL_EVENT_WINDOW_FOCUS_LOST, editor);
+    EXPECT_FALSE(drag.move(editor, {10, 30}, items));
+    EXPECT_EQ(settings::Editor(root / "settings").active.volume, 30);
+    skin.levels[0] = 30;
     EXPECT_FALSE(skin.visible("ready"));
-    EXPECT_EQ(skin.click(20, 20), 0);
+    EXPECT_EQ(skin.click(20, 55), 10017);
     skin.sample({.us = 201000});
     EXPECT_TRUE(skin.visible("ready"));
+    ASSERT_EQ(std::ranges::count(skin.items(), 17, &Element::levelId), 1);
+    EXPECT_EQ(std::ranges::find(skin.items(), 17, &Element::levelId)->y, 12);
     skin.click(70, 80);
+    EXPECT_EQ(std::ranges::count(skin.items(), 17, &Element::levelId), 0);
     EXPECT_EQ(shields(), 1);
     EXPECT_FALSE(skin.visible("ready"));
     EXPECT_EQ(skin.click(20, 20), 0);

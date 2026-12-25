@@ -4,6 +4,30 @@
 #include <format>
 #include <random>
 
+void WindowAudio::install(audio::Audition clip) {
+    if (output) {
+        pw_thread_loop_lock(output->loop);
+    }
+    std::swap(sounds.audition, clip);
+    if (output) {
+        pw_thread_loop_unlock(output->loop);
+    }
+}
+
+void WindowAudio::highlight(const std::filesystem::path &path, std::string_view identity) {
+    const auto now = SDL_GetTicks();
+    if (cursor.change(path, identity, now)) {
+        install({});
+        worker.request({});
+    }
+    if (output && cursor.start(now)) {
+        worker.request(path);
+    }
+    if (auto clip = worker.take()) {
+        install(std::move(*clip));
+    }
+}
+
 void WindowAudio::openOutput() {
     editor.audioStatus = "Connecting";
     try {
@@ -21,7 +45,7 @@ void WindowAudio::selectionMusic(const char *root) {
 
     try {
         std::mt19937 rng(std::random_device{}());
-        sounds.master = editor.active.volume;
+        volume();
         audio::Sounds fresh;
         fresh.load(root, rng);
         // Without PW_STREAM_FLAG_RT_PROCESS, process runs on this thread loop.

@@ -1,5 +1,6 @@
 #pragma once
 #include "device.hpp"
+#include "preview_worker.hpp"
 #include "settings.hpp"
 #include "sounds.hpp"
 #include <optional>
@@ -9,6 +10,9 @@ class WindowAudio {
     // Output borrows sounds and must stop before the mixer is destroyed.
     audio::Sounds sounds;
     std::optional<audio::Output<audio::Sounds>> output;
+    audio::PreviewWorker worker;
+    audio::PreviewCursor cursor;
+    void install(audio::Audition);
     bool inAudio = false, discoveryFailed = false;
     void openOutput();
     void discoverSinks();
@@ -22,7 +26,13 @@ public:
     void selectionMusic(const char *root);
     bool monitor();
 
+    void highlight(const std::filesystem::path &path = {}, std::string_view identity = {});
+
     void volume() {
+        sounds.music = editor.active.music;
+        sounds.keys = editor.active.keysound;
+        sounds.effectsLevel = editor.active.effects;
+        sounds.normalize = editor.active.normalizeCharts;
         sounds.master = editor.active.volume;
     }
 
