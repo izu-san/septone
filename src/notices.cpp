@@ -45,6 +45,8 @@ Area area(Region region) {
     switch (region) {
     case Region::Result:
         return {315, 75, 330, 26};
+    case Region::CourseResult:
+        return {315, 200, 330, 26};
     case Region::Play:
         return {417, 452, 364, 22};
     case Region::Settings:

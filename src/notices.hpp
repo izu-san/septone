@@ -7,7 +7,7 @@
 
 namespace prism {
 enum class Severity { Error, Warning, Info };
-enum class Region { Selection, Result, Play, Settings };
+enum class Region { Selection, Result, CourseResult, Play, Settings };
 
 struct Notice {
     Severity level;

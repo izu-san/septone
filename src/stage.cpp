@@ -236,7 +236,9 @@ struct StageRenderer {
             current.add(Info, "Release START (" + s.options.label(settings::Start) +
                                   ") and SELECT (" + s.options.label(settings::Select) + ")");
         }
-        const auto region = initial == Screen::Result ? prism::Region::Result : prism::Region::Play;
+        const auto region = initial != Screen::Result ? prism::Region::Play
+                            : s.course                ? prism::Region::CourseResult
+                                                      : prism::Region::Result;
         canvas.dirty |= messages.paint(canvas.c, region, current);
     }
 

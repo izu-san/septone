@@ -1,3 +1,4 @@
+#include "stage.hpp"
 #include "selection.hpp"
 #include "preview_renderer.hpp"
 #include <filesystem>
@@ -143,5 +144,27 @@ return {type=5,w=960,h=540,songlist={center=0,clickable={0},liston={row},listoff
         auto pixel = static_cast<uint32_t *>(frame->pixels)[106 * 960 + 17] & 0xffffff;
         EXPECT_EQ(pixel == prism::panel, elapsed == 300000);
     }
+    std::filesystem::remove_all(root);
+}
+
+TEST(Prism, CourseNoticeClearsPassBanner) {
+    char path[] = "/tmp/course-result-XXXXXX";
+    ASSERT_TRUE(mkdtemp(path));
+    const std::filesystem::path root = path, dir = root / "WMII_FHD/result";
+    std::filesystem::create_directories(dir);
+    std::ofstream(dir / "courseResult.luaskin") << "return {w=1920,h=1080,destination={}}";
+    play::Timeline timeline(bms::parse("#BPM 120\n#00019:01\n", 0, true));
+    play::Stage stage;
+    stage.state.screen = play::Screen::Result;
+    stage.state.course = stage.state.unsaved = true;
+    std::stop_source stop;
+    stage.draw(stop.get_token(), 0, root, dir, timeline, bms::layout(bms::Mode::Normal, 0),
+               [&](auto pixels, const Selection &) {
+                   EXPECT_EQ(pixels[95 * 960 + 460] & 0xffffff, 0u);
+                   EXPECT_EQ(pixels[202 * 960 + 324] & 0xffffff, prism::panel);
+                   stop.request_stop();
+               },
+               {960, 540});
+    EXPECT_FALSE(stage.failed);
     std::filesystem::remove_all(root);
 }

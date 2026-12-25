@@ -53,7 +53,7 @@ change discards local messages and projects remaining risks from their owners.
 Use an opaque panel, leading rail (double for errors) and written severity, 14-unit sans labels
 and 22–26 unit rows in 960 × 540 coordinates. Cache the raster per renderer,
 region, target size and content. Place Result rows over central artwork
-between the data columns. Keep the start instruction below the BGA. Place
+between the data columns and below the pass banner on courseResult. Keep the start instruction below the BGA. Place
 selection notices over the jacket area first, then above and below the
 highlighted bar. In a large stack some neighboring bars and artwork are
 obscured. Keep selection actions, the active bar and score fields clear.
