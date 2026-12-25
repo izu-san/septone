@@ -60,11 +60,12 @@ bool directory(File &dir) {
         if (part == ".." || (mkdirat(dir.fd, part.c_str(), 0700) && errno != EEXIST)) {
             return false;
         }
-        dir.reset(openat(dir.fd, part.c_str(), O_DIRECTORY | O_RDONLY | O_NOFOLLOW));
+        dir.reset(openat(dir.fd, part.c_str(), O_DIRECTORY | O_PATH | O_NOFOLLOW));
         if (dir.fd < 0) {
             return false;
         }
     }
+    dir.reset(openat(dir.fd, ".", O_DIRECTORY | O_RDONLY));
     struct stat st{};
     return !fstat(dir.fd, &st) && st.st_uid == geteuid() && (st.st_mode & 0777) == 0700;
 }
@@ -108,6 +109,17 @@ class Journal {
     }
 
     bool create() {
+        // Publish a complete header atomically where anonymous files are supported.
+        out.reset(openat(dir.fd, ".", O_RDWR | O_APPEND | O_TMPFILE, 0600));
+        if (out.fd >= 0) {
+            bytes = magic.size();
+            if (!out.append(magic)) {
+                return false;
+            }
+            if (!linkat(out.fd, "", dir.fd, name, AT_EMPTY_PATH)) {
+                return true;
+            }
+        }
         out.reset(openat(dir.fd, name, O_RDWR | O_APPEND | O_CREAT | O_EXCL, 0600));
         bytes = magic.size();
         if (out.fd < 0) {
@@ -139,7 +151,11 @@ public:
         if (!directory(dir)) {
             return false;
         }
-        if (flock(dir.fd, LOCK_EX | LOCK_NB)) {
+        if (!flock(dir.fd, LOCK_EX | LOCK_NB) && resume()) {
+            return true;
+        }
+        // Leave foreign or interrupted files untouched. Try the second slot.
+        {
             name = "secondary.log";
             previous = "secondary-previous.log";
             if (mkdirat(dir.fd, "secondary", 0700) && errno != EEXIST) {
@@ -150,6 +166,10 @@ public:
                 return false;
             }
         }
+        return resume();
+    }
+
+    bool resume() {
         out.reset(openat(dir.fd, name, O_RDWR | O_APPEND | O_NONBLOCK | O_NOFOLLOW));
         if (out.fd < 0) {
             return errno == ENOENT && create();

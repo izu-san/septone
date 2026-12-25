@@ -26,6 +26,8 @@ steady_clock::time_point start;
         _exit(1);
     }
     signal(SIGINT, SIG_IGN);
+    signal(SIGTERM, SIG_IGN);
+    signal(SIGHUP, SIG_IGN);
     signal(SIGXFSZ, SIG_IGN);
     try {
         writeJournal(3);

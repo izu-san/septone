@@ -11,6 +11,7 @@ Canvas::Canvas(uint32_t window, SDL_Point size, bool overlay)
                                         size.y),
              cairo_surface_destroy) {
     if (cairo_status(c)) {
+        diagnostics::record("error video framebuffer_failed");
         throw std::runtime_error("cannot create frame buffer");
     }
 
@@ -22,12 +23,14 @@ Canvas::Canvas(uint32_t window, SDL_Point size, bool overlay)
     connection.reset(xcb_connect(nullptr, nullptr));
     auto x = connection.get();
     if (!x || xcb_connection_has_error(x)) {
+        diagnostics::record("error video x11_connect_failed");
         throw std::runtime_error("X11 unavailable");
     }
 
     std::unique_ptr<xcb_get_window_attributes_reply_t, decltype(&free)> attr(
         xcb_get_window_attributes_reply(x, xcb_get_window_attributes(x, window), nullptr), free);
     if (!attr) {
+        diagnostics::record("error video x11_window_unavailable");
         throw std::runtime_error("window unavailable");
     }
 
@@ -42,6 +45,7 @@ Canvas::Canvas(uint32_t window, SDL_Point size, bool overlay)
             }
         }
     }
+    diagnostics::record("error video x11_visual_missing");
     throw std::runtime_error("missing X11 visual");
 }
 
@@ -65,6 +69,7 @@ void Canvas::present(SDL_Point pixels, SDL_Rect view, SDL_Point size) {
     cairo_paint(dst.get());
     cairo_surface_flush(output.get());
     if (cairo_status(c) || cairo_status(dst.get()) || xcb_flush(connection.get()) <= 0) {
+        diagnostics::record("error video x11_present_failed");
         throw std::runtime_error("display failed");
     }
 }
@@ -250,6 +255,7 @@ void StageDisplay::sprite(const Element &e, Screen initial) {
             return;
         }
 
+        diagnostics::record("error assets required_background_missing");
         throw std::runtime_error("missing skin image: " + e.id);
     }
 

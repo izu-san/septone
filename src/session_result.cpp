@@ -141,8 +141,6 @@ std::optional<Destination> Generation::settle() {
     }
 
     s.unsaved = !request.run->save(history::database().parent_path() / "courses.sqlite3");
-    diagnostics::record(s.unsaved ? diagnostics::Event{"error course database_save_failed"}
-                                  : diagnostics::Event{"info course saved"});
     s.skin = request.run->aggregate;
     s.skin.counts = request.run->counts;
     s.lamp = request.run->outcome == "failed" ? scoring::Lamp::Failed

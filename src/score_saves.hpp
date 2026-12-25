@@ -1,5 +1,6 @@
 #pragma once
 #include "history.hpp"
+#include <chrono>
 #include <cstdint>
 #include <list>
 #include <utility>
@@ -17,6 +18,11 @@ class ScoreSaves {
     struct Pending {
         history::Record record;
         uint64_t attempt;
+        std::chrono::steady_clock::time_point lastReport{};
+        uint64_t repeats{};
+        bool conflict{}, reported{};
+        void failure(bool isConflict);
+        void summary();
     };
 
     std::list<Pending> pending;

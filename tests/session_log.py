@@ -28,6 +28,11 @@ with tempfile.TemporaryDirectory() as state:
     assert folder.stat().st_mode & 0o777 == 0o700
     launch()
     assert journal.read_text().count("sdl_video_init") == 2
+    for prefix in ("", "# Sept"):
+        journal.write_text(prefix)
+        launch()
+        assert journal.read_text() == prefix
+        assert "sdl_video_init" in (folder / "secondary.log").read_text()
     journal.write_text("foreign")
     launch()
     assert journal.read_text() == "foreign"
@@ -54,7 +59,10 @@ with tempfile.TemporaryDirectory() as state:
     for event in events:
         assert event in tail, (event, data)
         tail = tail.split(event, 1)[1]
-    assert "private-" not in data and "repeats=1" in data
+    assert "private-" not in data and "repeats=2" in data
+    assert data.count("history_write_failed") == 1
+    assert "repeated_write_failures value=51" in data
+    assert data.count("course database_save_failed") == data.count("course saved") == 1
     session = data.split("session=")[1].split()[0]
     trace, = Path(state).glob(f"latency-{session}-1-*")
     assert trace.read_text().startswith("# anchor=")
@@ -68,6 +76,12 @@ with tempfile.TemporaryDirectory() as state:
         out.write(b"partial")
     launch()
     assert "partial\nutc_us=" in journal.read_text()
+    second = journal.read_bytes()
+    with journal.open("ab") as out:
+        out.write(b"x" * (1024 * 1024 - journal.stat().st_size))
+    launch()
+    assert (folder / "previous.log").read_bytes().startswith(second)
+    assert len(list(folder.glob("*.log"))) == 3
 
     def wait_for(predicate):
         for _ in range(300):
@@ -112,6 +126,18 @@ with tempfile.TemporaryDirectory() as state:
         assert proc.returncode == 0
         if action == signal.SIGCONT:
             assert re.search(r"dropped=[1-9]", journal.read_text())
+
+    ancestor = Path(state, "search")
+    dest = ancestor / "state"
+    dest.mkdir(parents=True)
+    ancestor.chmod(0o111)
+    env["XDG_STATE_HOME"] = str(dest)
+    try:
+        launch()
+        assert (dest / "septone/logs/session.log").exists()
+    finally:
+        ancestor.chmod(0o700)
+        env["XDG_STATE_HOME"] = state
 
     def full():
         resource.setrlimit(resource.RLIMIT_FSIZE, (1, 1))

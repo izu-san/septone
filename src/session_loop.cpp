@@ -337,14 +337,7 @@ LoopResult Generation::loop(ScoreStage &scoreStage) {
     }
 }
 
-std::optional<Destination> Session::advance() {
-    ScoreStage scoreStage(request.scores, next.screen, request.run != nullptr, autoplay, playback);
-
-    if (!scoreStage.allowed()) {
-        diagnostics::record("error score backlog_full");
-        return Destination::HistoryFull;
-    }
-
+void Session::logScreen() const {
     if (next.screen == Screen::Game && generation) {
         diagnostics::record("info play retry");
         diagnostics::beginAttempt();
@@ -353,6 +346,17 @@ std::optional<Destination> Session::advance() {
                         : next.screen == Screen::Game ? diagnostics::Event{"info screen game"}
                         : next.course ? diagnostics::Event{"info screen course_result"}
                                       : diagnostics::Event{"info screen result"});
+}
+
+std::optional<Destination> Session::advance() {
+    ScoreStage scoreStage(request.scores, next.screen, request.run != nullptr, autoplay, playback);
+
+    if (!scoreStage.allowed()) {
+        diagnostics::record("error score backlog_full");
+        return Destination::HistoryFull;
+    }
+
+    logScreen();
     reload();
     Generation current(*this);
     current.begin();

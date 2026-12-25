@@ -58,8 +58,40 @@ Status writeScore(Snapshot *view, const history::Record &record,
 }
 } // namespace
 
+void ScoreSaves::Pending::summary() {
+    if (repeats) {
+        diagnostics::recordFor(attempt,
+                               conflict ? diagnostics::Event{"error score repeated_conflicts"}
+                                        : diagnostics::Event{"error score repeated_write_failures"},
+                               repeats);
+        repeats = 0;
+    }
+}
+
+void ScoreSaves::Pending::failure(bool isConflict) {
+    const auto now = std::chrono::steady_clock::now();
+    if (reported && conflict == isConflict) {
+        ++repeats;
+        if (now - lastReport >= std::chrono::minutes(1)) {
+            summary();
+            lastReport = now;
+        }
+        return;
+    }
+    summary();
+    conflict = isConflict;
+    reported = true;
+    lastReport = now;
+    diagnostics::recordFor(
+        attempt, conflict ? diagnostics::Event{"error score attempt_conflict"}
+                          : diagnostics::Event{"error score history_write_failed_check_database"});
+}
+
 ScoreSaves::~ScoreSaves() {
     retry();
+    for (auto &item : pending) {
+        item.summary();
+    }
     if (!pending.empty()) {
         diagnostics::recordFor(0, "error score unsaved", pending.size());
         std::fprintf(stderr, "Exiting with %zu unsaved scores\n", pending.size());
@@ -107,17 +139,14 @@ void ScoreSaves::retry(Snapshot *current) noexcept {
         const auto end = blocked.begin() + count;
         if (std::find(blocked.begin(), end, it->record.chart) == end) {
             auto status = writeScore(&*it == &pending.back() ? current : nullptr, it->record, path);
-            diagnostics::recordFor(
-                it->attempt,
-                status == Status::Saved ? diagnostics::Event{"info score saved"}
-                : status == Status::Conflict
-                    ? diagnostics::Event{"error score attempt_conflict"}
-                    : diagnostics::Event{"error score history_write_failed_check_database"});
             if (status == Status::Saved) {
+                it->summary();
+                diagnostics::recordFor(it->attempt, "info score saved");
                 it = pending.erase(it);
                 continue;
             }
 
+            it->failure(status == Status::Conflict);
             if (status == Status::Failed) {
                 blocked[count++] = it->record.chart;
             }

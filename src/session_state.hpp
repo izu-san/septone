@@ -32,6 +32,7 @@ struct Session {
     explicit Session(SessionRequest);
     Session(const Session &) = delete;
     void prepareDisplay();
+    void logScreen() const;
     void reload();
     std::optional<Destination> advance();
 };

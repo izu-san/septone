@@ -257,6 +257,7 @@ int SelectionWindow::run() {
         try {
             launches.opponents.emplace(history::database(), skin->tableFile);
         } catch (const std::exception &e) {
+            diagnostics::record("warn startup rivals_history_unavailable");
             std::fprintf(stderr, "Rivals unavailable: %s\n", e.what());
         }
     }

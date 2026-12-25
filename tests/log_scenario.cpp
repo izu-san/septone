@@ -43,9 +43,17 @@ void exercise() {
                             {}, bms::ChartRules{.rank = 100, .total = 300});
         saves.submit(game.s, std::move(record), 0);
     }
-    diagnostics::record("info play retry");
-    diagnostics::beginAttempt();
-    saves.leave();
+    session.logScreen();
+    for (int i = 0; i < 50; ++i) {
+        saves.leave();
+    }
+    course::Run run({.gauge = 6}, "private-version");
+    run.withdraw();
+    run.save(".");
+    run.save(std::filesystem::current_path() / "course.db");
+    for (int i = 0; i < 3; ++i) {
+        diagnostics::record("warn test repeated");
+    }
 }
 
 void load() {

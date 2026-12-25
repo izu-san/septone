@@ -84,7 +84,6 @@ bool WindowLaunch::settleCourse(bool quit) {
     }
 
     if (run.saved) {
-        diagnostics::record("info course saved");
         pendingCourse.reset();
     }
 

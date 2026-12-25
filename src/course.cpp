@@ -1,3 +1,4 @@
+#include "diagnostics.hpp"
 #include "course.hpp"
 #include "failure.hpp"
 #include "play.hpp"
@@ -354,8 +355,10 @@ bool Run::save(const std::filesystem::path &path) {
             data["error"] = {{"stage", activeStage}, {"reason", reason}};
         }
         history::saveCourse(path, id, data.dump());
+        diagnostics::record("info course saved");
         return saved = true;
     } catch (const std::exception &) {
+        diagnostics::record("error course database_save_failed");
         return false;
     }
 }
