@@ -10,31 +10,44 @@ inline std::string page(bool history) {
 [hidden]{display:none!important}
 body{margin:0;width:1920px;height:1080px;overflow:hidden;color:#f5f4ff;
 font:21px/1.2 system-ui,sans-serif;font-variant-numeric:tabular-nums}
-section{position:absolute;left:1624px;width:280px;background:#191927;
-padding:20px 16px;border-radius:9px;overflow:hidden}
+section{position:absolute;left:1624px;width:280px;background:#131321;
+padding:0 14px;overflow:hidden}
 header,.pair{display:flex;align-items:center;justify-content:space-between}
-header,small,th{font-weight:700;letter-spacing:.7px;font-size:15px;color:#c4c2dc}
+header,small,th{font-weight:650;font-size:17px;color:#c4c2dc}
 strong{color:#bbaeff}
-#song{top:16px;height:264px;border-top:4px solid #a998ff}
-h1{margin:14px 0 6px;font-size:27px;line-height:1.1;overflow-wrap:anywhere;
+#song{top:16px;height:272px;padding-top:17px;background:linear-gradient(#242039,#131321)}
+h1{margin:0 0 8px;font-size:34px;line-height:1.08;letter-spacing:-.8px;overflow-wrap:anywhere;
 display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
-#artist,#meta,#level,#historyTitle{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#artist,#meta{color:#c4c2dc;font-size:17px}
-#chart{position:absolute;bottom:18px;left:16px;right:16px;font-size:19px}
-#level{font-weight:700;color:#bbaeff}
-#meta{margin-top:7px;font-size:16px}
-#score{top:288px;height:332px;background:#282344}
-#ex{font-weight:760;letter-spacing:-2px;line-height:1.18;margin:5px 0 16px}
-#combo,#delta{font-size:27px;font-weight:700}
-#life{margin-top:20px;font-size:19px}
-#track{height:18px;background:#10101d;margin-top:9px;border-radius:3px;position:relative}
-#fill{height:100%;background:#a998ff;border-radius:3px}
-#border{position:absolute;top:-3px;height:24px;width:3px;background:#fff}
-#judges{top:628px;height:288px;padding-block:16px}
-.judge{height:42px;display:grid;grid-template-columns:87px 1fr 75px;align-items:center}
-.judge b{font-size:17px}
-.judge span{text-align:right;font-size:19px}
-.judge div{background:#313144;height:10px}
+#subtitle,#artist,#meta,#level,#option{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#artist{color:#c4c2dc;font-size:19px}
+#chart{position:absolute;bottom:18px;left:14px;right:14px;font-size:19px}
+#subtitle{font-size:21px;font-weight:700;margin-bottom:7px;color:#c1b2ff}
+#subtitle:empty{display:none}
+#level{font-weight:750;color:#c1b2ff}
+#option{font-size:17px}
+#meta{margin-top:6px;font-size:17px}
+#score{top:288px;height:340px}
+#score header,#past header{border-top:2px solid #484162;padding-top:12px;font-size:19px}
+#rate{font-size:23px}
+#ex{font-weight:850;letter-spacing:-.045em;line-height:1.08;height:101px;
+display:flex;align-items:center;font-style:italic}
+#pace{height:58px;border-bottom:1px solid #393650}
+#delta{font-size:40px;font-weight:800;letter-spacing:-1px}
+#delta.ahead{color:#65ecda}
+#delta.behind{color:#ff998e}
+#chain{height:54px}
+#combo{font-size:28px}
+#life{font-size:19px;margin-top:6px}
+#track{height:19px;background:#34324a;margin-top:8px;position:relative}
+#fill{height:100%;background:#a998ff}
+#track:after{content:"";position:absolute;inset:0;
+background:repeating-linear-gradient(90deg,transparent 0 calc(5% - 2px),#131321 0 5%)}
+#border{position:absolute;top:-4px;height:27px;width:3px;background:#fff;z-index:1}
+#judges{top:628px;height:288px;padding-bottom:12px}
+.judge{height:46px;display:grid;grid-template-columns:86px 1fr 76px;align-items:center}
+.judge b{font-size:18px}
+.judge span{text-align:right;font-size:22px;font-weight:650}
+.judge div{background:#313144;height:8px}
 .judge i{height:100%;display:block}
 #input{left:1464px;top:924px;width:440px;height:140px;padding:0}
 #platter{position:absolute;left:15px;top:10px;width:120px;height:120px;border-radius:50%;
@@ -58,22 +71,28 @@ font-variant-numeric:tabular-nums;color:#151520}
 box-shadow:0 4px 0 #10101d}
 .key.down{color:#10101d;background:#65ecda;border-color:#a1fff2;
 transform:translateY(3px);box-shadow:0 1px 0 #39a89a,0 0 14px #65ecda66}
-#timeline{top:924px;left:16px;width:1440px;height:140px;padding:9px 24px}
-#timeline header{font-size:17px}
-#timeline canvas{display:block;margin-top:4px}
+#timeline{top:924px;left:16px;width:1448px;height:140px;display:flex;
+align-items:center;justify-content:space-between;padding:0 18px}
+#timeline aside{width:200px}
+#progress{font-size:34px;font-weight:750}
+#duration{color:#c4c2dc;font-size:20px}
+#peak,#legend{font-size:17px;margin-top:5px}
+#legend{color:#ffcf84}
+#legend:before{content:"";display:inline-block;width:28px;height:3px;
+vertical-align:middle;background:currentColor;margin-right:9px}
 #layout{position:absolute;left:134px;top:646px;padding:4px;background:#191927;
 display:flex;gap:4px;border-radius:5px}
 #layout:empty{display:none}
 #layout b{width:36px;height:36px;background:#d9d7ee;color:#10101d;text-align:center;
 font:bold 24px/36px system-ui;border-radius:3px}
 #layout b.even{background:#403f57;color:#fff}
-#past{top:288px;height:628px;padding:16px 14px;background:#191927}
-#historyTitle{margin:7px 0;font-size:18px}
-#summary{font-size:14px;color:#c4c2dc;margin:6px 0}
+#past{top:288px;height:628px}
+#summary{font-size:19px;color:#c4c2dc;margin:14px 0}
+#scores{display:block;margin-bottom:14px}
 table{width:100%;border-collapse:collapse;table-layout:fixed;text-align:right}
-th,td{font-size:15px;white-space:nowrap;height:44px;overflow:hidden;text-overflow:ellipsis;
+th,td{font-size:15px;white-space:nowrap;height:46px;overflow:hidden;text-overflow:ellipsis;
 border-bottom:1px solid #313144}
-th{font-size:13px;height:24px;letter-spacing:.2px}
+th{font-size:15px;height:24px;letter-spacing:.2px}
 td:first-child,th:first-child{text-align:left;width:81px}
 td:nth-child(2),th:nth-child(2){width:62px}
 td:nth-child(4),th:nth-child(4){width:43px}
@@ -81,30 +100,32 @@ td small{display:block;font-size:12px;letter-spacing:0;overflow:hidden;text-over
 tr:first-child td{color:#bbaeff;font-weight:bold}
 </style><body class=")html") +
            (history ? "history" : "live") + R"html(">
-<section id="song" hidden><header><strong>SEPTONE</strong><span id="state"></span></header>
+<section id="song" hidden>
 <h1 id="title"></h1><div id="artist"></div>
-<div id="chart"><div class="pair"><span id="level"></span><b id="option"></b></div>
+<div id="chart"><div id="subtitle"></div>
+<div class="pair"><span id="level"></span><b id="option"></b></div>
 <div id="meta"></div></div></section>
 <div id="live" hidden>
 <section id="score">
 <header>EX SCORE<strong id="rate"></strong></header><div id="ex"></div>
-<header><span id="comboLabel">COMBO</span><span>VS BEST</span></header>
-<div class="pair"><b id="combo"></b><strong id="delta"></strong></div>
+<div id="pace" class="pair"><small>vs Best</small><b id="delta"></b></div>
+<div id="chain" class="pair"><small id="comboLabel"></small><b id="combo"></b></div>
 <div class="pair" id="life"><span id="gauge"></span><b id="percent"></b></div>
 <div id="track"><div id="fill"></div><div id="border"></div></div>
 </section>
 <section id="judges"></section>
 <section id="input"><div id="platter"></div><div id="keys"></div></section>
-<section id="timeline"><header><span>NOTE DENSITY &nbsp; <strong id="peak"></strong></span>
-<span id="progress"></span><span id="legend"></span></header>
-<canvas id="plot" width="1392" height="96"></canvas></section>
+<section id="timeline"><aside>
+<div><span id="progress"></span> <span id="duration"></span></div>
+<div id="peak"></div><div id="legend">EX vs Best</div></aside>
+<canvas id="plot" width="1200" height="108"></canvas></section>
 <div id="layout"></div>
 </div>
 <section id="past" hidden>
-<header>PLAY HISTORY<strong id="total"></strong></header>
-<div id="historyTitle"></div><div id="summary"></div>
+<header>History<strong id="total"></strong></header>
+<div id="summary"></div>
 <div id="records" hidden><canvas id="scores" width="252" height="176"></canvas>
-<table><thead><tr><th>DATE</th><th>CLEAR</th><th>EX</th><th>BP</th></tr></thead>
+<table><thead><tr><th>Date</th><th>Clear</th><th>EX</th><th>BP</th></tr></thead>
 <tbody id="rows"></tbody></table></div>
 </section>
 <script>
@@ -127,42 +148,38 @@ function part(parent,tag,value){
 function timeline(l){
  const ctx=el('plot').getContext('2d');
  const bins=l.density,n=bins.length,peak=Math.max(l.peakDensity,1);
- const x=t=>Math.min(1391,Math.max(0,1392*t/n));
+ const w=ctx.canvas.width,h=ctx.canvas.height;
+ const x=t=>Math.min(w-3,Math.max(0,w*t/Math.max(1,n)));
  const pos=x(l.timeMs/1000);
- const width=Math.max(1,1392/n-1);
- ctx.clearRect(0,0,1392,96);
+ const width=Math.max(1,w/Math.max(1,n)-1);
+ ctx.clearRect(0,0,w,h);
  ctx.fillStyle='#313144';
- for(const y of [4,38,72])ctx.fillRect(0,y,1392,1);
+ ctx.fillRect(0,h-1,w,1);
  bins.forEach((count,index)=>{
-  let y=72;
+  let y=h;
   ctx.fillStyle='#514c6b';
-  ctx.fillRect(x(index),y,width,-68*count/peak);
+  ctx.fillRect(x(index),y,width,-h*count/peak);
   l.judgeSec[index]?.forEach((v,i)=>{
-   const h=68*v/peak;
+   const height=h*v/peak;
    ctx.fillStyle=colors[i];
-   ctx.fillRect(x(index),y,width,-h);
-   y-=h;
+   ctx.fillRect(x(index),y,width,-height);
+   y-=height;
   });
  });
  if(l.diffs.length){
   let scale=10;
   for(let i=1;i<l.diffs.length;i+=2)scale=Math.max(scale,Math.abs(l.diffs[i]));
   ctx.strokeStyle='#c4c2dc';ctx.lineWidth=1;ctx.setLineDash([6,6]);
-  ctx.beginPath();ctx.moveTo(0,38);ctx.lineTo(1392,38);ctx.stroke();ctx.setLineDash([]);
+  ctx.beginPath();ctx.moveTo(0,h/2);ctx.lineTo(w,h/2);ctx.stroke();ctx.setLineDash([]);
   ctx.strokeStyle='#ffcf84';ctx.lineWidth=3;ctx.beginPath();
-  for(let i=0;i<l.diffs.length;i+=2)ctx.lineTo(x(l.diffs[i]),38-32*l.diffs[i+1]/scale);
+  for(let i=0;i<l.diffs.length;i+=2)ctx.lineTo(x(l.diffs[i]),h/2-50*l.diffs[i+1]/scale);
   ctx.stroke();
  }
- ctx.fillStyle='#fff';ctx.fillRect(pos,0,3,74);
- ctx.font='16px system-ui';ctx.fillStyle='#c4c2dc';
- for(let i=0;i<=6;i++){
-  ctx.textAlign=i===0?'left':i===6?'right':'center';
-  ctx.fillText(clock(n*i/6),232*i,92);
- }
- text('peak','Peak '+l.peakDensity+' notes/s');
- text('progress',clock(Math.min(n,Math.max(0,l.timeMs/1000)))+' / '+clock(n));
- text('legend',l.diffs.length?'┄   Even     ━   EX vs best':'');
- el('legend').style.color='#ffcf84';
+ ctx.fillStyle='#fff';ctx.fillRect(pos,0,3,h);
+ text('peak',l.peakDensity+' notes/s peak');
+ text('progress',clock(Math.min(n,Math.max(0,l.timeMs/1000))));
+ text('duration','/ '+clock(n));
+ el('legend').hidden=!l.diffs.length;
 }
 function trend(values,title,color,y){
  const ctx=el('scores').getContext('2d');
@@ -183,7 +200,7 @@ function trend(values,title,color,y){
 function drawHistory(plays){
  el('records').hidden=!plays.length;
  text('total',plays.length+' '+(plays.length===1?'play':'plays'));
- text('summary',plays.length?'Oldest → latest    ·    Best EX '+
+ text('summary',plays.length?'Best EX  '+
   Math.max(...plays.map(p=>p.exscore)):'No saved plays');
  if(!plays.length)return;
  el('scores').getContext('2d').clearRect(0,0,252,176);
@@ -237,7 +254,6 @@ function historyView(data){
   el('records').hidden=true;
   text('total','');text('summary','Loading history…');
  }
- text('historyTitle',data.selectedSong?.title||'');
  refresh();
 }
 const buttons=Array.from({length:7},(_,i)=>{
@@ -271,11 +287,13 @@ function keys(data){
 function play(l,data){
  const ex=data.score?.exscore??l.exscore;
  text('ex',ex);
- el('ex').style.fontSize=Math.min(80,390/String(ex).length)+'px';
+ el('ex').style.fontSize=Math.min(92,380/String(ex).length)+'px';
  text('rate',l.totalNotes?(ex*50/l.totalNotes).toFixed(2)+'%':'');
- text('comboLabel',data.score?'MAX COMBO':'COMBO');
+ text('comboLabel',data.score?'Max combo':'Combo');
  text('combo',data.score?.combo??l.combo);
- text('delta',l.best?signed(ex-l.bestNow):'—');
+ const diff=ex-l.bestNow;
+ text('delta',l.best?signed(diff):'—');
+ el('delta').className=!l.best||!diff?'':diff>0?'ahead':'behind';
  text('gauge',(gauges[l.gaugeType]||'Course')+' gauge');
  text('percent',l.gauge.toFixed(1)+'%');
  el('fill').style.width=l.gauge+'%';
@@ -302,13 +320,12 @@ function play(l,data){
 function show(data){
  if(historyPage)return historyView(data);
  const playing=['PLAY','RESULT','COURSERESULT'].includes(data.state);
- const song=playing?data.song:data.selectedSong;
+ const song=playing?data.song:data.state==='MUSICSELECT'?data.selectedSong:null;
  const l=playing?data.live:song;
  el('live').hidden=!playing;
- el('song').hidden=false;
- text('state',playing?(data.state==='PLAY'?'NOW PLAYING':'RESULT'):
-  data.state==='MUSICSELECT'?'SONG SELECT':data.state==='CONFIG'?'SETTINGS':'RECONNECTING');
- text('title',song?[song.title,song.subtitle].join(' '):'');
+ el('song').hidden=!song;
+ text('title',song?.title||'');
+ text('subtitle',song?.subtitle||'');
  text('artist',song?.artist||'');
  text('level',playing?l.tableLevel||'Level '+song.level:'');
  text('option',playing?l.randomOption:'');
