@@ -27,10 +27,12 @@ struct ChartQuery {
     struct Result {
         std::vector<int> indices;
         int unknown{};
+        std::vector<SongRecord> records;
     };
 
     Result run(const std::vector<ChartEntry> &, std::stop_token,
-               const std::filesystem::path &database = {}) const;
+               const std::filesystem::path &database = {}, std::vector<SongRecord> reuse = {},
+               bool remember = false) const;
     bool matches(const std::string &, const SongRecord &) const;
     static ChartQuery parse(std::string_view, int sort = Source);
 };
@@ -42,6 +44,14 @@ struct QueryView {
     std::string text;
     int sort{};
     bool capture{};
+    // The source order is immutable for this leaf. Back destroys the view.
+    Uint64 reuseUntil{};
+    std::vector<SongRecord> cache;
+
+    void invalidate() {
+        cache.clear();
+        reuseUntil = 0;
+    }
 };
 
 void pushQueryView(lua_State *, QueryView *, const std::vector<std::string> &);
@@ -56,6 +66,7 @@ class QueryEditor {
     std::future<ChartQuery::Result> pending;
     std::stop_source cancel;
     bool discarded{};
+    Uint64 clearAt{};
     void close(Selection &);
     void submit(Selection &);
     void publish(Selection &, std::vector<int>);

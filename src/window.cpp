@@ -311,6 +311,9 @@ void SelectionWindow::back() {
 }
 
 Route SelectionWindow::restore() {
+    if (skin->query) {
+        skin->query->invalidate();
+    }
     controls.settling = false;
     controls.wheel = {};
     music.selectionMusic(root);

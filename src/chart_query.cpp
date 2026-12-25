@@ -92,20 +92,32 @@ bool ChartQuery::matches(const std::string &title, const SongRecord &row) const 
 }
 
 ChartQuery::Result ChartQuery::run(const std::vector<ChartEntry> &rows, std::stop_token stop,
-                                   const std::filesystem::path &database) const {
+                                   const std::filesystem::path &database,
+                                   std::vector<SongRecord> reuse, bool remember) const {
     Result result;
     std::vector<Key> keys;
     const auto mode = fields[Order];
+    const bool needsData = fields[Record] || fields[Scratch] || fields[Holds] || fields[Tempo] ||
+                           !text.empty() || (mode != Name && mode != Source);
+    const bool cached = reuse.size() == rows.size();
+    // Bound memory even for snapshots containing up to 200,000 rows.
+    if (cached) {
+        result.records = std::move(reuse);
+    } else if (remember && needsData && rows.size() <= 512) {
+        result.records.resize(rows.size());
+    }
+
     int index = 0;
     for (const auto &[title, chart] : rows) {
         if (stop.stop_requested()) {
             return {};
         }
+        SongRecord temporary;
+        auto &row = result.records.empty() ? temporary : result.records[index];
         ++index;
-        const bool needsData = fields[Record] || fields[Scratch] || fields[Holds] ||
-                               fields[Tempo] || !text.empty() || (mode != Name && mode != Source);
-        auto row = chart.path.empty() || !needsData ? SongRecord{}
-                                                    : MenuRecords::load(chart, database, false);
+        if (!cached && needsData && !chart.path.empty()) {
+            row = MenuRecords::load(chart, database, false);
+        }
         if (row.historyError && (fields[Record] || (mode >= Lamp && mode <= Miss))) {
             throw std::runtime_error("Score history unavailable");
         }

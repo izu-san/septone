@@ -83,6 +83,10 @@ bool QueryEditor::begin(SDL_Window *target, Selection &skin, int direction) {
     if (active() || pending.valid() || skin.folderDepth() != 2) {
         return false;
     }
+    clearAt = 0;
+    if (skin.query && (!direction || SDL_GetTicks() >= skin.query->reuseUntil)) {
+        skin.query->invalidate();
+    }
     if (!skin.query) {
         skin.query = std::make_unique<QueryView>();
         applied = {};
@@ -126,8 +130,10 @@ void QueryEditor::submit(Selection &skin) {
         pending =
             std::async(std::launch::async,
                        [query = ChartQuery::parse(draft.text, draft.fields[ChartQuery::Order]),
-                        rows = std::move(skin.query->rows),
-                        stop = cancel.get_token()] { return query.run(rows, stop); });
+                        rows = std::move(skin.query->rows), stop = cancel.get_token(),
+                        reuse = std::move(skin.query->cache), remember = sorting]() mutable {
+                           return query.run(rows, stop, {}, std::move(reuse), remember);
+                       });
         display(skin, draft, "Searching...");
     } catch (const std::system_error &) {
         status(skin, "Cannot start search");
@@ -135,6 +141,12 @@ void QueryEditor::submit(Selection &skin) {
 }
 
 void QueryEditor::poll(Selection &skin) {
+    if (clearAt && SDL_GetTicks() >= clearAt) {
+        clearAt = 0;
+        if (skin.query) {
+            display(skin, applied, applied.text);
+        }
+    }
     if (!pending.valid() ||
         pending.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
         return;
@@ -142,6 +154,11 @@ void QueryEditor::poll(Selection &skin) {
     ChartQuery::Result result;
     try {
         result = pending.get();
+    } catch (const std::runtime_error &) {
+        if (!discarded) {
+            status(skin, "History unavailable");
+        }
+        return;
     } catch (const std::exception &) {
         if (!discarded) {
             status(skin, "Search failed");
@@ -156,13 +173,23 @@ void QueryEditor::poll(Selection &skin) {
                                     : "No matches");
         return;
     }
+    if (!result.records.empty()) {
+        if (!skin.query->reuseUntil) {
+            skin.query->reuseUntil = SDL_GetTicks() + 15000;
+        }
+        skin.query->cache = std::move(result.records);
+    }
     publish(skin, std::move(result.indices));
 }
 
 void QueryEditor::status(Selection &skin, std::string message) {
     if (sorting) {
-        SDL_Log("%s", message.c_str());
         close(skin);
+        display(skin, applied, message);
+        clearAt = SDL_GetTicks() + 2000;
+        if (!visibleField(skin)) {
+            SDL_Log("%s", message.c_str());
+        }
     } else {
         display(skin, draft, std::move(message));
     }
@@ -179,8 +206,10 @@ void QueryEditor::input(const SDL_Event &event, Selection &skin) {
         close(skin);
         return;
     }
-    const auto key = event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat ? event.key.scancode
-                                                                           : SDL_SCANCODE_UNKNOWN;
+    const auto key = event.type == SDL_EVENT_KEY_DOWN &&
+                             (!event.key.repeat || event.key.scancode == SDL_SCANCODE_BACKSPACE)
+                         ? event.key.scancode
+                         : SDL_SCANCODE_UNKNOWN;
     if (key == SDL_SCANCODE_ESCAPE && composition.empty()) {
         close(skin);
         return;
@@ -218,6 +247,9 @@ void QueryEditor::input(const SDL_Event &event, Selection &skin) {
 
 bool QueryEditor::edit(const SDL_Event &event, SDL_Scancode key) {
     if (event.type == SDL_EVENT_TEXT_EDITING) {
+        if (composition.empty() && !*event.edit.text) {
+            return false;
+        }
         composition = event.edit.text;
     } else if (event.type == SDL_EVENT_TEXT_INPUT) {
         composition.clear();

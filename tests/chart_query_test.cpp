@@ -81,6 +81,33 @@ TEST_F(QueryTest, Tokens) {
     EXPECT_EQ(ChartQuery::parse("#nobpmchange").fields[ChartQuery::Tempo], 2);
 }
 
+TEST_F(QueryTest, SearchBacking) {
+    std::ofstream(root / "music_select.luaskin") << R"(
+local box={{x=0,y=0,w=10,h=20}}
+local row={dst=box}
+return {type=5,w=1920,h=1080,songlist={center=0,liston={row},listoff={row}},
+image={{id="default_search_window"},{id="hover"}},
+text={{id="title",ref=12},{id="default_search_search",ref=30}},destination={{id="title",dst=box},
+{id="default_search_window",dst={{x=0,y=886,w=388,h=88}}},
+{id="hover",mouseRect={x=0,y=0,w=350,h=50},dst={{x=18,y=905,w=350,h=50}}},
+{id="default_search_search",dst={{x=82,y=919,w=326,h=24}}}}}
+)";
+    Selection skin(root / "music_select.luaskin", root / "songs", {}, {.folderDepth = 2});
+    EXPECT_EQ(skin.click(45, 930), 30);
+    skin.pointer = SDL_FPoint{45, 930};
+    skin.query = std::make_unique<QueryView>();
+    skin.query->text = "#unplayed #scratch #noln";
+    skin.sample({.us = 500000});
+    EXPECT_TRUE(skin.visible("hover"));
+    auto item = std::ranges::find(skin.items(), 30, &Element::action);
+    ASSERT_NE(item, skin.items().end());
+    EXPECT_EQ(item->style.overflow, 1);
+    EXPECT_EQ(item->style.box.w, 272);
+    EXPECT_EQ(skin.click(45, 930), 30);
+    EXPECT_EQ(skin.click(390, 930), 0);
+    EXPECT_EQ(skin.click(380, 930), 0);
+}
+
 TEST_F(QueryTest, SortClick) {
     Selection skin(root / "music_select.luaskin", root / "songs", {}, {.folderDepth = 2});
     skin.sample({.us = 0});
@@ -125,6 +152,10 @@ TEST_F(QueryTest, CombinedAndSorted) {
     auto check = [&](std::vector<int> expected) {
         EXPECT_EQ(q.run(rows, {}, db).indices, expected);
     };
+    q.fields = {ChartQuery::Artist};
+    check({2, 1, 3, 4});
+    q.fields = {ChartQuery::Length};
+    check({2, 3, 1, 4});
     q.fields = {ChartQuery::Bpm};
     check({2, 3, 1, 4});
     q.fields = {ChartQuery::Level};
@@ -263,7 +294,15 @@ TEST_F(QueryTest, ModalAndLaunch) {
     ASSERT_FALSE(search.active());
     ASSERT_TRUE(skin.query);
     EXPECT_EQ(skin.query->sort, ChartQuery::Name);
+    ASSERT_TRUE(search.begin(window.get(), skin, 1));
+    wait();
+    ASSERT_EQ(skin.query->cache.size(), 4u);
+    auto until = skin.query->reuseUntil;
+    ASSERT_TRUE(search.begin(window.get(), skin, 1));
+    wait();
+    EXPECT_EQ(skin.query->reuseUntil, until);
     key(SDL_SCANCODE_F3);
+    EXPECT_TRUE(skin.query->cache.empty());
     key(SDL_SCANCODE_DELETE);
     skin.move(3);
     key(SDL_SCANCODE_F3);
@@ -340,11 +379,17 @@ TEST_F(QueryTest, ModalAndLaunch) {
     std::filesystem::create_directories(db.parent_path());
     std::ofstream(db) << "bad database";
     apply();
-    EXPECT_TRUE(skin.query->text.starts_with("Search failed"));
+    EXPECT_EQ(skin.query->text, "History unavailable");
     std::filesystem::remove(db);
     apply();
     ASSERT_FALSE(search.active());
     EXPECT_EQ(skin.query->text, edit.text.text);
+    std::ofstream(db) << "bad database";
+    ASSERT_TRUE(search.begin(window.get(), skin, 1));
+    wait();
+    ASSERT_FALSE(search.active());
+    EXPECT_EQ(skin.query->text, "History unavailable");
+    std::filesystem::remove(db);
     key(SDL_SCANCODE_F3);
     key(SDL_SCANCODE_RETURN);
     blur();

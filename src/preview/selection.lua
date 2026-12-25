@@ -425,7 +425,13 @@ return function(f,step,action,x,y,direction)
             if live and #parents==2 and not host.songs.hasCourse and host.panel==0 and
                item.rect.a>0 and
                (item.ref==30 or item.id=="default_search_window") then
-                host.hits[#host.hits+1]={item=item,target={search=true}}
+                local hit=item
+                if item.id=="default_search_window" then
+                    hit={x=item.x+18,y=item.y+19,w=350,h=50}
+                elseif item.id=="default_search_search" then
+                    hit={x=item.x,y=item.y,w=math.min(item.w,272),h=item.h}
+                end
+                host.hits[#host.hits+1]={item=hit,target={search=true}}
             end
             local slider=sliders[item.key]
             if slider and slider.type==1 and slider.angle==2 then

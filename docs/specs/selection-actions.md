@@ -253,7 +253,10 @@ record. A failed play with zero EX counts as played. Decode with seed zero.
 Unknowns fail dependent filters and sort last. Missing charts can still
 match list titles. A history read error blocks history-dependent queries.
 
-Outside editing, each split sort click reapplies the current filters. Stable
+Outside editing, each split sort click reapplies the current filters.
+For up to 512 rows, consecutive sort clicks reuse the same records for at
+most 15 seconds. Editing, leaving the list or returning from play invalidates
+them. Sort failures restore the applied view and show a brief field message. Stable
 keys in sprite order are name, artist, main BPM, duration in seconds, chart
 level, lamp, best EX and best BP. Only EX is descending. Ties retain source
 order. The initial artwork stays unchanged for source order. The first forward
