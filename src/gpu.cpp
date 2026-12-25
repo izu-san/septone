@@ -154,7 +154,7 @@ struct Gpu::State {
         VisualID visual = 0;
         XWindowAttributes attr{};
         if (window) {
-            x = connection.open();
+            x = connection.open(window);
             check(XGetWindowAttributes(x, window, &attr), "GPU window unavailable");
             visual = XVisualIDFromVisual(attr.visual);
         }
@@ -171,6 +171,19 @@ struct Gpu::State {
             });
         }
 
+        createContext(configs, window, w, h, attr);
+        if (!eglMakeCurrent(display, surface, surface, context)) {
+            throw std::runtime_error(std::format("eglMakeCurrent failed ({:#x})", eglGetError()));
+        }
+        if (window) {
+            check(eglSwapInterval(display, sync ? 1 : 0), "Cannot request synchronized swap");
+            XSync(x, False);
+            connection.check();
+        }
+    }
+
+    void createContext(const std::vector<EGLConfig> &configs, uint32_t window, int w, int h,
+                       const XWindowAttributes &attr) {
         for (auto config : configs) {
             EGLint id{}, samples{};
             if (!eglGetConfigAttrib(display, config, EGL_SAMPLES, &samples) || samples) {
@@ -196,14 +209,6 @@ struct Gpu::State {
 
         check(surface != EGL_NO_SURFACE, "No compatible EGL surface");
         check(context != EGL_NO_CONTEXT, "Cannot create EGL context");
-        if (!eglMakeCurrent(display, surface, surface, context)) {
-            throw std::runtime_error(std::format("eglMakeCurrent failed ({:#x})", eglGetError()));
-        }
-        if (window) {
-            check(eglSwapInterval(display, sync ? 1 : 0), "Cannot request synchronized swap");
-            XSync(x, False);
-            connection.check();
-        }
     }
 
     void pipeline(int w, int h) {
@@ -357,6 +362,12 @@ void Gpu::viewport(int x, int y, int w, int h) {
 }
 
 void Gpu::begin() {
+    if (state->glx) {
+        state->glx->check();
+    } else {
+        state->connection.check();
+    }
+
     glDisable(GL_SCISSOR_TEST);
     glClearColor(0, 0, 0, 1);
     glClear(GL_COLOR_BUFFER_BIT);

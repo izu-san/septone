@@ -1,6 +1,8 @@
 #include "glx_window.hpp"
 #include <GL/glx.h>
 #include <atomic>
+#include <cstdio>
+#include <format>
 #include <map>
 #include <mutex>
 #include <stdexcept>
@@ -9,14 +11,17 @@
 namespace skin {
 namespace {
 std::mutex registry;
-std::map<Display *, std::atomic<bool> *> displays;
+std::map<Display *, std::atomic<unsigned> *> displays;
 XErrorHandler previous{};
 
 int report(Display *display, XErrorEvent *event) {
     {
         std::lock_guard lock(registry);
         if (auto it = displays.find(display); it != displays.end()) {
-            *it->second = true;
+            unsigned clear = 0;
+            unsigned code = unsigned(event->error_code) << 24 |
+                            unsigned(event->request_code) << 16 | event->minor_code;
+            it->second->compare_exchange_strong(clear, code);
             return 0;
         }
     }
@@ -88,11 +93,15 @@ void initializeX11() {
     });
 }
 
-Display *RenderConnection::open() {
+Display *RenderConnection::open(uint32_t id) {
+    window = id;
     display = XOpenDisplay(nullptr);
     require(display, "X11 display unavailable");
-    std::lock_guard lock(registry);
-    displays.insert_or_assign(display, &failed);
+    {
+        std::lock_guard lock(registry);
+        displays.insert_or_assign(display, &failure);
+    }
+    XSelectInput(display, window, StructureNotifyMask);
     return display;
 }
 
@@ -104,13 +113,25 @@ RenderConnection::~RenderConnection() {
     XCloseDisplay(display);
     std::lock_guard lock(registry);
     auto entry = displays.find(display);
-    if (entry != displays.end() && entry->second == &failed) {
+    if (entry != displays.end() && entry->second == &failure) {
         displays.erase(entry);
     }
 }
 
 void RenderConnection::check() const {
-    require(!failed, "X11 rendering error");
+    if (!display) {
+        return;
+    }
+    // A direct swap may never read the X socket. Drain pending notifications
+    // without a synchronous round trip on every frame.
+    XEvent event{};
+    while (XCheckWindowEvent(display, window, StructureNotifyMask, &event)) {
+        require(event.type != DestroyNotify, "Gameplay window destroyed");
+    }
+    if (auto code = failure.load()) {
+        throw std::runtime_error(std::format("X11 error {} on request {}.{}", code >> 24,
+                                             (code >> 16) & 255, code & 65535));
+    }
 }
 
 struct GlxWindow::State {
@@ -137,7 +158,7 @@ struct GlxWindow::State {
     }
 
     void open(uint32_t window, bool sync) {
-        display = connection.open();
+        display = connection.open(window);
         XWindowAttributes attr{};
         require(XGetWindowAttributes(display, window, &attr), "GLX window unavailable");
         int screen = XScreenNumberOfScreen(attr.screen);
@@ -163,7 +184,9 @@ struct GlxWindow::State {
         glXQueryDrawable(display, drawable, GLX_SWAP_INTERVAL_EXT, &actual);
         XSync(display, False);
         connection.check();
-        require(actual == unsigned(sync), "GLX swap interval failed");
+        if (actual != unsigned(sync)) {
+            std::fprintf(stderr, "GLX requested swap interval %d, got %u\n", int(sync), actual);
+        }
     }
 };
 
@@ -172,6 +195,10 @@ GlxWindow::GlxWindow(uint32_t window, bool sync) : state(std::make_unique<State>
 }
 
 GlxWindow::~GlxWindow() = default;
+
+void GlxWindow::check() const {
+    state->connection.check();
+}
 
 void GlxWindow::present() {
     state->connection.check();

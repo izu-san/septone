@@ -13,14 +13,15 @@ void initializeX11();
 // Register only the private render connection, through its final XCloseDisplay.
 class RenderConnection {
     _XDisplay *display{};
-    std::atomic<bool> failed{};
+    std::atomic<unsigned> failure{};
+    uint32_t window{};
 
 public:
     RenderConnection() = default;
     RenderConnection(const RenderConnection &) = delete;
     RenderConnection &operator=(const RenderConnection &) = delete;
     ~RenderConnection();
-    _XDisplay *open();
+    _XDisplay *open(uint32_t id);
     void check() const;
 };
 
@@ -31,6 +32,7 @@ class GlxWindow {
 public:
     GlxWindow(uint32_t window, bool sync);
     ~GlxWindow();
+    void check() const;
     void present();
 };
 }

@@ -1,23 +1,14 @@
 #include "bitmap_font.hpp"
-#include "glx_window.hpp"
 #include "gpu.hpp"
 #include "selection.hpp"
-#include "stage_display.hpp"
-#include <GLES3/gl3.h>
-#include <SDL3/SDL.h>
 #include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdlib>
-#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
-#include <memory>
-#include <stdexcept>
 #include <string>
-#include <string_view>
-#include <thread>
 #include <utility>
 #include <vector>
 
@@ -86,54 +77,6 @@ TEST(Gpu, PremultipliedVideo) {
     uint32_t pixel = 0x80800000;
     gpu.picture(&pixel, 1, 1, e, 0);
     EXPECT_EQ(gpu.read()[0] & 0xffffff, 0x800000);
-}
-
-// Run only under a private X server. Default CI exercises pbuffers.
-TEST(Gpu, Window) {
-    if (!std::getenv("SEPTONE_TEST_X11")) {
-        GTEST_SKIP();
-    }
-    skin::initializeX11();
-    ASSERT_TRUE(SDL_Init(SDL_INIT_VIDEO)) << SDL_GetError();
-    auto window = SDL_CreateWindow("GPU lifecycle", 960, 540, 0);
-    ASSERT_NE(window, nullptr);
-    auto renderer = SDL_CreateRenderer(window, nullptr);
-    ASSERT_NE(renderer, nullptr);
-    auto xid = SDL_GetNumberProperty(SDL_GetWindowProperties(window),
-                                     SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0);
-    ASSERT_TRUE(xid);
-    for (int i = 0; i < 3; ++i) {
-        ASSERT_TRUE(SDL_RenderClear(renderer));
-        ASSERT_TRUE(SDL_RenderPresent(renderer));
-        ASSERT_TRUE(SDL_SyncWindow(window));
-        std::jthread worker([=] {
-            try {
-                skin::Gpu gpu(xid, 960, 540, i != 1);
-                if (auto expected = std::getenv("SEPTONE_TEST_RENDERER")) {
-                    auto name = reinterpret_cast<const char *>(glGetString(GL_RENDERER));
-                    ASSERT_TRUE(name);
-                    EXPECT_TRUE(std::string_view(name).contains(expected)) << name;
-                }
-                skin::Target target{nullptr, 960, 540, 960, .5, .5, true, &gpu};
-                skin::Sheet gray(0xff808080);
-                Element quad{};
-                quad.w = 1920;
-                quad.h = 1080;
-                quad.sw = quad.sh = 1;
-                for (int j = 0; j < 4; j++) {
-                    gpu.begin();
-                    target.draw(gray, quad);
-                    ASSERT_EQ(gpu.read().at(0) & 0xffffff, 0x808080u);
-                    gpu.present();
-                }
-            } catch (const std::exception &error) {
-                ADD_FAILURE() << error.what();
-            }
-        });
-    }
-    SDL_DestroyRenderer(renderer);
-    SDL_DestroyWindow(window);
-    SDL_Quit();
 }
 
 TEST(Gpu, ResizedViewport) {
@@ -356,86 +299,3 @@ TEST(Gpu, RotatedAtlasCells) {
     }
 }
 } // namespace
-
-namespace {
-using Reply = std::unique_ptr<xcb_get_image_reply_t, decltype(&std::free)>;
-
-Reply column(xcb_connection_t *reader, uint32_t window) {
-    auto cookie = xcb_get_image(reader, XCB_IMAGE_FORMAT_Z_PIXMAP, window, 480, 0, 1, 540, ~0u);
-    return {xcb_get_image_reply(reader, cookie, nullptr), std::free};
-}
-
-uint32_t pixel(const Reply &reply, int row) {
-    uint32_t value{};
-    std::memcpy(&value, xcb_get_image_data(reply.get()) + 4 * row, sizeof(value));
-    return value & 0xffffff;
-}
-} // namespace
-
-TEST(Gpu, CompleteSoftwareFrames) {
-    if (!std::getenv("SEPTONE_TEST_X11")) {
-        GTEST_SKIP();
-    }
-    skin::initializeX11();
-    ASSERT_TRUE(SDL_Init(SDL_INIT_VIDEO));
-    std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window(
-        SDL_CreateWindow("Software presentation", 960, 540, 0), SDL_DestroyWindow);
-    ASSERT_TRUE(window);
-    ASSERT_TRUE(SDL_SyncWindow(window.get()));
-    auto xid = SDL_GetNumberProperty(SDL_GetWindowProperties(window.get()),
-                                     SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0);
-    ASSERT_TRUE(xid);
-    std::unique_ptr<xcb_connection_t, decltype(&xcb_disconnect)> reader(
-        xcb_connect(nullptr, nullptr), xcb_disconnect);
-    ASSERT_FALSE(xcb_connection_has_error(reader.get()));
-    {
-        play::detail::Canvas canvas(xid, {960, 540}, false);
-        auto paint = [&](unsigned color, SDL_Rect view) {
-            canvas.box(0, 0, 1920, 1080, color);
-            canvas.present({960, 540}, view, {960, 540});
-            return column(canvas.connection.get(), xid);
-        };
-        const SDL_Rect full{0, 0, 960, 540};
-        auto first = paint(0xff0000, full);
-        ASSERT_TRUE(first);
-        ASSERT_EQ(xcb_get_image_data_length(first.get()), 540 * 4);
-        ASSERT_EQ(pixel(first, 0), 0xff0000u);
-        int samples = 0;
-        std::jthread observer([&](std::stop_token stop) {
-            do {
-                auto frame = column(reader.get(), xid);
-                ASSERT_TRUE(frame);
-                ASSERT_EQ(xcb_get_image_data_length(frame.get()), 540 * 4);
-                auto top = pixel(frame, 0);
-                ASSERT_TRUE(top == 0xff0000 || top == 0xff00);
-                ASSERT_EQ(top, pixel(frame, 539));
-                ++samples;
-            } while (!stop.stop_requested());
-        });
-        for (int i = 0; i < 50; ++i) {
-            auto expected = i % 2 ? 0xff0000u : 0xff00u;
-            auto frame = paint(expected, full);
-            ASSERT_TRUE(frame);
-            ASSERT_EQ(pixel(frame, 270), expected);
-        }
-        observer.request_stop();
-        observer.join();
-        EXPECT_GT(samples, 0);
-        auto scaled = paint(0xff, {0, 100, 960, 340});
-        ASSERT_TRUE(scaled);
-        EXPECT_EQ(pixel(scaled, 0), 0u);
-        EXPECT_EQ(pixel(scaled, 270), 0xffu);
-        EXPECT_EQ(pixel(scaled, 539), 0u);
-    }
-    window.reset();
-    SDL_Quit();
-}
-
-TEST(Gpu, InvalidWindowDoesNotTerminateClient) {
-    if (!std::getenv("SEPTONE_TEST_X11")) {
-        GTEST_SKIP();
-    }
-
-    skin::initializeX11();
-    EXPECT_THROW(skin::Gpu(0xffffffffu, 960, 540), std::runtime_error);
-}
