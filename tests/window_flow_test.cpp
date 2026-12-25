@@ -1,4 +1,7 @@
 #include "window_launch.hpp"
+#include <fstream>
+#include <format>
+#include <thread>
 #include <cstdlib>
 #include <type_traits>
 #include <gtest/gtest.h>
@@ -47,10 +50,10 @@ TEST(WindowFlow, ReplayAndAutoplayExcludeRivalsAndCourses) {
     EXPECT_TRUE(Confirmation{}.manualPlay());
     for (auto request : {Confirmation{Key5}, Confirmation{Key7, -1, true}, Confirmation{-1, 0}}) {
         EXPECT_FALSE(request.manualPlay());
-        EXPECT_FALSE(menu.prepareCourse("course", request));
+        menu.prepareCourse("course", request, "version");
         EXPECT_EQ(menu.grade.lines.front(), "Course replay and autoplay are disabled.");
     }
-    EXPECT_FALSE(menu.prepareCourse("", {}));
+    menu.prepareCourse("", {}, "version");
     EXPECT_TRUE(menu.grade.lines.front().empty());
 }
 
@@ -69,10 +72,10 @@ TEST(WindowFlow, PendingCourseTakesPriorityEvenOnReplayConfirmation) {
     std::filesystem::create_directories(db);
     EXPECT_FALSE(menu.settleCourse(true));
     EXPECT_TRUE(menu.pendingCourse);
-    EXPECT_FALSE(menu.prepareCourse("next", {settings::Key7}));
+    menu.prepareCourse("next", {settings::Key7}, "version");
     EXPECT_TRUE(menu.pendingCourse);
     std::filesystem::remove(db);
-    EXPECT_FALSE(menu.prepareCourse("next", {settings::Key7}));
+    menu.prepareCourse("next", {settings::Key7}, "version");
     EXPECT_FALSE(menu.pendingCourse);
     EXPECT_EQ(menu.grade.lines.front(), "Course saved.");
 
@@ -91,3 +94,53 @@ TEST(WindowFlow, PendingCourseTakesPriorityEvenOnReplayConfirmation) {
     std::filesystem::remove_all(temp);
 }
 } // namespace
+
+TEST(WindowFlow, CourseLaunchConsumesOnlyCurrentSuccessfulCheck) {
+    settings::Editor editor({});
+    WindowAudio music(editor);
+    WindowLaunch menu{editor, music};
+    char temp[] = "/tmp/course-launch-XXXXXX";
+    ASSERT_TRUE(mkdtemp(temp));
+    const auto path = std::filesystem::path(temp) / "song.bms";
+    const std::string bytes = "#TITLE A\n#BPM 120\n#00118:01\n";
+    std::string hex;
+    for (unsigned char ch : path.string()) {
+        hex += std::format("{:02x}", ch);
+    }
+    auto data = "{\"songs\":[[\"" + history::sha256(bytes) + "\",\"" + hex +
+                "\"]],\"constraint\":[\"grade_random\"]}";
+    auto wait = [&]() {
+        std::optional<course::Plan> result;
+        auto limit = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (menu.grade.checking() && std::chrono::steady_clock::now() < limit) {
+            result = menu.takeCourse("A", true);
+            std::this_thread::yield();
+        }
+        return result;
+    };
+    menu.prepareCourse(data, {}, "A");
+    EXPECT_FALSE(wait());
+    EXPECT_EQ(menu.grade.lines.front(), "Song 1: missing. Rescan tables.");
+    std::ofstream(path) << bytes;
+    menu.prepareCourse(data, {}, "A");
+    EXPECT_FALSE(menu.takeCourse("A", false));
+    EXPECT_FALSE(menu.grade.checking());
+    menu.prepareCourse(data, {}, "A");
+    EXPECT_FALSE(menu.takeCourse("B", true));
+    EXPECT_FALSE(menu.grade.checking());
+    menu.prepareCourse(data, {}, "A");
+    editor.active.view.gauge = 4;
+    EXPECT_FALSE(menu.takeCourse("A", true));
+    EXPECT_FALSE(menu.grade.checking());
+    menu.prepareCourse(data, {}, "B");
+    editor.active.view.gauge = 3;
+    menu.prepareCourse(data, {.joystick = true}, "A");
+    menu.prepareCourse(data, {}, "A");
+    auto plan = wait();
+    ASSERT_TRUE(plan);
+    EXPECT_TRUE(menu.intent->joystick);
+    EXPECT_EQ(plan->gauge, 7);
+    EXPECT_TRUE(menu.grade.lines.front().empty());
+    EXPECT_FALSE(menu.takeCourse("A", true));
+    std::filesystem::remove_all(temp);
+}

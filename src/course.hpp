@@ -20,9 +20,15 @@ struct Plan {
                : rules[4] == "hcn" ? bms::Hold::HCN
                                    : bms::Hold::LN;
     }
-
-    history::Lines summary() const;
 };
+
+struct Description {
+    std::array<std::string, 5> rules;
+    std::vector<ConfirmedChart> songs;
+    bool unsupported{};
+};
+
+std::optional<Description> describe(const std::string &payload);
 
 struct Run {
     Plan plan;
@@ -73,7 +79,8 @@ class Entry {
 
     std::future<Result> pending;
     std::stop_source cancel;
-    std::optional<Request> active, next, ready;
+    std::optional<Request> active, next;
+    std::optional<Plan> ready;
 
 public:
     history::Lines lines{};
@@ -84,10 +91,11 @@ public:
 
     void clear();
 
-    bool checked(const std::string &data, const settings::LaneView &v) const {
-        return ready == Request{data, v.mode, v.gauge};
+    bool checking() const {
+        return ready || next || (active && !cancel.stop_requested());
     }
 
+    std::optional<Plan> take();
     void poll();
     void start(const std::string &, const settings::LaneView &);
 };

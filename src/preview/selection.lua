@@ -360,6 +360,7 @@ return function(f,step,action,x,y,direction)
         host.songs, host.current = table.unpack(table.remove(parents))
     end
     host.current = (host.current - 1 + step) % #host.songs + 1
+    host.highlightCourse()
     local row = live and not folder(host.current) and host.songs.charts[host.current] or nil
     local path = row and row.path
     local available=path and regular(path) and path
@@ -426,12 +427,12 @@ return function(f,step,action,x,y,direction)
             elseif item.key==-100 then
                 if flags[191] then widget(item) end
             else
-                local value=item.title and display or selectionText(item.ref)
+                local value=selectionText(item.ref)
                 if item.localSelector and not item.ref and texts[item.key] and type(texts[item.key].constantText)=="string" then
                     value=texts[item.key].constantText
                 end
                 local unavailable=f.retained and folder(host.current) and (item.title or item.ref==1000)
-                if not unavailable and (not item.ref or item.title or value~="") then widget(item,value)
+                if not unavailable and (not item.ref or value~="") then widget(item,value)
                 elseif item.ref==30 and item.observe then observe(item,value) end
             end
         end

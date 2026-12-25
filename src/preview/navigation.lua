@@ -3,7 +3,7 @@ local catalogued, depthAtStart, snapshot = host.catalogued, host.depthAtStart, h
 
 host.songs = {"First Light \u{671d}", "Afterglow \u{5915}", "Favorites \u{661f}"}
 host.current = 1
-local parents = {}
+local parents, titles = {}, {}
 local function append(list, label)
     local child = list[label]
     if not child then
@@ -106,6 +106,9 @@ if snapshot ~= "" then
             else
                 row.path = decodePath(path)
             end
+            if not row.path or path:sub(1,6)=="table:" then
+                titles[digest] = titles[digest] or title
+            end
         end
         tracks.charts[#tracks + 1] = row
         tracks[#tracks + 1] = title
@@ -134,8 +137,37 @@ local function targetName(offset)
     local index=(host.rankTarget-17+offset)%(host.opponent and 13 or 12)+1
     return targets[index] or "RIVAL "..host.opponent
 end
+local restrictions = {
+    [1002]="grade", [1003]="grade_mirror", [1004]="grade_random",
+    [1005]="no_speed", [1006]="no_good", [1007]="no_great",
+    [1010]="gauge_lr2", [1011]="gauge_5k", [1012]="gauge_7k",
+    [1013]="gauge_9k", [1014]="gauge_24k", [1015]="ln", [1016]="cn", [1017]="hcn"
+}
+local highlighted, details
+function host.highlightCourse()
+    local row = not folder(host.current) and host.songs.charts and host.songs.charts[host.current]
+    local course = row and row.course
+    if highlighted == course then
+        if details then host.pollTitles(details) end
+        return
+    end
+    highlighted, details = course, nil
+    if not course then host.readCourse(nil); return end
+    details = host.readCourse(course, titles) or {}
+    for i,slot in ipairs(details) do
+        local digest,path = slot[1],slot[2]
+        local title = titles[digest] or "----"
+        details[i] = (path == "" and "(no song) " or "") .. title
+    end
+    host.pollTitles(details)
+end
+host.highlightCourse()
+
 local function selectionText(id)
-    if id==10 or id==12 then return host.songs[host.current] end
+    if type(id)=="number" and id>=150 and id<=159 then
+        return details and details[id-149] or ""
+    end
+    if id==10 or id==12 then return details and "" or host.songs[host.current] end
     if host.metadata then
         if id==13 then return host.metadata.genre end
         if id==14 then return host.metadata.artist end
@@ -161,6 +193,11 @@ local chosen, flags = {}, {}
 host.panel = 0
 local function option(id)
     if id >= 21 and id <= 23 then return id == host.panel + 20 end
+    if host.scene==5 then
+        if id==3 then return details~=nil end
+        if id==2 and details then return false end
+        if restrictions[id] then return details and details[restrictions[id]] or false end
+    end
     if flags[id]~=nil then return flags[id] end
     if chosen[id] then return true end
     return (id == 1 and folder(host.current)) or (id == 2 and not folder(host.current))

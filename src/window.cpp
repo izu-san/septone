@@ -105,7 +105,6 @@ bool SelectionWindow::refresh() {
     bool showRivals = false;
     history::Lines lines{};
     std::string heading;
-    launches.grade.poll();
     if (editor.open()) {
         launches.grade.clear();
         bool shown = preview->settingsScreen(editor);
@@ -122,9 +121,12 @@ bool SelectionWindow::refresh() {
         return preview->present(*skin);
     }
 
+    auto footer = inactive ? "Audio inactive. F2   Audio   Reconnect" : editor.footer();
     if (launches.pendingCourse && !launches.pendingCourse->saved) {
         heading = "Course not saved";
         lines = {"Confirm a course to retry saving.", "Exiting discards this attempt."};
+    } else if (launches.grade.checking()) {
+        footer = "Checking all songs...    Back to cancel";
     } else if (!launches.grade.lines.front().empty()) {
         heading = "Grade course";
         lines = launches.grade.lines;
@@ -136,9 +138,7 @@ bool SelectionWindow::refresh() {
     }
 
     return SDL_SetWindowTitle(window, ("Septone - " + skin->title()).c_str()) &&
-           preview->present(*skin, lines, heading,
-                            inactive ? "Audio inactive. F2   Audio   Reconnect" : editor.footer(),
-                            showRivals);
+           preview->present(*skin, lines, heading, footer, showRivals);
 }
 
 Route SelectionWindow::redraw(const char *operation) {
@@ -243,15 +243,14 @@ int SelectionWindow::loop() {
             lastDraw = SDL_GetTicks();
         }
 
-        const auto ready = wait(event, lastDraw, lastSkin);
-        if (ready == Route::Handled) {
-            continue;
+        auto result = wait(event, lastDraw, lastSkin);
+        if (result == Route::Pass) {
+            result = route(event);
         }
-        if (ready == Route::Failed) {
-            return 1;
+        if (result == Route::Handled && launches.grade.checking() &&
+            !SDL_HasEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST)) {
+            result = pollCourse();
         }
-
-        const auto result = route(event);
         if (result == Route::Quit) {
             return 0;
         }
@@ -290,6 +289,11 @@ bool SelectionWindow::rivalShortcut(SDL_Scancode code, bool shift) {
 }
 
 void SelectionWindow::back() {
+    if (launches.grade.checking()) {
+        cancelCourse();
+        return;
+    }
+
     launches.problem.clear();
     controls.repeat = {};
     if (skin->folderDepth()) {
@@ -327,27 +331,39 @@ Route SelectionWindow::open(Confirmation request) {
         music.play(audio::FolderOpen);
     }
 
-    auto data = skin->confirmedCourse();
-
-    const bool ready = launches.prepareCourse(data, request);
-    if (root && (ready || skin->confirmed())) {
-        WindowPlay playWindow{.scores = scores,
-                              .window = window,
-                              .root = root,
-                              .editor = editor,
-                              .skin = *skin,
-                              .returnedAt = controls.returnedAt,
-                              .confirmation = request.action,
-                              .joystick = request.joystick,
-                              .sounds = music.connected(),
-                              .configured = configured};
-
-        if (launches.launchPlay(playWindow, request, ready, data)) {
-            return Route::Quit;
-        }
-        if (restore() == Route::Failed) {
-            return Route::Failed;
-        }
+    launches.prepareCourse(skin->confirmedCourse(), request, skin->courseVersion());
+    if (root && skin->confirmed()) {
+        return play(request, {});
     }
     return redraw("Refresh window surface");
+}
+
+Route SelectionWindow::pollCourse() {
+    const bool available = root && controls.focus.active && !editor.open() && !controls.panel() &&
+                           managementAvailable();
+    auto plan = launches.takeCourse(skin->courseVersion(), available);
+    if (!plan) {
+        return Route::Handled;
+    }
+
+    // The release may already have been processed while checking the course.
+    return play({.action = -1, .joystick = launches.intent->joystick}, std::move(plan));
+}
+
+Route SelectionWindow::play(Confirmation request, std::optional<course::Plan> plan) {
+    WindowPlay playWindow{.scores = scores,
+                          .window = window,
+                          .root = root,
+                          .editor = editor,
+                          .skin = *skin,
+                          .returnedAt = controls.returnedAt,
+                          .confirmation = request.action,
+                          .joystick = request.joystick,
+                          .sounds = music.connected(),
+                          .configured = configured};
+
+    if (launches.launchPlay(playWindow, request, std::move(plan))) {
+        return Route::Quit;
+    }
+    return restore();
 }

@@ -7,6 +7,8 @@ modules, host.regular,
     host.randomDecoration, host.bestCombo, host.scene, host.configure,
     host.inspect, host.catalogued, host.validateHeader = ...
 
+host.readCourse, host.pollTitles = modules.course, modules.pollTitles
+
 local function initialize(name)
     local source = assert(modules[name], "missing preview module " .. name)
     local chunk = assert(load(source, "@preview/" .. name .. ".lua", "t"))
