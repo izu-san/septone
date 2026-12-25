@@ -161,8 +161,7 @@ TEST_F(CourseTest, LatestConfirmationReplacesPendingResult) {
     entry.start(good, {});
     entry.start(bad, {});
     auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
-    while (entry.lines.front() == "Checking all songs..." &&
-           std::chrono::steady_clock::now() < deadline) {
+    while (entry.checking() && std::chrono::steady_clock::now() < deadline) {
         entry.poll();
         std::this_thread::yield();
     }
@@ -210,13 +209,37 @@ TEST_F(CourseTest, LocalCourse) {
     }
     auto digest = history::sha256(bms::source(chart).bytes);
     auto song = "[\"" + digest + "\",\"" + hex + "\"]";
-    auto data = payload(song + "," + song);
+    auto data = payload(song + "," + song, R"("grade_random","gauge_7k")");
     auto table = root / "tables.tsv";
     std::ofstream(table) << "Table\tCourses\tGrade\t" << history::sha256(data)
-                         << "\tcourse:" << data << "\n";
-    Selection menu(fs::path(skins) / "Luxe_Flat/music_select.luaskin", table);
-    menu.open();
-    menu.open();
+                         << "\tcourse:" << data << "\nTable\tCourses\tOther\t" << digest << "\t"
+                         << hex << "\n";
+    Selection menu(fs::path(skins) / "Luxe_Flat/music_select.luaskin", table, {},
+                   {.folderDepth = 2});
+    const auto title = SongDetails(bms::source(chart).decode(0, true), false).title;
+    ASSERT_FALSE(title.empty());
+    auto matches = [&](const std::string &id) {
+        return std::ranges::count_if(menu.items(), [&](const auto &it) {
+                   return it.id == id && it.text == title;
+               }) == 1;
+    };
+    for (int i = 0; i < 200 && !matches("default_info_course1"); ++i) {
+        menu.sample({.us = 500000 + i * 5000});
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    EXPECT_TRUE(menu.confirmedCourse().empty());
+    EXPECT_TRUE(menu.visible("course_info_option_panel"));
+    EXPECT_FALSE(menu.visible("default_info_title"));
+    EXPECT_TRUE(menu.visible("random_ok"));
+    EXPECT_TRUE(menu.visible("gauge_7keys"));
+    EXPECT_TRUE(matches("default_info_course1"));
+    EXPECT_TRUE(matches("default_info_course2"));
+    menu.sample({.us = 1600000}, 0, {}, true, 1);
+    menu.sample({.us = 2000000});
+    EXPECT_FALSE(menu.visible("default_info_course1"));
+    EXPECT_FALSE(menu.visible("course_info_option_panel"));
+    EXPECT_FALSE(menu.visible("random_ok"));
+    menu.sample({.us = 2100000}, 0, {}, true, -1, Selection::Navigation::None);
     menu.open();
     ASSERT_EQ(menu.courseVersion(), history::sha256(data));
     auto plan = course::check(menu.confirmedCourse(), bms::Mode::Normal, 0);
@@ -391,4 +414,85 @@ TEST_F(CourseTest, UnreadableChartIsNotMissing) {
     auto result = course::check(payload(song), bms::Mode::Normal, 0);
     ASSERT_FALSE(result);
     EXPECT_EQ(result.error(), "Song 1: unreadable or unsupported chart.");
+}
+
+TEST_F(CourseTest, HighlightBeforeConfirmationAndClearOnMovement) {
+    const auto skin = root / "preview.luaskin";
+    std::ofstream(skin) << R"(
+local row={dst={{x=0,y=0,w=10,h=20}}}
+local s={type=5,w=100,h=100,songlist={center=0,liston={row},listoff={row}},
+    text={{id="title",ref=12}},destination={{id="title",dst=row.dst}}}
+for _,op in ipairs{1,2,3,1002,1003,1004,1005,1006,1007,1010,1011,1012,1013,1014,1015,1016,1017} do
+    local id="op"..op
+    table.insert(s.text,{id=id,ref=1000})
+    table.insert(s.destination,{id=id,op={op},dst=row.dst})
+end
+for ref=150,159 do
+    local id="song"..ref
+    table.insert(s.text,{id=id,ref=ref})
+    table.insert(s.destination,{id=id,timer=11,loop=300,
+        dst={{time=0,x=0,y=0,w=10,h=20,a=0},{time=300,a=255}}})
+end
+return s
+)";
+    const auto a = slot("a.bms"), b = slot("b.bme", "#TITLE B\n#BPM 120\n#00118:01\n");
+    const auto first = payload(
+        b + "," + a + "," + b,
+        R"("grade_random","grade_mirror","gauge_7k","gauge_lr2","no_speed","no_good","cn")");
+    const auto next = payload("[\"" + std::string(32, 'f') + "\",\"-\"]", "\"grade\"");
+    const auto table = root / "tables.tsv";
+    std::ofstream(table) << "T\tL\tFirst\t" << history::sha256(first) << "\tcourse:" << first
+                         << "\nT\tL\tNext\t" << history::sha256(next) << "\tcourse:" << next
+                         << "\nT\tL\tAlpha\t" << a.substr(2, 64) << "\t-\nT\tL\tBeta\t"
+                         << b.substr(2, 64) << "\t-\n";
+    Selection menu(skin, table, {}, {.folderDepth = 2});
+    auto text = [&](const std::string &id) {
+        auto it = std::ranges::find(menu.items(), id, &Element::id);
+        return it == menu.items().end() ? std::string{} : it->text;
+    };
+    menu.sample({.us = 300000});
+    EXPECT_TRUE(menu.confirmedCourse().empty());
+    EXPECT_FALSE(menu.visible("op2"));
+    EXPECT_FALSE(menu.visible("title"));
+    for (int id : {3, 1004, 1012, 1005, 1006, 1016}) {
+        EXPECT_TRUE(menu.visible("op" + std::to_string(id)));
+    }
+    EXPECT_FALSE(menu.visible("op1003"));
+    EXPECT_FALSE(menu.visible("op1010"));
+    EXPECT_EQ(text("song150"), "Beta");
+    EXPECT_EQ(text("song151"), "Alpha");
+    EXPECT_EQ(text("song152"), "Beta");
+    menu.sample({.us = 400000}, 0, {}, true, 1);
+    EXPECT_FALSE(menu.visible("op1004"));
+    EXPECT_FALSE(menu.visible("op1012"));
+    EXPECT_FALSE(menu.visible("song151"));
+    menu.sample({.us = 700000});
+    EXPECT_TRUE(menu.visible("op1002"));
+    EXPECT_EQ(text("song150"), "(no song) ----");
+    menu.sample({.us = 800000}, 0, {}, true, 1);
+    EXPECT_TRUE(menu.visible("op2"));
+    EXPECT_FALSE(menu.visible("op3"));
+    EXPECT_FALSE(menu.visible("op1002"));
+    menu.sample({.us = 1100000});
+    EXPECT_FALSE(menu.visible("song150"));
+}
+
+TEST_F(CourseTest, CancelAndReconfirmSameCourse) {
+    course::Entry entry;
+    auto data = payload(slot("song.bms"));
+    entry.start(data, {});
+    entry.clear();
+    EXPECT_FALSE(entry.checking());
+    entry.start(data, {});
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    std::optional<course::Plan> plan;
+    while (!plan && std::chrono::steady_clock::now() < deadline) {
+        entry.poll();
+        plan = entry.take();
+        std::this_thread::yield();
+    }
+    ASSERT_TRUE(plan);
+    EXPECT_TRUE(entry.lines.front().empty());
+    EXPECT_FALSE(entry.take());
+    EXPECT_FALSE(entry.checking());
 }

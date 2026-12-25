@@ -161,6 +161,7 @@ struct WindowInput {
             }
 
             if (!oldPanel) {
+                s.cancelCourse();
                 s.cue(audio::PanelOpen);
             } else if (!input.panel()) {
                 s.cue(audio::PanelClose);
@@ -400,6 +401,9 @@ struct WindowInput {
         }
 
         input.focus.observe(event);
+        if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST && !input.focus.active) {
+            s.cancelCourse();
+        }
         if (skin && editor.screen.event(event, input.focus.accepts(event, input.returnedAt),
                                         editor.open(), editor.active.display)) {
             editor.checkTrial();

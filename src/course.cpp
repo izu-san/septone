@@ -9,11 +9,6 @@
 
 namespace course {
 namespace {
-constexpr std::string_view layouts[]{"Normal",    "Mirror",     "Random",   "Rotate",
-                                     "S-Random",  "Spiral",     "H-Random", "All Scratch",
-                                     "Random EX", "S-Random EX"};
-constexpr std::string_view gauges[]{"Class", "EX Class", "EX Hard Class"};
-
 int category(std::string_view name) {
     if (name == "grade" || name == "grade_mirror" || name == "grade_random") {
         return 0;
@@ -76,25 +71,10 @@ settings::LaneView Plan::apply(settings::LaneView view) const {
     return view;
 }
 
-history::Lines Plan::summary() const {
-    std::string constraints;
-    for (const auto &rule : rules) {
-        if (!rule.empty()) {
-            constraints += rule + " ";
-        }
-    }
-
-    return {std::format("{} songs   Layout: {}", songs.size(), layouts[std::to_underlying(mode)]),
-            std::format("Gauge: {}   Profile: {}", gauges[gauge - 6],
-                        rules[3].empty() ? "7K" : rules[3]),
-            constraints, "Confirm again to start the course."};
-}
-
-Result check(const std::string &payload, bms::Mode mode, int gauge, std::stop_token stop) {
+std::optional<Description> describe(const std::string &payload) {
     using Json = nlohmann::json;
-    const auto invalid = std::unexpected(std::string("Invalid course data. Refresh tables."));
-    if (payload.size() > 600000 || !bms::valid(mode) || gauge < 0 || gauge > 5) {
-        return invalid;
+    if (payload.size() > 600000) {
+        return {};
     }
 
     auto data = Json::parse(
@@ -110,19 +90,20 @@ Result check(const std::string &payload, bms::Mode mode, int gauge, std::stop_to
     if (!data.is_object() || data.size() != 2 || !data["constraint"].is_array() ||
         data["constraint"].size() > 32 || !data["songs"].is_array() || data["songs"].empty() ||
         data["songs"].size() > 64) {
-        return invalid;
+        return {};
     }
 
-    Plan plan;
+    Description plan;
     for (const auto &rule : data["constraint"]) {
         if (!rule.is_string()) {
-            return invalid;
+            return {};
         }
 
         const auto &name = rule.get_ref<const std::string &>();
         int index = category(name);
         if (index < 0) {
-            return std::unexpected(std::string("Unsupported course constraint."));
+            plan.unsupported = true;
+            continue;
         }
 
         if (plan.rules[index].empty()) {
@@ -130,6 +111,41 @@ Result check(const std::string &payload, bms::Mode mode, int gauge, std::stop_to
         }
     }
 
+    for (const auto &slot : data["songs"]) {
+        if (!slot.is_array() || slot.size() != 2 || !slot[0].is_string() || !slot[1].is_string()) {
+            return {};
+        }
+
+        auto digest = slot[0].get<std::string>();
+        if ((digest.size() != 32 && digest.size() != 64) ||
+            digest.find_first_not_of("0123456789abcdef") != std::string::npos) {
+            return {};
+        }
+
+        const auto &encoded = slot[1].get_ref<const std::string &>();
+        auto path = pathFromHex(encoded);
+        if (path.empty() && encoded != "-") {
+            return {};
+        }
+
+        plan.songs.push_back({std::move(path), std::move(digest)});
+    }
+
+    return plan;
+}
+
+Result check(const std::string &payload, bms::Mode mode, int gauge, std::stop_token stop) {
+    auto details = describe(payload);
+    if (!details || !bms::valid(mode) || gauge < 0 || gauge > 5) {
+        return std::unexpected(std::string("Invalid course data. Refresh tables."));
+    }
+
+    if (details->unsupported) {
+        return std::unexpected(std::string("Unsupported course constraint."));
+    }
+
+    Plan plan;
+    plan.rules = std::move(details->rules);
     const auto &layout = plan.rules[0];
     plan.mode = (layout == "grade" || (layout == "grade_mirror" && mode != bms::Mode::Mirror) ||
                  (layout == "grade_random" && mode > bms::Mode::Spiral))
@@ -137,23 +153,11 @@ Result check(const std::string &payload, bms::Mode mode, int gauge, std::stop_to
                     : mode;
     plan.gauge = gauge <= 2 ? 6 : gauge == 3 ? 7 : 8;
 
-    for (const auto &slot : data["songs"]) {
+    for (const auto &[path, digest] : details->songs) {
         if (stop.stop_requested()) {
             return std::unexpected(std::string("Course check cancelled."));
         }
-
-        if (!slot.is_array() || slot.size() != 2 || !slot[0].is_string() || !slot[1].is_string()) {
-            return invalid;
-        }
-
-        auto digest = slot[0].get<std::string>();
-        if ((digest.size() != 32 && digest.size() != 64) ||
-            digest.find_first_not_of("0123456789abcdef") != std::string::npos) {
-            return invalid;
-        }
-
         auto prefix = std::format("Song {}: ", plan.songs.size() + 1);
-        auto path = pathFromHex(slot[1].get_ref<const std::string &>());
         std::error_code ec;
         if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(path, ec))) {
             return std::unexpected(prefix + "missing. Rescan tables.");
@@ -182,6 +186,10 @@ Result check(const std::string &payload, bms::Mode mode, int gauge, std::stop_to
     return plan;
 }
 
+std::optional<Plan> Entry::take() {
+    return std::exchange(ready, std::nullopt);
+}
+
 void Entry::clear() {
     cancel.request_stop();
     ready.reset();
@@ -198,7 +206,7 @@ void Entry::start(const std::string &data, const settings::LaneView &view) {
     cancel.request_stop();
     ready.reset();
     next = std::move(request);
-    lines = {"Checking all songs..."};
+    lines = {};
     poll();
 }
 
@@ -208,15 +216,15 @@ void Entry::poll() {
             return;
         }
 
-        auto request = std::exchange(active, std::nullopt);
+        active.reset();
         try {
             auto result = pending.get();
             if (result && !cancel.stop_requested()) {
-                ready = std::move(request);
+                ready = std::move(*result);
             }
 
             if (!cancel.stop_requested()) {
-                lines = result ? result->summary() : history::Lines{result.error()};
+                lines = result ? history::Lines{} : history::Lines{result.error()};
             }
         } catch (const std::exception &) {
             if (!cancel.stop_requested()) {

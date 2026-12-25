@@ -8,11 +8,12 @@
 
 using namespace settings;
 
-bool WindowLaunch::prepareCourse(const std::string &data, Confirmation request) {
+void WindowLaunch::prepareCourse(const std::string &data, Confirmation request,
+                                 const std::string &version) {
     const auto &view = editor.active.view;
     if (data.empty()) {
         grade.clear();
-        return false;
+        return;
     }
     if (pendingCourse) {
         if (pendingCourse->save(history::database().parent_path() / "courses.sqlite3")) {
@@ -22,26 +23,31 @@ bool WindowLaunch::prepareCourse(const std::string &data, Confirmation request) 
     } else if (!request.manualPlay()) {
         grade.clear();
         grade.lines = {"Course replay and autoplay are disabled."};
-    } else if (grade.checked(data, view)) {
-        return true;
-    } else {
+    } else if (!grade.checking() || !intent || intent->version != version ||
+               intent->options != editor.active) {
+        grade.clear();
+        intent.emplace(version, editor.active, request.joystick);
         grade.start(data, view);
     }
-
-    return false;
 }
 
-bool WindowLaunch::launchCourse(const WindowPlay &playWindow, const std::string &data) {
-    const auto &view = editor.active.view;
-    grade.clear();
-    auto plan = course::check(data, view.mode, view.gauge);
-    problem.clear();
-    if (!plan) {
-        grade.lines = {plan.error()};
-        return false;
+std::optional<course::Plan> WindowLaunch::takeCourse(const std::string &version, bool available) {
+    if (!grade.checking()) {
+        return {};
     }
-    auto &run = pendingCourse.emplace(std::move(*plan), playWindow.skin.courseVersion());
-    auto options = editor.active;
+    if (!available || pendingCourse || !intent || intent->version != version ||
+        intent->options != editor.active) {
+        grade.clear();
+        return {};
+    }
+    grade.poll();
+    return grade.take();
+}
+
+bool WindowLaunch::launchCourse(const WindowPlay &playWindow, course::Plan plan) {
+    problem.clear();
+    auto &run = pendingCourse.emplace(std::move(plan), intent->version);
+    auto options = intent->options;
     options.view = run.plan.apply(options.view);
     music.play(audio::Silence);
     bool quit = false;
@@ -102,15 +108,15 @@ bool WindowLaunch::launchSong(const WindowPlay &playWindow, Confirmation request
     return destination == play::Destination::Quit;
 }
 
-bool WindowLaunch::launchPlay(const WindowPlay &playWindow, Confirmation request, bool courseReady,
-                              const std::string &data) {
+bool WindowLaunch::launchPlay(const WindowPlay &playWindow, Confirmation request,
+                              std::optional<course::Plan> plan) {
     problem = "Chart unavailable or changed. Rescan tables.";
     try {
         if (opponents) {
             opponents->pause();
         }
 
-        return courseReady ? launchCourse(playWindow, data) : launchSong(playWindow, request);
+        return plan ? launchCourse(playWindow, std::move(*plan)) : launchSong(playWindow, request);
     } catch (const audio::PcmError &ex) {
         problem = ex.what();
     } catch (const play::UnsupportedRules &ex) {

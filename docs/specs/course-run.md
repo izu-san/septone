@@ -1,6 +1,6 @@
 # Grade course runs
 
-For #12, after successful entry confirm again to launch. Freeze the version (normalized course ID), ordered digests, effective rules and settings. Recheck all songs and verify each actual chart buffer and branch before playback. Stop on errors without awarding a pass. Apply the entry restrictions without modifying saved preferences. Follow the pinned course-entry reference for Class gauges, profiles, judgment and LN constraints and speed lock.
+For #12 and #136, launch directly from the successful [entry check](course-entry.md). Do not synthesize a held confirm after asynchronous validation. Freeze the version (normalized course ID), ordered digests, effective rules and settings. The background entry check validates all songs at launch. Verify each actual chart buffer and branch again before stage playback. A change after validation interrupts the isolated attempt even on stage one. Stop on errors without awarding a pass. Apply the entry restrictions without modifying saved preferences. Follow the pinned course-entry reference for Class gauges, profiles, judgment and LN constraints and speed lock.
 
 Run in order through decide and play with fresh song state and surviving gauge only. Zero immediately fails, surviving the last song passes, cancel withdraws. Disable stage retries, replay and autoplay. Preserve ordinary song retries. Show the original course result skin with aggregate results. Return to selection.
 

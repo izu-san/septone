@@ -70,6 +70,7 @@ float coordinate(lua_State *L, int index) {
 } // namespace
 
 struct Selection::Script {
+    skins::CourseTitles titles;
     fs::path root, resolved;
     bool selection{};
     std::vector<std::string> gameSheets;
@@ -319,7 +320,8 @@ struct Selection::Script {
     }
 
     static int setup(lua_State *L) {
-        skins::pushPreview(L);
+        auto script = static_cast<Script *>(lua_touserdata(L, 2));
+        skins::pushPreview(L, script->titles);
         lua_pushstring(L, static_cast<char *>(lua_touserdata(L, 1)));
         lua_pushvalue(L, 2);
         lua_pushcclosure(L, lookup, 1);
@@ -330,7 +332,6 @@ struct Selection::Script {
             lua_pushvalue(L, i);
         }
 
-        auto script = static_cast<Script *>(lua_touserdata(L, 2));
         if (script->decorations) {
             lua_pushvalue(L, 2);
             lua_pushcclosure(L, randomDecoration, 1);

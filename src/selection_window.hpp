@@ -39,6 +39,8 @@ class SelectionWindow {
     bool refresh();
     bool animate(Uint64 now);
     Route wait(SDL_Event &, Uint64 &lastDraw, Uint64 &lastSkin);
+    Route play(Confirmation request, std::optional<course::Plan> plan);
+    Route pollCourse();
     int loop();
 
 public:
@@ -63,6 +65,10 @@ public:
     void back();
     void showPanel();
     void option(int id, int step = 1);
+
+    void cancelCourse() {
+        launches.grade.clear();
+    }
 
     void clearProblem() {
         launches.problem.clear();
