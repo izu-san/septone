@@ -145,3 +145,31 @@ after the 256-command budget separately for input (`deferred_input`) and
 background (`deferred_bgm`). A deferred command can later count as late.
 Older files omit these counters. Rejected commands and voice losses remain
 separate. Hardware limits and final qualification stay with #109.
+
+## Linux software checks
+
+The standard Linux SDL timer can use CLOCK_MONOTONIC_RAW while PipeWire
+and Septone use CLOCK_MONOTONIC. Use the [measurement build](../../tests/experiments/45/README.md)
+for a common host clock. Keep stock results separate and apply the same
+500,000 ns full-range gate to both.
+
+On the first PAUSED or STREAMING notification with a valid node ID on
+the owning PipeWire loop, OutputPolicy requests SCHED_OTHER only when
+the loop inherited SCHED_IDLE. Preserve reset-on-fork and nice. Never
+change the opener, affinity or real-time priority. Playback continues
+on failure. After stopping the loop, copy the node ID, original and
+observed policy and errno to the optional trace. A failed or unknown
+transition cannot pass the scheduling check.
+
+Capture the follower counter externally on the same private graph.
+Use the driver cycle clock because the follower signal may be stale.
+Match the node ID and Septone name between trace anchors. Require a
+baseline at or before the 10 s boundary, observations at most 25 ms
+apart through at least 100 ms past final consumption, and no counter
+regression. Reject any observed xrun including warmup. Report the peak
+and measured delta separately. Do not pool nodes across reconnects.
+
+Software checks require a valid scheduled trace, ordinary output policy,
+complete profiler evidence and a separate complete pilot check with no
+gaps. This cannot establish physical latency, absence of driver xruns
+or valid coverage outside the observed interval.

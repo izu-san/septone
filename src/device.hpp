@@ -2,6 +2,7 @@
 #include "time_units.hpp"
 #include "failure.hpp"
 #include "audio.hpp"
+#include "output_policy.hpp"
 #include "sinks.hpp"
 #include <SDL3/SDL.h>
 #include <algorithm>
@@ -20,6 +21,7 @@ template <class Mixer> struct Output {
     pw_thread_loop *loop = nullptr;
     pw_stream *stream = nullptr;
     bool started = false;
+    OutputPolicy policy;
     std::atomic<unsigned> streamRate{};
     std::atomic<bool> failed{};
     std::atomic<int64_t> frames{}, audible{};
@@ -42,6 +44,9 @@ template <class Mixer> struct Output {
     ~Output() {
         if (started) {
             pw_thread_loop_stop(loop);
+            if constexpr (std::is_same_v<Mixer, Engine>) {
+                engine.finishOutput(policy);
+            }
         }
 
         if (stream) {
@@ -124,6 +129,16 @@ template <class Mixer> struct Output {
     static void stateChanged(void *data, pw_stream_state, pw_stream_state state, const char *) {
         if (state == PW_STREAM_STATE_ERROR || state == PW_STREAM_STATE_UNCONNECTED) {
             static_cast<Output *>(data)->failed = true;
+            return;
+        }
+
+        auto &self = *static_cast<Output *>(data);
+        if ((state == PW_STREAM_STATE_PAUSED || state == PW_STREAM_STATE_STREAMING) &&
+            pw_thread_loop_in_thread(self.loop) && self.policy.node == PW_ID_ANY) {
+            const auto id = pw_stream_get_node_id(self.stream);
+            if (id != PW_ID_ANY) {
+                self.policy.configure(id);
+            }
         }
     }
 

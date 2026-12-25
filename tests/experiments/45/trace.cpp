@@ -1,4 +1,5 @@
 #include "audio.hpp"
+#include "output_policy.hpp"
 #include <gtest/gtest.h>
 
 TEST(Latency, FirstMixedFrameAndRetry) {
@@ -245,4 +246,14 @@ TEST(Latency, RefilledRingAtLastFrame) {
     EXPECT_EQ(trace->lateAudition, 0u);
     EXPECT_EQ(trace->deferredInput, 2u);
     EXPECT_EQ(block[0], 0);
+}
+
+TEST(Latency, OnlyIdleLoopsChangeSchedulingClass) {
+    for (int flag : {0, int(SCHED_RESET_ON_FORK)}) {
+        EXPECT_EQ(audio::outputPolicy(SCHED_IDLE | flag), SCHED_OTHER | flag);
+        for (int policy : {SCHED_OTHER, SCHED_BATCH, SCHED_FIFO, SCHED_RR}) {
+            EXPECT_EQ(audio::outputPolicy(policy | flag), policy | flag);
+        }
+    }
+    EXPECT_EQ(audio::outputPolicy(-1), -1);
 }

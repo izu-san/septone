@@ -121,3 +121,63 @@ A wider range begins a new history entry and prevents pooling the run as
 valid. Inspect such changes even during startup. Warmup-only skips remain
 visible and do not invalidate the measured interval. Voice loss and command
 rejection counts are conservative file-wide checks.
+
+## Common clock and PipeWire diagnostics
+
+In an isolated Linux environment with Python 3.12+, CMake, Ninja and
+SDL build dependencies, use the official SDL3-3.4.22.tar.gz source
+release and a new private output directory. The helper verifies the
+archive digest, edits only the private Unix timer copy to select
+CLOCK_MONOTONIC, builds SDL and configures the client. Use no dynamic
+library overrides. Verify the running client's sole mapped SDL library
+against sdl.sha256. Record its identity privately.
+
+```sh
+python3 -B tests/experiments/45/build_clock.py "$archive" "$output"
+cmake --build "$output/client" --target audio_device septone -j 6
+```
+
+For one traced stream, start PipeWire 1.6.12's profiler on the same
+private pipewire-0 remote before launching the client. Use a fresh
+directory and keep all logs private. Stop it after the stream closes.
+Keep the graph and node stable and record scheduler class and nice at
+the start and end. A trace with an unsuccessful policy change remains
+useful for diagnosis. A missing profiler, early exit, malformed capture
+or incomplete coverage cannot establish zero xruns.
+
+```sh
+pw-profiler -r pipewire-0 -J > "$run/profile.json" &
+profiler=$!
+# Run the scheduled client with tracing here, including the tail.
+kill -INT "$profiler"
+wait "$profiler"
+python3 -B tests/experiments/45/latency.py --ledger "$run/input/ledger.json" \
+  --profiler "$run/profile.json" < "$trace"
+```
+
+The output header gives node ID, scheduling class before and after
+setup (including reset-on-fork), and errno. The analyzer checks the
+matching Septone follower and flags counter increases separately from
+skipped client buffers. The profiler command expects one JSON object
+per line with a terminal empty object. Inspect only private recordings
+from the same isolated run. Never combine simultaneous clients.
+
+The existing valid flag covers the trace and any supplied profiler
+data. Only supply --pilot-gaps with the observed count from a complete
+independent pilot check. Without it software_checks_passed stays false,
+including for the standard reusable-pulse probe. Evaluate phase coverage,
+marker identity, scheduling stability, format and physical criteria
+separately as specified in the protocol.
+
+Under the same desktop isolation with a fresh private graph, run the
+opt-in scheduling regression with an unprivileged account that can
+leave SCHED_IDLE via RLIMIT_NICE and has no CAP_SYS_NICE. Use the
+generated chords probe chart. The script starts disposable children
+and requires both restoration and denial. It checks the opener and
+loop policies in flight, then compares the trace node and observed
+policy against the independent profiler and scheduler observations.
+
+```sh
+timeout 45 python3 -B tests/experiments/45/check_output.py \
+  "$output/client/audio_device" "$run/input/probe.bms"
+```
