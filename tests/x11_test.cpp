@@ -1,3 +1,8 @@
+#include "preview_renderer.hpp"
+#include "prism.hpp"
+#include "selection.hpp"
+#include <fstream>
+#include <filesystem>
 #include "glx_window.hpp"
 #include "gpu.hpp"
 #include "stage_display.hpp"
@@ -248,6 +253,56 @@ TEST(WindowGpu, FailedBindingReleasesWindowForRetry) {
     });
     worker.join();
     SDL_DestroyRenderer(renderer);
+    SDL_DestroyWindow(window);
+    SDL_Quit();
+}
+
+TEST(WindowGpu, SelectionRestoresPanelTimingAndHandlesFailedBinding) {
+    ASSERT_TRUE(SDL_Init(SDL_INIT_VIDEO));
+    char directory[] = "/tmp/selection-XXXXXX";
+    ASSERT_TRUE(mkdtemp(directory));
+    auto entry = std::filesystem::path(directory) / "music_select.luaskin";
+    std::ofstream(entry) << R"(
+local row={dst={{x=0,y=0,w=40,h=10}}}
+return {type=5,w=1920,h=1080,songlist={center=0,clickable={0},liston={row},listoff={row}},
+ text={{id="title",ref=10}},destination={{id="title",dst=row.dst},
+ {id="default_optionpanel_option_panel1",op={-21},timer=31,loop=300,
+ dst={{time=0,x=0,y=0,w=1920,h=1080},{time=300,x=-1920}}}}}
+)";
+    Selection skin(entry, {});
+    std::filesystem::remove_all(directory);
+    auto window = SDL_CreateWindow("Selection", 960, 540, 0);
+    ASSERT_TRUE(window);
+    ASSERT_TRUE(SDL_SetWindowPosition(window, 0, 0));
+    ASSERT_TRUE(SDL_SyncWindow(window));
+    auto id = SDL_GetNumberProperty(SDL_GetWindowProperties(window),
+                                    SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0);
+    std::unique_ptr<xcb_connection_t, decltype(&xcb_disconnect)> reader(
+        xcb_connect(nullptr, nullptr), xcb_disconnect);
+    ASSERT_FALSE(xcb_connection_has_error(reader.get()));
+    {
+        PreviewRenderer renderer(window);
+        prism::Notices notices;
+        notices.add(prism::Severity::Error, "Pending");
+        skin.sample({.us = 1000000}, 1);
+        for (int elapsed : {0, 150000, 300000}) {
+            skin.sample({.us = 1400000 + elapsed});
+            for (int i = 0; i < 4; ++i) {
+                ASSERT_TRUE(renderer.present(skin, {}, {}, notices)) << SDL_GetError();
+            }
+            ASSERT_TRUE(renderer.accelerated());
+            auto frame = column(reader.get(), id);
+            ASSERT_TRUE(frame);
+            EXPECT_EQ(pixel(frame, 106) == prism::panel, elapsed == 300000);
+            renderer.release();
+        }
+
+        rejectBinding = true;
+        auto ok = renderer.present(skin);
+        rejectBinding = false;
+        EXPECT_TRUE(ok) << SDL_GetError();
+        EXPECT_FALSE(renderer.accelerated());
+    }
     SDL_DestroyWindow(window);
     SDL_Quit();
 }

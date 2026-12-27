@@ -1,6 +1,8 @@
 #include "element.hpp"
 #include "glx_window.hpp"
 #include "gpu.hpp"
+#include "gpu_shaders.hpp"
+#include <atomic>
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
 #include <X11/Xlib.h>
@@ -11,6 +13,7 @@
 #include <format>
 #include <numbers>
 #include <stdexcept>
+#include <string_view>
 #include <unordered_map>
 
 namespace skin {
@@ -21,45 +24,11 @@ void check(bool ok, const char *what) {
     }
 }
 
-constexpr auto vertex = R"(#version 300 es
-layout(location=0) in vec4 position;
-layout(location=1) in vec4 color;
-out highp vec2 uv;
-out highp vec4 tint;
-void main(){
- gl_Position=vec4(position.xy,0,1);
- uv=position.zw;
- tint=color;
-})";
-constexpr auto fragment = R"(#version 300 es
-precision highp float;
-uniform highp sampler2D atlas;
-uniform int mode;
-uniform vec2 stepSize;
-in vec2 uv;
-in vec4 tint;
-out vec4 result;
-vec4 fetch(vec2 p) {
- return texelFetch(atlas,clamp(ivec2(floor(p)),ivec2(0),textureSize(atlas,0)-1),0).bgra;
+bool softwareRenderer() {
+    auto *name = reinterpret_cast<const char *>(glGetString(GL_RENDERER));
+    auto renderer = std::string_view(name ? name : "");
+    return renderer.contains("llvmpipe") || renderer.contains("softpipe");
 }
-vec4 weighted(vec2 p) {
- vec4 s=fetch(p);
- if(mode==1) return vec4(s.rgb*s.a,s.a);
- return s;
-}
-void main(){
- vec4 s=fetch(uv);
- if(mode==1 || mode==2 || mode==4){
-   vec2 p=uv-0.5*stepSize;
-   vec2 f=fract(p/stepSize);
-   vec4 v=mix(mix(weighted(p),weighted(p+vec2(stepSize.x,0)),f.x),
-              mix(weighted(p+vec2(0,stepSize.y)),weighted(p+stepSize),f.x),f.y);
-   if(mode==1) s.rgb=s.a>0.0?v.rgb/s.a:vec3(0);
-   else if(mode==2) s.a=v.a;
-   else s=v;
- }
- result=s*tint;
-})";
 
 struct Vertex {
     float x, y, u, v, r, g, b, a;
@@ -231,8 +200,8 @@ struct Gpu::State {
             glAttachShader(program, shader);
             glDeleteShader(shader);
         };
-        attach(GL_VERTEX_SHADER, vertex);
-        attach(GL_FRAGMENT_SHADER, fragment);
+        attach(GL_VERTEX_SHADER, shaders::vertex);
+        attach(GL_FRAGMENT_SHADER, shaders::fragment);
         glLinkProgram(program);
         GLint linked{};
         glGetProgramiv(program, GL_LINK_STATUS, &linked);
@@ -330,23 +299,61 @@ struct Gpu::State {
     }
 };
 
-Gpu::Gpu(uint32_t window, int w, int h, bool sync) : state(std::make_unique<State>()) {
-    try {
-        state->bindEgl(window, w, h, sync);
-    } catch (const std::runtime_error &error) {
-        if (!window) {
-            throw;
-        }
-
-        std::fprintf(stderr, "EGL unavailable: %s. Trying GLX.\n", error.what());
+Gpu::Gpu(uint32_t window, int w, int h, bool sync) {
+    // Only remember API preference. Every scene validates its own visual and
+    // builds a fresh pipeline, even if the X server has reused a window ID.
+    static std::atomic<uint32_t> preferredGlx{};
+    auto fresh = [&] {
         state.reset();
         state = std::make_unique<State>();
+    };
+    auto glx = [&] {
+        fresh();
         state->glx = std::make_unique<GlxWindow>(window, sync);
+        check(!softwareRenderer(), "Software GLX renderer");
+        state->pipeline(w, h);
+        preferredGlx = window;
+    };
+
+    bool attempted = window && window == preferredGlx.load();
+    if (attempted) {
+        try {
+            glx();
+        } catch (const std::runtime_error &error) {
+            std::fprintf(stderr, "GLX unavailable: %s. Trying EGL.\n", error.what());
+            preferredGlx = 0;
+            state.reset();
+        }
     }
 
-    state->pipeline(w, h);
+    if (!state) {
+        fresh();
+        bool software = false;
+        try {
+            state->bindEgl(window, w, h, sync);
+            software = window && !attempted && softwareRenderer();
+            check(!software, "Software EGL renderer");
+            state->pipeline(w, h);
+        } catch (const std::runtime_error &error) {
+            if (!window || attempted) {
+                throw;
+            }
+            std::fprintf(stderr, "EGL unavailable: %s. Trying GLX.\n", error.what());
+            try {
+                glx();
+            } catch (const std::runtime_error &) {
+                if (!software) {
+                    throw;
+                }
+                fresh();
+                state->bindEgl(window, w, h, sync);
+                state->pipeline(w, h);
+            }
+        }
+    }
+
     if (window) {
-        std::fprintf(stderr, "Gameplay %s: %s / %s / %s\n", state->glx ? "GLX" : "EGL",
+        std::fprintf(stderr, "Renderer %s: %s / %s / %s\n", state->glx ? "GLX" : "EGL",
                      glGetString(GL_VENDOR), glGetString(GL_RENDERER), glGetString(GL_VERSION));
     }
 }
@@ -361,7 +368,7 @@ void Gpu::viewport(int x, int y, int w, int h) {
     glViewport(x, y, w, h);
 }
 
-void Gpu::begin() {
+void Gpu::begin(uint32_t background) {
     if (state->glx) {
         state->glx->check();
     } else {
@@ -369,7 +376,8 @@ void Gpu::begin() {
     }
 
     glDisable(GL_SCISSOR_TEST);
-    glClearColor(0, 0, 0, 1);
+    glClearColor(((background >> 16) & 255) / 255.f, ((background >> 8) & 255) / 255.f,
+                 (background & 255) / 255.f, 1);
     glClear(GL_COLOR_BUFFER_BIT);
 }
 

@@ -101,6 +101,8 @@ struct Generation {
     std::optional<LoopResult> closing(int64_t now);
     std::optional<LoopResult> advanceFlow(int64_t now);
     bool advanceAudio(Uint64 pump, int64_t now);
+    std::optional<uint64_t> tickAnchor;
+    void tick(Uint64 pump);
     void publish();
     void remember();
     void recordCourse(bool complete);

@@ -1,5 +1,6 @@
 #pragma once
 #include "window_launch.hpp"
+#include "frame.hpp"
 #include "chart_query.hpp"
 #include "launch.hpp"
 #include "menu.hpp"
@@ -43,7 +44,11 @@ class SelectionWindow {
     prism::Notices notices(bool inactive) const;
     bool refresh();
     bool animate(Uint64 now);
-    Route wait(SDL_Event &, Uint64 &lastDraw, Uint64 &lastSkin);
+    play::FramePacer pacer;
+    Uint64 deadline{};
+    bool schedule(bool inactive);
+    bool drawSelection(bool inactive);
+    Route wait(SDL_Event &, Uint64 &lastDraw);
     Route play(Confirmation request, std::optional<course::Plan> plan);
     Route pollCourse();
     int loop();

@@ -169,4 +169,56 @@ TEST(Frame, RestoredVsyncRefillsQueueDuringProbe) {
         }
     }
 }
+
+TEST(Frame, AnchorRequiresAdvancingManualPlay) {
+    EXPECT_EQ(LaneClock::anchor(42, 0, 1, false, false, false), 42);
+    EXPECT_FALSE(LaneClock::anchor(42, 0, 1, true, false, false));
+    EXPECT_FALSE(LaneClock::anchor(42, 0, 1, false, true, false));
+    EXPECT_FALSE(LaneClock::anchor(42, 0, 1, false, false, true));
+    EXPECT_FALSE(LaneClock::anchor(42, 1, 1, false, false, false));
+    EXPECT_FALSE(LaneClock::anchor(42, -2, -1, false, false, false));
+}
+
+TEST(Frame, ShortBurstsStillDetectIgnoredSync) {
+    FramePacer pacer;
+    auto start = 0ns;
+    for (int burst = 0; burst < 3; ++burst) {
+        for (int i = 0; i < 20; ++i) {
+            auto end = start + 1ms;
+            auto deadline = pacer.wake(start, end, 144000, true, true, 0, false);
+            if (burst == 2) {
+                EXPECT_EQ(deadline, nextFrame(start, end, 144000));
+            }
+            start = deadline;
+        }
+        start += 200ms;
+    }
+}
+
+TEST(Frame, LaneClockSamplesUnitRateWithoutPollingJitter) {
+    LaneClock clock;
+    for (int64_t frame = 1; frame <= 1000; ++frame) {
+        int64_t now = frame * 6949;
+        auto pump = now / 1060 * 1060;
+        EXPECT_EQ(clock.sample(pump, pump * 1000, now * 1000), now);
+    }
+}
+
+TEST(Frame, LaneClockBoundsPredictionAndFreezesAtClose) {
+    LaneClock clock;
+    EXPECT_EQ(clock.sample(-1, 1000, 8000000), -1);
+    EXPECT_EQ(clock.sample(0, 2000, 1000), 0);
+    EXPECT_EQ(clock.sample(100, 1000, 8000000), 4100);
+    EXPECT_EQ(clock.sample(200, {}, 9000000), 4100);
+    EXPECT_EQ(LaneClock{}.sample(200, {}, 9000000), 200);
+}
+
+TEST(Frame, AnimatedSceneDeadline) {
+    FramePacer pacer;
+    EXPECT_EQ(pacer.wake(0ns, 2ms, 143910, false, false, 0, false), nextFrame(0ns, 2ms, 143910));
+    EXPECT_EQ(pacer.wake(0ns, 2ms, 0, true, true, 0, false), 6944445ns);
+    EXPECT_EQ(pacer.wake(0ns, 2ms, 144000, true, true, 60, false), 16666667ns);
+    EXPECT_EQ(pacer.wake(0ns, 2ms, 144000, true, false, 0, true), 2ms);
+    EXPECT_EQ(pacer.wake(0ns, 2ms, 239760, false, true, 0, false), nextFrame(0ns, 2ms, 239760));
+}
 } // namespace play

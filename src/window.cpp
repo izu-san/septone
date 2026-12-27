@@ -126,7 +126,10 @@ bool SelectionWindow::refresh() {
     }
     const bool inactive = launches.monitorAudio();
 
+    preview->synchronize(editor.screen.live.sync);
     if (editor.open()) {
+        deadline = 0;
+        pacer = {};
         launches.grade.clear();
         bool shown = preview->settingsScreen(editor);
         if (shown && editor.deadline && !editor.trialShownNs) {
@@ -138,6 +141,37 @@ bool SelectionWindow::refresh() {
         return shown;
     }
 
+    return schedule(inactive);
+}
+
+bool SelectionWindow::schedule(bool inactive) {
+    using std::chrono::nanoseconds;
+    auto start = SDL_GetTicksNS();
+    if (start < deadline) {
+        return true;
+    }
+
+    if (SDL_GetWindowFlags(window) &
+        (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED | SDL_WINDOW_OCCLUDED)) {
+        deadline = start + 100 * SDL_NS_PER_MS;
+        return true;
+    }
+
+    const auto *mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window));
+    const auto &live = editor.screen.live;
+    if (!drawSelection(inactive)) {
+        return false;
+    }
+
+    deadline = pacer
+                   .wake(nanoseconds(start), nanoseconds(SDL_GetTicksNS()),
+                         play::displayRate(mode ? mode->refresh_rate : 0), preview->accelerated(),
+                         live.sync, live.cap, false)
+                   .count();
+    return true;
+}
+
+bool SelectionWindow::drawSelection(bool inactive) {
     if (controls.panel()) {
         return preview->present(*skin);
     }
@@ -208,21 +242,19 @@ bool SelectionWindow::animate(Uint64 now) {
     return refresh();
 }
 
-Route SelectionWindow::wait(SDL_Event &event, Uint64 &lastDraw, Uint64 &lastSkin) {
+Route SelectionWindow::wait(SDL_Event &event, Uint64 &lastDraw) {
     if (skin && !editor.open()) {
-        auto interval = std::max<Uint64>(16, std::chrono::ceil<std::chrono::milliseconds>(
-                                                 play::frameInterval(editor.screen.live.cap))
-                                                 .count());
-        if (SDL_GetTicks() - lastSkin >= interval) {
-            lastSkin = SDL_GetTicks();
-            if (!animate(lastSkin)) {
-                fail("Animate selection");
-                return Route::Failed;
-            }
+        if (SDL_GetTicksNS() >= deadline && !animate(SDL_GetTicks())) {
+            fail("Animate selection");
+            return Route::Failed;
         }
 
-        auto elapsed = SDL_GetTicks() - lastSkin;
-        if (!SDL_WaitEventTimeout(&event, elapsed >= interval ? 0 : int(interval - elapsed))) {
+        const auto now = SDL_GetTicksNS();
+        const auto remaining = deadline > now ? deadline - now : 0;
+        if (!SDL_WaitEventTimeout(&event, int(remaining / SDL_NS_PER_MS))) {
+            if (remaining && remaining < SDL_NS_PER_MS) {
+                SDL_DelayNS(remaining);
+            }
             return Route::Handled;
         }
     } else if (editor.open() && (editor.audioPage || editor.deadline)) {
@@ -275,7 +307,7 @@ int SelectionWindow::run() {
 int SelectionWindow::loop() {
     SDL_Event event;
     controls.focus = {SDL_GetWindowID(window), SDL_GetKeyboardFocus() == window};
-    Uint64 lastDraw = 0, lastSkin = SDL_GetTicks();
+    Uint64 lastDraw = 0;
     for (;;) {
         if (editor.expire(SDL_GetTicks()) && !refresh()) {
             return fail("Restore display");
@@ -290,7 +322,7 @@ int SelectionWindow::loop() {
             lastDraw = SDL_GetTicks();
         }
 
-        auto result = wait(event, lastDraw, lastSkin);
+        auto result = wait(event, lastDraw);
         if (result == Route::Pass) {
             result = route(event);
         }
@@ -415,6 +447,9 @@ Route SelectionWindow::play(Confirmation request, std::optional<course::Plan> pl
                           .sounds = music.connected(),
                           .configured = configured};
 
+    preview->release();
+    pacer = {};
+    deadline = 0;
     if (launches.launchPlay(playWindow, request, std::move(plan))) {
         return Route::Quit;
     }

@@ -15,5 +15,6 @@ struct Projection {
 };
 
 Projection projectFrame(const Snapshot &s, const Timeline &t, Screen initial, bms::Mapping mapping,
-                        LaneReadings prior, bool comparisonUnavailable);
+                        LaneReadings prior, bool comparisonUnavailable,
+                        std::optional<int64_t> laneUs = {});
 } // namespace play
