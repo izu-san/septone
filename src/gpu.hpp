@@ -2,18 +2,23 @@
 #include "sprite.hpp"
 #include <array>
 #include <memory>
+#include <stdexcept>
 
 namespace skin {
-// One context per Game generation, used and destroyed on the render thread.
+// Each scene uses and destroys its own context on the drawing thread.
 // Window zero creates an isolated test pbuffer.
 class Gpu {
     struct State;
     std::unique_ptr<State> state;
 
 public:
+    struct UploadError : std::runtime_error {
+        using std::runtime_error::runtime_error;
+    };
+
     Gpu(uint32_t window, int width, int height, bool sync = true);
     ~Gpu();
-    void begin();
+    void begin(uint32_t background = 0);
     void viewport(int x, int y, int w, int h);
     void present();
     std::vector<uint32_t> read();

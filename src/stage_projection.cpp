@@ -36,7 +36,8 @@ void gameTimers(SkinFrame &frame, const Snapshot &s, const Timeline &t, bms::Map
 } // namespace
 
 Projection projectFrame(const Snapshot &s, const Timeline &t, Screen initial, bms::Mapping mapping,
-                        LaneReadings prior, bool comparisonUnavailable) {
+                        LaneReadings prior, bool comparisonUnavailable,
+                        std::optional<int64_t> laneUs) {
     const int graph = s.displayedGraph.value_or(s.graph);
     const int ex = s.courseNotes ? s.scores.ex : s.last ? s.last->ex : 0;
     const int active = initial == Screen::Result ? graph
@@ -81,7 +82,7 @@ Projection projectFrame(const Snapshot &s, const Timeline &t, Screen initial, bm
         frame.laneDuration = prior.duration;
         gameTimers(frame, s, t, mapping);
     }
-    auto display = std::max<int64_t>(0, s.now) + v.offset * 1000;
+    auto display = std::max<int64_t>(0, laneUs.value_or(s.now)) + v.offset * 1000;
     return {frame, graph, display, speed, cover};
 }
 } // namespace play

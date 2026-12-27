@@ -1,3 +1,8 @@
+#include "preview_renderer.hpp"
+#include "prism.hpp"
+#include "selection.hpp"
+#include <fstream>
+#include <filesystem>
 #include "glx_window.hpp"
 #include "gpu.hpp"
 #include "stage_display.hpp"
@@ -198,8 +203,20 @@ TEST(WindowGpu, DestroyedDrawableStopsPresentation) {
 // The dynamically linked SDL renderer continues to use the real entry points.
 namespace {
 thread_local bool rejectBinding{};
+thread_local int rejectWidth{};
 thread_local bool rejected{};
 thread_local bool triedGlx{};
+}
+
+extern "C" void __real_glTexImage2D(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum,
+                                    const void *);
+
+extern "C" void __wrap_glTexImage2D(GLenum target, GLint level, GLint format, GLsizei width,
+                                    GLsizei height, GLint border, GLenum type, GLenum dataType,
+                                    const void *pixels) {
+    __real_glTexImage2D(target, level, format,
+                        (rejectWidth == width || rejectWidth == -1) ? -1 : width, height, border,
+                        type, dataType, pixels);
 }
 
 extern "C" EGLBoolean __real_eglMakeCurrent(EGLDisplay, EGLSurface, EGLSurface, EGLContext);
@@ -249,5 +266,116 @@ TEST(WindowGpu, FailedBindingReleasesWindowForRetry) {
     worker.join();
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);
+    SDL_Quit();
+}
+
+namespace {
+std::filesystem::path selectionEntry(const char *directory) {
+    auto entry = std::filesystem::path(directory) / "music_select.luaskin";
+    std::ofstream(entry) << R"(
+local row={dst={{x=0,y=0,w=40,h=10}}}
+return {type=5,w=1920,h=1080,songlist={center=0,clickable={0},liston={row},listoff={row}},
+ text={{id="title",ref=10}},destination={{id="title",dst=row.dst},
+ {id="default_optionpanel_option_panel1",op={-21},timer=31,loop=300,
+ dst={{time=0,x=0,y=0,w=1920,h=1080},{time=300,x=-1920}}}}}
+)";
+    return entry;
+}
+} // namespace
+
+TEST(WindowGpu, SelectionRestoresPanelTimingAndHandlesFailedBinding) {
+    ASSERT_TRUE(SDL_Init(SDL_INIT_VIDEO));
+    char directory[] = "/tmp/selection-XXXXXX";
+    ASSERT_TRUE(mkdtemp(directory));
+    Selection skin(selectionEntry(directory), {});
+    std::filesystem::remove_all(directory);
+    auto window = SDL_CreateWindow("Selection", 960, 540, 0);
+    ASSERT_TRUE(window);
+    ASSERT_TRUE(SDL_SetWindowPosition(window, 0, 0));
+    ASSERT_TRUE(SDL_SyncWindow(window));
+    auto id = SDL_GetNumberProperty(SDL_GetWindowProperties(window),
+                                    SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0);
+    std::unique_ptr<xcb_connection_t, decltype(&xcb_disconnect)> reader(
+        xcb_connect(nullptr, nullptr), xcb_disconnect);
+    ASSERT_FALSE(xcb_connection_has_error(reader.get()));
+    {
+        PreviewRenderer renderer(window);
+        prism::Notices notices;
+        notices.add(prism::Severity::Error, "Pending");
+        skin.sample({.us = 1000000}, 1);
+        for (int elapsed : {0, 150000, 300000}) {
+            skin.sample({.us = 1400000 + elapsed});
+            for (int i = 0; i < 4; ++i) {
+                ASSERT_TRUE(renderer.present(skin, {}, {}, notices)) << SDL_GetError();
+            }
+            ASSERT_TRUE(renderer.accelerated());
+            auto frame = column(reader.get(), id);
+            ASSERT_TRUE(frame);
+            EXPECT_EQ(pixel(frame, 106) == prism::panel, elapsed == 300000);
+            renderer.release();
+        }
+
+        settings::Editor editor({});
+        editor.press(SDL_SCANCODE_F2, SDL_GetTicksNS());
+        auto software = settings::render(editor);
+        ASSERT_TRUE(software);
+        for (int i = 0; i < 4; ++i) {
+            ASSERT_TRUE(renderer.settingsScreen(editor));
+        }
+        auto settings = column(reader.get(), id);
+        ASSERT_TRUE(settings);
+        for (int i = 0; i < 540; ++i) {
+            auto value = static_cast<const uint32_t *>(software->pixels)[i * 960 + 480];
+            ASSERT_EQ(pixel(settings, i), value & 0xffffff) << i;
+        }
+        renderer.release();
+        rejectBinding = true;
+        auto ok = renderer.present(skin);
+        rejectBinding = false;
+        EXPECT_TRUE(ok) << SDL_GetError();
+        EXPECT_FALSE(renderer.accelerated());
+        for (int sync : {0, 1}) {
+            renderer.synchronize(sync);
+            int actual{};
+            ASSERT_TRUE(SDL_GetRenderVSync(SDL_GetRenderer(window), &actual));
+            EXPECT_EQ(actual, sync);
+        }
+    }
+    SDL_DestroyWindow(window);
+    SDL_Quit();
+}
+
+TEST(WindowGpu, DeferredUploadsRetryTheCompleteFrame) {
+    ASSERT_TRUE(SDL_Init(SDL_INIT_VIDEO));
+    char directory[] = "/tmp/selection-XXXXXX";
+    ASSERT_TRUE(mkdtemp(directory));
+    Selection skin(selectionEntry(directory), {});
+    std::filesystem::remove_all(directory);
+    skin.sample({.us = 2000000});
+    settings::Editor editor({});
+    editor.press(SDL_SCANCODE_F2, SDL_GetTicksNS());
+
+    for (int attempt = 0; attempt < 4; ++attempt) {
+        SCOPED_TRACE(attempt);
+        std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window(
+            SDL_CreateWindow("Upload recovery", 960, 540, 0), SDL_DestroyWindow);
+        ASSERT_TRUE(window);
+        ASSERT_TRUE(SDL_SyncWindow(window.get()));
+        PreviewRenderer renderer(window.get());
+        prism::Notices notices;
+        notices.add(prism::Severity::Error, "Test");
+        history::Lines lines{};
+        if (attempt == 1) {
+            lines.front() = "Panel";
+        }
+        // Reject any upload, the transient panel, the notice or the settings raster.
+        rejectWidth = attempt == 0 ? -1 : attempt == 1 ? 1 : 960;
+        bool shown = attempt == 3 ? renderer.settingsScreen(editor)
+                                  : renderer.present(skin, lines, {}, notices);
+        rejectWidth = 0;
+        EXPECT_TRUE(shown) << SDL_GetError();
+        EXPECT_FALSE(renderer.accelerated());
+        EXPECT_TRUE(renderer.present(skin));
+    }
     SDL_Quit();
 }

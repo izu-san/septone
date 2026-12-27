@@ -9,6 +9,66 @@
 
 namespace play {
 namespace {
+TEST(StageRender, LocalStageBackends) {
+    auto path = std::getenv("SEPTONE_PLAY_CHART"), root = std::getenv("SEPTONE_PLAY_ROOT");
+    if (!path || !root) {
+        GTEST_SKIP();
+    }
+
+    auto chart = bms::source(path).decode(0, true);
+    auto dir = std::filesystem::path(path).parent_path();
+    Timeline timeline(chart);
+    skins::Set daily{{"", "", root}};
+    for (int scene = 0; scene < 3; ++scene) {
+        std::array<std::vector<uint32_t>, 2> reference;
+        for (bool gpu : {false, true}) {
+            Stage stage;
+            stage.configured = &daily;
+            stage.decided.emplace(chart, false);
+            stage.decided->loadStage(chart, dir);
+            auto &s = stage.state;
+            s.screen = scene ? Screen::Result : Screen::Decide;
+            s.course = scene == 2;
+            s.unsaved = scene == 1;
+            s.skin.us = 2000000;
+            s.skin.inputStart = 701000;
+            s.skin.counts = {50, 0, 0, 0, 5, 0};
+            s.scores = {100, 5};
+            s.courseNotes = s.course ? 55 : 0;
+            s.lamp = scoring::Lamp::Hard;
+            std::stop_source stop;
+            int frame = 0;
+            stage.draw(
+                stop.get_token(), 0, root, dir, timeline, bms::layout(bms::Mode::Normal, 0),
+                [&](auto pixels, const Selection &) {
+                    EXPECT_TRUE(
+                        std::ranges::any_of(pixels, [](auto p) { return (p & 0xffffff) != 0; }));
+                    auto &expected = reference.at(frame);
+                    if (!gpu) {
+                        expected.assign(pixels.begin(), pixels.end());
+                    } else {
+                        uint64_t error = 0;
+                        for (size_t i = 0; i < pixels.size(); i++) {
+                            for (int shift : {0, 8, 16}) {
+                                error += std::abs(int((pixels[i] >> shift) & 255) -
+                                                  int((expected.at(i) >> shift) & 255));
+                            }
+                        }
+                        // Allow per-layer rounding differences between Cairo and GLES.
+                        EXPECT_LT(double(error) / (3 * pixels.size()), 3.) << scene << " " << frame;
+                    }
+                    s.unsaved = false;
+                    if (++frame == 2) {
+                        stop.request_stop();
+                    }
+                },
+                {1280, 720}, 144000, gpu);
+            ASSERT_FALSE(stage.failed);
+            ASSERT_EQ(frame, 2);
+        }
+    }
+}
+
 TEST(StageRender, AdjustmentReadoutBelongsToSkin) {
     char name[] = "/tmp/septone-XXXXXX";
     ASSERT_TRUE(mkdtemp(name));
@@ -162,6 +222,12 @@ TEST(StageRender, GameProjectionUsesPriorLaneAndDistinctClocks) {
     s.skin.releases[2] = 1001;
     s.manualSpeed = 2.125f;
     const bms::Mapping mapping{1, 0, 2, 3, 4, 5, 6, 7};
+    s.options.view.offset = -12;
+    const auto sampled = projectFrame(s, t, s.screen, mapping, {}, false, 501250);
+    EXPECT_EQ(sampled.display, 489250);
+    EXPECT_EQ(sampled.frame.progress, .5);
+    EXPECT_EQ(s.now, 500000);
+    s.options.view.offset = 0;
     const auto first = projectFrame(s, t, s.screen, mapping, {}, false);
     EXPECT_EQ(first.frame.bpm, 0);
     EXPECT_EQ(first.frame.laneDuration, 0);

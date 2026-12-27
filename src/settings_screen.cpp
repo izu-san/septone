@@ -528,33 +528,3 @@ Frame render(const Editor &editor, double scale) {
     return frame;
 }
 } // namespace settings
-
-bool PreviewRenderer::settingsScreen(const settings::Editor &editor) {
-    auto *r = renderer.get();
-    int w, h;
-    if (!SDL_SetRenderViewport(r, nullptr) || !SDL_GetRenderOutputSize(r, &w, &h)) {
-        return false;
-    }
-
-    if (w <= 0 || h <= 0) {
-        return true;
-    }
-
-    double factor = std::min(w / 960., h / 540.);
-    auto frame = settings::render(editor, factor);
-    if (!frame) {
-        return false;
-    }
-
-    Texture texture(SDL_CreateTextureFromSurface(r, frame.get()), SDL_DestroyTexture);
-    if (!texture) {
-        return false;
-    }
-
-    float scale = static_cast<float>(factor);
-    SDL_FRect dst{(w - 960 * scale) / 2, (h - 540 * scale) / 2, 960 * scale, 540 * scale};
-    constexpr auto rgb = prism::background;
-    return SDL_SetRenderDrawColor(r, rgb >> 16, (rgb >> 8) & 255, rgb & 255, 255) &&
-           SDL_RenderClear(r) && SDL_RenderTexture(r, texture.get(), nullptr, &dst) &&
-           SDL_RenderPresent(r);
-}

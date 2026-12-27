@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstdint>
+#include <optional>
 
 namespace play {
 inline int displayRate(float hz) {
@@ -35,6 +37,12 @@ class SwapGuard {
     bool probing{};
 
 public:
+    void idle() {
+        if (!timed && count == 32) {
+            count = index = 0;
+        }
+    }
+
     bool needsTimer(std::chrono::nanoseconds work, int milliHz) {
         if (rate != milliHz) {
             *this = SwapGuard{};
@@ -94,6 +102,57 @@ public:
         }
 
         return finished;
+    }
+};
+
+// Lives on one renderer. Never carry a prediction into a retry or back to the simulation.
+class LaneClock {
+    int64_t last = -1;
+
+public:
+    static std::optional<uint64_t> anchor(uint64_t pump, int64_t previous, int64_t song,
+                                          bool autoplay, bool replay, bool closing) {
+        if (autoplay || replay || closing || song < 0 || song <= previous) {
+            return {};
+        }
+        return pump;
+    }
+
+    int64_t sample(int64_t songUs, std::optional<uint64_t> pumpNs, uint64_t nowNs) {
+        if (songUs < 0) {
+            return songUs;
+        }
+        if (pumpNs && nowNs > *pumpNs) {
+            songUs += std::min<uint64_t>((nowNs - *pumpNs) / 1000, 4000);
+        }
+
+        return last = std::max(last, songUs);
+    }
+};
+
+class FramePacer {
+    using Time = std::chrono::nanoseconds;
+    SwapGuard swaps;
+    Time previous{};
+
+public:
+    Time wake(Time start, Time finish, int rate, bool gpu, bool sync, int cap, bool game) {
+        if (start - previous > std::chrono::milliseconds(100)) {
+            swaps.idle();
+        }
+        previous = finish;
+
+        auto deadline = finish;
+        if (sync && gpu && (rate || game)) {
+            deadline = swaps.wake(start, finish, rate);
+        } else if (sync || (!game && !cap)) {
+            deadline = nextFrame(start, finish, rate);
+        }
+
+        if (cap) {
+            deadline = std::max(deadline, nextFrame(start, finish, cap * 1000));
+        }
+        return deadline;
     }
 };
 

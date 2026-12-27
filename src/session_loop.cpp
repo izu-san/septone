@@ -121,6 +121,7 @@ void Generation::publish() {
     }
     std::lock_guard lock(stage.mutex);
     stage.state = s;
+    stage.pumpNs = std::exchange(tickAnchor, std::nullopt);
 }
 
 std::optional<LoopResult> Generation::closing(int64_t now) {
@@ -205,6 +206,19 @@ std::optional<LoopResult> Generation::advanceFlow(int64_t now) {
     return std::nullopt;
 }
 
+void Generation::tick(Uint64 pump) {
+    const auto previous = s.now;
+    attempt.tick(audio::capture(pump));
+    if (!s.skin.playing()) {
+        s.skin.play = s.skin.us;
+        s.songOrigin = audio::capture(pump) - attempt.flow.since -
+                       attempt.engine.songTime(audio::capture(pump));
+    }
+    s.advanceTimers(timeline, stage.laneActive);
+    tickAnchor = LaneClock::anchor(pump, previous, s.now, timeline.autoplay, session.playback,
+                                   attempt.flow.closing);
+}
+
 bool Generation::advanceAudio(Uint64 pump, int64_t now) {
     if (!device) {
         return false;
@@ -231,13 +245,7 @@ bool Generation::advanceAudio(Uint64 pump, int64_t now) {
         return false;
     }
 
-    attempt.tick(audio::capture(pump));
-    if (!s.skin.playing()) {
-        s.skin.play = s.skin.us;
-        s.songOrigin = audio::capture(pump) - attempt.flow.since -
-                       attempt.engine.songTime(audio::capture(pump));
-    }
-    s.advanceTimers(timeline, stage.laneActive);
+    tick(pump);
     if (attempt.flow.closing) {
         diagnostics::record(attempt.result().stopped ? diagnostics::Event{"info play stopped"}
                                                      : diagnostics::Event{"info play completed"},

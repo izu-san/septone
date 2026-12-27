@@ -30,16 +30,16 @@ using Clock = std::chrono::steady_clock;
     return start.course ? courseResult : result;
 }
 
-Snapshot snapshot(Stage &stage) {
+std::pair<Snapshot, std::optional<uint64_t>> snapshot(Stage &stage) {
     std::lock_guard lock(stage.mutex);
-    return stage.state;
+    return {stage.state, stage.pumpNs};
 }
 
 struct StageSkin {
     Stage &stage;
     const fs::path &root;
     bool sink;
-    Snapshot start = snapshot(stage);
+    Snapshot start = snapshot(stage).first;
     const Screen initial = start.screen;
     const int scene = sceneIndex(start);
     SelectionStart options{.deferFirstSample = initial == Screen::Game,
@@ -103,7 +103,8 @@ struct StageRenderer {
     std::vector<Stage::Button> targets;
     Video tracks[3];
     std::weak_ptr<Pixels> uploaded[3];
-    SwapGuard swaps;
+    FramePacer pacer;
+    LaneClock lanes;
 
     void drawBga(const Element &screen, const Snapshot &s) {
         auto *gpu = output.gpu;
@@ -268,40 +269,19 @@ struct StageRenderer {
     }
 
     void pace(Clock::time_point epoch, Clock::time_point started, int milliHz) {
-        const auto &sink = output.sink;
-        const auto &presentationOptions = scene.start.options.display;
-        const auto *gpu = output.gpu;
-        if (!sink || initial == Screen::Game) {
-            const auto finished = Clock::now();
-            if (!sink) {
-                milliHz = stage.refreshMilliHz.load();
-            }
-
-            auto wake = finished;
-            if (sink || presentationOptions.sync) {
-                wake =
-                    epoch + (gpu && !sink ? swaps.wake(started - epoch, finished - epoch, milliHz)
-                                          : nextFrame(started - epoch, finished - epoch, milliHz));
-            }
-
-            if (!sink && presentationOptions.cap) {
-                wake = std::max(wake, epoch + nextFrame(started - epoch, finished - epoch,
-                                                        presentationOptions.cap * 1000));
-            }
-
-            if (initial != Screen::Game) {
-                wake = std::max(wake, started + std::chrono::milliseconds(12));
-            }
-
-            if (wake > finished) {
-                std::this_thread::sleep_until(wake);
-            }
-        } else {
-            std::this_thread::sleep_for(std::chrono::milliseconds(12));
+        const auto finished = Clock::now();
+        const auto &options = scene.start.options.display;
+        const auto wake =
+            output.sink ? epoch + nextFrame(started - epoch, finished - epoch, milliHz)
+                        : epoch + pacer.wake(started - epoch, finished - epoch,
+                                             stage.refreshMilliHz.load(), output.gpu != nullptr,
+                                             options.sync, options.cap, initial == Screen::Game);
+        if (wake > finished) {
+            std::this_thread::sleep_until(wake);
         }
     }
 
-    void render(Snapshot &s, SDL_Point original) {
+    void render(Snapshot &s, SDL_Point original, int64_t laneUs) {
         auto &skin = scene.refresh(s);
         auto pixels = stage.output.load();
         if (pixels.x <= 0 || pixels.y <= 0) {
@@ -311,8 +291,8 @@ struct StageRenderer {
         auto area = presentation::fit(pixels.x, pixels.y);
         output.begin(pixels, area);
 
-        const auto projection =
-            projectFrame(s, t, initial, notes.mapping, notes.readings, scene.comparisonUnavailable);
+        const auto projection = projectFrame(s, t, initial, notes.mapping, notes.readings,
+                                             scene.comparisonUnavailable, laneUs);
         s.graph = projection.graph;
         skin.rival = s.rival;
         skin.sample(projection.frame, 0, s.options.view, !s.hidden);
@@ -331,10 +311,13 @@ struct StageRenderer {
         auto previous = epoch;
         while (!stop.stop_requested()) {
             const auto started = Clock::now();
-            auto s = snapshot(stage);
+            auto [s, pump] = snapshot(stage);
+            auto laneUs = initial == Screen::Game && !output.sink
+                              ? lanes.sample(s.now, pump, SDL_GetTicksNS())
+                              : s.now;
             stage.frameInterval(started - previous);
             previous = started;
-            render(s, original);
+            render(s, original, laneUs);
             pace(epoch, started, milliHz);
         }
     }
@@ -371,7 +354,7 @@ void Stage::draw(std::stop_token stop, uint32_t id, const fs::path &root, const 
         scene.open();
 
         detail::Backend backend;
-        if (scene.initial == Screen::Game && (!sink || gpuCapture) &&
+        if ((!sink || gpuCapture) &&
             !backend.prepare(stop, id, size, scene.start.options.display.sync, bool(sink),
                              *scene.loaded)) {
             return;
