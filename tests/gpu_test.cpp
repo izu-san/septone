@@ -1,7 +1,6 @@
 #include "bitmap_font.hpp"
 #include "gpu.hpp"
 #include "selection.hpp"
-#include <SDL3/SDL.h>
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -10,7 +9,6 @@
 #include <fstream>
 #include <gtest/gtest.h>
 #include <string>
-#include <thread>
 #include <utility>
 #include <vector>
 
@@ -79,40 +77,6 @@ TEST(Gpu, PremultipliedVideo) {
     uint32_t pixel = 0x80800000;
     gpu.picture(&pixel, 1, 1, e, 0);
     EXPECT_EQ(gpu.read()[0] & 0xffffff, 0x800000);
-}
-
-// Run only under a private X server. Default CI exercises pbuffers.
-TEST(Gpu, Window) {
-    if (!std::getenv("SEPTONE_TEST_X11")) {
-        GTEST_SKIP();
-    }
-    ASSERT_TRUE(SDL_Init(SDL_INIT_VIDEO)) << SDL_GetError();
-    auto window = SDL_CreateWindow("GPU lifecycle", 960, 540, 0);
-    ASSERT_NE(window, nullptr);
-    auto renderer = SDL_CreateRenderer(window, nullptr);
-    ASSERT_NE(renderer, nullptr);
-    auto xid = SDL_GetNumberProperty(SDL_GetWindowProperties(window),
-                                     SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0);
-    ASSERT_TRUE(xid);
-    for (int i = 0; i < 3; ++i) {
-        ASSERT_TRUE(SDL_RenderClear(renderer));
-        ASSERT_TRUE(SDL_RenderPresent(renderer));
-        ASSERT_TRUE(SDL_SyncWindow(window));
-        std::jthread worker([=] {
-            try {
-                skin::Gpu gpu(xid, 960, 540);
-                for (int j = 0; j < 4; j++) {
-                    gpu.begin();
-                    gpu.present();
-                }
-            } catch (const std::exception &error) {
-                ADD_FAILURE() << error.what();
-            }
-        });
-    }
-    SDL_DestroyRenderer(renderer);
-    SDL_DestroyWindow(window);
-    SDL_Quit();
 }
 
 TEST(Gpu, ResizedViewport) {

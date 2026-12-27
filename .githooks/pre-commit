@@ -22,7 +22,7 @@ REQUIRED = {
     "modernize-use-nullptr", "performance-for-range-copy", "performance-move-const-arg",
     "readability-braces-around-statements", "readability-misleading-indentation",
 }
-PACKAGES = ("sdl3 lua libpipewire-0.3 cairo-xcb sndfile harfbuzz xcb egl glesv2 x11 "
+PACKAGES = ("sdl3 lua libpipewire-0.3 cairo-xcb sndfile harfbuzz xcb egl glesv2 glx x11 "
             "libavformat libavcodec libavutil libswscale freetype2 fontconfig sqlite3")
 
 

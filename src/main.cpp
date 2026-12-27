@@ -1,6 +1,7 @@
-#include "diagnostics.hpp"
 #include "audio.hpp"
 #include "chart.hpp"
+#include "diagnostics.hpp"
+#include "glx_window.hpp"
 #include "launch.hpp"
 #include "selection.hpp"
 #include "window.hpp"
@@ -118,6 +119,7 @@ int main(int argc, char **argv) {
 int graphical(int argc, char **argv) {
     bool play = argc == 7 && std::string_view(argv[5]) == "--play" && argv[6][0];
     if (play || argc == 1) {
+        skin::initializeX11();
         SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "x11");
     }
 

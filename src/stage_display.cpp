@@ -61,11 +61,16 @@ Canvas::~Canvas() {
 void Canvas::present(SDL_Point pixels, SDL_Rect view, SDL_Point size) {
     cairo_xcb_surface_set_size(output.get(), pixels.x, pixels.y);
     Context dst(cairo_create(output.get()), cairo_destroy);
+    // Stage the letterbox and scaled frame together so X never exposes the clear.
+    cairo_push_group_with_content(dst.get(), CAIRO_CONTENT_COLOR);
     cairo_set_source_rgb(dst.get(), 0, 0, 0);
     cairo_paint(dst.get());
     cairo_translate(dst.get(), view.x, view.y);
     cairo_scale(dst.get(), double(view.w) / size.x, double(view.h) / size.y);
     cairo_set_source_surface(dst.get(), buffer.get(), 0, 0);
+    cairo_paint(dst.get());
+    cairo_pop_group_to_source(dst.get());
+    cairo_set_operator(dst.get(), CAIRO_OPERATOR_SOURCE);
     cairo_paint(dst.get());
     cairo_surface_flush(output.get());
     if (cairo_status(c) || cairo_status(dst.get()) || xcb_flush(connection.get()) <= 0) {

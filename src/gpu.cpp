@@ -1,11 +1,14 @@
-#include "gpu.hpp"
 #include "element.hpp"
+#include "glx_window.hpp"
+#include "gpu.hpp"
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <format>
 #include <numbers>
 #include <stdexcept>
 #include <unordered_map>
@@ -77,6 +80,8 @@ struct Batch {
 } // namespace
 
 struct Gpu::State {
+    std::unique_ptr<GlxWindow> glx;
+    RenderConnection connection;
     Display *x{};
     EGLDisplay display{EGL_NO_DISPLAY};
     EGLSurface surface{EGL_NO_SURFACE};
@@ -105,10 +110,6 @@ struct Gpu::State {
             }
             eglTerminate(display);
         }
-
-        if (x) {
-            XCloseDisplay(x);
-        }
     }
 
     bool compatible(EGLint id, const XWindowAttributes &attr) {
@@ -128,20 +129,7 @@ struct Gpu::State {
         return match;
     }
 
-    void init(uint32_t window, int w, int h, bool sync) {
-        width = w;
-        height = h;
-        VisualID visual = 0;
-        XWindowAttributes attr{};
-        if (window) {
-            x = XOpenDisplay(nullptr);
-
-            check(x && XGetWindowAttributes(x, window, &attr), "GPU window unavailable");
-            visual = XVisualIDFromVisual(attr.visual);
-        }
-        display = eglGetDisplay(x);
-        check(eglInitialize(display, nullptr, nullptr) && eglBindAPI(EGL_OPENGL_ES_API),
-              "EGL initialization failed");
+    std::vector<EGLConfig> eglConfigs(bool window) {
         EGLint attrs[] = {EGL_SURFACE_TYPE,
                           window ? EGL_WINDOW_BIT : EGL_PBUFFER_BIT,
                           EGL_RENDERABLE_TYPE,
@@ -159,6 +147,21 @@ struct Gpu::State {
         std::vector<EGLConfig> configs(count);
         check(eglChooseConfig(display, attrs, configs.data(), count, &count),
               "EGL configuration failed");
+        return configs;
+    }
+
+    void bindEgl(uint32_t window, int w, int h, bool sync) {
+        VisualID visual = 0;
+        XWindowAttributes attr{};
+        if (window) {
+            x = connection.open(window);
+            check(XGetWindowAttributes(x, window, &attr), "GPU window unavailable");
+            visual = XVisualIDFromVisual(attr.visual);
+        }
+        display = eglGetDisplay(x);
+        check(eglInitialize(display, nullptr, nullptr) && eglBindAPI(EGL_OPENGL_ES_API),
+              "EGL initialization failed");
+        auto configs = eglConfigs(window != 0);
         // SDL may choose a GLX visual with a different ID but identical RGB layout.
         if (window) {
             std::stable_partition(configs.begin(), configs.end(), [&](auto config) {
@@ -168,6 +171,19 @@ struct Gpu::State {
             });
         }
 
+        createContext(configs, window, w, h, attr);
+        if (!eglMakeCurrent(display, surface, surface, context)) {
+            throw std::runtime_error(std::format("eglMakeCurrent failed ({:#x})", eglGetError()));
+        }
+        if (window) {
+            check(eglSwapInterval(display, sync ? 1 : 0), "Cannot request synchronized swap");
+            XSync(x, False);
+            connection.check();
+        }
+    }
+
+    void createContext(const std::vector<EGLConfig> &configs, uint32_t window, int w, int h,
+                       const XWindowAttributes &attr) {
         for (auto config : configs) {
             EGLint id{}, samples{};
             if (!eglGetConfigAttrib(display, config, EGL_SAMPLES, &samples) || samples) {
@@ -191,11 +207,13 @@ struct Gpu::State {
             break;
         }
 
-        check(context != EGL_NO_CONTEXT && eglMakeCurrent(display, surface, surface, context),
-              "Incompatible EGL window or context");
-        if (window) {
-            check(eglSwapInterval(display, sync ? 1 : 0), "Cannot request synchronized swap");
-        }
+        check(surface != EGL_NO_SURFACE, "No compatible EGL surface");
+        check(context != EGL_NO_CONTEXT, "Cannot create EGL context");
+    }
+
+    void pipeline(int w, int h) {
+        width = w;
+        height = h;
         glGetIntegerv(GL_MAX_TEXTURE_SIZE, &limit);
         program = glCreateProgram();
         auto attach = [&](GLenum type, const char *source) {
@@ -313,7 +331,24 @@ struct Gpu::State {
 };
 
 Gpu::Gpu(uint32_t window, int w, int h, bool sync) : state(std::make_unique<State>()) {
-    state->init(window, w, h, sync);
+    try {
+        state->bindEgl(window, w, h, sync);
+    } catch (const std::runtime_error &error) {
+        if (!window) {
+            throw;
+        }
+
+        std::fprintf(stderr, "EGL unavailable: %s. Trying GLX.\n", error.what());
+        state.reset();
+        state = std::make_unique<State>();
+        state->glx = std::make_unique<GlxWindow>(window, sync);
+    }
+
+    state->pipeline(w, h);
+    if (window) {
+        std::fprintf(stderr, "Gameplay %s: %s / %s / %s\n", state->glx ? "GLX" : "EGL",
+                     glGetString(GL_VENDOR), glGetString(GL_RENDERER), glGetString(GL_VERSION));
+    }
 }
 
 Gpu::~Gpu() = default;
@@ -327,6 +362,12 @@ void Gpu::viewport(int x, int y, int w, int h) {
 }
 
 void Gpu::begin() {
+    if (state->glx) {
+        state->glx->check();
+    } else {
+        state->connection.check();
+    }
+
     glDisable(GL_SCISSOR_TEST);
     glClearColor(0, 0, 0, 1);
     glClear(GL_COLOR_BUFFER_BIT);
@@ -402,8 +443,14 @@ void Gpu::picture(const uint32_t *data, int w, int h, const Element &source, int
 
 void Gpu::present() {
     state->flush();
-    check(glGetError() == GL_NO_ERROR && eglSwapBuffers(state->display, state->surface),
-          "GPU presentation failed");
+    check(glGetError() == GL_NO_ERROR, "GPU drawing failed");
+    if (state->glx) {
+        state->glx->present();
+        return;
+    }
+    state->connection.check();
+    check(eglSwapBuffers(state->display, state->surface), "EGL presentation failed");
+    state->connection.check();
 }
 
 std::vector<uint32_t> Gpu::read() {

@@ -68,3 +68,6 @@ jobs:
         run: docker exec linux cmake --build --preset linux
       - if: steps.image.outputs.test
         run: docker exec linux ctest --preset linux
+      - name: Check X11 presentation on a private display
+        if: steps.image.outputs.test
+        run: docker exec linux xvfb-run -a -s "-screen 0 1280x720x24 -nolisten tcp" env SDL_VIDEO_DRIVER=x11 SEPTONE_TEST_API=EGL timeout 45 build/linux/x11_test
