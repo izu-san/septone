@@ -56,6 +56,7 @@ private:
     settings::Frame surface{nullptr, SDL_DestroySurface};
     std::unique_ptr<cairo_t, decltype(&cairo_destroy)> overlay{nullptr, cairo_destroy};
     prism::NoticeLayer messages;
+    prism::Notices uploaded;
     TextRenderer text;
     std::shared_ptr<const TempoGraph> tempo;
     skin::Sheet graph{0u};

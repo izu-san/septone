@@ -34,6 +34,7 @@ void PreviewRenderer::release() {
     if (gpu) {
         overlay.reset();
         surface.reset();
+        uploaded = {};
         gpu.reset();
     }
 }
@@ -155,7 +156,7 @@ bool PreviewRenderer::output(const Selection &skin, const history::Lines &lines,
     }
     auto *r = renderer.get();
     const bool notify = !notices.items().empty() && !panelInView(skin);
-    if ((!gpu || notify) && !buffer(width, height)) {
+    if ((!gpu || (notify && uploaded != notices)) && !buffer(width, height)) {
         return false;
     }
     if (gpu) {
@@ -191,6 +192,10 @@ bool PreviewRenderer::output(const Selection &skin, const history::Lines &lines,
 }
 
 void PreviewRenderer::paint(const prism::Notices &notices) {
+    if (gpu && notices == uploaded) {
+        gpu->picture(nullptr, surface->w, surface->h, Element{.w = 1920, .h = 1080}, 3);
+        return;
+    }
     auto *image = cairo_get_target(overlay.get());
     cairo_surface_mark_dirty(image);
     messages.paint(overlay.get(), prism::Region::Selection, notices);
@@ -198,6 +203,7 @@ void PreviewRenderer::paint(const prism::Notices &notices) {
     if (gpu) {
         gpu->picture(static_cast<uint32_t *>(surface->pixels), surface->w, surface->h,
                      Element{.w = 1920, .h = 1080}, 3);
+        uploaded = notices;
     }
 }
 
@@ -354,11 +360,22 @@ bool PreviewRenderer::settingsScreen(const settings::Editor &editor) try {
     }
 
     if (gpu) {
-        gpu->begin(prism::background);
-        gpu->picture(static_cast<uint32_t *>(frame->pixels), frame->w, frame->h,
-                     Element{.w = 1920, .h = 1080}, 3);
-        gpu->present();
-        return true;
+        // Settings and notices share the overlay texture.
+        uploaded = {};
+        try {
+            gpu->begin(prism::background);
+            const bool resize = frame->w != viewport.w || frame->h != viewport.h;
+            gpu->picture(static_cast<uint32_t *>(frame->pixels), frame->w, frame->h,
+                         Element{.w = 1920, .h = 1080, .filter = resize}, 3);
+            gpu->present();
+            return true;
+        } catch (const skin::Gpu::UploadError &error) {
+            diagnostics::record("warn video selection_gpu_failed_using_software");
+            std::fprintf(stderr, "Settings upload failed: %s\n", error.what());
+            if (!software()) {
+                return false;
+            }
+        }
     }
 
     auto *r = renderer.get();

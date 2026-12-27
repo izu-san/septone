@@ -202,7 +202,8 @@ TEST(WindowGpu, DestroyedDrawableStopsPresentation) {
 // Limit fault injection to calls from this test executable on the current worker.
 // The dynamically linked SDL renderer continues to use the real entry points.
 namespace {
-thread_local bool rejectBinding{}, rejectUpload{};
+thread_local bool rejectBinding{};
+thread_local int rejectWidth{};
 thread_local bool rejected{};
 thread_local bool triedGlx{};
 }
@@ -213,8 +214,9 @@ extern "C" void __real_glTexImage2D(GLenum, GLint, GLint, GLsizei, GLsizei, GLin
 extern "C" void __wrap_glTexImage2D(GLenum target, GLint level, GLint format, GLsizei width,
                                     GLsizei height, GLint border, GLenum type, GLenum dataType,
                                     const void *pixels) {
-    __real_glTexImage2D(target, level, format, rejectUpload ? -1 : width, height, border, type,
-                        dataType, pixels);
+    __real_glTexImage2D(target, level, format,
+                        (rejectWidth == width || rejectWidth == -1) ? -1 : width, height, border,
+                        type, dataType, pixels);
 }
 
 extern "C" EGLBoolean __real_eglMakeCurrent(EGLDisplay, EGLSurface, EGLSurface, EGLContext);
@@ -267,10 +269,8 @@ TEST(WindowGpu, FailedBindingReleasesWindowForRetry) {
     SDL_Quit();
 }
 
-TEST(WindowGpu, SelectionRestoresPanelTimingAndHandlesFailedBinding) {
-    ASSERT_TRUE(SDL_Init(SDL_INIT_VIDEO));
-    char directory[] = "/tmp/selection-XXXXXX";
-    ASSERT_TRUE(mkdtemp(directory));
+namespace {
+std::filesystem::path selectionEntry(const char *directory) {
     auto entry = std::filesystem::path(directory) / "music_select.luaskin";
     std::ofstream(entry) << R"(
 local row={dst={{x=0,y=0,w=40,h=10}}}
@@ -279,7 +279,15 @@ return {type=5,w=1920,h=1080,songlist={center=0,clickable={0},liston={row},listo
  {id="default_optionpanel_option_panel1",op={-21},timer=31,loop=300,
  dst={{time=0,x=0,y=0,w=1920,h=1080},{time=300,x=-1920}}}}}
 )";
-    Selection skin(entry, {});
+    return entry;
+}
+} // namespace
+
+TEST(WindowGpu, SelectionRestoresPanelTimingAndHandlesFailedBinding) {
+    ASSERT_TRUE(SDL_Init(SDL_INIT_VIDEO));
+    char directory[] = "/tmp/selection-XXXXXX";
+    ASSERT_TRUE(mkdtemp(directory));
+    Selection skin(selectionEntry(directory), {});
     std::filesystem::remove_all(directory);
     auto window = SDL_CreateWindow("Selection", 960, 540, 0);
     ASSERT_TRUE(window);
@@ -333,16 +341,41 @@ return {type=5,w=1920,h=1080,songlist={center=0,clickable={0},liston={row},listo
             EXPECT_EQ(actual, sync);
         }
     }
-    {
-        PreviewRenderer renderer(window);
+    SDL_DestroyWindow(window);
+    SDL_Quit();
+}
+
+TEST(WindowGpu, DeferredUploadsRetryTheCompleteFrame) {
+    ASSERT_TRUE(SDL_Init(SDL_INIT_VIDEO));
+    char directory[] = "/tmp/selection-XXXXXX";
+    ASSERT_TRUE(mkdtemp(directory));
+    Selection skin(selectionEntry(directory), {});
+    std::filesystem::remove_all(directory);
+    skin.sample({.us = 2000000});
+    settings::Editor editor({});
+    editor.press(SDL_SCANCODE_F2, SDL_GetTicksNS());
+
+    for (int attempt = 0; attempt < 4; ++attempt) {
+        SCOPED_TRACE(attempt);
+        std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window(
+            SDL_CreateWindow("Upload recovery", 960, 540, 0), SDL_DestroyWindow);
+        ASSERT_TRUE(window);
+        ASSERT_TRUE(SDL_SyncWindow(window.get()));
+        PreviewRenderer renderer(window.get());
         prism::Notices notices;
         notices.add(prism::Severity::Error, "Test");
-        rejectUpload = true;
-        bool shown = renderer.present(skin, {}, {}, notices);
-        rejectUpload = false;
+        history::Lines lines{};
+        if (attempt == 1) {
+            lines.front() = "Panel";
+        }
+        // Reject any upload, the transient panel, the notice or the settings raster.
+        rejectWidth = attempt == 0 ? -1 : attempt == 1 ? 1 : 960;
+        bool shown = attempt == 3 ? renderer.settingsScreen(editor)
+                                  : renderer.present(skin, lines, {}, notices);
+        rejectWidth = 0;
         EXPECT_TRUE(shown) << SDL_GetError();
         EXPECT_FALSE(renderer.accelerated());
+        EXPECT_TRUE(renderer.present(skin));
     }
-    SDL_DestroyWindow(window);
     SDL_Quit();
 }

@@ -274,6 +274,9 @@ struct Gpu::State {
         } else {
             glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, data);
         }
+        if (glGetError() != GL_NO_ERROR) {
+            throw UploadError("GPU texture upload failed");
+        }
     }
 
     void emit(Texture t, const Element &e, const std::array<std::array<float, 2>, 4> &p, int kind,
@@ -391,9 +394,6 @@ void Gpu::retain(const Sheet &s) {
     auto [it, added] = state->resident.try_emplace(&s);
     if (added) {
         state->upload(it->second, s.pixels.data(), s.width, s.height);
-        if (glGetError() != GL_NO_ERROR) {
-            throw UploadError("GPU sheet upload failed");
-        }
     }
 }
 
