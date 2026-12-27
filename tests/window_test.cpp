@@ -443,3 +443,43 @@ text={{id="title",ref=12}},destination={{id="title",dst=row.dst}}}
     EXPECT_EQ(manage, Manage::Library);
     std::filesystem::remove_all(root);
 }
+
+namespace {
+thread_local int blockingSwaps{};
+}
+
+extern "C" bool __real_SDL_RenderPresent(SDL_Renderer *);
+
+extern "C" bool __wrap_SDL_RenderPresent(SDL_Renderer *renderer) {
+    if (blockingSwaps) {
+        if (++blockingSwaps > 4) {
+            return SDL_SetError("Blocked behind the input queue");
+        }
+        SDL_Delay(17);
+    }
+    return __real_SDL_RenderPresent(renderer);
+}
+
+TEST_F(Window, BlockingSwapDoesNotThrottleEventDrain) {
+    char dir[] = "/tmp/selection-XXXXXX";
+    ASSERT_TRUE(mkdtemp(dir));
+    std::filesystem::path root = dir;
+    auto entry = root / "music_select.luaskin";
+    std::ofstream(entry) << R"(
+local row={dst={{x=0,y=0,w=100,h=100}}}
+return {type=5,w=100,h=100,songlist={center=0,liston={row},listoff={row}},
+text={{id="title",ref=12}},destination={{id="title",dst=row.dst}}}
+)";
+    Selection skin(entry);
+    SDL_Event motion{.type = SDL_EVENT_MOUSE_MOTION};
+    for (int i = 0; i < 500; ++i) {
+        ASSERT_TRUE(SDL_PushEvent(&motion));
+    }
+    SDL_Event quit{.type = SDL_EVENT_QUIT};
+    ASSERT_TRUE(SDL_PushEvent(&quit));
+    blockingSwaps = 1;
+    EXPECT_EQ(run_window(&skin, nullptr, root / "settings"), 0);
+    EXPECT_LE(blockingSwaps, 4);
+    blockingSwaps = 0;
+    std::filesystem::remove_all(root);
+}

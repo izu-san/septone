@@ -182,7 +182,8 @@ bool SelectionWindow::drawSelection(bool inactive) {
         launches.opponents->overlay(heading, lines);
     }
 
-    return SDL_SetWindowTitle(window, ("Septone - " + skin->title()).c_str()) &&
+    auto title = "Septone - " + skin->title();
+    return (title == SDL_GetWindowTitle(window) || SDL_SetWindowTitle(window, title.c_str())) &&
            preview->present(*skin, lines, heading, notices(inactive));
 }
 
@@ -214,6 +215,10 @@ prism::Notices SelectionWindow::notices(bool inactive) const {
 }
 
 Route SelectionWindow::redraw(const char *operation) {
+    if (draining && !editor.open()) {
+        return Route::Handled;
+    }
+
     if (refresh()) {
         return Route::Handled;
     }
@@ -304,6 +309,27 @@ int SelectionWindow::run() {
     return loop();
 }
 
+Route SelectionWindow::drain(SDL_Event event) {
+    // One blocking swap per event would throttle the input queue to the refresh rate.
+    // Route in order, leaving the next scheduled animation to draw the latest state.
+    if (!skin || editor.open()) {
+        return route(event);
+    }
+
+    draining = true;
+    Route result;
+    int remaining = 512;
+    do {
+        if (event.type == SDL_EVENT_WINDOW_RESTORED || event.type == SDL_EVENT_WINDOW_EXPOSED) {
+            deadline = 0;
+        }
+        result = route(event);
+    } while (result == Route::Handled && draining && !editor.open() && --remaining &&
+             SDL_PollEvent(&event));
+    draining = false;
+    return result;
+}
+
 int SelectionWindow::loop() {
     SDL_Event event;
     controls.focus = {SDL_GetWindowID(window), SDL_GetKeyboardFocus() == window};
@@ -324,7 +350,7 @@ int SelectionWindow::loop() {
 
         auto result = wait(event, lastDraw);
         if (result == Route::Pass) {
-            result = route(event);
+            result = drain(event);
         }
         if (result == Route::Handled && launches.grade.checking() &&
             !SDL_HasEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST)) {
@@ -447,6 +473,7 @@ Route SelectionWindow::play(Confirmation request, std::optional<course::Plan> pl
                           .sounds = music.connected(),
                           .configured = configured};
 
+    draining = false;
     preview->release();
     pacer = {};
     deadline = 0;

@@ -46,6 +46,8 @@ class SelectionWindow {
     bool animate(Uint64 now);
     play::FramePacer pacer;
     Uint64 deadline{};
+    bool draining{};
+    Route drain(SDL_Event);
     bool schedule(bool inactive);
     bool drawSelection(bool inactive);
     Route wait(SDL_Event &, Uint64 &lastDraw);

@@ -1,6 +1,6 @@
 # 3. Share presentation policy and sample lane motion at render time
 
-2026-12-27 for [#214](../specs/frame-pacing.md).
+Proposed 2026-12-27 for [#214](../specs/frame-pacing.md).
 
 The owner trace at 91aa078 (2560 × 1440, sync on, uncapped, BGA on, original selection and play skins) at 143.91 Hz measured median selection and Decide work of 25.92 and 67.92 ms. Gameplay returned 143.7 times per second but the median change between adjacent song steps was 1.054 ms versus 0.041 ms for frame starts.
 

@@ -202,9 +202,19 @@ TEST(WindowGpu, DestroyedDrawableStopsPresentation) {
 // Limit fault injection to calls from this test executable on the current worker.
 // The dynamically linked SDL renderer continues to use the real entry points.
 namespace {
-thread_local bool rejectBinding{};
+thread_local bool rejectBinding{}, rejectUpload{};
 thread_local bool rejected{};
 thread_local bool triedGlx{};
+}
+
+extern "C" void __real_glTexImage2D(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum,
+                                    const void *);
+
+extern "C" void __wrap_glTexImage2D(GLenum target, GLint level, GLint format, GLsizei width,
+                                    GLsizei height, GLint border, GLenum type, GLenum dataType,
+                                    const void *pixels) {
+    __real_glTexImage2D(target, level, format, rejectUpload ? -1 : width, height, border, type,
+                        dataType, pixels);
 }
 
 extern "C" EGLBoolean __real_eglMakeCurrent(EGLDisplay, EGLSurface, EGLSurface, EGLContext);
@@ -297,10 +307,40 @@ return {type=5,w=1920,h=1080,songlist={center=0,clickable={0},liston={row},listo
             renderer.release();
         }
 
+        settings::Editor editor({});
+        editor.press(SDL_SCANCODE_F2, SDL_GetTicksNS());
+        auto software = settings::render(editor);
+        ASSERT_TRUE(software);
+        for (int i = 0; i < 4; ++i) {
+            ASSERT_TRUE(renderer.settingsScreen(editor));
+        }
+        auto settings = column(reader.get(), id);
+        ASSERT_TRUE(settings);
+        for (int i = 0; i < 540; ++i) {
+            auto value = static_cast<const uint32_t *>(software->pixels)[i * 960 + 480];
+            ASSERT_EQ(pixel(settings, i), value & 0xffffff) << i;
+        }
+        renderer.release();
         rejectBinding = true;
         auto ok = renderer.present(skin);
         rejectBinding = false;
         EXPECT_TRUE(ok) << SDL_GetError();
+        EXPECT_FALSE(renderer.accelerated());
+        for (int sync : {0, 1}) {
+            renderer.synchronize(sync);
+            int actual{};
+            ASSERT_TRUE(SDL_GetRenderVSync(SDL_GetRenderer(window), &actual));
+            EXPECT_EQ(actual, sync);
+        }
+    }
+    {
+        PreviewRenderer renderer(window);
+        prism::Notices notices;
+        notices.add(prism::Severity::Error, "Test");
+        rejectUpload = true;
+        bool shown = renderer.present(skin, {}, {}, notices);
+        rejectUpload = false;
+        EXPECT_TRUE(shown) << SDL_GetError();
         EXPECT_FALSE(renderer.accelerated());
     }
     SDL_DestroyWindow(window);

@@ -256,7 +256,9 @@ struct Gpu::State {
     }
 
     void upload(Texture &t, const uint32_t *data, int w, int h) {
-        check(w > 0 && h > 0 && w <= limit && h <= limit, "GPU texture size unsupported");
+        if (w <= 0 || h <= 0 || w > limit || h > limit) {
+            throw UploadError("GPU texture size unsupported");
+        }
         if (!t.id) {
             glGenTextures(1, &t.id);
         } else {
@@ -389,7 +391,9 @@ void Gpu::retain(const Sheet &s) {
     auto [it, added] = state->resident.try_emplace(&s);
     if (added) {
         state->upload(it->second, s.pixels.data(), s.width, s.height);
-        check(glGetError() == GL_NO_ERROR, "GPU sheet upload failed");
+        if (glGetError() != GL_NO_ERROR) {
+            throw UploadError("GPU sheet upload failed");
+        }
     }
 }
 

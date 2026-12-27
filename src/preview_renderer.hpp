@@ -39,6 +39,7 @@ private:
     SDL_Window *window{};
     bool sync = true;
     SDL_Rect viewport{};
+    bool software();
     bool bind(uint32_t, SDL_Rect, int height);
     void paint(const prism::Notices &);
     bool prepare(int &width, int &height, int designWidth, int designHeight);

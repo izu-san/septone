@@ -42,6 +42,9 @@ void PreviewRenderer::synchronize(bool enabled) {
     if (sync != enabled) {
         release();
         sync = enabled;
+        if (window && renderer) {
+            SDL_SetRenderVSync(renderer.get(), sync);
+        }
     }
 }
 
@@ -55,10 +58,28 @@ PreviewRenderer::PreviewRenderer(SDL_Surface &target)
 bool PreviewRenderer::present(const Selection &skin, const history::Lines &lines,
                               const std::string &heading, const prism::Notices &notices) {
     try {
-        return output(skin, lines, heading, notices);
+        try {
+            return output(skin, lines, heading, notices);
+        } catch (const skin::Gpu::UploadError &error) {
+            // Selection loads sheets lazily. Retry the whole frame before any swap.
+            diagnostics::record("warn video selection_gpu_failed_using_software");
+            std::fprintf(stderr, "Selection upload failed: %s\n", error.what());
+            return software() && output(skin, lines, heading, notices);
+        }
     } catch (const std::exception &error) {
         return SDL_SetError("Selection rendering failed: %s", error.what());
     }
+}
+
+bool PreviewRenderer::software() {
+    release();
+    renderer.reset(SDL_CreateRenderer(window, nullptr));
+    if (!renderer) {
+        return false;
+    }
+
+    SDL_SetRenderVSync(renderer.get(), sync);
+    return true;
 }
 
 bool PreviewRenderer::bind(uint32_t id, SDL_Rect view, int height) {
@@ -93,12 +114,9 @@ bool PreviewRenderer::prepare(int &width, int &height, int designWidth, int desi
         if (id && designWidth == 1920 && designHeight == 1080 && bind(id, view, height)) {
             return true;
         }
-        release();
-        renderer.reset(SDL_CreateRenderer(window, nullptr));
-        if (!renderer) {
+        if (!software()) {
             return false;
         }
-        SDL_SetRenderVSync(renderer.get(), sync);
     }
 
     if (!SDL_GetRenderOutputSize(renderer.get(), &width, &height)) {

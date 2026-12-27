@@ -2,6 +2,7 @@
 #include "sprite.hpp"
 #include <array>
 #include <memory>
+#include <stdexcept>
 
 namespace skin {
 // Each scene uses and destroys its own context on the drawing thread.
@@ -11,6 +12,10 @@ class Gpu {
     std::unique_ptr<State> state;
 
 public:
+    struct UploadError : std::runtime_error {
+        using std::runtime_error::runtime_error;
+    };
+
     Gpu(uint32_t window, int width, int height, bool sync = true);
     ~Gpu();
     void begin(uint32_t background = 0);
